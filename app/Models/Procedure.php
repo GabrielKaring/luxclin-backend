@@ -1,0 +1,65 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Models;
+
+use App\Models\Concerns\HasTenantScope;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Spatie\Activitylog\LogOptions;
+use Spatie\Activitylog\Traits\LogsActivity;
+
+class Procedure extends Model
+{
+    use HasFactory, HasTenantScope, HasUuids, LogsActivity, SoftDeletes;
+
+    protected $fillable = [
+        'clinic_id',
+        'name',
+        'description',
+        'duration_minutes',
+        'price',
+        'commission_type',
+        'commission_value',
+        'available_online',
+        'is_active',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'price'            => 'decimal:2',
+            'commission_value' => 'decimal:2',
+            'available_online' => 'boolean',
+            'is_active'        => 'boolean',
+        ];
+    }
+
+    public function getActivitylogOptions(): LogOptions
+    {
+        return LogOptions::defaults()
+            ->logFillable()
+            ->logOnlyDirty()
+            ->dontSubmitEmptyLogs();
+    }
+
+    public function clinic(): BelongsTo
+    {
+        return $this->belongsTo(Clinic::class);
+    }
+
+    public function appointments(): HasMany
+    {
+        return $this->hasMany(Appointment::class);
+    }
+
+    public function commissions(): HasMany
+    {
+        return $this->hasMany(Commission::class);
+    }
+}

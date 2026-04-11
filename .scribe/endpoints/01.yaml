@@ -1,0 +1,292 @@
+name: Autenticação
+description: 'Endpoints de autenticação via OAuth2 Proxy'
+endpoints:
+  -
+    custom: []
+    httpMethods:
+      - POST
+    uri: api/v1/auth/login
+    metadata:
+      custom: []
+      groupName: Autenticação
+      groupDescription: 'Endpoints de autenticação via OAuth2 Proxy'
+      subgroup: ''
+      subgroupDescription: ''
+      title: Login
+      description: 'Autentica o usuário e retorna tokens OAuth2'
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters: []
+    cleanUrlParameters: []
+    queryParameters: []
+    cleanQueryParameters: []
+    bodyParameters:
+      email:
+        custom: []
+        name: email
+        description: 'E-mail do usuário cadastrado. validation.email.'
+        required: true
+        example: admin@luxclin.com.br
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      password:
+        custom: []
+        name: password
+        description: 'Senha do usuário.'
+        required: true
+        example: senha@123
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+    cleanBodyParameters:
+      email: admin@luxclin.com.br
+      password: senha@123
+    fileParameters: []
+    responses:
+      -
+        custom: []
+        status: 200
+        content: '{"access_token":"string","refresh_token":"string","token_type":"Bearer","expires_in":900}'
+        headers: []
+        description: ''
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null
+  -
+    custom: []
+    httpMethods:
+      - POST
+    uri: api/v1/auth/register
+    metadata:
+      custom: []
+      groupName: Autenticação
+      groupDescription: 'Endpoints de autenticação via OAuth2 Proxy'
+      subgroup: ''
+      subgroupDescription: ''
+      title: Registro
+      description: 'Cria um novo usuário (sem vínculo de clínica)'
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters: []
+    cleanUrlParameters: []
+    queryParameters: []
+    cleanQueryParameters: []
+    bodyParameters:
+      name:
+        custom: []
+        name: name
+        description: 'Nome completo do usuário. validation.min validation.max.'
+        required: true
+        example: 'Ana Lima'
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      email:
+        custom: []
+        name: email
+        description: 'E-mail único do usuário. validation.email.'
+        required: true
+        example: ana.lima@luxclin.com.br
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      password:
+        custom: []
+        name: password
+        description: 'Senha com mínimo de 8 caracteres, letras e números.'
+        required: true
+        example: Senha@2026
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      password_confirmation:
+        custom: []
+        name: password_confirmation
+        description: 'Confirmação da senha (deve ser idêntica ao campo password). validation.min.'
+        required: true
+        example: Senha@2026
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+    cleanBodyParameters:
+      name: 'Ana Lima'
+      email: ana.lima@luxclin.com.br
+      password: Senha@2026
+      password_confirmation: Senha@2026
+    fileParameters: []
+    responses:
+      -
+        custom: []
+        status: 201
+        content: '{"data":{"access_token":"string","refresh_token":"string","token_type":"Bearer","expires_in":900}}'
+        headers: []
+        description: ''
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null
+  -
+    custom: []
+    httpMethods:
+      - POST
+    uri: api/v1/auth/refresh
+    metadata:
+      custom: []
+      groupName: Autenticação
+      groupDescription: 'Endpoints de autenticação via OAuth2 Proxy'
+      subgroup: ''
+      subgroupDescription: ''
+      title: 'Refresh Token'
+      description: 'Renova o access token usando o refresh token'
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters: []
+    cleanUrlParameters: []
+    queryParameters: []
+    cleanQueryParameters: []
+    bodyParameters:
+      refresh_token:
+        custom: []
+        name: refresh_token
+        description: 'Refresh token retornado no login ou no último refresh.'
+        required: true
+        example: def50200abc...
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+    cleanBodyParameters:
+      refresh_token: def50200abc...
+    fileParameters: []
+    responses: []
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null
+  -
+    custom: []
+    httpMethods:
+      - POST
+    uri: api/v1/auth/logout
+    metadata:
+      custom: []
+      groupName: Autenticação
+      groupDescription: 'Endpoints de autenticação via OAuth2 Proxy'
+      subgroup: ''
+      subgroupDescription: ''
+      title: Logout
+      description: 'Revoga o token atual do usuário autenticado'
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters: []
+    cleanUrlParameters: []
+    queryParameters: []
+    cleanQueryParameters: []
+    bodyParameters: []
+    cleanBodyParameters: []
+    fileParameters: []
+    responses:
+      -
+        custom: []
+        status: 200
+        content: '{"data":{"message":"Sess\u00e3o encerrada com sucesso."}}'
+        headers: []
+        description: ''
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null
+  -
+    custom: []
+    httpMethods:
+      - GET
+    uri: api/v1/me
+    metadata:
+      custom: []
+      groupName: Autenticação
+      groupDescription: 'Endpoints de autenticação via OAuth2 Proxy'
+      subgroup: ''
+      subgroupDescription: ''
+      title: 'Perfil Autenticado'
+      description: 'Retorna os dados do usuário autenticado'
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters: []
+    cleanUrlParameters: []
+    queryParameters: []
+    cleanQueryParameters: []
+    bodyParameters: []
+    cleanBodyParameters: []
+    fileParameters: []
+    responses:
+      -
+        custom: []
+        status: 500
+        content: |-
+          {
+              "message": "Server Error"
+          }
+        headers:
+          cache-control: 'no-cache, private'
+          content-type: application/json
+          access-control-allow-origin: '*'
+        description: null
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null

@@ -1,0 +1,35 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Support\Facades\Route;
+
+/*
+|--------------------------------------------------------------------------
+| API Routes - Luxclin
+|--------------------------------------------------------------------------
+|
+| Todas as rotas da API são prefixadas com /api e versionadas com /v1.
+| Autenticação via Laravel Passport (OAuth2 Password Grant Proxy).
+|
+*/
+
+// Health Check (público)
+Route::get('/health', \App\Http\Controllers\Api\V1\HealthController::class);
+
+Route::prefix('v1')->group(function () {
+    // Autenticação (pública)
+    Route::prefix('auth')->group(base_path('routes/api/auth.php'));
+
+    // Portal do Cliente (registro público + rotas autenticadas com papel 'client')
+    Route::prefix('portal')->group(base_path('routes/api/portal.php'));
+
+    // Rotas protegidas por Passport
+    Route::middleware('auth:api')->group(function () {
+        // Perfil do usuário autenticado
+        Route::get('/me', [\App\Http\Controllers\Api\V1\Auth\MeController::class, 'show']);
+
+        // Módulo Financeiro (somente admin)
+        Route::group([], base_path('routes/api/financial.php'));
+    });
+});

@@ -1,0 +1,44 @@
+name: Sistema
+description: 'Endpoints de sistema e monitoramento'
+endpoints:
+  -
+    custom: []
+    httpMethods:
+      - GET
+    uri: api/health
+    metadata:
+      custom: []
+      groupName: Sistema
+      groupDescription: 'Endpoints de sistema e monitoramento'
+      subgroup: ''
+      subgroupDescription: ''
+      title: 'Health Check'
+      description: 'Verifica a saúde dos serviços do sistema'
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters: []
+    cleanUrlParameters: []
+    queryParameters: []
+    cleanQueryParameters: []
+    bodyParameters: []
+    cleanBodyParameters: []
+    fileParameters: []
+    responses:
+      -
+        custom: []
+        status: 200
+        content: '{"status":"ok","services":{"database":"ok"}}'
+        headers: []
+        description: ''
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null

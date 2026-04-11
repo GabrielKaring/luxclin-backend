@@ -1,0 +1,24 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Http\Controllers\Api\V1\Portal\PortalAppointmentController;
+use App\Http\Controllers\Api\V1\Portal\PortalAuthController;
+use Illuminate\Support\Facades\Route;
+
+/*
+|--------------------------------------------------------------------------
+| Rotas do Portal do Cliente
+|--------------------------------------------------------------------------
+|
+| Registro público; demais rotas exigem auth e papel 'client'.
+|
+*/
+
+Route::post('/register', [PortalAuthController::class, 'register']);
+
+Route::middleware(['auth:api', 'role:client'])->group(function (): void {
+    Route::get('/appointments', [PortalAppointmentController::class, 'index']);
+    Route::post('/appointments', [PortalAppointmentController::class, 'store']);
+    Route::patch('/appointments/{id}/cancel', [PortalAppointmentController::class, 'cancel']);
+});
