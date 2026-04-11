@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Middleware\ForceJsonResponse;
+use App\Http\Middleware\SetPermissionTeamId;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -20,6 +21,11 @@ return Application::configure(basePath: dirname(__DIR__))
         // Força JSON em todas as respostas da API
         $middleware->api(prepend: [
             ForceJsonResponse::class,
+        ]);
+
+        // Seta o team ID do Spatie Permission com base no clinic_id do usuário autenticado
+        $middleware->api(append: [
+            SetPermissionTeamId::class,
         ]);
 
         // Aliases de middleware do Spatie Permission

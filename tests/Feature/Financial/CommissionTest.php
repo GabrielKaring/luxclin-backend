@@ -17,7 +17,11 @@ beforeEach(function (): void {
     $this->service = app(CommissionService::class);
 
     $this->clinic = Clinic::factory()->create();
-    $this->admin  = User::factory()->create(['clinic_id' => $this->clinic->id]);
+
+    // Com teams:true, o PermissionRegistrar precisa do team context para assignRole
+    app(\Spatie\Permission\PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+
+    $this->admin = User::factory()->create(['clinic_id' => $this->clinic->id]);
     $this->admin->assignRole('admin');
 
     $this->professional = User::factory()->create(['clinic_id' => $this->clinic->id]);
