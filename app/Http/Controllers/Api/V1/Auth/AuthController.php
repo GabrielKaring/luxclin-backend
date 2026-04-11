@@ -16,15 +16,14 @@ use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
 use Knuckles\Scribe\Attributes\Response;
 
-#[Group("Autenticação", "Endpoints de autenticação via OAuth2 Proxy")]
+#[Group('Autenticação', 'Endpoints de autenticação via OAuth2 Proxy')]
 class AuthController extends Controller
 {
     public function __construct(
         private readonly AuthService $authService,
-    ) {
-    }
+    ) {}
 
-    #[Endpoint("Login", "Autentica o usuário e retorna tokens OAuth2")]
+    #[Endpoint('Login', 'Autentica o usuário e retorna tokens OAuth2')]
     #[Response(['access_token' => 'string', 'refresh_token' => 'string', 'token_type' => 'Bearer', 'expires_in' => 900], status: 200)]
     public function login(LoginRequest $request): JsonResponse
     {
@@ -36,13 +35,13 @@ class AuthController extends Controller
         return response()->json(['data' => $tokens]);
     }
 
-    #[Endpoint("Registro", "Cria um novo usuário (sem vínculo de clínica)")]
+    #[Endpoint('Registro', 'Cria um novo usuário (sem vínculo de clínica)')]
     #[Response(['data' => ['access_token' => 'string', 'refresh_token' => 'string', 'token_type' => 'Bearer', 'expires_in' => 900]], status: 201)]
     public function register(RegisterRequest $request): JsonResponse
     {
         $user = User::create([
-            'name'     => $request->validated('name'),
-            'email'    => $request->validated('email'),
+            'name' => $request->validated('name'),
+            'email' => $request->validated('email'),
             'password' => $request->validated('password'),
         ]);
 
@@ -54,7 +53,7 @@ class AuthController extends Controller
         return response()->json(['data' => $tokens], 201);
     }
 
-    #[Endpoint("Refresh Token", "Renova o access token usando o refresh token")]
+    #[Endpoint('Refresh Token', 'Renova o access token usando o refresh token')]
     public function refresh(RefreshRequest $request): JsonResponse
     {
         $tokens = $this->authService->refresh($request->validated('refresh_token'));
@@ -62,7 +61,7 @@ class AuthController extends Controller
         return response()->json(['data' => $tokens]);
     }
 
-    #[Endpoint("Logout", "Revoga o token atual do usuário autenticado")]
+    #[Endpoint('Logout', 'Revoga o token atual do usuário autenticado')]
     #[Response(['data' => ['message' => 'Sessão encerrada com sucesso.']], status: 200)]
     public function logout(Request $request): JsonResponse
     {

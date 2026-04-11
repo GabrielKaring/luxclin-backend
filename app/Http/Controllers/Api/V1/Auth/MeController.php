@@ -10,10 +10,10 @@ use Illuminate\Http\Request;
 use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
 
-#[Group("Autenticação", "Endpoints de autenticação via OAuth2 Proxy")]
+#[Group('Autenticação', 'Endpoints de autenticação via OAuth2 Proxy')]
 class MeController extends Controller
 {
-    #[Endpoint("Perfil Autenticado", "Retorna os dados do usuário autenticado")]
+    #[Endpoint('Perfil Autenticado', 'Retorna os dados do usuário autenticado')]
     public function show(Request $request): UserResource
     {
         return new UserResource($request->user()->load('clinic'));

@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\Financial\CommissionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Passport\Passport;
+use Spatie\Permission\PermissionRegistrar;
 
 uses(RefreshDatabase::class);
 
@@ -19,7 +20,7 @@ beforeEach(function (): void {
     $this->clinic = Clinic::factory()->create();
 
     // Com teams:true, o PermissionRegistrar precisa do team context para assignRole
-    app(\Spatie\Permission\PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
 
     $this->admin = User::factory()->create(['clinic_id' => $this->clinic->id]);
     $this->admin->assignRole('admin');
@@ -35,21 +36,21 @@ beforeEach(function (): void {
 
 it('gera comissão percentual ao concluir agendamento', function (): void {
     $procedure = Procedure::factory()->create([
-        'clinic_id'        => $this->clinic->id,
-        'price'            => 200.00,
-        'commission_type'  => 'percentage',
+        'clinic_id' => $this->clinic->id,
+        'price' => 200.00,
+        'commission_type' => 'percentage',
         'commission_value' => 10,
     ]);
 
     $appointment = Appointment::factory()->create([
-        'clinic_id'       => $this->clinic->id,
+        'clinic_id' => $this->clinic->id,
         'professional_id' => $this->professional->id,
-        'client_id'       => $this->client->id,
-        'procedure_id'    => $procedure->id,
-        'price'           => 200.00,
-        'status'          => Appointment::STATUS_COMPLETED,
-        'starts_at'       => now()->subHour(),
-        'ends_at'         => now(),
+        'client_id' => $this->client->id,
+        'procedure_id' => $procedure->id,
+        'price' => 200.00,
+        'status' => Appointment::STATUS_COMPLETED,
+        'starts_at' => now()->subHour(),
+        'ends_at' => now(),
     ]);
 
     $commission = $this->service->generateForAppointment($appointment);
@@ -62,21 +63,21 @@ it('gera comissão percentual ao concluir agendamento', function (): void {
 
 it('gera comissão de valor fixo', function (): void {
     $procedure = Procedure::factory()->create([
-        'clinic_id'        => $this->clinic->id,
-        'price'            => 300.00,
-        'commission_type'  => 'fixed',
+        'clinic_id' => $this->clinic->id,
+        'price' => 300.00,
+        'commission_type' => 'fixed',
         'commission_value' => 50.00,
     ]);
 
     $appointment = Appointment::factory()->create([
-        'clinic_id'       => $this->clinic->id,
+        'clinic_id' => $this->clinic->id,
         'professional_id' => $this->professional->id,
-        'client_id'       => $this->client->id,
-        'procedure_id'    => $procedure->id,
-        'price'           => 300.00,
-        'status'          => Appointment::STATUS_COMPLETED,
-        'starts_at'       => now()->subHour(),
-        'ends_at'         => now(),
+        'client_id' => $this->client->id,
+        'procedure_id' => $procedure->id,
+        'price' => 300.00,
+        'status' => Appointment::STATUS_COMPLETED,
+        'starts_at' => now()->subHour(),
+        'ends_at' => now(),
     ]);
 
     $commission = $this->service->generateForAppointment($appointment);
@@ -88,32 +89,32 @@ it('lança exceção ao tentar gerar comissão para agendamento não concluído'
     $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
 
     $appointment = Appointment::factory()->create([
-        'clinic_id'       => $this->clinic->id,
+        'clinic_id' => $this->clinic->id,
         'professional_id' => $this->professional->id,
-        'client_id'       => $this->client->id,
-        'procedure_id'    => $procedure->id,
-        'status'          => Appointment::STATUS_PENDING,
+        'client_id' => $this->client->id,
+        'procedure_id' => $procedure->id,
+        'status' => Appointment::STATUS_PENDING,
     ]);
 
     expect(fn () => $this->service->generateForAppointment($appointment))
-        ->toThrow(\DomainException::class);
+        ->toThrow(DomainException::class);
 });
 
 it('é idempotente: não duplica comissão para o mesmo agendamento', function (): void {
     $procedure = Procedure::factory()->create([
-        'clinic_id'        => $this->clinic->id,
-        'commission_type'  => 'fixed',
+        'clinic_id' => $this->clinic->id,
+        'commission_type' => 'fixed',
         'commission_value' => 30,
     ]);
 
     $appointment = Appointment::factory()->create([
-        'clinic_id'       => $this->clinic->id,
+        'clinic_id' => $this->clinic->id,
         'professional_id' => $this->professional->id,
-        'client_id'       => $this->client->id,
-        'procedure_id'    => $procedure->id,
-        'status'          => Appointment::STATUS_COMPLETED,
-        'starts_at'       => now()->subHour(),
-        'ends_at'         => now(),
+        'client_id' => $this->client->id,
+        'procedure_id' => $procedure->id,
+        'status' => Appointment::STATUS_COMPLETED,
+        'starts_at' => now()->subHour(),
+        'ends_at' => now(),
     ]);
 
     $this->service->generateForAppointment($appointment);
@@ -125,32 +126,32 @@ it('é idempotente: não duplica comissão para o mesmo agendamento', function (
 // ─── closePeriod ─────────────────────────────────────────────────────────────
 
 it('fecha período com sucesso e retorna resumo', function (): void {
-    $period    = now()->format('Y-m');
+    $period = now()->format('Y-m');
     $procedure = Procedure::factory()->create([
-        'clinic_id'        => $this->clinic->id,
-        'commission_type'  => 'fixed',
+        'clinic_id' => $this->clinic->id,
+        'commission_type' => 'fixed',
         'commission_value' => 50,
     ]);
 
     $appointment = Appointment::factory()->create([
-        'clinic_id'       => $this->clinic->id,
+        'clinic_id' => $this->clinic->id,
         'professional_id' => $this->professional->id,
-        'client_id'       => $this->client->id,
-        'procedure_id'    => $procedure->id,
-        'price'           => 200.00,
-        'status'          => Appointment::STATUS_COMPLETED,
-        'starts_at'       => now()->subHour(),
-        'ends_at'         => now(),
+        'client_id' => $this->client->id,
+        'procedure_id' => $procedure->id,
+        'price' => 200.00,
+        'status' => Appointment::STATUS_COMPLETED,
+        'starts_at' => now()->subHour(),
+        'ends_at' => now(),
     ]);
 
     Commission::factory()->create([
-        'clinic_id'       => $this->clinic->id,
-        'appointment_id'  => $appointment->id,
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $appointment->id,
         'professional_id' => $this->professional->id,
-        'procedure_id'    => $procedure->id,
-        'amount'          => 50.00,
-        'period'          => $period,
-        'status'          => 'open',
+        'procedure_id' => $procedure->id,
+        'amount' => 50.00,
+        'period' => $period,
+        'status' => 'open',
     ]);
 
     $result = $this->service->closePeriod($this->clinic->id, $period);
@@ -170,14 +171,14 @@ it('retorna 409 ao tentar fechar período já fechado', function (): void {
     $period = now()->format('Y-m');
 
     Commission::factory()->create([
-        'clinic_id'       => $this->clinic->id,
+        'clinic_id' => $this->clinic->id,
         'professional_id' => $this->professional->id,
-        'procedure_id'    => Procedure::factory()->create(['clinic_id' => $this->clinic->id])->id,
-        'appointment_id'  => Appointment::factory()->create([
-            'clinic_id'       => $this->clinic->id,
+        'procedure_id' => Procedure::factory()->create(['clinic_id' => $this->clinic->id])->id,
+        'appointment_id' => Appointment::factory()->create([
+            'clinic_id' => $this->clinic->id,
             'professional_id' => $this->professional->id,
-            'client_id'       => $this->client->id,
-            'procedure_id'    => Procedure::factory()->create(['clinic_id' => $this->clinic->id])->id,
+            'client_id' => $this->client->id,
+            'procedure_id' => Procedure::factory()->create(['clinic_id' => $this->clinic->id])->id,
         ])->id,
         'period' => $period,
         'status' => 'paid',
@@ -185,12 +186,12 @@ it('retorna 409 ao tentar fechar período já fechado', function (): void {
     ]);
 
     expect(fn () => $this->service->closePeriod($this->clinic->id, $period))
-        ->toThrow(\DomainException::class, 'Period already closed');
+        ->toThrow(DomainException::class, 'Period already closed');
 });
 
 it('retorna 422 ao fechar período sem atendimentos completed', function (): void {
     expect(fn () => $this->service->closePeriod($this->clinic->id, '2020-01'))
-        ->toThrow(\UnderflowException::class, 'No completed appointments in this period');
+        ->toThrow(UnderflowException::class, 'No completed appointments in this period');
 });
 
 // ─── HTTP Endpoints ───────────────────────────────────────────────────────────
@@ -221,23 +222,23 @@ it('GET /api/v1/financial/summary retorna resumo para admin', function (): void 
 it('POST /api/v1/commissions/close retorna 409 para período já fechado', function (): void {
     Passport::actingAs($this->admin);
 
-    $period    = '2025-01';
+    $period = '2025-01';
     $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
-    $appt      = Appointment::factory()->create([
-        'clinic_id'       => $this->clinic->id,
+    $appt = Appointment::factory()->create([
+        'clinic_id' => $this->clinic->id,
         'professional_id' => $this->professional->id,
-        'client_id'       => $this->client->id,
-        'procedure_id'    => $procedure->id,
+        'client_id' => $this->client->id,
+        'procedure_id' => $procedure->id,
     ]);
 
     Commission::factory()->create([
-        'clinic_id'       => $this->clinic->id,
-        'appointment_id'  => $appt->id,
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $appt->id,
         'professional_id' => $this->professional->id,
-        'procedure_id'    => $procedure->id,
-        'period'          => $period,
-        'status'          => 'paid',
-        'paid_at'         => now(),
+        'procedure_id' => $procedure->id,
+        'period' => $period,
+        'status' => 'paid',
+        'paid_at' => now(),
     ]);
 
     $this->postJson('/api/v1/commissions/close', ['period' => $period])

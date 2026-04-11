@@ -18,15 +18,15 @@ class ProcedureFactory extends Factory
     public function definition(): array
     {
         return [
-            'clinic_id'        => Clinic::factory(),
-            'name'             => fake()->words(3, true),
-            'description'      => fake()->sentence(),
+            'clinic_id' => Clinic::factory(),
+            'name' => fake()->words(3, true),
+            'description' => fake()->sentence(),
             'duration_minutes' => fake()->randomElement([30, 45, 60, 90]),
-            'price'            => fake()->randomFloat(2, 50, 500),
-            'commission_type'  => 'percentage',
+            'price' => fake()->randomFloat(2, 50, 500),
+            'commission_type' => 'percentage',
             'commission_value' => 10.00,
             'available_online' => true,
-            'is_active'        => true,
+            'is_active' => true,
         ];
     }
 }

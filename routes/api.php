@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\V1\Auth\MeController;
+use App\Http\Controllers\Api\V1\HealthController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -15,7 +17,7 @@ use Illuminate\Support\Facades\Route;
 */
 
 // Health Check (público)
-Route::get('/health', \App\Http\Controllers\Api\V1\HealthController::class);
+Route::get('/health', HealthController::class);
 
 Route::prefix('v1')->group(function () {
     // Autenticação (pública)
@@ -27,7 +29,7 @@ Route::prefix('v1')->group(function () {
     // Rotas protegidas por Passport
     Route::middleware('auth:api')->group(function () {
         // Perfil do usuário autenticado
-        Route::get('/me', [\App\Http\Controllers\Api\V1\Auth\MeController::class, 'show']);
+        Route::get('/me', [MeController::class, 'show']);
 
         // Módulo Financeiro (somente admin)
         Route::group([], base_path('routes/api/financial.php'));

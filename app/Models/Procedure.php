@@ -33,10 +33,10 @@ class Procedure extends Model
     protected function casts(): array
     {
         return [
-            'price'            => 'decimal:2',
+            'price' => 'decimal:2',
             'commission_value' => 'decimal:2',
             'available_online' => 'boolean',
-            'is_active'        => 'boolean',
+            'is_active' => 'boolean',
         ];
     }
 

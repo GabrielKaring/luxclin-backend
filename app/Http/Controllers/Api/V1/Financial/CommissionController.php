@@ -13,15 +13,14 @@ use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
 use Knuckles\Scribe\Attributes\Response;
 
-#[Group("Financeiro", "Endpoints do módulo financeiro de comissões")]
+#[Group('Financeiro', 'Endpoints do módulo financeiro de comissões')]
 class CommissionController extends Controller
 {
     public function __construct(
         private readonly CommissionService $commissionService,
-    ) {
-    }
+    ) {}
 
-    #[Endpoint("Listar comissões", "Lista comissões com filtro por profissional e período")]
+    #[Endpoint('Listar comissões', 'Lista comissões com filtro por profissional e período')]
     #[Response(['data' => []], status: 200)]
     public function index(Request $request): JsonResponse
     {
@@ -40,7 +39,7 @@ class CommissionController extends Controller
         return response()->json(['data' => $commissions]);
     }
 
-    #[Endpoint("Resumo financeiro", "Retorna faturamento bruto, comissões e lucro líquido do período")]
+    #[Endpoint('Resumo financeiro', 'Retorna faturamento bruto, comissões e lucro líquido do período')]
     #[Response(['data' => ['period' => 'YYYY-MM', 'gross_revenue' => 0.0, 'total_commissions' => 0.0, 'net_profit' => 0.0]], status: 200)]
     public function summary(Request $request): JsonResponse
     {
@@ -54,7 +53,7 @@ class CommissionController extends Controller
         return response()->json(['data' => $summary]);
     }
 
-    #[Endpoint("Fechar período", "Marca comissões do período como pagas (operação irreversível)")]
+    #[Endpoint('Fechar período', 'Marca comissões do período como pagas (operação irreversível)')]
     #[Response(['data' => ['total_commissions' => 0, 'total_amount' => 0.0, 'professionals_count' => 0]], status: 200)]
     public function close(Request $request): JsonResponse
     {

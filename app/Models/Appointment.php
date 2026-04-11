@@ -18,11 +18,15 @@ class Appointment extends Model
 {
     use HasFactory, HasTenantScope, HasUuids, LogsActivity, SoftDeletes;
 
-    public const STATUS_PENDING   = 'pending';
+    public const STATUS_PENDING = 'pending';
+
     public const STATUS_CONFIRMED = 'confirmed';
+
     public const STATUS_COMPLETED = 'completed';
+
     public const STATUS_CANCELLED = 'cancelled';
-    public const STATUS_NO_SHOW   = 'no_show';
+
+    public const STATUS_NO_SHOW = 'no_show';
 
     protected $fillable = [
         'clinic_id',
@@ -40,10 +44,10 @@ class Appointment extends Model
     protected function casts(): array
     {
         return [
-            'starts_at'    => 'datetime',
-            'ends_at'      => 'datetime',
+            'starts_at' => 'datetime',
+            'ends_at' => 'datetime',
             'cancelled_at' => 'datetime',
-            'price'        => 'decimal:2',
+            'price' => 'decimal:2',
         ];
     }
 

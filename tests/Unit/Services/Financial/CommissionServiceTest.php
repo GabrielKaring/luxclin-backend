@@ -6,7 +6,7 @@ use App\Services\Financial\CommissionService;
 
 describe('CommissionService::calculate', function (): void {
     beforeEach(function (): void {
-        $this->service = new CommissionService();
+        $this->service = new CommissionService;
     });
 
     it('calcula comissão por percentual corretamente', function (): void {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\ValidationException;
 
@@ -13,7 +14,7 @@ class AuthService
 
     public function __construct()
     {
-        $this->tokenUrl = config('app.url') . '/oauth/token';
+        $this->tokenUrl = config('app.url').'/oauth/token';
     }
 
     /**
@@ -69,7 +70,7 @@ class AuthService
      *
      * @throws ValidationException
      */
-    private function handlePassportError(\Illuminate\Http\Client\Response $response): never
+    private function handlePassportError(Response $response): never
     {
         $body = $response->json();
         $hint = $body['hint'] ?? '';

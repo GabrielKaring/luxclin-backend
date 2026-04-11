@@ -7,6 +7,7 @@ namespace Database\Seeders;
 use Illuminate\Database\Seeder;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 
 /**
  * Seed com os papéis e permissões do sistema Luxclin.
@@ -19,7 +20,7 @@ class RolesAndPermissionsSeeder extends Seeder
     public function run(): void
     {
         // Reseta o cache de permissões
-        app()[\Spatie\Permission\PermissionRegistrar::class]->forgetCachedPermissions();
+        app()[PermissionRegistrar::class]->forgetCachedPermissions();
 
         // Permissões organizadas por módulo
         $permissions = [

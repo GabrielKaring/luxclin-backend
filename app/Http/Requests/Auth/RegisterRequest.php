@@ -17,9 +17,9 @@ class RegisterRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name'                  => ['required', 'string', 'min:2', 'max:255'],
-            'email'                 => ['required', 'string', 'email', 'unique:users,email'],
-            'password'              => ['required', 'confirmed', Password::min(8)->letters()->numbers()],
+            'name' => ['required', 'string', 'min:2', 'max:255'],
+            'email' => ['required', 'string', 'email', 'unique:users,email'],
+            'password' => ['required', 'confirmed', Password::min(8)->letters()->numbers()],
             'password_confirmation' => ['required', 'string', 'min:8'],
         ];
     }
@@ -29,19 +29,19 @@ class RegisterRequest extends FormRequest
         return [
             'name' => [
                 'description' => 'Nome completo do usuário.',
-                'example'     => 'Ana Lima',
+                'example' => 'Ana Lima',
             ],
             'email' => [
                 'description' => 'E-mail único do usuário.',
-                'example'     => 'ana.lima@luxclin.com.br',
+                'example' => 'ana.lima@luxclin.com.br',
             ],
             'password' => [
                 'description' => 'Senha com mínimo de 8 caracteres, letras e números.',
-                'example'     => 'Senha@2026',
+                'example' => 'Senha@2026',
             ],
             'password_confirmation' => [
                 'description' => 'Confirmação da senha (deve ser idêntica ao campo password).',
-                'example'     => 'Senha@2026',
+                'example' => 'Senha@2026',
             ],
         ];
     }

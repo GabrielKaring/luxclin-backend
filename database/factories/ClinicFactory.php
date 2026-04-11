@@ -17,10 +17,10 @@ class ClinicFactory extends Factory
     public function definition(): array
     {
         return [
-            'name'      => fake()->company(),
-            'document'  => fake()->unique()->numerify('##.###.###/####-##'),
-            'email'     => fake()->companyEmail(),
-            'phone'     => fake()->phoneNumber(),
+            'name' => fake()->company(),
+            'document' => fake()->unique()->numerify('##.###.###/####-##'),
+            'email' => fake()->companyEmail(),
+            'phone' => fake()->phoneNumber(),
             'is_active' => true,
         ];
     }

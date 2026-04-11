@@ -34,9 +34,9 @@ class Commission extends Model
     {
         return [
             'commission_value' => 'decimal:2',
-            'price'            => 'decimal:2',
-            'amount'           => 'decimal:2',
-            'paid_at'          => 'datetime',
+            'price' => 'decimal:2',
+            'amount' => 'decimal:2',
+            'paid_at' => 'datetime',
         ];
     }
 

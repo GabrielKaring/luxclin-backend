@@ -6,9 +6,7 @@ namespace App\Services\Appointment;
 
 use App\Models\Appointment;
 use App\Models\Procedure;
-use App\Models\User;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class AppointmentService
@@ -32,20 +30,20 @@ class AppointmentService
             ->firstOrFail();
 
         $startsAt = Carbon::parse($data['starts_at']);
-        $endsAt   = $startsAt->copy()->addMinutes($procedure->duration_minutes);
+        $endsAt = $startsAt->copy()->addMinutes($procedure->duration_minutes);
 
         $this->assertNoConflict($data['professional_id'], $startsAt, $endsAt);
 
         return Appointment::create([
-            'clinic_id'       => $clinicId,
-            'client_id'       => $data['client_id'],
+            'clinic_id' => $clinicId,
+            'client_id' => $data['client_id'],
             'professional_id' => $data['professional_id'],
-            'procedure_id'    => $procedure->id,
-            'starts_at'       => $startsAt,
-            'ends_at'         => $endsAt,
-            'status'          => Appointment::STATUS_PENDING,
-            'price'           => $procedure->price,
-            'notes'           => $data['notes'] ?? null,
+            'procedure_id' => $procedure->id,
+            'starts_at' => $startsAt,
+            'ends_at' => $endsAt,
+            'status' => Appointment::STATUS_PENDING,
+            'price' => $procedure->price,
+            'notes' => $data['notes'] ?? null,
         ]);
     }
 
@@ -69,7 +67,7 @@ class AppointmentService
         }
 
         $appointment->update([
-            'status'       => Appointment::STATUS_CANCELLED,
+            'status' => Appointment::STATUS_CANCELLED,
             'cancelled_at' => now(),
         ]);
 
@@ -88,11 +86,11 @@ class AppointmentService
             ->whereNotIn('status', [Appointment::STATUS_CANCELLED, Appointment::STATUS_NO_SHOW])
             ->where(function ($q) use ($startsAt, $endsAt): void {
                 $q->whereBetween('starts_at', [$startsAt, $endsAt->copy()->subSecond()])
-                  ->orWhereBetween('ends_at', [$startsAt->copy()->addSecond(), $endsAt])
-                  ->orWhere(function ($q2) use ($startsAt, $endsAt): void {
-                      $q2->where('starts_at', '<=', $startsAt)
-                         ->where('ends_at', '>=', $endsAt);
-                  });
+                    ->orWhereBetween('ends_at', [$startsAt->copy()->addSecond(), $endsAt])
+                    ->orWhere(function ($q2) use ($startsAt, $endsAt): void {
+                        $q2->where('starts_at', '<=', $startsAt)
+                            ->where('ends_at', '>=', $endsAt);
+                    });
             })
             ->exists();
 

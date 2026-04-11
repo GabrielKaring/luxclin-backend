@@ -22,7 +22,7 @@ trait HasTenantScope
 
             if ($user?->clinic_id) {
                 $query->where(
-                    (new static())->getTable() . '.clinic_id',
+                    (new static)->getTable().'.clinic_id',
                     $user->clinic_id
                 );
             }

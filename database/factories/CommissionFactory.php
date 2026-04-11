@@ -20,21 +20,21 @@ class CommissionFactory extends Factory
 
     public function definition(): array
     {
-        $price           = fake()->randomFloat(2, 50, 500);
+        $price = fake()->randomFloat(2, 50, 500);
         $commissionValue = 10.00;
 
         return [
-            'clinic_id'        => Clinic::factory(),
-            'appointment_id'   => Appointment::factory(),
-            'professional_id'  => User::factory(),
-            'procedure_id'     => Procedure::factory(),
-            'commission_type'  => 'percentage',
+            'clinic_id' => Clinic::factory(),
+            'appointment_id' => Appointment::factory(),
+            'professional_id' => User::factory(),
+            'procedure_id' => Procedure::factory(),
+            'commission_type' => 'percentage',
             'commission_value' => $commissionValue,
-            'price'            => $price,
-            'amount'           => round($price * ($commissionValue / 100), 2),
-            'period'           => now()->format('Y-m'),
-            'status'           => 'open',
-            'paid_at'          => null,
+            'price' => $price,
+            'amount' => round($price * ($commissionValue / 100), 2),
+            'period' => now()->format('Y-m'),
+            'status' => 'open',
+            'paid_at' => null,
         ];
     }
 }

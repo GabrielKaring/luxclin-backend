@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use Database\Factories\ClinicFactory;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -14,7 +15,7 @@ use Spatie\Activitylog\Traits\LogsActivity;
 
 class Clinic extends Model
 {
-    /** @use HasFactory<\Database\Factories\ClinicFactory> */
+    /** @use HasFactory<ClinicFactory> */
     use HasFactory, HasUuids, LogsActivity, SoftDeletes;
 
     protected $fillable = [

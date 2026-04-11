@@ -16,7 +16,7 @@ class LoginRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'email'    => ['required', 'string', 'email'],
+            'email' => ['required', 'string', 'email'],
             'password' => ['required', 'string'],
         ];
     }
@@ -26,11 +26,11 @@ class LoginRequest extends FormRequest
         return [
             'email' => [
                 'description' => 'E-mail do usuário cadastrado.',
-                'example'     => 'admin@luxclin.com.br',
+                'example' => 'admin@luxclin.com.br',
             ],
             'password' => [
                 'description' => 'Senha do usuário.',
-                'example'     => 'senha@123',
+                'example' => 'senha@123',
             ],
         ];
     }

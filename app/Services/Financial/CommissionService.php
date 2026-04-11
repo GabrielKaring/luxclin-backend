@@ -29,23 +29,23 @@ class CommissionService
         }
 
         $procedure = $appointment->procedure;
-        $amount    = $this->calculate(
+        $amount = $this->calculate(
             type: $procedure->commission_type,
             commissionValue: (float) $procedure->commission_value,
             price: (float) $appointment->price,
         );
 
         return Commission::create([
-            'clinic_id'        => $appointment->clinic_id,
-            'appointment_id'   => $appointment->id,
-            'professional_id'  => $appointment->professional_id,
-            'procedure_id'     => $appointment->procedure_id,
-            'commission_type'  => $procedure->commission_type,
+            'clinic_id' => $appointment->clinic_id,
+            'appointment_id' => $appointment->id,
+            'professional_id' => $appointment->professional_id,
+            'procedure_id' => $appointment->procedure_id,
+            'commission_type' => $procedure->commission_type,
             'commission_value' => $procedure->commission_value,
-            'price'            => $appointment->price,
-            'amount'           => $amount,
-            'period'           => Carbon::parse($appointment->starts_at)->format('Y-m'),
-            'status'           => 'open',
+            'price' => $appointment->price,
+            'amount' => $amount,
+            'period' => Carbon::parse($appointment->starts_at)->format('Y-m'),
+            'status' => 'open',
         ]);
     }
 
@@ -100,8 +100,8 @@ class CommissionService
         });
 
         return [
-            'total_commissions'  => $openCommissions->count(),
-            'total_amount'       => round((float) $openCommissions->sum('amount'), 2),
+            'total_commissions' => $openCommissions->count(),
+            'total_amount' => round((float) $openCommissions->sum('amount'), 2),
             'professionals_count' => $openCommissions->pluck('professional_id')->unique()->count(),
         ];
     }
@@ -118,14 +118,14 @@ class CommissionService
             ->where('period', $period)
             ->get();
 
-        $grossRevenue     = round((float) $commissions->sum('price'), 2);
+        $grossRevenue = round((float) $commissions->sum('price'), 2);
         $totalCommissions = round((float) $commissions->sum('amount'), 2);
 
         return [
-            'period'            => $period,
-            'gross_revenue'     => $grossRevenue,
+            'period' => $period,
+            'gross_revenue' => $grossRevenue,
             'total_commissions' => $totalCommissions,
-            'net_profit'        => round($grossRevenue - $totalCommissions, 2),
+            'net_profit' => round($grossRevenue - $totalCommissions, 2),
         ];
     }
 }

@@ -25,7 +25,7 @@ class RefreshRequest extends FormRequest
         return [
             'refresh_token' => [
                 'description' => 'Refresh token retornado no login ou no último refresh.',
-                'example'     => 'def50200abc...',
+                'example' => 'def50200abc...',
             ],
         ];
     }

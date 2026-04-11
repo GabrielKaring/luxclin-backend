@@ -14,15 +14,14 @@ use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
 use Knuckles\Scribe\Attributes\Response;
 
-#[Group("Portal do Cliente", "Endpoints do portal self-service do paciente")]
+#[Group('Portal do Cliente', 'Endpoints do portal self-service do paciente')]
 class PortalAuthController extends Controller
 {
     public function __construct(
         private readonly AuthService $authService,
-    ) {
-    }
+    ) {}
 
-    #[Endpoint("Registro do cliente", "Cria conta do paciente no portal, vinculando ao CPF existente ou criando novo cadastro")]
+    #[Endpoint('Registro do cliente', 'Cria conta do paciente no portal, vinculando ao CPF existente ou criando novo cadastro')]
     #[Response(['data' => ['access_token' => 'string', 'refresh_token' => 'string']], status: 201)]
     public function register(PortalRegisterRequest $request): JsonResponse
     {
@@ -33,17 +32,17 @@ class PortalAuthController extends Controller
 
         if ($user) {
             $user->update([
-                'email'    => $request->validated('email'),
+                'email' => $request->validated('email'),
                 'password' => $request->validated('password'),
-                'phone'    => $request->validated('phone'),
+                'phone' => $request->validated('phone'),
             ]);
         } else {
             $user = User::create([
-                'name'      => $request->validated('name'),
-                'email'     => $request->validated('email'),
-                'password'  => $request->validated('password'),
-                'cpf'       => $request->validated('cpf'),
-                'phone'     => $request->validated('phone'),
+                'name' => $request->validated('name'),
+                'email' => $request->validated('email'),
+                'password' => $request->validated('password'),
+                'cpf' => $request->validated('cpf'),
+                'phone' => $request->validated('phone'),
                 'clinic_id' => $request->validated('clinic_id'),
             ]);
         }
