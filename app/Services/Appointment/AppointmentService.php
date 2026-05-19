@@ -6,11 +6,38 @@ namespace App\Services\Appointment;
 
 use App\Models\Appointment;
 use App\Models\Procedure;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 
 class AppointmentService
 {
+    /**
+     * Lista agendamentos do cliente com paginação.
+     *
+     * @return LengthAwarePaginator<Appointment>
+     */
+    public function listForClient(string $clientId): LengthAwarePaginator
+    {
+        return Appointment::with(['procedure:id,name,duration_minutes', 'professional:id,name'])
+            ->where('client_id', $clientId)
+            ->orderByDesc('starts_at')
+            ->paginate(15);
+    }
+
+    /**
+     * Busca e cancela um agendamento do cliente, garantindo ownership.
+     *
+     * @throws \Illuminate\Database\Eloquent\ModelNotFoundException
+     * @throws ValidationException
+     */
+    public function cancelForClient(string $clientId, string $appointmentId): Appointment
+    {
+        $appointment = Appointment::where('client_id', $clientId)->findOrFail($appointmentId);
+
+        return $this->cancel($appointment, fromPortal: true);
+    }
+
     /**
      * Cria um agendamento, validando conflitos de horário do profissional.
      *
