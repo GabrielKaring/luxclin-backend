@@ -32,8 +32,8 @@ class AppServiceProvider extends ServiceProvider
     {
         Passport::$validateKeyPermissions = false;
         Passport::enablePasswordGrant();
-        Passport::tokensExpireIn(now()->addDays(15));
-        Passport::refreshTokensExpireIn(now()->addDays(30));
+        Passport::tokensExpireIn(now()->addHour());
+        Passport::refreshTokensExpireIn(now()->addDays(7));
         Passport::personalAccessTokensExpireIn(now()->addMonths(6));
     }
 }
