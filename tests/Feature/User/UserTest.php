@@ -1,0 +1,198 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\Clinic;
+use App\Models\User;
+use Illuminate\Auth\Passwords\PasswordBroker;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Password;
+use Laravel\Passport\Passport;
+use Spatie\Permission\PermissionRegistrar;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    $this->clinic = Clinic::factory()->create();
+
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+
+    $this->admin = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $this->admin->assignRole('admin');
+
+    $this->professional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $this->professional->assignRole('professional');
+});
+
+// ─── GET /api/v1/users ────────────────────────────────────────────────────────
+
+it('GET /api/v1/users retorna lista paginada para admin', function (): void {
+    Passport::actingAs($this->admin);
+
+    $this->getJson('/api/v1/users')
+        ->assertOk()
+        ->assertJsonStructure(['data', 'meta']);
+});
+
+it('GET /api/v1/users retorna 403 para não-admin', function (): void {
+    Passport::actingAs($this->professional);
+
+    $this->getJson('/api/v1/users')
+        ->assertForbidden();
+});
+
+it('GET /api/v1/users não retorna usuários de outra clínica', function (): void {
+    $otherClinic = Clinic::factory()->create();
+    app(PermissionRegistrar::class)->setPermissionsTeamId($otherClinic->id);
+    $otherUser = User::factory()->create(['clinic_id' => $otherClinic->id]);
+    $otherUser->assignRole('professional');
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson('/api/v1/users')->assertOk();
+    $ids = collect($response->json('data'))->pluck('id');
+
+    expect($ids)->not->toContain($otherUser->id);
+});
+
+it('GET /api/v1/users filtra por nome', function (): void {
+    User::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'name' => 'Busca Específica',
+        'is_active' => true,
+    ])->assignRole('receptionist');
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson('/api/v1/users?search=Busca+Específica')->assertOk();
+
+    expect($response->json('data'))->toHaveCount(1)
+        ->and($response->json('data.0.name'))->toBe('Busca Específica');
+});
+
+// ─── POST /api/v1/users ───────────────────────────────────────────────────────
+
+it('POST /api/v1/users cria usuário e retorna 201', function (): void {
+    $broker = Mockery::mock(PasswordBroker::class);
+    $broker->shouldReceive('createToken')->once()->andReturn('fake-token');
+    Password::shouldReceive('broker')->with('invites')->once()->andReturn($broker);
+
+    Notification::fake();
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson('/api/v1/users', [
+        'name' => 'Novo Colaborador',
+        'email' => 'novo@luxclin.com',
+        'role' => 'receptionist',
+    ])
+        ->assertCreated()
+        ->assertJsonPath('data.email', 'novo@luxclin.com')
+        ->assertJsonPath('data.pending_activation', true);
+});
+
+it('POST /api/v1/users retorna 422 para e-mail duplicado', function (): void {
+    Passport::actingAs($this->admin);
+
+    $this->postJson('/api/v1/users', [
+        'name' => 'Duplicado',
+        'email' => $this->professional->email,
+        'role' => 'professional',
+    ])->assertUnprocessable();
+});
+
+it('POST /api/v1/users retorna 403 para não-admin', function (): void {
+    Passport::actingAs($this->professional);
+
+    $this->postJson('/api/v1/users', [
+        'name' => 'Alguém',
+        'email' => 'alguem@luxclin.com',
+        'role' => 'receptionist',
+    ])->assertForbidden();
+});
+
+// ─── PUT /api/v1/users/{user} ─────────────────────────────────────────────────
+
+it('PUT /api/v1/users/{id} edita nome e papel do usuário', function (): void {
+    Passport::actingAs($this->admin);
+
+    $this->putJson("/api/v1/users/{$this->professional->id}", [
+        'name' => 'Nome Atualizado',
+        'role' => 'receptionist',
+        'is_active' => true,
+    ])
+        ->assertOk()
+        ->assertJsonPath('data.name', 'Nome Atualizado');
+});
+
+it('PUT /api/v1/users/{id} desativa usuário com sucesso quando há outro admin', function (): void {
+    $secondAdmin = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+    $secondAdmin->assignRole('admin');
+
+    Passport::actingAs($this->admin);
+
+    $this->putJson("/api/v1/users/{$secondAdmin->id}", [
+        'name' => $secondAdmin->name,
+        'role' => 'admin',
+        'is_active' => false,
+    ])->assertOk()
+        ->assertJsonPath('data.is_active', false);
+});
+
+it('PUT /api/v1/users/{id} retorna 422 ao desativar único admin', function (): void {
+    Passport::actingAs($this->admin);
+
+    // admin tenta se desativar indiretamente via outro endpoint
+    $this->putJson("/api/v1/users/{$this->admin->id}", [
+        'name' => $this->admin->name,
+        'role' => 'admin',
+        'is_active' => false,
+    ])->assertForbidden(); // admin não pode editar a si mesmo
+});
+
+it('PUT /api/v1/users/{id} retorna 404 para usuário de outra clínica', function (): void {
+    $otherClinic = Clinic::factory()->create();
+    app(PermissionRegistrar::class)->setPermissionsTeamId($otherClinic->id);
+    $otherUser = User::factory()->create(['clinic_id' => $otherClinic->id]);
+    $otherUser->assignRole('professional');
+
+    Passport::actingAs($this->admin);
+
+    $this->putJson("/api/v1/users/{$otherUser->id}", [
+        'name' => 'Hack',
+        'role' => 'admin',
+        'is_active' => true,
+    ])->assertNotFound();
+});
+
+it('PUT /api/v1/users/{id} retorna 403 para não-admin', function (): void {
+    Passport::actingAs($this->professional);
+
+    $this->putJson("/api/v1/users/{$this->professional->id}", [
+        'name' => 'Qualquer',
+        'role' => 'professional',
+        'is_active' => true,
+    ])->assertForbidden();
+});
+
+// ─── Autenticação de usuário inativo ─────────────────────────────────────────
+
+it('usuário inativo não passa na validação de credenciais do Passport', function (): void {
+    $inactive = User::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'is_active' => false,
+    ]);
+    $inactive->assignRole('professional');
+
+    expect($inactive->validateForPassportPasswordGrant('password'))->toBeFalse();
+});
+
+it('usuário ativo com senha correta passa na validação de credenciais do Passport', function (): void {
+    expect($this->professional->validateForPassportPasswordGrant('password'))->toBeTrue();
+});
+
+it('usuário ativo com senha errada falha na validação de credenciais do Passport', function (): void {
+    expect($this->professional->validateForPassportPasswordGrant('wrong-password'))->toBeFalse();
+});

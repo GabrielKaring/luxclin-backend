@@ -3,6 +3,9 @@
 declare(strict_types=1);
 
 use App\Services\Financial\CommissionService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+
+uses(RefreshDatabase::class);
 
 describe('CommissionService::calculate', function (): void {
     beforeEach(function (): void {

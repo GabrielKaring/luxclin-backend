@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1\Financial;
 
 use App\Http\Controllers\Controller;
-use App\Models\Commission;
 use App\Services\Financial\CommissionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -24,17 +23,10 @@ class CommissionController extends Controller
     #[Response(['data' => []], status: 200)]
     public function index(Request $request): JsonResponse
     {
-        $query = Commission::with(['professional:id,name', 'procedure:id,name', 'appointment:id,starts_at']);
-
-        if ($professionalId = $request->query('professional_id')) {
-            $query->where('professional_id', $professionalId);
-        }
-
-        if ($period = $request->query('period')) {
-            $query->where('period', $period);
-        }
-
-        $commissions = $query->orderByDesc('created_at')->paginate(20);
+        $commissions = $this->commissionService->list(
+            professionalId: $request->query('professional_id'),
+            period: $request->query('period'),
+        );
 
         return response()->json(['data' => $commissions]);
     }

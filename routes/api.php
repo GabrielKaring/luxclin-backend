@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Auth\MeController;
 use App\Http\Controllers\Api\V1\HealthController;
+use App\Http\Controllers\Api\V1\UserController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -30,6 +31,13 @@ Route::prefix('v1')->group(function () {
     Route::middleware('auth:api')->group(function () {
         // Perfil do usuário autenticado
         Route::get('/me', [MeController::class, 'show']);
+
+        // Gestão de Usuários (somente admin)
+        Route::middleware('role:admin')->group(function (): void {
+            Route::get('/users', [UserController::class, 'index']);
+            Route::post('/users', [UserController::class, 'store']);
+            Route::put('/users/{user}', [UserController::class, 'update']);
+        });
 
         // Módulo Financeiro (somente admin)
         Route::group([], base_path('routes/api/financial.php'));

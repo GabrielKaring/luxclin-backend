@@ -22,6 +22,9 @@ class UserResource extends JsonResource
             ]),
             'roles' => $this->getRoleNames(),
             'permissions' => $this->getAllPermissions()->pluck('name'),
+            'is_active' => $this->is_active,
+            // null email_verified_at = convite enviado, senha ainda não definida
+            'pending_activation' => is_null($this->email_verified_at),
             'email_verified_at' => $this->email_verified_at,
             'created_at' => $this->created_at,
         ];

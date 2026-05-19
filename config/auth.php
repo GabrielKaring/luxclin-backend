@@ -101,8 +101,15 @@ return [
         'users' => [
             'provider' => 'users',
             'table' => env('AUTH_PASSWORD_RESET_TOKEN_TABLE', 'password_reset_tokens'),
-            'expire' => 60,
+            'expire' => env('AUTH_PASSWORD_RESET_EXPIRE', 60),
             'throttle' => 60,
+        ],
+        // Broker dedicado para convites de novos usuários (expira em 48h = 2880 min)
+        'invites' => [
+            'provider' => 'users',
+            'table' => env('AUTH_PASSWORD_RESET_TOKEN_TABLE', 'password_reset_tokens'),
+            'expire' => 2880,
+            'throttle' => 0,
         ],
     ],
 
