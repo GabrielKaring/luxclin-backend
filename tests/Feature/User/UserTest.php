@@ -188,3 +188,11 @@ it('usuário inativo não passa na validação de credenciais do Passport', func
 
     expect($inactive->validateForPassportPasswordGrant('password'))->toBeFalse();
 });
+
+it('usuário ativo com senha correta passa na validação de credenciais do Passport', function (): void {
+    expect($this->professional->validateForPassportPasswordGrant('password'))->toBeTrue();
+});
+
+it('usuário ativo com senha errada falha na validação de credenciais do Passport', function (): void {
+    expect($this->professional->validateForPassportPasswordGrant('wrong-password'))->toBeFalse();
+});

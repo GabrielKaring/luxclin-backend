@@ -28,7 +28,7 @@ class PortalAuthService
             $user->update([
                 'email' => $data['email'],
                 'password' => $data['password'],
-                'phone' => $data['phone'],
+                'phone' => $data['phone'] ?? null,
             ]);
         } else {
             $user = User::create([
@@ -36,7 +36,7 @@ class PortalAuthService
                 'email' => $data['email'],
                 'password' => $data['password'],
                 'cpf' => $data['cpf'],
-                'phone' => $data['phone'],
+                'phone' => $data['phone'] ?? null,
                 'clinic_id' => $data['clinic_id'],
             ]);
         }
