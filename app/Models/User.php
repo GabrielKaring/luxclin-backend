@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Hash;
 use Laravel\Passport\HasApiTokens;
 use Spatie\Activitylog\LogOptions;
 use Spatie\Activitylog\Traits\LogsActivity;
@@ -28,6 +29,9 @@ class User extends Authenticatable
         'email',
         'password',
         'clinic_id',
+        'is_active',
+        'cpf',
+        'phone',
     ];
 
     protected $hidden = [
@@ -40,13 +44,27 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'is_active' => 'boolean',
         ];
+    }
+
+    /**
+     * Impede login de usuários inativados pelo admin.
+     * Chamado pelo Passport no Password Grant.
+     */
+    public function validateForPassportPasswordGrant(string $password): bool
+    {
+        if (! $this->is_active) {
+            return false;
+        }
+
+        return Hash::check($password, $this->getAuthPassword());
     }
 
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()
-            ->logOnly(['name', 'email', 'clinic_id'])
+            ->logOnly(['name', 'email', 'clinic_id', 'is_active'])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs();
     }

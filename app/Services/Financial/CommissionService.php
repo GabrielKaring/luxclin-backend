@@ -6,11 +6,26 @@ namespace App\Services\Financial;
 
 use App\Models\Appointment;
 use App\Models\Commission;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class CommissionService
 {
+    /**
+     * Lista comissões da clínica com filtros opcionais por profissional e período.
+     *
+     * @return LengthAwarePaginator<Commission>
+     */
+    public function list(?string $professionalId = null, ?string $period = null): LengthAwarePaginator
+    {
+        return Commission::with(['professional:id,name', 'procedure:id,name', 'appointment:id,starts_at'])
+            ->when($professionalId, fn ($q) => $q->where('professional_id', $professionalId))
+            ->when($period, fn ($q) => $q->where('period', $period))
+            ->orderByDesc('created_at')
+            ->paginate(20);
+    }
+
     /**
      * Gera uma comissão para um agendamento concluído.
      * Idempotente: não duplica se já existe comissão para o appointment.

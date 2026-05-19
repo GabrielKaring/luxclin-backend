@@ -30,12 +30,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        // Desabilita verificação de permissões das chaves OAuth (filesystem Windows não suporta chmod)
         Passport::$validateKeyPermissions = false;
-
-        // Configura expiração dos tokens do Passport
-        Passport::tokensExpireIn(now()->addDays(15));
-        Passport::refreshTokensExpireIn(now()->addDays(30));
+        Passport::enablePasswordGrant();
+        Passport::tokensExpireIn(now()->addHour());
+        Passport::refreshTokensExpireIn(now()->addDays(7));
         Passport::personalAccessTokensExpireIn(now()->addMonths(6));
     }
 }
