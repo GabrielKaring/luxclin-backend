@@ -16,6 +16,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
     $this->service = app(CommissionService::class);
+    $this->closeUrl = $this->closeUrl;
 
     $this->clinic = Clinic::factory()->create();
 
@@ -241,7 +242,7 @@ it('POST /api/v1/commissions/close retorna 409 para período já fechado', funct
         'paid_at' => now(),
     ]);
 
-    $this->postJson('/api/v1/commissions/close', ['period' => $period])
+    $this->postJson($this->closeUrl, ['period' => $period])
         ->assertStatus(409)
         ->assertJson(['message' => 'Period already closed']);
 });
@@ -249,13 +250,13 @@ it('POST /api/v1/commissions/close retorna 409 para período já fechado', funct
 it('POST /api/v1/commissions/close retorna 422 para período sem atendimentos', function (): void {
     Passport::actingAs($this->admin);
 
-    $this->postJson('/api/v1/commissions/close', ['period' => '2020-01'])
+    $this->postJson($this->closeUrl, ['period' => '2020-01'])
         ->assertStatus(422);
 });
 
 it('POST /api/v1/commissions/close retorna 403 para professional', function (): void {
     Passport::actingAs($this->professional);
 
-    $this->postJson('/api/v1/commissions/close', ['period' => now()->format('Y-m')])
+    $this->postJson($this->closeUrl, ['period' => now()->format('Y-m')])
         ->assertForbidden();
 });

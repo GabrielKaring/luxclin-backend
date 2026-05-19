@@ -58,14 +58,12 @@ class UserController extends Controller
     #[Response(['data' => []], status: 200)]
     public function update(UpdateUserRequest $request, User $user): JsonResponse
     {
-        // Garante que o usuário pertence à mesma clínica
         if ($user->clinic_id !== $request->user()->clinic_id) {
-            return response()->json(['message' => 'Não encontrado.'], 404);
+            abort(404);
         }
 
-        // Admin não pode alterar a si próprio por esta rota
         if ($user->id === $request->user()->id) {
-            return response()->json(['message' => 'Você não pode editar seu próprio usuário por esta rota.'], 403);
+            abort(403);
         }
 
         try {
