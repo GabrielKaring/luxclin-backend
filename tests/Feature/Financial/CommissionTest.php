@@ -16,7 +16,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
     $this->service = app(CommissionService::class);
-    $this->closeUrl = $this->closeUrl;
+    $this->closeUrl = '/api/v1/commissions/close';
 
     $this->clinic = Clinic::factory()->create();
 
