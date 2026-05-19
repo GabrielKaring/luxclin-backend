@@ -43,9 +43,10 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        // Resposta JSON padronizada para rotas de API
-        $exceptions->render(function (ValidationException $e, Request $request) {
-            if ($request->is('api/*') || $request->expectsJson()) {
+        $isApi = static fn (Request $r): bool => $r->is('api/*') || $r->expectsJson();
+
+        $exceptions->render(function (ValidationException $e, Request $request) use ($isApi) {
+            if ($isApi($request)) {
                 return response()->json([
                     'error' => true,
                     'code' => 'VALIDATION_ERROR',
@@ -55,8 +56,8 @@ return Application::configure(basePath: dirname(__DIR__))
             }
         });
 
-        $exceptions->render(function (ResourceConflictException $e, Request $request) {
-            if ($request->is('api/*') || $request->expectsJson()) {
+        $exceptions->render(function (ResourceConflictException $e, Request $request) use ($isApi) {
+            if ($isApi($request)) {
                 return response()->json([
                     'error' => true,
                     'code' => 'RESOURCE_CONFLICT',
@@ -65,8 +66,8 @@ return Application::configure(basePath: dirname(__DIR__))
             }
         });
 
-        $exceptions->render(function (NotFoundHttpException $e, Request $request) {
-            if ($request->is('api/*') || $request->expectsJson()) {
+        $exceptions->render(function (NotFoundHttpException $_, Request $request) use ($isApi) {
+            if ($isApi($request)) {
                 return response()->json([
                     'error' => true,
                     'code' => 'NOT_FOUND',
@@ -75,8 +76,8 @@ return Application::configure(basePath: dirname(__DIR__))
             }
         });
 
-        $exceptions->render(function (AuthenticationException $e, Request $request) {
-            if ($request->is('api/*') || $request->expectsJson()) {
+        $exceptions->render(function (AuthenticationException $_, Request $request) use ($isApi) {
+            if ($isApi($request)) {
                 return response()->json([
                     'error' => true,
                     'code' => 'UNAUTHENTICATED',
@@ -85,8 +86,8 @@ return Application::configure(basePath: dirname(__DIR__))
             }
         });
 
-        $exceptions->render(function (AuthorizationException $e, Request $request) {
-            if ($request->is('api/*') || $request->expectsJson()) {
+        $exceptions->render(function (AuthorizationException $_, Request $request) use ($isApi) {
+            if ($isApi($request)) {
                 return response()->json([
                     'error' => true,
                     'code' => 'FORBIDDEN',

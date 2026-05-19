@@ -95,6 +95,10 @@ class UserService
             return;
         }
 
+        if (! $user->is_active) {
+            return;
+        }
+
         $activeAdmins = User::where('clinic_id', $admin->clinic_id)
             ->where('is_active', true)
             ->whereHas('roles', fn ($q) => $q->where('name', 'admin'))

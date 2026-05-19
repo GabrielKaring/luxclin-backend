@@ -30,6 +30,8 @@ class User extends Authenticatable
         'password',
         'clinic_id',
         'is_active',
+        'cpf',
+        'phone',
     ];
 
     protected $hidden = [

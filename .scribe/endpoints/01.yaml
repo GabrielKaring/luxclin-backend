@@ -272,11 +272,8 @@ endpoints:
     responses:
       -
         custom: []
-        status: 500
-        content: |-
-          {
-              "message": "Server Error"
-          }
+        status: 401
+        content: '{"error":true,"code":"UNAUTHENTICATED","message":"N\u00e3o autenticado."}'
         headers:
           cache-control: 'no-cache, private'
           content-type: application/json
