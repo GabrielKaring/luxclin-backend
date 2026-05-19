@@ -43,7 +43,7 @@ class AuthService
                 'scope' => '*',
             ]);
 
-        $response = app(AccessTokenController::class)->issueToken($psrRequest, new Psr7Response());
+        $response = app(AccessTokenController::class)->issueToken($psrRequest, new Psr7Response);
         $data = json_decode($response->getContent(), true);
 
         if ($response->getStatusCode() !== 200) {
@@ -69,7 +69,7 @@ class AuthService
                 'scope' => '*',
             ]);
 
-        $response = app(AccessTokenController::class)->issueToken($psrRequest, new Psr7Response());
+        $response = app(AccessTokenController::class)->issueToken($psrRequest, new Psr7Response);
         $data = json_decode($response->getContent(), true);
 
         if ($response->getStatusCode() !== 200) {

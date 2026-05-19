@@ -7,6 +7,7 @@ namespace App\Services\Appointment;
 use App\Models\Appointment;
 use App\Models\Procedure;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 
@@ -28,7 +29,7 @@ class AppointmentService
     /**
      * Busca e cancela um agendamento do cliente, garantindo ownership.
      *
-     * @throws \Illuminate\Database\Eloquent\ModelNotFoundException
+     * @throws ModelNotFoundException
      * @throws ValidationException
      */
     public function cancelForClient(string $clientId, string $appointmentId): Appointment

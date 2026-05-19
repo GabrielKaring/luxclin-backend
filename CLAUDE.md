@@ -25,6 +25,8 @@ sail artisan migrate:fresh --seed   # recria banco com dados de teste
 sail artisan db:seed                # apenas roda os seeders
 ```
 
+**Nunca mantenha imports inline!!**
+
 **Ambiente:** tudo roda via Laravel Sail (Docker). Suba os containers com `sail up -d` antes de qualquer comando `sail`.
 
 ## Arquitetura
