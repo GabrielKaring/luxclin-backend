@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 use App\Models\Clinic;
 use App\Models\User;
+use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
@@ -72,11 +74,11 @@ it('GET /api/v1/users filtra por nome', function (): void {
 // ─── POST /api/v1/users ───────────────────────────────────────────────────────
 
 it('POST /api/v1/users cria usuário e retorna 201', function (): void {
-    $broker = Mockery::mock(\Illuminate\Auth\Passwords\PasswordBroker::class);
+    $broker = Mockery::mock(PasswordBroker::class);
     $broker->shouldReceive('createToken')->once()->andReturn('fake-token');
     Password::shouldReceive('broker')->with('invites')->once()->andReturn($broker);
 
-    \Illuminate\Support\Facades\Notification::fake();
+    Notification::fake();
 
     Passport::actingAs($this->admin);
 

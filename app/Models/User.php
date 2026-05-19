@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Hash;
 use Laravel\Passport\HasApiTokens;
 use Spatie\Activitylog\LogOptions;
 use Spatie\Activitylog\Traits\LogsActivity;
@@ -55,7 +56,7 @@ class User extends Authenticatable
             return false;
         }
 
-        return \Illuminate\Support\Facades\Hash::check($password, $this->getAuthPassword());
+        return Hash::check($password, $this->getAuthPassword());
     }
 
     public function getActivitylogOptions(): LogOptions
