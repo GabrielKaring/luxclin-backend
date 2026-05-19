@@ -25,7 +25,6 @@ sail artisan migrate:fresh --seed   # recria banco com dados de teste
 sail artisan db:seed                # apenas roda os seeders
 ```
 
-**Nunca mantenha imports inline!!**
 
 **Ambiente:** tudo roda via Laravel Sail (Docker). Suba os containers com `sail up -d` antes de qualquer comando `sail`.
 
@@ -70,3 +69,10 @@ Códigos usados: `VALIDATION_ERROR` (422), `RESOURCE_CONFLICT` (409), `NOT_FOUND
 
 ### Testes
 O projeto usa **Pest 3** com `RefreshDatabase` nos testes de Feature. Para autenticar nas asserções HTTP, use `Passport::actingAs($user)` — não crie tokens reais. O `RolesAndPermissionsSeeder` já roda no `setUp` base; não é preciso chamá-lo manualmente nos testes, mas lembre de setar o `PermissionsTeamId` quando criar usuários com roles.
+
+
+### Boas práticas de desenvolvimento
+
+- Nunca mantenha imports inline
+- Sempre verificar se não existe nenhum código morto, sem nenhuma utilidade
+- Evitar duplicidade de lógica, sempre que possivel verificar se ja não existe dentro da feature uma lógica duplicada. Caso uma lógica esteja duplicada em features diferentes, considerar criar Helpers globais, apeas de lógicas que fizerem sentido.
