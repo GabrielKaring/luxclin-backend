@@ -4,78 +4,87 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
-use Illuminate\Http\Client\Response;
-use Illuminate\Support\Facades\Http;
+use App\Models\User;
+use GuzzleHttp\Psr7\Response as Psr7Response;
+use GuzzleHttp\Psr7\ServerRequest as Psr7Request;
 use Illuminate\Validation\ValidationException;
+use Laravel\Passport\Http\Controllers\AccessTokenController;
 
 class AuthService
 {
-    private string $tokenUrl;
-
-    public function __construct()
+    public function register(string $name, string $email, string $password): array
     {
-        $this->tokenUrl = config('app.url').'/oauth/token';
+        User::create([
+            'name' => $name,
+            'email' => $email,
+            'password' => $password,
+        ]);
+
+        return $this->login($email, $password);
     }
 
     /**
-     * Realiza login via Passport Password Grant Proxy.
+     * Realiza login via Passport Password Grant sem chamada HTTP interna.
      *
-     * O frontend nunca acessa /oauth/token diretamente.
-     * O client_secret é injetado pelo backend via variável de ambiente.
+     * Chama o AccessTokenController diretamente via PSR-7 para evitar
+     * problemas de resolução de hostname em ambientes Docker/Sail.
      *
-     * @throws ValidationException Quando credenciais são inválidas
+     * @throws ValidationException
      */
     public function login(string $email, string $password): array
     {
-        $response = Http::asForm()->post($this->tokenUrl, [
-            'grant_type' => 'password',
-            'client_id' => config('services.passport.proxy_client_id'),
-            'client_secret' => config('services.passport.proxy_client_secret'),
-            'username' => $email,
-            'password' => $password,
-            'scope' => '*',
-        ]);
+        $psrRequest = (new Psr7Request('POST', '/oauth/token'))
+            ->withParsedBody([
+                'grant_type' => 'password',
+                'client_id' => config('services.passport.proxy_client_id'),
+                'client_secret' => config('services.passport.proxy_client_secret'),
+                'username' => $email,
+                'password' => $password,
+                'scope' => '*',
+            ]);
 
-        if ($response->failed()) {
-            $this->handlePassportError($response);
+        $response = app(AccessTokenController::class)->issueToken($psrRequest, new Psr7Response());
+        $data = json_decode($response->getContent(), true);
+
+        if ($response->getStatusCode() !== 200) {
+            $this->handleTokenError($data);
         }
 
-        return $this->appendRefreshTokenExpiration($response->json());
+        return $this->appendRefreshTokenExpiration($data);
     }
 
     /**
      * Renova o access token usando o refresh token.
      *
-     * @throws ValidationException Quando o refresh token é inválido
+     * @throws ValidationException
      */
     public function refresh(string $refreshToken): array
     {
-        $response = Http::asForm()->post($this->tokenUrl, [
-            'grant_type' => 'refresh_token',
-            'refresh_token' => $refreshToken,
-            'client_id' => config('services.passport.proxy_client_id'),
-            'client_secret' => config('services.passport.proxy_client_secret'),
-            'scope' => '*',
-        ]);
+        $psrRequest = (new Psr7Request('POST', '/oauth/token'))
+            ->withParsedBody([
+                'grant_type' => 'refresh_token',
+                'refresh_token' => $refreshToken,
+                'client_id' => config('services.passport.proxy_client_id'),
+                'client_secret' => config('services.passport.proxy_client_secret'),
+                'scope' => '*',
+            ]);
 
-        if ($response->failed()) {
-            $this->handlePassportError($response);
+        $response = app(AccessTokenController::class)->issueToken($psrRequest, new Psr7Response());
+        $data = json_decode($response->getContent(), true);
+
+        if ($response->getStatusCode() !== 200) {
+            $this->handleTokenError($data);
         }
 
-        return $this->appendRefreshTokenExpiration($response->json());
+        return $this->appendRefreshTokenExpiration($data);
     }
 
-    /**
-     * Traduz erros do Passport para ValidationException legível.
-     *
-     * @throws ValidationException
-     */
-    private function handlePassportError(Response $response): never
+    private function handleTokenError(array $body): never
     {
-        $body = $response->json();
         $hint = $body['hint'] ?? '';
+        $error = $body['error'] ?? '';
 
-        if (str_contains($hint, 'credentials') || ($body['error'] ?? '') === 'invalid_credentials') {
+        if (str_contains($hint, 'credentials') || $error === 'invalid_credentials') {
             throw ValidationException::withMessages([
                 'email' => ['As credenciais fornecidas estão incorretas.'],
             ]);
@@ -86,9 +95,6 @@ class AuthService
         ]);
     }
 
-    /**
-     * Adiciona a data de expiração do refresh token à resposta.
-     */
     private function appendRefreshTokenExpiration(array $tokenData): array
     {
         $tokenData['refresh_token_expires_in'] = config('passport.refresh_tokens_expire_in', 30) * 86400;
