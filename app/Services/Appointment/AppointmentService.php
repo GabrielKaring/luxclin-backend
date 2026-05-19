@@ -88,7 +88,7 @@ class AppointmentService
             ]);
         }
 
-        if ($fromPortal && $appointment->starts_at->diffInHours(now()) < 24) {
+        if ($fromPortal && now()->diffInHours($appointment->starts_at) < 24) {
             throw ValidationException::withMessages([
                 'starts_at' => ['Cancelamentos com menos de 24h de antecedência devem ser feitos por telefone.'],
             ]);
