@@ -72,8 +72,11 @@ it('GET /api/v1/users filtra por nome', function (): void {
 // ─── POST /api/v1/users ───────────────────────────────────────────────────────
 
 it('POST /api/v1/users cria usuário e retorna 201', function (): void {
-    Password::shouldReceive('broker')->with('invites')->once()->andReturnSelf();
-    Password::shouldReceive('sendResetLink')->once()->andReturn('sent');
+    $broker = Mockery::mock(\Illuminate\Auth\Passwords\PasswordBroker::class);
+    $broker->shouldReceive('createToken')->once()->andReturn('fake-token');
+    Password::shouldReceive('broker')->with('invites')->once()->andReturn($broker);
+
+    \Illuminate\Support\Facades\Notification::fake();
 
     Passport::actingAs($this->admin);
 
