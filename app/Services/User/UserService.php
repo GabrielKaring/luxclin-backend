@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\User;
 
 use App\Models\User;
+use App\Notifications\InviteUserNotification;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
@@ -55,8 +56,8 @@ class UserService
 
         $user->assignRole($role);
 
-        // Gera token de convite via broker dedicado (expira em 48h, configurado em auth.passwords.invites)
-        Password::broker('invites')->sendResetLink(['email' => $email]);
+        $token = Password::broker('invites')->createToken($user);
+        $user->notify(new InviteUserNotification($token, $email, $admin->name));
 
         return $user->load('roles');
     }
