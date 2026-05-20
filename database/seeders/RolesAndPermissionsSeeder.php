@@ -55,6 +55,8 @@ class RolesAndPermissionsSeeder extends Seeder
             Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'api']);
         }
 
+        $this->assignRolePermissions('owner', $permissions);
+
         $this->assignRolePermissions('admin', $permissions);
 
         $this->assignRolePermissions('professional', [

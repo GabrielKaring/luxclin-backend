@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Route;
 |
 */
 
-Route::middleware('role:admin')->group(function (): void {
+Route::middleware('role:admin|owner')->group(function (): void {
     Route::get('/commissions', [CommissionController::class, 'index']);
     Route::get('/financial/summary', [CommissionController::class, 'summary']);
     Route::post('/commissions/close', [CommissionController::class, 'close']);

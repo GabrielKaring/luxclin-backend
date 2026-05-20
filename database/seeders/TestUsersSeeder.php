@@ -29,10 +29,24 @@ class TestUsersSeeder extends Seeder
         app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
 
         // Garante que as roles existem para o guard api
+        $ownerRole = Role::firstOrCreate(['name' => 'owner', 'guard_name' => 'api']);
         $adminRole = Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'api']);
         $professionalRole = Role::firstOrCreate(['name' => 'professional', 'guard_name' => 'api']);
 
-        // Conta 1 — Admin
+        // Conta 1 — Owner (dono da clínica, admin master)
+        $owner = User::updateOrCreate(
+            ['email' => 'owner@luxclin.dev'],
+            [
+                'name' => 'Owner Teste',
+                'password' => 'password',
+                'clinic_id' => $clinic->id,
+                'is_active' => true,
+                'email_verified_at' => now(),
+            ]
+        );
+        $owner->syncRoles([$ownerRole]);
+
+        // Conta 2 — Admin
         $admin = User::updateOrCreate(
             ['email' => 'admin@luxclin.dev'],
             [
@@ -45,7 +59,7 @@ class TestUsersSeeder extends Seeder
         );
         $admin->syncRoles([$adminRole]);
 
-        // Conta 2 — Profissional
+        // Conta 3 — Profissional
         $professional = User::updateOrCreate(
             ['email' => 'profissional@luxclin.dev'],
             [
@@ -64,6 +78,7 @@ class TestUsersSeeder extends Seeder
         $this->command->table(
             ['E-mail', 'Senha', 'Papel'],
             [
+                ['owner@luxclin.dev', 'password', 'owner'],
                 ['admin@luxclin.dev', 'password', 'admin'],
                 ['profissional@luxclin.dev', 'password', 'professional'],
             ]

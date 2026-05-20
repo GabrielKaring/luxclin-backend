@@ -15,10 +15,16 @@ class StoreEquipmentRequest extends FormRequest
 
     public function rules(): array
     {
-        $clinicId = $this->user()->clinic_id;
+        $clinicId = $this->user('api')?->clinic_id;
+
+        $nameRules = ['required', 'string', 'max:255'];
+
+        if ($clinicId) {
+            $nameRules[] = "unique:equipment,name,NULL,id,clinic_id,{$clinicId},deleted_at,NULL";
+        }
 
         return [
-            'name' => ['required', 'string', 'max:255', "unique:equipment,name,NULL,id,clinic_id,{$clinicId},deleted_at,NULL"],
+            'name' => $nameRules,
             'model' => ['nullable', 'string', 'max:255'],
             'serial_number' => ['nullable', 'string', 'max:255'],
             'room_id' => ['nullable', 'uuid', 'exists:rooms,id'],
