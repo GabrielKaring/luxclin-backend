@@ -15,11 +15,19 @@ class UpdateRoomRequest extends FormRequest
 
     public function rules(): array
     {
-        $clinicId = $this->user()->clinic_id;
+        $clinicId = $this->user('api')?->clinic_id;
         $roomId = $this->route('room')?->id;
 
+        $nameRules = ['required',
+                      'string',
+                      'max:255'];
+
+        if ($clinicId) {
+            $nameRules[] = "unique:rooms,name,{$roomId},id,clinic_id,{$clinicId},deleted_at,NULL";
+        }
+
         return [
-            'name' => ['required', 'string', 'max:255', "unique:rooms,name,{$roomId},id,clinic_id,{$clinicId},deleted_at,NULL"],
+            'name' => $nameRules,
             'capacity' => ['required', 'integer', 'min:1'],
         ];
     }

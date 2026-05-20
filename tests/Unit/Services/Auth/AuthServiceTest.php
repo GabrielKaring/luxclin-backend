@@ -3,12 +3,12 @@
 declare(strict_types=1);
 
 use App\Services\Auth\AuthService;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Response;
-use Illuminate\Validation\ValidationException;
 use Laravel\Passport\Http\Controllers\AccessTokenController;
 use Mockery\MockInterface;
 
-it('AuthService::login lança ValidationException para erro invalid_credentials', function (): void {
+it('AuthService::login lança HttpResponseException para erro invalid_credentials', function (): void {
     $this->mock(AccessTokenController::class, function (MockInterface $mock): void {
         $mock->shouldReceive('issueToken')->andReturn(
             new Response(
@@ -22,10 +22,10 @@ it('AuthService::login lança ValidationException para erro invalid_credentials'
     $service = app(AuthService::class);
 
     expect(fn () => $service->login('test@test.com', 'wrong'))
-        ->toThrow(ValidationException::class);
+        ->toThrow(HttpResponseException::class);
 });
 
-it('AuthService::login lança ValidationException com hint credentials', function (): void {
+it('AuthService::login lança HttpResponseException com hint credentials', function (): void {
     $this->mock(AccessTokenController::class, function (MockInterface $mock): void {
         $mock->shouldReceive('issueToken')->andReturn(
             new Response(
@@ -39,10 +39,10 @@ it('AuthService::login lança ValidationException com hint credentials', functio
     $service = app(AuthService::class);
 
     expect(fn () => $service->login('test@test.com', 'wrong'))
-        ->toThrow(ValidationException::class);
+        ->toThrow(HttpResponseException::class);
 });
 
-it('AuthService::login lança ValidationException genérica para outros erros de token', function (): void {
+it('AuthService::login lança HttpResponseException genérica para outros erros de token', function (): void {
     $this->mock(AccessTokenController::class, function (MockInterface $mock): void {
         $mock->shouldReceive('issueToken')->andReturn(
             new Response(
@@ -56,10 +56,10 @@ it('AuthService::login lança ValidationException genérica para outros erros de
     $service = app(AuthService::class);
 
     expect(fn () => $service->login('test@test.com', 'pass'))
-        ->toThrow(ValidationException::class);
+        ->toThrow(HttpResponseException::class);
 });
 
-it('AuthService::refresh lança ValidationException para erro de refresh token', function (): void {
+it('AuthService::refresh lança HttpResponseException para erro de refresh token', function (): void {
     $this->mock(AccessTokenController::class, function (MockInterface $mock): void {
         $mock->shouldReceive('issueToken')->andReturn(
             new Response(
@@ -73,5 +73,5 @@ it('AuthService::refresh lança ValidationException para erro de refresh token',
     $service = app(AuthService::class);
 
     expect(fn () => $service->refresh('fake-refresh-token'))
-        ->toThrow(ValidationException::class);
+        ->toThrow(HttpResponseException::class);
 });
