@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -19,10 +20,8 @@ class RolesAndPermissionsSeeder extends Seeder
 {
     public function run(): void
     {
-        // Reseta o cache de permissões
         app()[PermissionRegistrar::class]->forgetCachedPermissions();
 
-        // Permissões organizadas por módulo
         $permissions = [
             // Agenda
             'appointments.view-all',
@@ -56,22 +55,16 @@ class RolesAndPermissionsSeeder extends Seeder
             Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'api']);
         }
 
-        // Papel: Admin (acesso total)
-        $admin = Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'api']);
-        $admin->syncPermissions($permissions);
+        $this->assignRolePermissions('admin', $permissions);
 
-        // Papel: Profissional
-        $professional = Role::firstOrCreate(['name' => 'professional', 'guard_name' => 'api']);
-        $professional->syncPermissions([
+        $this->assignRolePermissions('professional', [
             'appointments.view-own',
             'medical-records.view',
             'medical-records.create',
             'financial.view-own-commissions',
         ]);
 
-        // Papel: Recepcionista
-        $receptionist = Role::firstOrCreate(['name' => 'receptionist', 'guard_name' => 'api']);
-        $receptionist->syncPermissions([
+        $this->assignRolePermissions('receptionist', [
             'appointments.view-all',
             'appointments.view-own',
             'appointments.create',
@@ -82,11 +75,25 @@ class RolesAndPermissionsSeeder extends Seeder
             'patients.edit',
         ]);
 
-        // Papel: Cliente (paciente)
-        $client = Role::firstOrCreate(['name' => 'client', 'guard_name' => 'api']);
-        $client->syncPermissions([
+        $this->assignRolePermissions('client', [
             'appointments.create',
             'patients.view-own-portal',
         ]);
+    }
+
+    private function assignRolePermissions(string $roleName, array $permissionNames): void
+    {
+        $role = Role::firstOrCreate(['name' => $roleName, 'guard_name' => 'api']);
+
+        $permissionIds = Permission::whereIn('name', $permissionNames)
+            ->where('guard_name', 'api')
+            ->pluck('id');
+
+        $rows = $permissionIds->map(fn ($id) => [
+            'permission_id' => $id,
+            'role_id' => $role->id,
+        ])->all();
+
+        DB::table('role_has_permissions')->upsert($rows, ['permission_id', 'role_id']);
     }
 }
