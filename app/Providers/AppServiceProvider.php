@@ -17,12 +17,15 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        // Repositories serão adicionados aqui conforme as features forem implementadas.
-        // Exemplo:
-        // $this->app->bind(
-        //     \App\Repositories\Contracts\UserRepositoryInterface::class,
-        //     \App\Repositories\Eloquent\UserRepository::class,
-        // );
+        $this->app->bind(
+            \App\Repositories\Contracts\RoomRepositoryInterface::class,
+            \App\Repositories\Eloquent\RoomRepository::class,
+        );
+
+        $this->app->bind(
+            \App\Repositories\Contracts\EquipmentRepositoryInterface::class,
+            \App\Repositories\Eloquent\EquipmentRepository::class,
+        );
     }
 
     /**
