@@ -41,5 +41,8 @@ Route::prefix('v1')->group(function () {
 
         // Módulo Financeiro (somente admin)
         Route::group([], base_path('routes/api/financial.php'));
+
+        // Módulo de Recursos Físicos (somente admin)
+        Route::group([], base_path('routes/api/resources.php'));
     });
 });
