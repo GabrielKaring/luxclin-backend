@@ -19,10 +19,8 @@ class RolesAndPermissionsSeeder extends Seeder
 {
     public function run(): void
     {
-        // Reseta o cache de permissões
         app()[PermissionRegistrar::class]->forgetCachedPermissions();
 
-        // Permissões organizadas por módulo
         $permissions = [
             // Agenda
             'appointments.view-all',
@@ -56,22 +54,18 @@ class RolesAndPermissionsSeeder extends Seeder
             Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'api']);
         }
 
-        // Papel: Admin (acesso total)
-        $admin = Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'api']);
-        $admin->syncPermissions($permissions);
+        $this->assignRolePermissions('owner', $permissions);
 
-        // Papel: Profissional
-        $professional = Role::firstOrCreate(['name' => 'professional', 'guard_name' => 'api']);
-        $professional->syncPermissions([
+        $this->assignRolePermissions('admin', $permissions);
+
+        $this->assignRolePermissions('professional', [
             'appointments.view-own',
             'medical-records.view',
             'medical-records.create',
             'financial.view-own-commissions',
         ]);
 
-        // Papel: Recepcionista
-        $receptionist = Role::firstOrCreate(['name' => 'receptionist', 'guard_name' => 'api']);
-        $receptionist->syncPermissions([
+        $this->assignRolePermissions('receptionist', [
             'appointments.view-all',
             'appointments.view-own',
             'appointments.create',
@@ -82,11 +76,20 @@ class RolesAndPermissionsSeeder extends Seeder
             'patients.edit',
         ]);
 
-        // Papel: Cliente (paciente)
-        $client = Role::firstOrCreate(['name' => 'client', 'guard_name' => 'api']);
-        $client->syncPermissions([
+        $this->assignRolePermissions('client', [
             'appointments.create',
             'patients.view-own-portal',
         ]);
+    }
+
+    private function assignRolePermissions(string $roleName, array $permissionNames): void
+    {
+        $role = Role::firstOrCreate(['name' => $roleName, 'guard_name' => 'api']);
+
+        $permissions = Permission::whereIn('name', $permissionNames)
+            ->where('guard_name', 'api')
+            ->get();
+
+        $role->syncPermissions($permissions);
     }
 }

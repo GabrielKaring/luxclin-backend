@@ -77,3 +77,7 @@ O projeto usa **Pest 3** com `RefreshDatabase` nos testes de Feature. Para auten
 - Sempre verificar se não existe nenhum código morto, sem nenhuma utilidade
 - Evitar duplicidade de lógica, sempre que possivel verificar se ja não existe dentro da feature uma lógica duplicada. Caso uma lógica esteja duplicada em features diferentes, considerar criar Helpers globais, apeas de lógicas que fizerem sentido.
 - Toda nova feature deve ter testes cobrindo.
+- Após toda feature implementada, rodar `sail artisan --pint`
+- Regras de negócio devem ficar somente em Services
+- Acesso ao banco somente via Repositories (exceto migrations/seeders/factories)
+- Resources e requests não devem ter regras, caso for necessário crie Rules e as import

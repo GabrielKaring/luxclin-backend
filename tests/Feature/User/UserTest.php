@@ -177,6 +177,104 @@ it('PUT /api/v1/users/{id} retorna 403 para não-admin', function (): void {
     ])->assertForbidden();
 });
 
+// ─── Proteção da role owner ───────────────────────────────────────────────────
+
+it('GET /api/v1/users owner consegue listar usuários', function (): void {
+    $owner = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+    $owner->assignRole('owner');
+
+    Passport::actingAs($owner);
+
+    $this->getJson('/api/v1/users')
+        ->assertOk()
+        ->assertJsonStructure(['data', 'meta']);
+});
+
+it('POST /api/v1/users admin não pode criar usuário com role owner', function (): void {
+    Passport::actingAs($this->admin);
+
+    $this->postJson('/api/v1/users', [
+        'name' => 'Novo Owner',
+        'email' => 'novo-owner@luxclin.com',
+        'role' => 'owner',
+    ])->assertForbidden();
+});
+
+it('POST /api/v1/users owner pode criar outro owner', function (): void {
+    $owner = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+    $owner->assignRole('owner');
+
+    $broker = Mockery::mock(PasswordBroker::class);
+    $broker->shouldReceive('createToken')->once()->andReturn('fake-token');
+    Password::shouldReceive('broker')->with('invites')->once()->andReturn($broker);
+    Notification::fake();
+
+    Passport::actingAs($owner);
+
+    $this->postJson('/api/v1/users', [
+        'name' => 'Segundo Owner',
+        'email' => 'segundo-owner@luxclin.com',
+        'role' => 'owner',
+    ])->assertCreated();
+});
+
+it('PUT /api/v1/users/{id} admin não pode editar usuário com role owner', function (): void {
+    $owner = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+    $owner->assignRole('owner');
+
+    Passport::actingAs($this->admin);
+
+    $this->putJson("/api/v1/users/{$owner->id}", [
+        'name' => 'Tentativa de edição',
+        'role' => 'admin',
+        'is_active' => true,
+    ])->assertForbidden();
+});
+
+it('PUT /api/v1/users/{id} admin não pode desativar usuário com role owner', function (): void {
+    $owner = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+    $owner->assignRole('owner');
+
+    Passport::actingAs($this->admin);
+
+    $this->putJson("/api/v1/users/{$owner->id}", [
+        'name' => $owner->name,
+        'role' => 'owner',
+        'is_active' => false,
+    ])->assertForbidden();
+});
+
+it('PUT /api/v1/users/{id} admin não pode atribuir role owner a outro usuário', function (): void {
+    Passport::actingAs($this->admin);
+
+    $this->putJson("/api/v1/users/{$this->professional->id}", [
+        'name' => $this->professional->name,
+        'role' => 'owner',
+        'is_active' => true,
+    ])->assertForbidden();
+});
+
+it('PUT /api/v1/users/{id} owner pode editar outro owner', function (): void {
+    $owner = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $secondOwner = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+    $owner->assignRole('owner');
+    $secondOwner->assignRole('owner');
+
+    Passport::actingAs($owner);
+
+    $this->putJson("/api/v1/users/{$secondOwner->id}", [
+        'name' => 'Nome Atualizado Owner',
+        'role' => 'owner',
+        'is_active' => true,
+    ])->assertOk()
+        ->assertJsonPath('data.name', 'Nome Atualizado Owner');
+});
+
 // ─── Autenticação de usuário inativo ─────────────────────────────────────────
 
 it('usuário inativo não passa na validação de credenciais do Passport', function (): void {

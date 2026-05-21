@@ -1,0 +1,19 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Repositories\Contracts;
+
+use App\Models\Equipment;
+use Illuminate\Pagination\LengthAwarePaginator;
+
+interface EquipmentRepositoryInterface
+{
+    public function list(string $clinicId, ?string $search = null): LengthAwarePaginator;
+
+    public function create(array $data): Equipment;
+
+    public function update(Equipment $equipment, array $data): Equipment;
+
+    public function deactivate(Equipment $equipment): Equipment;
+}

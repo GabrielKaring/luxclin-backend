@@ -18,7 +18,7 @@ class UpdateUserRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'min:2', 'max:255'],
-            'role' => ['required', 'string', Rule::in(['admin', 'professional', 'receptionist'])],
+            'role' => ['required', 'string', Rule::in(['owner', 'admin', 'professional', 'receptionist'])],
             'is_active' => ['required', 'boolean'],
         ];
     }
@@ -27,7 +27,7 @@ class UpdateUserRequest extends FormRequest
     {
         return [
             'name.required' => 'O nome é obrigatório.',
-            'role.in' => 'Papel inválido. Use admin, professional ou receptionist.',
+            'role.in' => 'Papel inválido. Use owner, admin, professional ou receptionist.',
             'is_active.required' => 'O status é obrigatório.',
         ];
     }
