@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -87,15 +86,10 @@ class RolesAndPermissionsSeeder extends Seeder
     {
         $role = Role::firstOrCreate(['name' => $roleName, 'guard_name' => 'api']);
 
-        $permissionIds = Permission::whereIn('name', $permissionNames)
+        $permissions = Permission::whereIn('name', $permissionNames)
             ->where('guard_name', 'api')
-            ->pluck('id');
+            ->get();
 
-        $rows = $permissionIds->map(fn ($id) => [
-            'permission_id' => $id,
-            'role_id' => $role->id,
-        ])->all();
-
-        DB::table('role_has_permissions')->upsert($rows, ['permission_id', 'role_id']);
+        $role->syncPermissions($permissions);
     }
 }

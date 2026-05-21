@@ -67,7 +67,7 @@ class EquipmentController extends Controller
         return response()->json(['data' => new EquipmentResource($updated)]);
     }
 
-    #[Endpoint('Inativar equipamento', 'Inativa o equipamento (falha se houver agendamentos futuros)')]
+    #[Endpoint('Inativar equipamento', 'Inativa o equipamento (marca is_active=false)')]
     #[Response([], status: 204)]
     public function destroy(Request $request, Equipment $equipment): JsonResponse
     {

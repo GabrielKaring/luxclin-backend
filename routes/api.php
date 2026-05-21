@@ -39,10 +39,10 @@ Route::prefix('v1')->group(function () {
             Route::put('/users/{user}', [UserController::class, 'update']);
         });
 
-        // Módulo Financeiro (somente admin)
+        // Módulo Financeiro (admin e owner)
         Route::group([], base_path('routes/api/financial.php'));
 
-        // Módulo de Recursos Físicos (somente admin)
+        // Módulo de Recursos Físicos (admin e owner)
         Route::group([], base_path('routes/api/resources.php'));
     });
 });
