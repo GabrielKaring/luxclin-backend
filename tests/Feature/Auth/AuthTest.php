@@ -46,7 +46,7 @@ it('POST /api/v1/auth/login retorna tokens para credenciais válidas', function 
         ->assertJsonStructure(['data' => ['access_token', 'refresh_token', 'token_type']]);
 });
 
-it('POST /api/v1/auth/login retorna 400 para credenciais inválidas', function (): void {
+it('POST /api/v1/auth/login retorna 401 para credenciais inválidas', function (): void {
     User::factory()->create([
         'clinic_id' => $this->clinic->id,
         'email' => 'login@luxclin.com',
@@ -57,10 +57,10 @@ it('POST /api/v1/auth/login retorna 400 para credenciais inválidas', function (
     $this->postJson('/api/v1/auth/login', [
         'email' => 'login@luxclin.com',
         'password' => 'wrong-password',
-    ])->assertStatus(400);
+    ])->assertUnauthorized()->assertJsonPath('code', 'INVALID_CREDENTIALS');
 });
 
-it('POST /api/v1/auth/login retorna 400 para usuário inativo', function (): void {
+it('POST /api/v1/auth/login retorna 401 para usuário inativo', function (): void {
     User::factory()->create([
         'clinic_id' => $this->clinic->id,
         'email' => 'inactive@luxclin.com',
@@ -71,7 +71,7 @@ it('POST /api/v1/auth/login retorna 400 para usuário inativo', function (): voi
     $this->postJson('/api/v1/auth/login', [
         'email' => 'inactive@luxclin.com',
         'password' => 'Password123',
-    ])->assertStatus(400);
+    ])->assertUnauthorized()->assertJsonPath('code', 'INVALID_CREDENTIALS');
 });
 
 // ─── POST /api/v1/auth/register ───────────────────────────────────────────────
@@ -125,10 +125,10 @@ it('POST /api/v1/auth/refresh retorna novos tokens com refresh_token válido', f
         ->assertJsonStructure(['data' => ['access_token', 'refresh_token']]);
 });
 
-it('POST /api/v1/auth/refresh retorna 400 para refresh_token inválido', function (): void {
+it('POST /api/v1/auth/refresh retorna 401 para refresh_token inválido', function (): void {
     $this->postJson('/api/v1/auth/refresh', [
         'refresh_token' => 'token-invalido',
-    ])->assertStatus(400);
+    ])->assertUnauthorized()->assertJsonPath('code', 'INVALID_CREDENTIALS');
 });
 
 // ─── POST /api/v1/auth/logout ─────────────────────────────────────────────────

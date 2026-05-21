@@ -32,14 +32,17 @@ Route::prefix('v1')->group(function () {
         // Perfil do usuário autenticado
         Route::get('/me', [MeController::class, 'show']);
 
-        // Gestão de Usuários (somente admin)
-        Route::middleware('role:admin')->group(function (): void {
+        // Gestão de Usuários (admin e owner)
+        Route::middleware('role:admin|owner')->group(function (): void {
             Route::get('/users', [UserController::class, 'index']);
             Route::post('/users', [UserController::class, 'store']);
             Route::put('/users/{user}', [UserController::class, 'update']);
         });
 
-        // Módulo Financeiro (somente admin)
+        // Módulo Financeiro (admin e owner)
         Route::group([], base_path('routes/api/financial.php'));
+
+        // Módulo de Recursos Físicos (admin e owner)
+        Route::group([], base_path('routes/api/resources.php'));
     });
 });

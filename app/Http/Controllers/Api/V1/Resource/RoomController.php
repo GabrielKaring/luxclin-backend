@@ -1,0 +1,74 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api\V1\Resource;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Resource\StoreRoomRequest;
+use App\Http\Requests\Resource\UpdateRoomRequest;
+use App\Http\Resources\RoomResource;
+use App\Models\Room;
+use App\Services\Resource\RoomService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Knuckles\Scribe\Attributes\Endpoint;
+use Knuckles\Scribe\Attributes\Group;
+use Knuckles\Scribe\Attributes\Response;
+
+#[Group('Salas', 'Gestão de salas da clínica')]
+class RoomController extends Controller
+{
+    public function __construct(
+        private readonly RoomService $roomService,
+    ) {}
+
+    #[Endpoint('Listar salas', 'Retorna salas da clínica com paginação e busca opcional')]
+    #[Response(['data' => []], status: 200)]
+    public function index(Request $request): AnonymousResourceCollection
+    {
+        $rooms = $this->roomService->list(
+            admin: $request->user(),
+            search: $request->query('search'),
+        );
+
+        return RoomResource::collection($rooms);
+    }
+
+    #[Endpoint('Criar sala', 'Cria nova sala na clínica')]
+    #[Response(['data' => []], status: 201)]
+    public function store(StoreRoomRequest $request): JsonResponse
+    {
+        $room = $this->roomService->create(
+            admin: $request->user(),
+            name: $request->input('name'),
+            capacity: (int) $request->input('capacity'),
+        );
+
+        return response()->json(['data' => new RoomResource($room)], 201);
+    }
+
+    #[Endpoint('Atualizar sala', 'Atualiza nome e capacidade da sala')]
+    #[Response(['data' => []], status: 200)]
+    public function update(UpdateRoomRequest $request, Room $room): JsonResponse
+    {
+        $updated = $this->roomService->update(
+            admin: $request->user(),
+            room: $room,
+            name: $request->input('name'),
+            capacity: (int) $request->input('capacity'),
+        );
+
+        return response()->json(['data' => new RoomResource($updated)]);
+    }
+
+    #[Endpoint('Inativar sala', 'Inativa a sala (marca is_active=false)')]
+    #[Response([], status: 204)]
+    public function destroy(Request $request, Room $room): JsonResponse
+    {
+        $this->roomService->deactivate(admin: $request->user(), room: $room);
+
+        return response()->json(null, 204);
+    }
+}
