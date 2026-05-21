@@ -15,7 +15,7 @@ class EquipmentRepository implements EquipmentRepositoryInterface
         return Equipment::query()
             ->where('clinic_id', $clinicId)
             ->with('room')
-            ->when($search, fn ($q) => $q->whereRaw('LOWER(name) LIKE ?', ['%' . mb_strtolower($search) . '%']))
+            ->when($search, fn ($q) => $q->whereRaw('LOWER(name) LIKE ?', ['%'.mb_strtolower($search).'%']))
             ->orderBy('name')
             ->paginate(15);
     }
