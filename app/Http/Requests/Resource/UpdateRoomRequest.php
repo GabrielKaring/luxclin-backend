@@ -18,9 +18,11 @@ class UpdateRoomRequest extends FormRequest
         $clinicId = $this->user('api')?->clinic_id;
         $roomId = $this->route('room')?->id;
 
-        $nameRules = ['required',
-                      'string',
-                      'max:255'];
+        $nameRules = [
+            'required',
+            'string',
+            'max:255',
+        ];
 
         if ($clinicId) {
             $nameRules[] = "unique:rooms,name,{$roomId},id,clinic_id,{$clinicId},deleted_at,NULL";

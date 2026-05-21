@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Password;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
 
+
 uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
@@ -206,10 +207,10 @@ it('POST /api/v1/users owner pode criar outro owner', function (): void {
     app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
     $owner->assignRole('owner');
 
-    $broker = Mockery::mock(\Illuminate\Auth\Passwords\PasswordBroker::class);
+    $broker = Mockery::mock(PasswordBroker::class);
     $broker->shouldReceive('createToken')->once()->andReturn('fake-token');
-    \Illuminate\Support\Facades\Password::shouldReceive('broker')->with('invites')->once()->andReturn($broker);
-    \Illuminate\Support\Facades\Notification::fake();
+    Password::shouldReceive('broker')->with('invites')->once()->andReturn($broker);
+    Notification::fake();
 
     Passport::actingAs($owner);
 

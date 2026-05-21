@@ -13,7 +13,8 @@ class RoomRepository implements RoomRepositoryInterface
     public function list(string $clinicId, ?string $search = null): LengthAwarePaginator
     {
         return Room::query()
-            ->when($search, fn ($q) => $q->where('name', 'ilike', "%{$search}%"))
+            ->where('clinic_id', $clinicId)
+            ->when($search, fn ($q) => $q->whereRaw('LOWER(name) LIKE ?', ['%' . mb_strtolower($search) . '%']))
             ->orderBy('name')
             ->paginate(15);
     }

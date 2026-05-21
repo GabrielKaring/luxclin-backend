@@ -63,7 +63,7 @@ class RoomController extends Controller
         return response()->json(['data' => new RoomResource($updated)]);
     }
 
-    #[Endpoint('Inativar sala', 'Inativa a sala (soft-delete lógico; falha se houver agendamentos futuros)')]
+    #[Endpoint('Inativar sala', 'Inativa a sala (marca is_active=false)')]
     #[Response([], status: 204)]
     public function destroy(Request $request, Room $room): JsonResponse
     {

@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Route;
 | Rotas do Módulo de Recursos Físicos
 |--------------------------------------------------------------------------
 |
-| Todas as rotas aqui exigem autenticação e papel 'admin'.
+| Todas as rotas aqui exigem autenticação e papel 'admin' ou 'owner'.
 |
 */
 

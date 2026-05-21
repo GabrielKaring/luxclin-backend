@@ -80,3 +80,4 @@ O projeto usa **Pest 3** com `RefreshDatabase` nos testes de Feature. Para auten
 - Após toda feature implementada, rodar `sail artisan --pint`
 - Regras de negócio devem ficar somente em Services
 - Acesso ao banco somente via Repositories (exceto migrations/seeders/factories)
+- Resources e requests não devem ter regras, caso for necessário crie Rules e as import

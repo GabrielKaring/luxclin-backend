@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Route;
 | Rotas do Módulo Financeiro
 |--------------------------------------------------------------------------
 |
-| Todas as rotas aqui exigem autenticação e papel 'admin'.
+| Todas as rotas aqui exigem autenticação e papel 'admin' ou 'owner'.
 |
 */
 

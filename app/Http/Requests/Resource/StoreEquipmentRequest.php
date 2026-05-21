@@ -27,7 +27,7 @@ class StoreEquipmentRequest extends FormRequest
             'name' => $nameRules,
             'model' => ['nullable', 'string', 'max:255'],
             'serial_number' => ['nullable', 'string', 'max:255'],
-            'room_id' => ['nullable', 'uuid', 'exists:rooms,id'],
+            'room_id' => ['nullable', 'uuid', "exists:rooms,id,clinic_id,{$clinicId},deleted_at,NULL"],
         ];
     }
 }
