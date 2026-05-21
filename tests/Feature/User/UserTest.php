@@ -11,7 +11,6 @@ use Illuminate\Support\Facades\Password;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
 
-
 uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
