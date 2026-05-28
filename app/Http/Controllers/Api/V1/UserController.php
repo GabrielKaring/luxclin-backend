@@ -10,6 +10,7 @@ use App\Http\Requests\User\UpdateUserRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
 use App\Services\User\UserService;
+use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -40,9 +41,7 @@ class UserController extends Controller
     #[Response(['data' => []], status: 201)]
     public function store(CreateUserRequest $request): JsonResponse
     {
-        if ($request->input('role') === 'owner' && ! $request->user()->hasRole('owner')) {
-            abort(403, 'Apenas owners podem criar outros owners.');
-        }
+        $this->authorize('create', [User::class, $request->input('role')]);
 
         try {
             $user = $this->userService->create(
@@ -51,7 +50,7 @@ class UserController extends Controller
                 email: $request->input('email'),
                 role: $request->input('role'),
             );
-        } catch (\DomainException $e) {
+        } catch (DomainException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
 
@@ -62,21 +61,7 @@ class UserController extends Controller
     #[Response(['data' => []], status: 200)]
     public function update(UpdateUserRequest $request, User $user): JsonResponse
     {
-        if ($user->clinic_id !== $request->user()->clinic_id) {
-            abort(404);
-        }
-
-        if ($user->id === $request->user()->id) {
-            abort(403);
-        }
-
-        if ($user->hasRole('owner') && ! $request->user()->hasRole('owner')) {
-            abort(403, 'Usuários com papel owner não podem ser alterados por admins.');
-        }
-
-        if ($request->input('role') === 'owner' && ! $request->user()->hasRole('owner')) {
-            abort(403, 'Apenas owners podem atribuir o papel owner.');
-        }
+        $this->authorize('update', [$user, $request->input('role')]);
 
         try {
             $updated = $this->userService->update(
@@ -86,7 +71,7 @@ class UserController extends Controller
                 role: $request->input('role'),
                 isActive: (bool) $request->input('is_active'),
             );
-        } catch (\DomainException $e) {
+        } catch (DomainException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
 

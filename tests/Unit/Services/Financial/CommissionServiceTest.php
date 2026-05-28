@@ -9,7 +9,7 @@ uses(RefreshDatabase::class);
 
 describe('CommissionService::calculate', function (): void {
     beforeEach(function (): void {
-        $this->service = new CommissionService;
+        $this->service = app(CommissionService::class);
     });
 
     it('calcula comissão por percentual corretamente', function (): void {

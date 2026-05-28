@@ -4,34 +4,28 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
-use App\Models\User;
+use App\Repositories\Contracts\UserRepositoryInterface;
 use Spatie\Permission\PermissionRegistrar;
 
 class PortalAuthService
 {
     public function __construct(
         private readonly AuthService $authService,
+        private readonly UserRepositoryInterface $users,
     ) {}
 
-    /**
-     * Registra ou atualiza um cliente no portal, vinculando pelo CPF da clínica.
-     * Retorna os tokens OAuth2.
-     */
     public function register(array $data): array
     {
-        /** @var User|null $user */
-        $user = User::where('cpf', $data['cpf'])
-            ->where('clinic_id', $data['clinic_id'])
-            ->first();
+        $user = $this->users->findByCpfAndClinic($data['cpf'], $data['clinic_id']);
 
         if ($user) {
-            $user->update([
+            $this->users->update($user, [
                 'email' => $data['email'],
                 'password' => $data['password'],
                 'phone' => $data['phone'] ?? null,
             ]);
         } else {
-            $user = User::create([
+            $user = $this->users->create([
                 'name' => $data['name'],
                 'email' => $data['email'],
                 'password' => $data['password'],
@@ -46,6 +40,8 @@ class PortalAuthService
             $user->assignRole('client');
         }
 
-        return $this->authService->login($data['email'], $data['password']);
+        $tokens = $this->authService->login($data['email'], $data['password']);
+
+        return ['tokens' => $tokens, 'user' => $user];
     }
 }
