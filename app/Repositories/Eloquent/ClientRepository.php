@@ -1,0 +1,86 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Repositories\Eloquent;
+
+use App\Models\User;
+use App\Repositories\Contracts\ClientRepositoryInterface;
+use App\Support\Cpf;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Spatie\Permission\PermissionRegistrar;
+
+class ClientRepository implements ClientRepositoryInterface
+{
+    /**
+     * Restringe a consulta aos usuários da clínica que possuem o papel 'client'.
+     */
+    private function clientsQuery(string $clinicId)
+    {
+        return User::query()
+            ->where('users.clinic_id', $clinicId)
+            ->whereHas('roles', fn ($q) => $q->where('name', 'client'));
+    }
+
+    public function paginate(string $clinicId, ?string $search = null, ?bool $active = null): LengthAwarePaginator
+    {
+        return $this->clientsQuery($clinicId)
+            ->when($search, function ($q) use ($search): void {
+                $digits = Cpf::digits($search);
+
+                $q->where(function ($q) use ($search, $digits): void {
+                    $q->where('name', 'ilike', "%{$search}%")
+                        ->orWhere('phone', 'ilike', "%{$search}%");
+
+                    if ($digits !== '') {
+                        $q->orWhere('cpf', 'ilike', "%{$digits}%");
+                    }
+                });
+            })
+            ->when($active !== null, fn ($q) => $q->where('is_active', $active))
+            ->orderBy('name')
+            ->paginate(15);
+    }
+
+    public function create(array $data): User
+    {
+        $client = User::create($data);
+
+        app(PermissionRegistrar::class)->setPermissionsTeamId($client->clinic_id);
+        $client->assignRole('client');
+
+        return $client->load('roles');
+    }
+
+    public function update(User $client, array $data): User
+    {
+        $client->update($data);
+
+        return $client->fresh(['roles']);
+    }
+
+    public function deactivate(User $client): User
+    {
+        $client->update(['is_active' => false]);
+
+        return $client->fresh(['roles']);
+    }
+
+    public function cpfExistsInClinic(string $cpf, string $clinicId, ?string $exceptId = null): bool
+    {
+        return User::query()
+            ->withTrashed()
+            ->where('clinic_id', $clinicId)
+            ->where('cpf', $cpf)
+            ->when($exceptId, fn ($q) => $q->where('id', '!=', $exceptId))
+            ->exists();
+    }
+
+    public function paginateAppointments(User $client): LengthAwarePaginator
+    {
+        return $client->appointmentsAsClient()
+            ->with(['procedure', 'professional'])
+            ->orderByDesc('starts_at')
+            ->paginate(15);
+    }
+}

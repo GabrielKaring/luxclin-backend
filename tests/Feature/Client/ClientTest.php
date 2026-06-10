@@ -1,0 +1,327 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\Appointment;
+use App\Models\Clinic;
+use App\Models\Procedure;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Passport\Passport;
+use Spatie\Permission\PermissionRegistrar;
+
+uses(RefreshDatabase::class);
+
+/** CPFs válidos usados nos cenários. */
+const CPF_A = '529.982.247-25';
+const CPF_B = '111.444.777-35';
+const CPF_C = '390.533.447-05';
+
+function makeClient(string $clinicId, array $attrs = []): User
+{
+    app(PermissionRegistrar::class)->setPermissionsTeamId($clinicId);
+
+    $client = User::factory()->create(array_merge([
+        'clinic_id' => $clinicId,
+        'cpf' => '52998224725',
+        'birth_date' => '1990-01-01',
+        'phone' => '48999990000',
+        'gender' => 'female',
+        'is_active' => true,
+    ], $attrs));
+
+    $client->assignRole('client');
+
+    return $client;
+}
+
+beforeEach(function (): void {
+    $this->clinic = Clinic::factory()->create();
+
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+
+    $this->admin = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $this->admin->assignRole('admin');
+
+    $this->receptionist = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $this->receptionist->assignRole('receptionist');
+
+    $this->professional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $this->professional->assignRole('professional');
+});
+
+// ─── GET /api/v1/clients ─────────────────────────────────────────────────────
+
+it('GET /api/v1/clients retorna lista paginada para recepcionista', function (): void {
+    makeClient($this->clinic->id, ['name' => 'Cliente A', 'cpf' => '52998224725']);
+    makeClient($this->clinic->id, ['name' => 'Cliente B', 'cpf' => '11144477735', 'email' => null]);
+
+    Passport::actingAs($this->receptionist);
+
+    $this->getJson('/api/v1/clients')
+        ->assertOk()
+        ->assertJsonStructure(['data', 'meta']);
+});
+
+it('GET /api/v1/clients retorna 403 para profissional sem permissão', function (): void {
+    Passport::actingAs($this->professional);
+
+    $this->getJson('/api/v1/clients')->assertForbidden();
+});
+
+it('GET /api/v1/clients não retorna clientes de outra clínica', function (): void {
+    $otherClinic = Clinic::factory()->create();
+    makeClient($otherClinic->id, ['name' => 'Cliente Externo']);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson('/api/v1/clients')->assertOk();
+    $names = collect($response->json('data'))->pluck('full_name');
+
+    expect($names)->not->toContain('Cliente Externo');
+});
+
+it('GET /api/v1/clients busca por nome', function (): void {
+    makeClient($this->clinic->id, ['name' => 'Maria Souza', 'cpf' => '52998224725']);
+    makeClient($this->clinic->id, ['name' => 'João Lima', 'cpf' => '11144477735', 'email' => null]);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson('/api/v1/clients?search=Maria')->assertOk();
+
+    expect($response->json('data'))->toHaveCount(1)
+        ->and($response->json('data.0.full_name'))->toBe('Maria Souza');
+});
+
+it('GET /api/v1/clients busca por CPF', function (): void {
+    makeClient($this->clinic->id, ['name' => 'Maria Souza', 'cpf' => '52998224725']);
+    makeClient($this->clinic->id, ['name' => 'João Lima', 'cpf' => '11144477735', 'email' => null]);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson('/api/v1/clients?search=111.444')->assertOk();
+
+    expect($response->json('data'))->toHaveCount(1)
+        ->and($response->json('data.0.full_name'))->toBe('João Lima');
+});
+
+it('GET /api/v1/clients filtra apenas inativos', function (): void {
+    makeClient($this->clinic->id, ['name' => 'Ativo', 'cpf' => '52998224725', 'is_active' => true]);
+    makeClient($this->clinic->id, ['name' => 'Inativo', 'cpf' => '11144477735', 'email' => null, 'is_active' => false]);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson('/api/v1/clients?active=false')->assertOk();
+    $names = collect($response->json('data'))->pluck('full_name');
+
+    expect($names)->toContain('Inativo')->and($names)->not->toContain('Ativo');
+});
+
+// ─── POST /api/v1/clients ────────────────────────────────────────────────────
+
+it('POST /api/v1/clients cria cliente e atribui papel client', function (): void {
+    Passport::actingAs($this->admin);
+
+    $response = $this->postJson('/api/v1/clients', [
+        'full_name' => 'Maria Souza',
+        'cpf' => CPF_A,
+        'birth_date' => '1990-05-20',
+        'phone' => '(48) 99999-0000',
+        'email' => 'maria@email.com',
+        'gender' => 'female',
+    ])
+        ->assertCreated()
+        ->assertJsonPath('data.full_name', 'Maria Souza')
+        ->assertJsonPath('data.is_active', true);
+
+    $id = $response->json('data.id');
+    $client = User::find($id);
+
+    expect($client->cpf)->toBe('52998224725')
+        ->and($client->hasRole('client'))->toBeTrue();
+});
+
+it('POST /api/v1/clients aceita cliente sem e-mail', function (): void {
+    Passport::actingAs($this->receptionist);
+
+    $this->postJson('/api/v1/clients', [
+        'full_name' => 'Sem Email',
+        'cpf' => CPF_A,
+        'birth_date' => '1985-01-01',
+        'phone' => '48988887777',
+        'gender' => 'male',
+    ])->assertCreated();
+});
+
+it('POST /api/v1/clients retorna 409 para CPF duplicado na mesma clínica', function (): void {
+    makeClient($this->clinic->id, ['cpf' => '52998224725']);
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson('/api/v1/clients', [
+        'full_name' => 'Duplicado',
+        'cpf' => CPF_A,
+        'birth_date' => '1990-05-20',
+        'phone' => '48999990000',
+        'gender' => 'female',
+    ])
+        ->assertStatus(409)
+        ->assertJsonPath('code', 'RESOURCE_CONFLICT');
+});
+
+it('POST /api/v1/clients retorna 422 para CPF inválido', function (): void {
+    Passport::actingAs($this->admin);
+
+    $this->postJson('/api/v1/clients', [
+        'full_name' => 'CPF Inválido',
+        'cpf' => '111.111.111-11',
+        'birth_date' => '1990-05-20',
+        'phone' => '48999990000',
+        'gender' => 'female',
+    ])->assertStatus(422)->assertJsonPath('details.cpf.0', fn ($m) => is_string($m));
+});
+
+it('POST /api/v1/clients retorna 422 para menor sem responsável', function (): void {
+    Passport::actingAs($this->admin);
+
+    $this->postJson('/api/v1/clients', [
+        'full_name' => 'Menor',
+        'cpf' => CPF_A,
+        'birth_date' => now()->subYears(10)->toDateString(),
+        'phone' => '48999990000',
+        'gender' => 'other',
+    ])
+        ->assertStatus(422)
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonStructure(['details' => ['guardian_name', 'guardian_cpf']]);
+});
+
+it('POST /api/v1/clients cria menor com responsável', function (): void {
+    Passport::actingAs($this->admin);
+
+    $this->postJson('/api/v1/clients', [
+        'full_name' => 'Menor Com Responsável',
+        'cpf' => CPF_A,
+        'birth_date' => now()->subYears(10)->toDateString(),
+        'phone' => '48999990000',
+        'gender' => 'other',
+        'guardian_name' => 'Responsável',
+        'guardian_cpf' => CPF_B,
+    ])->assertCreated();
+});
+
+it('POST /api/v1/clients retorna 403 para profissional sem permissão', function (): void {
+    Passport::actingAs($this->professional);
+
+    $this->postJson('/api/v1/clients', [
+        'full_name' => 'Bloqueado',
+        'cpf' => CPF_A,
+        'birth_date' => '1990-05-20',
+        'phone' => '48999990000',
+        'gender' => 'female',
+    ])->assertForbidden();
+});
+
+// ─── PUT /api/v1/clients/{id} ────────────────────────────────────────────────
+
+it('PUT /api/v1/clients/{id} atualiza dados cadastrais', function (): void {
+    $client = makeClient($this->clinic->id, ['cpf' => '52998224725']);
+
+    Passport::actingAs($this->admin);
+
+    $this->putJson("/api/v1/clients/{$client->id}", [
+        'full_name' => 'Nome Atualizado',
+        'cpf' => CPF_A,
+        'birth_date' => '1990-05-20',
+        'phone' => '48911112222',
+        'gender' => 'female',
+    ])
+        ->assertOk()
+        ->assertJsonPath('data.full_name', 'Nome Atualizado')
+        ->assertJsonPath('data.phone', '48911112222');
+});
+
+it('PUT /api/v1/clients/{id} retorna 404 para cliente de outra clínica', function (): void {
+    $otherClinic = Clinic::factory()->create();
+    $client = makeClient($otherClinic->id, ['cpf' => '52998224725']);
+
+    Passport::actingAs($this->admin);
+
+    $this->putJson("/api/v1/clients/{$client->id}", [
+        'full_name' => 'Hack',
+        'cpf' => CPF_A,
+        'birth_date' => '1990-05-20',
+        'phone' => '48911112222',
+        'gender' => 'female',
+    ])->assertNotFound();
+});
+
+// ─── DELETE /api/v1/clients/{id} ─────────────────────────────────────────────
+
+it('DELETE /api/v1/clients/{id} inativa cliente sem excluir', function (): void {
+    $client = makeClient($this->clinic->id, ['cpf' => '52998224725']);
+
+    Passport::actingAs($this->admin);
+
+    $this->deleteJson("/api/v1/clients/{$client->id}")->assertNoContent();
+
+    $fresh = User::find($client->id);
+    expect($fresh)->not->toBeNull()
+        ->and($fresh->is_active)->toBeFalse();
+});
+
+it('DELETE /api/v1/clients/{id} retorna 403 para recepcionista (sem patients.delete)', function (): void {
+    $client = makeClient($this->clinic->id, ['cpf' => '52998224725']);
+
+    Passport::actingAs($this->receptionist);
+
+    $this->deleteJson("/api/v1/clients/{$client->id}")->assertForbidden();
+});
+
+// ─── GET /api/v1/clients/{id}/appointments ───────────────────────────────────
+
+it('GET /api/v1/clients/{id}/appointments retorna histórico do cliente', function (): void {
+    $client = makeClient($this->clinic->id, ['cpf' => '52998224725']);
+    $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
+
+    Appointment::factory()->count(2)->create([
+        'clinic_id' => $this->clinic->id,
+        'client_id' => $client->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $procedure->id,
+    ]);
+
+    Passport::actingAs($this->admin);
+
+    $this->getJson("/api/v1/clients/{$client->id}/appointments")
+        ->assertOk()
+        ->assertJsonStructure(['data' => [['id', 'status', 'starts_at', 'procedure']], 'meta'])
+        ->assertJsonCount(2, 'data');
+});
+
+// ─── RN04 – Mascaramento de dados sensíveis ──────────────────────────────────
+
+it('mascara CPF e oculta data de nascimento para profissional', function (): void {
+    $client = makeClient($this->clinic->id, ['cpf' => '52998224725', 'birth_date' => '1990-05-20']);
+
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+    $this->professional->givePermissionTo('patients.view');
+
+    Passport::actingAs($this->professional);
+
+    $this->getJson("/api/v1/clients/{$client->id}")
+        ->assertOk()
+        ->assertJsonPath('data.cpf', '***.982.247-**')
+        ->assertJsonPath('data.birth_date', null)
+        ->assertJsonPath('data.age', fn ($age) => is_int($age));
+});
+
+it('retorna CPF completo para recepcionista', function (): void {
+    $client = makeClient($this->clinic->id, ['cpf' => '52998224725']);
+
+    Passport::actingAs($this->receptionist);
+
+    $this->getJson("/api/v1/clients/{$client->id}")
+        ->assertOk()
+        ->assertJsonPath('data.cpf', '529.982.247-25');
+});
