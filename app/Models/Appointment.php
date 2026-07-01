@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Spatie\Activitylog\LogOptions;
@@ -21,6 +22,8 @@ class Appointment extends Model
     public const STATUS_PENDING = 'pending';
 
     public const STATUS_CONFIRMED = 'confirmed';
+
+    public const STATUS_IN_PROGRESS = 'in_progress';
 
     public const STATUS_COMPLETED = 'completed';
 
@@ -84,9 +87,23 @@ class Appointment extends Model
         return $this->hasOne(Commission::class);
     }
 
+    public function records(): HasMany
+    {
+        return $this->hasMany(ClinicalRecord::class);
+    }
+
     public function isCompleted(): bool
     {
         return $this->status === self::STATUS_COMPLETED;
+    }
+
+    /**
+     * RN01 (US-BE-008): o prontuário só pode ser aberto quando o atendimento
+     * está em andamento ou concluído.
+     */
+    public function allowsClinicalRecord(): bool
+    {
+        return in_array($this->status, [self::STATUS_IN_PROGRESS, self::STATUS_COMPLETED], true);
     }
 
     public function isCancellable(): bool
