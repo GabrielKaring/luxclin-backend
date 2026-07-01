@@ -28,6 +28,7 @@ class Procedure extends Model
         'commission_value',
         'available_online',
         'is_active',
+        'equipment_id',
     ];
 
     protected function casts(): array
@@ -51,6 +52,11 @@ class Procedure extends Model
     public function clinic(): BelongsTo
     {
         return $this->belongsTo(Clinic::class);
+    }
+
+    public function equipment(): BelongsTo
+    {
+        return $this->belongsTo(Equipment::class);
     }
 
     public function appointments(): HasMany

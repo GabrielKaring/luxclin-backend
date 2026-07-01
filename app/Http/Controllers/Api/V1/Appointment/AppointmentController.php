@@ -1,0 +1,59 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api\V1\Appointment;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Appointment\AvailabilityRequest;
+use App\Http\Requests\Appointment\CancelAppointmentRequest;
+use App\Http\Requests\Appointment\StoreAppointmentRequest;
+use App\Http\Resources\AppointmentResource;
+use App\Services\Appointment\AppointmentSchedulingService;
+use Illuminate\Http\JsonResponse;
+use Knuckles\Scribe\Attributes\Endpoint;
+use Knuckles\Scribe\Attributes\Group;
+use Knuckles\Scribe\Attributes\Response;
+
+#[Group('Agendamentos', 'Agendamento com validação simultânea de recursos (recepção/admin)')]
+class AppointmentController extends Controller
+{
+    public function __construct(
+        private readonly AppointmentSchedulingService $scheduling,
+    ) {}
+
+    #[Endpoint('Criar agendamento', 'Cria um agendamento validando profissional, sala e equipamento')]
+    #[Response(['data' => []], status: 201)]
+    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'conflict' => 'room'], status: 409)]
+    public function store(StoreAppointmentRequest $request): JsonResponse
+    {
+        $appointment = $this->scheduling->create($request->user(), $request->validated());
+
+        return response()->json([
+            'data' => new AppointmentResource($appointment->load(['client', 'professional', 'procedure', 'room'])),
+        ], 201);
+    }
+
+    #[Endpoint('Disponibilidade', 'Retorna os slots livres do dia considerando os 3 recursos')]
+    #[Response(['data' => ['2026-07-10T14:00:00-03:00']], status: 200)]
+    public function availability(AvailabilityRequest $request): JsonResponse
+    {
+        $slots = $this->scheduling->availability(
+            actor: $request->user(),
+            professionalId: $request->query('professional_id'),
+            procedureId: $request->query('procedure_id'),
+            date: $request->query('date'),
+        );
+
+        return response()->json(['data' => $slots]);
+    }
+
+    #[Endpoint('Cancelar agendamento', 'Cancela um agendamento com motivo obrigatório')]
+    #[Response(['data' => []], status: 200)]
+    public function cancel(CancelAppointmentRequest $request, string $id): JsonResponse
+    {
+        $appointment = $this->scheduling->cancel($request->user(), $id, $request->input('reason'));
+
+        return response()->json(['data' => new AppointmentResource($appointment)]);
+    }
+}
