@@ -1,0 +1,112 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Clinical;
+
+use App\Models\ClinicalRecord;
+use App\Models\ClinicalRecordPhoto;
+use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+
+/**
+ * Persiste as fotos clínicas no object storage (S3-compatible / Cloudflare R2).
+ *
+ * O arquivo é gravado num bucket PRIVADO; a leitura acontece apenas por URL
+ * assinada (ver App\Support\ClinicalPhotoUrl). Um thumbnail 200x200 é gerado
+ * no momento do upload e guardado como variante separada (RN02 US-BE-008b).
+ */
+class PhotoStorageService
+{
+    public function __construct(
+        private readonly ClinicalRecordRepositoryInterface $records,
+    ) {}
+
+    public function store(ClinicalRecord $record, UploadedFile $file, string $type): ClinicalRecordPhoto
+    {
+        $disk = $this->disk();
+        $directory = "clinical-records/{$record->id}";
+        $extension = strtolower($file->getClientOriginalExtension() ?: $file->extension() ?: 'jpg');
+
+        $path = $file->storeAs($directory, Str::uuid()->toString().'.'.$extension, ['disk' => $disk]);
+        $thumbnailPath = $this->makeThumbnail($disk, $directory, $file, $extension);
+
+        return $this->records->addPhoto([
+            'clinic_id' => $record->clinic_id,
+            'clinical_record_id' => $record->id,
+            'type' => $type,
+            'disk' => $disk,
+            'path' => $path,
+            'thumbnail_path' => $thumbnailPath,
+            'original_name' => $file->getClientOriginalName(),
+            'mime_type' => $file->getClientMimeType(),
+            'size' => $file->getSize(),
+        ]);
+    }
+
+    private function disk(): string
+    {
+        return (string) config('clinical.disk', 's3');
+    }
+
+    /**
+     * Gera o thumbnail 200x200. Se a extensão GD não estiver disponível,
+     * degrada guardando uma cópia do original como variante — garantindo
+     * que a coluna thumbnail_path nunca fique órfã.
+     */
+    private function makeThumbnail(string $disk, string $directory, UploadedFile $file, string $extension): ?string
+    {
+        $thumbnailPath = $directory.'/thumb_'.Str::uuid()->toString().'.'.$extension;
+
+        try {
+            $binary = $this->resizeToThumbnail($file);
+
+            Storage::disk($disk)->put(
+                $thumbnailPath,
+                $binary ?? (string) file_get_contents($file->getRealPath()),
+            );
+
+            return $thumbnailPath;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Redimensiona a imagem para caber num quadrado de `thumbnail_size` px
+     * usando a extensão GD. Retorna null quando GD não está disponível.
+     */
+    private function resizeToThumbnail(UploadedFile $file): ?string
+    {
+        if (! \function_exists('imagecreatefromstring')) {
+            return null;
+        }
+
+        $source = @imagecreatefromstring((string) file_get_contents($file->getRealPath()));
+
+        if ($source === false) {
+            return null;
+        }
+
+        $size = (int) config('clinical.thumbnail_size', 200);
+        $width = imagesx($source);
+        $height = imagesy($source);
+        $scale = min($size / $width, $size / $height, 1);
+        $targetWidth = max(1, (int) round($width * $scale));
+        $targetHeight = max(1, (int) round($height * $scale));
+
+        $thumbnail = imagecreatetruecolor($targetWidth, $targetHeight);
+        imagecopyresampled($thumbnail, $source, 0, 0, 0, 0, $targetWidth, $targetHeight, $width, $height);
+
+        ob_start();
+        imagejpeg($thumbnail, null, 80);
+        $binary = (string) ob_get_clean();
+
+        imagedestroy($source);
+        imagedestroy($thumbnail);
+
+        return $binary;
+    }
+}
