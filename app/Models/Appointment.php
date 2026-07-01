@@ -30,6 +30,9 @@ class Appointment extends Model
 
     public const STATUS_NO_SHOW = 'no_show';
 
+    /** Estados em que o agendamento ainda pode ser cancelado ou iniciar atendimento. */
+    public const EDITABLE_STATUSES = [self::STATUS_PENDING, self::STATUS_CONFIRMED];
+
     protected $fillable = [
         'clinic_id',
         'client_id',
@@ -108,11 +111,11 @@ class Appointment extends Model
 
     public function isCancellable(): bool
     {
-        return in_array($this->status, [self::STATUS_PENDING, self::STATUS_CONFIRMED], true);
+        return in_array($this->status, self::EDITABLE_STATUSES, true);
     }
 
     public function isCheckInable(): bool
     {
-        return in_array($this->status, [self::STATUS_PENDING, self::STATUS_CONFIRMED], true);
+        return in_array($this->status, self::EDITABLE_STATUSES, true);
     }
 }

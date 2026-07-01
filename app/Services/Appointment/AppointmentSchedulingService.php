@@ -257,7 +257,7 @@ class AppointmentSchedulingService
      * @param  list<string>  $roomIds
      */
     private function slotIsFree(
-        $busy,
+        Collection $busy,
         array $roomIds,
         string $professionalId,
         ?string $equipmentId,

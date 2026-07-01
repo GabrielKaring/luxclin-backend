@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Appointment;
 
+use App\Rules\BelongsToClinic;
 use Illuminate\Foundation\Http\FormRequest;
 
 class AvailabilityRequest extends FormRequest
@@ -16,7 +17,7 @@ class AvailabilityRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'professional_id' => ['required', 'uuid', 'exists:users,id'],
+            'professional_id' => ['required', 'uuid', new BelongsToClinic('users')],
             'procedure_id' => ['required', 'uuid', 'exists:procedures,id'],
             'date' => ['required', 'date_format:Y-m-d'],
         ];
