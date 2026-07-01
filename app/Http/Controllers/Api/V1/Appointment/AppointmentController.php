@@ -12,6 +12,7 @@ use App\Http\Requests\Appointment\StoreAppointmentRequest;
 use App\Http\Resources\AppointmentResource;
 use App\Services\Appointment\AppointmentSchedulingService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
@@ -69,6 +70,15 @@ class AppointmentController extends Controller
     public function cancel(CancelAppointmentRequest $request, string $id): JsonResponse
     {
         $appointment = $this->scheduling->cancel($request->user(), $id, $request->input('reason'));
+
+        return response()->json(['data' => new AppointmentResource($appointment)]);
+    }
+
+    #[Endpoint('Iniciar atendimento', 'Move o agendamento para in_progress (check-in)')]
+    #[Response(['data' => []], status: 200)]
+    public function checkIn(Request $request, string $id): JsonResponse
+    {
+        $appointment = $this->scheduling->checkIn($request->user(), $id);
 
         return response()->json(['data' => new AppointmentResource($appointment)]);
     }

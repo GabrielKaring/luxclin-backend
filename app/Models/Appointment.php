@@ -110,4 +110,9 @@ class Appointment extends Model
     {
         return in_array($this->status, [self::STATUS_PENDING, self::STATUS_CONFIRMED], true);
     }
+
+    public function isCheckInable(): bool
+    {
+        return in_array($this->status, [self::STATUS_PENDING, self::STATUS_CONFIRMED], true);
+    }
 }

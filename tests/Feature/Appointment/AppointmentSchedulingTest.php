@@ -273,3 +273,25 @@ it('retorna 404 ao cancelar agendamento inexistente', function (): void {
     $this->patchJson('/api/v1/appointments/'.fake()->uuid().'/cancel', ['reason' => 'Teste'])
         ->assertNotFound();
 });
+
+// ─── PATCH /api/v1/appointments/{id}/check-in ────────────────────────────────
+
+it('inicia o atendimento movendo o status para in_progress', function (): void {
+    $appointment = bookExisting();
+
+    Passport::actingAs($this->receptionist);
+
+    $this->patchJson("/api/v1/appointments/{$appointment->id}/check-in")
+        ->assertOk()
+        ->assertJsonPath('data.status', Appointment::STATUS_IN_PROGRESS);
+});
+
+it('retorna 422 ao iniciar atendimento de agendamento já cancelado', function (): void {
+    $appointment = bookExisting(['status' => Appointment::STATUS_CANCELLED]);
+
+    Passport::actingAs($this->receptionist);
+
+    $this->patchJson("/api/v1/appointments/{$appointment->id}/check-in")
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('status', 'details');
+});
