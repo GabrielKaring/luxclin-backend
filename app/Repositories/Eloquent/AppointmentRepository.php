@@ -47,6 +47,18 @@ class AppointmentRepository implements AppointmentRepositoryInterface
         return Appointment::create($data)->fresh();
     }
 
+    public function listForRange(string $clinicId, Carbon $from, Carbon $to, ?string $professionalId = null): Collection
+    {
+        return Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->where('starts_at', '<', $to)
+            ->where('ends_at', '>', $from)
+            ->when($professionalId, fn ($q) => $q->where('professional_id', $professionalId))
+            ->with(['client', 'professional', 'procedure', 'room'])
+            ->orderBy('starts_at')
+            ->get();
+    }
+
     public function findForClinic(string $clinicId, string $id): ?Appointment
     {
         return Appointment::query()

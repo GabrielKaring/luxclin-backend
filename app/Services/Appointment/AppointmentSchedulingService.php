@@ -112,6 +112,20 @@ class AppointmentSchedulingService
     }
 
     /**
+     * Lista os agendamentos da agenda em um intervalo (dia ou semana),
+     * opcionalmente filtrados por profissional, com relações carregadas.
+     *
+     * @return Collection<int, Appointment>
+     */
+    public function list(User $actor, string $from, ?string $to = null, ?string $professionalId = null): Collection
+    {
+        $start = Carbon::parse($from)->startOfDay();
+        $end = Carbon::parse($to ?? $from)->endOfDay();
+
+        return $this->appointments->listForRange($actor->clinic_id, $start, $end, $professionalId);
+    }
+
+    /**
      * CA05 — slots livres do dia considerando os 3 recursos (profissional,
      * equipamento do procedimento e ao menos uma sala ativa disponível).
      *

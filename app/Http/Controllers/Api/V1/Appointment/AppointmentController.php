@@ -7,10 +7,12 @@ namespace App\Http\Controllers\Api\V1\Appointment;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Appointment\AvailabilityRequest;
 use App\Http\Requests\Appointment\CancelAppointmentRequest;
+use App\Http\Requests\Appointment\IndexAppointmentRequest;
 use App\Http\Requests\Appointment\StoreAppointmentRequest;
 use App\Http\Resources\AppointmentResource;
 use App\Services\Appointment\AppointmentSchedulingService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
 use Knuckles\Scribe\Attributes\Response;
@@ -21,6 +23,20 @@ class AppointmentController extends Controller
     public function __construct(
         private readonly AppointmentSchedulingService $scheduling,
     ) {}
+
+    #[Endpoint('Listar agenda', 'Lista os agendamentos de um dia (ou intervalo) para a grade de agenda')]
+    #[Response(['data' => []], status: 200)]
+    public function index(IndexAppointmentRequest $request): AnonymousResourceCollection
+    {
+        $appointments = $this->scheduling->list(
+            actor: $request->user(),
+            from: $request->query('date'),
+            to: $request->query('to'),
+            professionalId: $request->query('professional_id'),
+        );
+
+        return AppointmentResource::collection($appointments);
+    }
 
     #[Endpoint('Criar agendamento', 'Cria um agendamento validando profissional, sala e equipamento')]
     #[Response(['data' => []], status: 201)]
