@@ -22,6 +22,8 @@ class Appointment extends Model
 
     public const STATUS_CONFIRMED = 'confirmed';
 
+    public const STATUS_IN_PROGRESS = 'in_progress';
+
     public const STATUS_COMPLETED = 'completed';
 
     public const STATUS_CANCELLED = 'cancelled';
@@ -33,12 +35,16 @@ class Appointment extends Model
         'client_id',
         'professional_id',
         'procedure_id',
+        'room_id',
+        'equipment_id',
         'starts_at',
         'ends_at',
         'status',
         'price',
         'notes',
         'cancelled_at',
+        'cancellation_reason',
+        'late_cancellation',
     ];
 
     protected function casts(): array
@@ -48,6 +54,7 @@ class Appointment extends Model
             'ends_at' => 'datetime',
             'cancelled_at' => 'datetime',
             'price' => 'decimal:2',
+            'late_cancellation' => 'boolean',
         ];
     }
 
@@ -77,6 +84,16 @@ class Appointment extends Model
     public function procedure(): BelongsTo
     {
         return $this->belongsTo(Procedure::class);
+    }
+
+    public function room(): BelongsTo
+    {
+        return $this->belongsTo(Room::class);
+    }
+
+    public function equipment(): BelongsTo
+    {
+        return $this->belongsTo(Equipment::class);
     }
 
     public function commission(): HasOne

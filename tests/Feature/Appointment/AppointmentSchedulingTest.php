@@ -1,0 +1,238 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\Appointment;
+use App\Models\Clinic;
+use App\Models\Equipment;
+use App\Models\Procedure;
+use App\Models\Room;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Laravel\Passport\Passport;
+use Spatie\Permission\PermissionRegistrar;
+use Tests\TestCase;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    $this->clinic = Clinic::factory()->create();
+
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+
+    $this->receptionist = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $this->receptionist->assignRole('receptionist');
+
+    $this->client = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $this->professional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+
+    $this->room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+    $this->equipment = Equipment::factory()->create(['clinic_id' => $this->clinic->id]);
+
+    $this->procedure = Procedure::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'duration_minutes' => 60,
+        'equipment_id' => null,
+    ]);
+
+    $this->slotStart = Carbon::now()->addDays(2)->setTime(10, 0);
+});
+
+function bookExisting(array $overrides = []): Appointment
+{
+    /** @var TestCase $test */
+    $test = test();
+
+    return Appointment::factory()->create(array_merge([
+        'clinic_id' => $test->clinic->id,
+        'client_id' => $test->client->id,
+        'professional_id' => $test->professional->id,
+        'procedure_id' => $test->procedure->id,
+        'room_id' => $test->room->id,
+        'starts_at' => $test->slotStart,
+        'ends_at' => $test->slotStart->copy()->addMinutes(60),
+        'status' => Appointment::STATUS_PENDING,
+    ], $overrides));
+}
+
+// ─── POST /api/v1/appointments ───────────────────────────────────────────────
+
+it('cria agendamento com sucesso e calcula o término pela duração', function (): void {
+    Passport::actingAs($this->receptionist);
+
+    $this->postJson('/api/v1/appointments', [
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+        'room_id' => $this->room->id,
+        'starts_at' => $this->slotStart->toIso8601String(),
+    ])
+        ->assertCreated()
+        ->assertJsonStructure(['data' => ['id', 'status', 'starts_at', 'ends_at', 'room_id', 'professional', 'procedure']])
+        ->assertJsonPath('data.status', Appointment::STATUS_PENDING);
+
+    $this->assertDatabaseHas('appointments', [
+        'client_id' => $this->client->id,
+        'room_id' => $this->room->id,
+        'ends_at' => $this->slotStart->copy()->addMinutes(60)->format('Y-m-d H:i:s'),
+    ]);
+});
+
+it('retorna 409 conflict=professional quando o profissional já está ocupado', function (): void {
+    $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+    bookExisting();
+
+    Passport::actingAs($this->receptionist);
+
+    $this->postJson('/api/v1/appointments', [
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+        'room_id' => $otherRoom->id,
+        'starts_at' => $this->slotStart->copy()->addMinutes(30)->toIso8601String(),
+    ])
+        ->assertStatus(409)
+        ->assertJsonPath('conflict', 'professional');
+});
+
+it('retorna 409 conflict=room quando a sala já está ocupada', function (): void {
+    $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
+    bookExisting();
+
+    Passport::actingAs($this->receptionist);
+
+    $this->postJson('/api/v1/appointments', [
+        'client_id' => $this->client->id,
+        'professional_id' => $otherProfessional->id,
+        'procedure_id' => $this->procedure->id,
+        'room_id' => $this->room->id,
+        'starts_at' => $this->slotStart->copy()->addMinutes(30)->toIso8601String(),
+    ])
+        ->assertStatus(409)
+        ->assertJsonPath('conflict', 'room');
+});
+
+it('retorna 409 conflict=equipment quando o equipamento do procedimento está em uso', function (): void {
+    $procedureWithEquipment = Procedure::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'duration_minutes' => 60,
+        'equipment_id' => $this->equipment->id,
+    ]);
+    $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
+    $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+
+    // Ocupa o equipamento com outro profissional e outra sala no mesmo horário.
+    bookExisting([
+        'professional_id' => $otherProfessional->id,
+        'room_id' => $otherRoom->id,
+        'procedure_id' => $procedureWithEquipment->id,
+        'equipment_id' => $this->equipment->id,
+    ]);
+
+    Passport::actingAs($this->receptionist);
+
+    $this->postJson('/api/v1/appointments', [
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $procedureWithEquipment->id,
+        'room_id' => $this->room->id,
+        'starts_at' => $this->slotStart->copy()->addMinutes(30)->toIso8601String(),
+    ])
+        ->assertStatus(409)
+        ->assertJsonPath('conflict', 'equipment');
+});
+
+it('retorna 422 quando o agendamento tem menos de 1h de antecedência', function (): void {
+    Passport::actingAs($this->receptionist);
+
+    $this->postJson('/api/v1/appointments', [
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+        'room_id' => $this->room->id,
+        'starts_at' => Carbon::now()->addMinutes(30)->toIso8601String(),
+    ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('starts_at', 'details');
+});
+
+it('retorna 403 para usuário com papel client', function (): void {
+    $this->client->assignRole('client');
+    Passport::actingAs($this->client);
+
+    $this->postJson('/api/v1/appointments', [
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+        'room_id' => $this->room->id,
+        'starts_at' => $this->slotStart->toIso8601String(),
+    ])->assertForbidden();
+});
+
+// ─── GET /api/v1/appointments/availability ───────────────────────────────────
+
+it('lista slots livres e exclui horários já ocupados pelo profissional', function (): void {
+    bookExisting(); // ocupa 10:00-11:00
+
+    Passport::actingAs($this->receptionist);
+
+    $response = $this->getJson('/api/v1/appointments/availability?'.http_build_query([
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+        'date' => $this->slotStart->format('Y-m-d'),
+    ]))->assertOk()->assertJsonStructure(['data']);
+
+    $slots = $response->json('data');
+    $busy = $this->slotStart->copy()->setTime(10, 0)->toIso8601String();
+
+    expect($slots)->not->toContain($busy)
+        ->and($slots)->toContain($this->slotStart->copy()->setTime(8, 0)->toIso8601String());
+});
+
+// ─── PATCH /api/v1/appointments/{id}/cancel ──────────────────────────────────
+
+it('cancela agendamento com motivo e não marca como tardio quando há antecedência', function (): void {
+    $appointment = bookExisting(['starts_at' => Carbon::now()->addDays(3), 'ends_at' => Carbon::now()->addDays(3)->addHour()]);
+
+    Passport::actingAs($this->receptionist);
+
+    $this->patchJson("/api/v1/appointments/{$appointment->id}/cancel", ['reason' => 'Cliente remarcou'])
+        ->assertOk()
+        ->assertJsonPath('data.status', Appointment::STATUS_CANCELLED)
+        ->assertJsonPath('data.late_cancellation', false);
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'cancellation_reason' => 'Cliente remarcou',
+        'late_cancellation' => false,
+    ]);
+});
+
+it('marca late_cancellation quando cancelado com menos de 2h de antecedência', function (): void {
+    $startsAt = Carbon::now()->addHour();
+    $appointment = bookExisting(['starts_at' => $startsAt, 'ends_at' => $startsAt->copy()->addHour()]);
+
+    Passport::actingAs($this->receptionist);
+
+    $this->patchJson("/api/v1/appointments/{$appointment->id}/cancel", ['reason' => 'Faltou'])
+        ->assertOk()
+        ->assertJsonPath('data.late_cancellation', true);
+});
+
+it('retorna 422 ao cancelar sem motivo', function (): void {
+    $appointment = bookExisting(['starts_at' => Carbon::now()->addDays(3), 'ends_at' => Carbon::now()->addDays(3)->addHour()]);
+
+    Passport::actingAs($this->receptionist);
+
+    $this->patchJson("/api/v1/appointments/{$appointment->id}/cancel", [])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('reason', 'details');
+});
+
+it('retorna 404 ao cancelar agendamento inexistente', function (): void {
+    Passport::actingAs($this->receptionist);
+
+    $this->patchJson('/api/v1/appointments/'.fake()->uuid().'/cancel', ['reason' => 'Teste'])
+        ->assertNotFound();
+});

@@ -44,5 +44,8 @@ Route::prefix('v1')->group(function () {
 
         // Módulo de Recursos Físicos (admin e owner)
         Route::group([], base_path('routes/api/resources.php'));
+
+        // Módulo de Agendamentos (recepção e admin)
+        Route::group([], base_path('routes/api/appointments.php'));
     });
 });
