@@ -25,7 +25,7 @@ class TimelineController extends Controller
     #[Response(['data' => []], status: 200)]
     public function show(Request $request, User $client): AnonymousResourceCollection
     {
-        $perPage = min((int) $request->integer('per_page', 15), 20);
+        $perPage = max(1, min((int) $request->integer('per_page', 15), 20));
 
         $timeline = $this->service->timelineForClient($request->user(), $client, $perPage);
 

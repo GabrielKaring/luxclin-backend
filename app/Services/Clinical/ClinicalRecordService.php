@@ -12,6 +12,7 @@ use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -55,21 +56,33 @@ class ClinicalRecordService
 
     /**
      * Anexa fotos before/after ao prontuário. Registros finalizados são
-     * imutáveis (CA05).
+     * imutáveis (CA05). O lote é atômico: falha em qualquer arquivo reverte o
+     * banco e remove do storage as imagens já gravadas.
      *
      * @param  array<int, UploadedFile>  $files
      */
-    public function attachPhotos(User $actor, string $recordId, array $files, string $type): ClinicalRecord
+    public function attachPhotos(User $actor, ClinicalRecord $record, array $files, string $type): ClinicalRecord
     {
-        $record = $this->records->find($recordId);
         $this->ensureCanWriteRecord($actor, $record);
         $this->ensureNotFinalized($record);
 
-        foreach ($files as $file) {
-            $this->photos->store($record, $file, $type);
-        }
+        return DB::transaction(function () use ($record, $files, $type): ClinicalRecord {
+            $stored = [];
 
-        return $record->fresh(['photos']);
+            try {
+                foreach ($files as $file) {
+                    $stored[] = $this->photos->store($record, $file, $type);
+                }
+            } catch (\Throwable $e) {
+                foreach ($stored as $photo) {
+                    Storage::disk($photo->disk)->delete(array_filter([$photo->path, $photo->thumbnail_path]));
+                }
+
+                throw $e;
+            }
+
+            return $record->fresh(['photos']);
+        });
     }
 
     /**

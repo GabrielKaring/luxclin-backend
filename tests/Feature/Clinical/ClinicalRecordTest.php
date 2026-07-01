@@ -278,6 +278,34 @@ it('retorna a linha do tempo do paciente ordenada da mais recente para a mais an
     expect($response->json('data.1.id'))->toBe($old->id);
 });
 
+it('ordena a linha do tempo pela data do atendimento (starts_at), não pela de criação', function (): void {
+    $recentAppointment = makeAppointment($this->clinic, $this->professional, $this->client, $this->procedure, Appointment::STATUS_COMPLETED);
+    $recentAppointment->update(['starts_at' => now()->subDay(), 'ends_at' => now()->subDay()->addHour()]);
+
+    $oldAppointment = makeAppointment($this->clinic, $this->professional, $this->client, $this->procedure, Appointment::STATUS_COMPLETED);
+    $oldAppointment->update(['starts_at' => now()->subMonth(), 'ends_at' => now()->subMonth()->addHour()]);
+
+    // O registro do atendimento ANTIGO é criado por último (created_at mais recente):
+    // a ordenação correta é por starts_at, não por created_at.
+    $recentRecord = ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id, 'appointment_id' => $recentAppointment->id,
+        'client_id' => $this->client->id, 'professional_id' => $this->professional->id,
+        'created_at' => now()->subDays(5),
+    ]);
+    $oldRecord = ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id, 'appointment_id' => $oldAppointment->id,
+        'client_id' => $this->client->id, 'professional_id' => $this->professional->id,
+        'created_at' => now(),
+    ]);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson("/api/v1/clients/{$this->client->id}/timeline")->assertOk();
+
+    expect($response->json('data.0.id'))->toBe($recentRecord->id);
+    expect($response->json('data.1.id'))->toBe($oldRecord->id);
+});
+
 it('profissional só acessa a timeline de pacientes que atendeu', function (): void {
     $strangerClient = makeMember($this->clinic->id, 'client');
 
