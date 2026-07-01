@@ -32,7 +32,7 @@ class ClinicalRecordPhotoController extends Controller
 
         $updated = $this->service->attachPhotos(
             $request->user(),
-            $record->id,
+            $record,
             $data['photos'],
             $data['type'],
         );

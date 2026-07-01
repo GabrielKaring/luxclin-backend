@@ -35,15 +35,20 @@ class ClinicalRecordRepository implements ClinicalRecordRepositoryInterface
 
     public function timeline(string $clientId, int $perPage = 15): LengthAwarePaginator
     {
+        // Ordena pela data exibida (starts_at do atendimento), com desempate
+        // por created_at para registros do mesmo atendimento.
         return ClinicalRecord::query()
-            ->where('client_id', $clientId)
+            ->select('clinical_records.*')
+            ->leftJoin('appointments', 'appointments.id', '=', 'clinical_records.appointment_id')
+            ->where('clinical_records.client_id', $clientId)
             ->with([
                 'photos',
                 'professional:id,name',
                 'appointment:id,starts_at,procedure_id',
                 'appointment.procedure:id,name',
             ])
-            ->orderByDesc('created_at')
+            ->orderByDesc('appointments.starts_at')
+            ->orderByDesc('clinical_records.created_at')
             ->paginate($perPage);
     }
 

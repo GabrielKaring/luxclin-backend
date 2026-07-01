@@ -33,17 +33,24 @@ class PhotoStorageService
         $path = $file->storeAs($directory, Str::uuid()->toString().'.'.$extension, ['disk' => $disk]);
         $thumbnailPath = $this->makeThumbnail($disk, $directory, $file, $extension);
 
-        return $this->records->addPhoto([
-            'clinic_id' => $record->clinic_id,
-            'clinical_record_id' => $record->id,
-            'type' => $type,
-            'disk' => $disk,
-            'path' => $path,
-            'thumbnail_path' => $thumbnailPath,
-            'original_name' => $file->getClientOriginalName(),
-            'mime_type' => $file->getClientMimeType(),
-            'size' => $file->getSize(),
-        ]);
+        try {
+            return $this->records->addPhoto([
+                'clinic_id' => $record->clinic_id,
+                'clinical_record_id' => $record->id,
+                'type' => $type,
+                'disk' => $disk,
+                'path' => $path,
+                'thumbnail_path' => $thumbnailPath,
+                'original_name' => $file->getClientOriginalName(),
+                'mime_type' => $file->getClientMimeType(),
+                'size' => $file->getSize(),
+            ]);
+        } catch (\Throwable $e) {
+            // Evita órfãos no bucket caso a gravação no banco falhe.
+            Storage::disk($disk)->delete(array_filter([$path, $thumbnailPath]));
+
+            throw $e;
+        }
     }
 
     private function disk(): string
@@ -58,15 +65,21 @@ class PhotoStorageService
      */
     private function makeThumbnail(string $disk, string $directory, UploadedFile $file, string $extension): ?string
     {
-        $thumbnailPath = $directory.'/thumb_'.Str::uuid()->toString().'.'.$extension;
-
         try {
             $binary = $this->resizeToThumbnail($file);
 
-            Storage::disk($disk)->put(
-                $thumbnailPath,
-                $binary ?? (string) file_get_contents($file->getRealPath()),
-            );
+            // O redimensionamento sempre produz JPEG; alinhamos extensão e
+            // ContentType ao conteúdo real. Sem GD, degrada copiando o original.
+            if ($binary !== null) {
+                $thumbnailPath = $directory.'/thumb_'.Str::uuid()->toString().'.jpg';
+                $contentType = 'image/jpeg';
+            } else {
+                $thumbnailPath = $directory.'/thumb_'.Str::uuid()->toString().'.'.$extension;
+                $binary = (string) file_get_contents($file->getRealPath());
+                $contentType = $file->getClientMimeType();
+            }
+
+            Storage::disk($disk)->put($thumbnailPath, $binary, ['ContentType' => $contentType]);
 
             return $thumbnailPath;
         } catch (\Throwable) {
