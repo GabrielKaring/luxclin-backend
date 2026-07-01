@@ -194,6 +194,23 @@ it('retorna 422 quando o agendamento tem menos de 1h de antecedência', function
         ->assertJsonValidationErrors('starts_at', 'details');
 });
 
+it('retorna 422 ao referenciar profissional de outra clínica', function (): void {
+    $otherClinic = Clinic::factory()->create();
+    $foreignProfessional = User::factory()->create(['clinic_id' => $otherClinic->id]);
+
+    Passport::actingAs($this->receptionist);
+
+    $this->postJson('/api/v1/appointments', [
+        'client_id' => $this->client->id,
+        'professional_id' => $foreignProfessional->id,
+        'procedure_id' => $this->procedure->id,
+        'room_id' => $this->room->id,
+        'starts_at' => $this->slotStart->toIso8601String(),
+    ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('professional_id', 'details');
+});
+
 it('retorna 403 para usuário com papel client', function (): void {
     $this->client->assignRole('client');
     Passport::actingAs($this->client);

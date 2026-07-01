@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Appointment;
 
+use App\Rules\BelongsToClinic;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreAppointmentRequest extends FormRequest
@@ -16,8 +17,8 @@ class StoreAppointmentRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'client_id' => ['required', 'uuid', 'exists:users,id'],
-            'professional_id' => ['required', 'uuid', 'exists:users,id'],
+            'client_id' => ['required', 'uuid', new BelongsToClinic('users')],
+            'professional_id' => ['required', 'uuid', new BelongsToClinic('users')],
             'procedure_id' => ['required', 'uuid', 'exists:procedures,id'],
             'room_id' => ['required', 'uuid', 'exists:rooms,id'],
             'starts_at' => ['required', 'date', 'after:now'],
