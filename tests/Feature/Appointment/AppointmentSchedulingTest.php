@@ -56,6 +56,43 @@ function bookExisting(array $overrides = []): Appointment
     ], $overrides));
 }
 
+// ─── GET /api/v1/appointments ────────────────────────────────────────────────
+
+it('lista os agendamentos do dia com as relações carregadas', function (): void {
+    bookExisting();
+
+    Passport::actingAs($this->receptionist);
+
+    $this->getJson('/api/v1/appointments?date='.$this->slotStart->format('Y-m-d'))
+        ->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonStructure(['data' => [['id', 'starts_at', 'professional', 'procedure', 'room']]]);
+});
+
+it('filtra a agenda por profissional', function (): void {
+    $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
+    bookExisting();
+    bookExisting(['professional_id' => $otherProfessional->id, 'starts_at' => $this->slotStart->copy()->addHours(3), 'ends_at' => $this->slotStart->copy()->addHours(4)]);
+
+    Passport::actingAs($this->receptionist);
+
+    $this->getJson('/api/v1/appointments?'.http_build_query([
+        'date' => $this->slotStart->format('Y-m-d'),
+        'professional_id' => $otherProfessional->id,
+    ]))
+        ->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.professional_id', $otherProfessional->id);
+});
+
+it('retorna 403 ao listar a agenda com papel client', function (): void {
+    $this->client->assignRole('client');
+    Passport::actingAs($this->client);
+
+    $this->getJson('/api/v1/appointments?date='.$this->slotStart->format('Y-m-d'))
+        ->assertForbidden();
+});
+
 // ─── POST /api/v1/appointments ───────────────────────────────────────────────
 
 it('cria agendamento com sucesso e calcula o término pela duração', function (): void {

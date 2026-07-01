@@ -28,6 +28,14 @@ interface AppointmentRepositoryInterface
 
     public function create(array $data): Appointment;
 
+    /**
+     * Agendamentos que intersectam o intervalo, com relações carregadas para a
+     * grade de agenda. Filtra por profissional quando informado.
+     *
+     * @return Collection<int, Appointment>
+     */
+    public function listForRange(string $clinicId, Carbon $from, Carbon $to, ?string $professionalId = null): Collection;
+
     public function findForClinic(string $clinicId, string $id): ?Appointment;
 
     /**
