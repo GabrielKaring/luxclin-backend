@@ -198,6 +198,29 @@ class AppointmentSchedulingService
     }
 
     /**
+     * CA05 (US-FE-003) — inicia o atendimento, movendo o agendamento para
+     * 'in_progress' (habilita o acesso ao prontuário).
+     *
+     * @throws ModelNotFoundException
+     * @throws ValidationException
+     */
+    public function checkIn(User $actor, string $id): Appointment
+    {
+        $appointment = $this->appointments->findForClinic($actor->clinic_id, $id)
+            ?? throw new ModelNotFoundException;
+
+        if (! $appointment->isCheckInable()) {
+            throw ValidationException::withMessages([
+                'status' => ['Apenas agendamentos pendentes ou confirmados podem iniciar atendimento.'],
+            ]);
+        }
+
+        $appointment->update(['status' => Appointment::STATUS_IN_PROGRESS]);
+
+        return $appointment->fresh()->load(['client', 'professional', 'procedure', 'room']);
+    }
+
+    /**
      * Valida os três recursos sob lock pessimista, lançando o conflito na ordem
      * profissional → sala → equipamento.
      *
