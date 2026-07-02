@@ -7,10 +7,11 @@ namespace App\Services\User;
 use App\Models\User;
 use App\Notifications\InviteUserNotification;
 use App\Repositories\Contracts\UserRepositoryInterface;
-use DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Spatie\Permission\PermissionRegistrar;
 
 class UserService
@@ -27,21 +28,25 @@ class UserService
     public function create(User $admin, string $name, string $email, string $role): User
     {
         if ($this->users->emailExistsIncludingTrashed($email)) {
-            throw new DomainException('E-mail já está em uso.');
+            throw ValidationException::withMessages(['email' => 'E-mail já está em uso.']);
         }
 
         app(PermissionRegistrar::class)->setPermissionsTeamId($admin->clinic_id);
 
-        $user = $this->users->create([
-            'name' => $name,
-            'email' => $email,
-            'password' => Str::random(32),
-            'clinic_id' => $admin->clinic_id,
-            'is_active' => true,
-            'email_verified_at' => null,
-        ]);
+        $user = DB::transaction(function () use ($name, $email, $admin, $role): User {
+            $user = $this->users->create([
+                'name' => $name,
+                'email' => $email,
+                'password' => Str::random(32),
+                'clinic_id' => $admin->clinic_id,
+                'is_active' => true,
+                'email_verified_at' => null,
+            ]);
 
-        $user->assignRole($role);
+            $user->assignRole($role);
+
+            return $user;
+        });
 
         $token = Password::broker('invites')->createToken($user);
         $user->notify(new InviteUserNotification($token, $email, $admin->name));
@@ -55,9 +60,13 @@ class UserService
 
         app(PermissionRegistrar::class)->setPermissionsTeamId($admin->clinic_id);
 
-        $updated = $this->users->update($user, ['name' => $name, 'is_active' => $isActive]);
+        $updated = DB::transaction(function () use ($user, $name, $isActive, $role): User {
+            $updated = $this->users->update($user, ['name' => $name, 'is_active' => $isActive]);
 
-        $updated->syncRoles([$role]);
+            $updated->syncRoles([$role]);
+
+            return $updated;
+        });
 
         return $updated->fresh(['roles']);
     }
@@ -69,7 +78,7 @@ class UserService
         }
 
         if ($this->users->countActiveAdmins($admin->clinic_id) <= 1) {
-            throw new DomainException('A clínica deve ter ao menos 1 admin ativo.');
+            throw ValidationException::withMessages(['is_active' => 'A clínica deve ter ao menos 1 admin ativo.']);
         }
     }
 }

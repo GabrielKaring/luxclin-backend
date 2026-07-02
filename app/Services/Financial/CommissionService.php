@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace App\Services\Financial;
 
+use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Commission;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
 use DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
-use UnderflowException;
+use Illuminate\Validation\ValidationException;
 
 class CommissionService
 {
@@ -68,13 +69,13 @@ class CommissionService
     public function closePeriod(string $clinicId, string $period): array
     {
         if ($this->commissions->isPeriodClosed($clinicId, $period)) {
-            throw new DomainException('Period already closed');
+            throw new ResourceConflictException('Period already closed');
         }
 
         $openCommissions = $this->commissions->getOpenForPeriod($clinicId, $period);
 
         if ($openCommissions->isEmpty()) {
-            throw new UnderflowException('No completed appointments in this period');
+            throw ValidationException::withMessages(['period' => 'No completed appointments in this period']);
         }
 
         $this->commissions->closeCommissions($openCommissions);

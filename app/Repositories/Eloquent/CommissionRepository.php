@@ -10,6 +10,13 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
+/**
+ * Alguns métodos usam withoutGlobalScopes() porque rodam em contextos sem
+ * usuário autenticado no guard `api` (ex.: geração/fechamento de comissões
+ * disparados por eventos). Nesses casos o isolamento de tenant é garantido
+ * MANUALMENTE via where('clinic_id', ...) — todo método novo aqui deve
+ * repetir esse filtro para não vazar dados entre clínicas.
+ */
 class CommissionRepository implements CommissionRepositoryInterface
 {
     public function paginate(?string $professionalId = null, ?string $period = null): LengthAwarePaginator

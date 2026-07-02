@@ -10,7 +10,6 @@ use App\Http\Requests\User\UpdateUserRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
 use App\Services\User\UserService;
-use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -43,16 +42,12 @@ class UserController extends Controller
     {
         $this->authorize('create', [User::class, $request->input('role')]);
 
-        try {
-            $user = $this->userService->create(
-                admin: $request->user(),
-                name: $request->input('name'),
-                email: $request->input('email'),
-                role: $request->input('role'),
-            );
-        } catch (DomainException $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
-        }
+        $user = $this->userService->create(
+            admin: $request->user(),
+            name: $request->input('name'),
+            email: $request->input('email'),
+            role: $request->input('role'),
+        );
 
         return response()->json(['data' => new UserResource($user)], 201);
     }
@@ -63,17 +58,13 @@ class UserController extends Controller
     {
         $this->authorize('update', [$user, $request->input('role')]);
 
-        try {
-            $updated = $this->userService->update(
-                admin: $request->user(),
-                user: $user,
-                name: $request->input('name'),
-                role: $request->input('role'),
-                isActive: (bool) $request->input('is_active'),
-            );
-        } catch (DomainException $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
-        }
+        $updated = $this->userService->update(
+            admin: $request->user(),
+            user: $user,
+            name: $request->input('name'),
+            role: $request->input('role'),
+            isActive: (bool) $request->input('is_active'),
+        );
 
         return response()->json(['data' => new UserResource($updated)]);
     }

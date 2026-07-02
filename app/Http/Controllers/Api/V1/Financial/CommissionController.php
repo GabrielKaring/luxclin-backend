@@ -7,13 +7,11 @@ namespace App\Http\Controllers\Api\V1\Financial;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Financial\CloseCommissionRequest;
 use App\Services\Financial\CommissionService;
-use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
 use Knuckles\Scribe\Attributes\Response;
-use UnderflowException;
 
 #[Group('Financeiro', 'Endpoints do módulo financeiro de comissões')]
 class CommissionController extends Controller
@@ -52,16 +50,10 @@ class CommissionController extends Controller
     #[Response(['data' => ['total_commissions' => 0, 'total_amount' => 0.0, 'professionals_count' => 0]], status: 200)]
     public function close(CloseCommissionRequest $request): JsonResponse
     {
-        try {
-            $result = $this->commissionService->closePeriod(
-                clinicId: $request->user()->clinic_id,
-                period: $request->input('period'),
-            );
-        } catch (DomainException $e) {
-            return response()->json(['message' => $e->getMessage()], 409);
-        } catch (UnderflowException $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
-        }
+        $result = $this->commissionService->closePeriod(
+            clinicId: $request->user()->clinic_id,
+            period: $request->input('period'),
+        );
 
         return response()->json(['data' => $result]);
     }
