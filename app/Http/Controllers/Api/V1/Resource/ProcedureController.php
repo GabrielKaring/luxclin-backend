@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Resource;
 
+use App\DTOs\Resource\ProcedureData;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Resource\StoreProcedureRequest;
 use App\Http\Requests\Resource\UpdateProcedureRequest;
@@ -49,15 +50,7 @@ class ProcedureController extends Controller
     {
         $procedure = $this->procedureService->create(
             admin: $request->user(),
-            name: $request->input('name'),
-            durationMinutes: (int) $request->input('duration_minutes'),
-            price: (float) $request->input('price'),
-            commissionType: $request->input('commission_type'),
-            commissionValue: (float) $request->input('commission_value'),
-            description: $request->input('description'),
-            roomRequired: (bool) $request->input('room_required', false),
-            availableOnline: (bool) $request->input('available_online', false),
-            equipmentIds: $request->input('equipment_ids', []),
+            data: ProcedureData::fromRequest($request),
         );
 
         return response()->json(['data' => new ProcedureResource($procedure)], 201);
@@ -69,15 +62,7 @@ class ProcedureController extends Controller
     {
         $updated = $this->procedureService->update(
             procedure: $procedure,
-            name: $request->input('name'),
-            durationMinutes: (int) $request->input('duration_minutes'),
-            price: (float) $request->input('price'),
-            commissionType: $request->input('commission_type'),
-            commissionValue: (float) $request->input('commission_value'),
-            description: $request->input('description'),
-            roomRequired: (bool) $request->input('room_required', false),
-            availableOnline: (bool) $request->input('available_online', false),
-            equipmentIds: $request->input('equipment_ids', []),
+            data: ProcedureData::fromRequest($request),
         );
 
         return response()->json(['data' => new ProcedureResource($updated)]);
@@ -85,7 +70,7 @@ class ProcedureController extends Controller
 
     #[Endpoint('Inativar procedimento', 'Inativa o procedimento (marca is_active=false)')]
     #[Response([], status: 204)]
-    public function destroy(Request $request, Procedure $procedure): JsonResponse
+    public function destroy(Procedure $procedure): JsonResponse
     {
         $this->procedureService->deactivate($procedure);
 
