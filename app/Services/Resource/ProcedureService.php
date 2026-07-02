@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Resource;
 
+use App\DTOs\Resource\ProcedureData;
 use App\Models\Procedure;
 use App\Models\User;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
@@ -20,53 +21,17 @@ class ProcedureService
         return $this->procedures->list($admin->clinic_id, $search, $active);
     }
 
-    public function create(
-        User $admin,
-        string $name,
-        int $durationMinutes,
-        float $price,
-        string $commissionType,
-        float $commissionValue,
-        ?string $description,
-        bool $roomRequired,
-        bool $availableOnline,
-        array $equipmentIds,
-    ): Procedure {
-        return $this->procedures->create([
-            'clinic_id' => $admin->clinic_id,
-            'name' => $name,
-            'duration_minutes' => $durationMinutes,
-            'price' => $price,
-            'commission_type' => $commissionType,
-            'commission_value' => $commissionValue,
-            'description' => $description,
-            'room_required' => $roomRequired,
-            'available_online' => $availableOnline,
-        ], $equipmentIds);
+    public function create(User $admin, ProcedureData $data): Procedure
+    {
+        return $this->procedures->create(
+            ['clinic_id' => $admin->clinic_id] + $data->toAttributes(),
+            $data->equipmentIds,
+        );
     }
 
-    public function update(
-        Procedure $procedure,
-        string $name,
-        int $durationMinutes,
-        float $price,
-        string $commissionType,
-        float $commissionValue,
-        ?string $description,
-        bool $roomRequired,
-        bool $availableOnline,
-        array $equipmentIds,
-    ): Procedure {
-        return $this->procedures->update($procedure, [
-            'name' => $name,
-            'duration_minutes' => $durationMinutes,
-            'price' => $price,
-            'commission_type' => $commissionType,
-            'commission_value' => $commissionValue,
-            'description' => $description,
-            'room_required' => $roomRequired,
-            'available_online' => $availableOnline,
-        ], $equipmentIds);
+    public function update(Procedure $procedure, ProcedureData $data): Procedure
+    {
+        return $this->procedures->update($procedure, $data->toAttributes(), $data->equipmentIds);
     }
 
     public function deactivate(Procedure $procedure): Procedure

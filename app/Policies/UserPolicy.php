@@ -27,14 +27,8 @@ class UserPolicy
             return false;
         }
 
-        if ($target->hasRole('owner') && ! $auth->hasRole('owner')) {
-            return false;
-        }
+        $requiresOwner = $target->hasRole('owner') || $newRole === 'owner';
 
-        if ($newRole === 'owner' && ! $auth->hasRole('owner')) {
-            return false;
-        }
-
-        return true;
+        return ! ($requiresOwner && ! $auth->hasRole('owner'));
     }
 }
