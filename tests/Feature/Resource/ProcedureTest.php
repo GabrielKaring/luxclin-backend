@@ -2,11 +2,15 @@
 
 declare(strict_types=1);
 
+use App\DTOs\Resource\ProcedureData;
 use App\Models\Clinic;
 use App\Models\Equipment;
 use App\Models\Procedure;
 use App\Models\User;
+use App\Services\Resource\ProcedureService;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -307,4 +311,29 @@ it('DELETE /api/v1/procedures/{id} retorna 404 para procedimento de outra clíni
     Passport::actingAs($this->admin);
 
     $this->deleteJson("/api/v1/procedures/{$otherProcedure->id}")->assertNotFound();
+});
+
+// ─── Atomicidade (transação Service → Repository) ────────────────────────────
+
+it('faz rollback do procedimento quando o vínculo de equipamento falha', function (): void {
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+
+    $service = app(ProcedureService::class);
+
+    $data = new ProcedureData(
+        name: 'Procedimento Atômico',
+        durationMinutes: 60,
+        price: 150.0,
+        commissionType: 'percentage',
+        commissionValue: 20.0,
+        description: null,
+        roomRequired: false,
+        availableOnline: false,
+        equipmentIds: [(string) Str::uuid()], // equipamento inexistente → viola FK no sync
+    );
+
+    expect(fn () => $service->create($this->admin, $data))
+        ->toThrow(QueryException::class);
+
+    expect(Procedure::where('name', 'Procedimento Atômico')->exists())->toBeFalse();
 });

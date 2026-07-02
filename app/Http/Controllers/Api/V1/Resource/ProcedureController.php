@@ -6,13 +6,13 @@ namespace App\Http\Controllers\Api\V1\Resource;
 
 use App\DTOs\Resource\ProcedureData;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Resource\IndexProcedureRequest;
 use App\Http\Requests\Resource\StoreProcedureRequest;
 use App\Http\Requests\Resource\UpdateProcedureRequest;
 use App\Http\Resources\ProcedureResource;
 use App\Models\Procedure;
 use App\Services\Resource\ProcedureService;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
@@ -27,18 +27,12 @@ class ProcedureController extends Controller
 
     #[Endpoint('Listar procedimentos', 'Retorna procedimentos da clínica com paginação, busca e filtro por ativo')]
     #[Response(['data' => []], status: 200)]
-    public function index(Request $request): AnonymousResourceCollection
+    public function index(IndexProcedureRequest $request): AnonymousResourceCollection
     {
-        $active = match ($request->query('active')) {
-            'true', '1' => true,
-            'false', '0' => false,
-            default => null,
-        };
-
         $procedures = $this->procedureService->list(
             admin: $request->user(),
             search: $request->query('search'),
-            active: $active,
+            active: $request->activeFilter(),
         );
 
         return ProcedureResource::collection($procedures);

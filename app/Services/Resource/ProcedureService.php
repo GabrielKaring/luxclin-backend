@@ -9,6 +9,7 @@ use App\Models\Procedure;
 use App\Models\User;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
 
 class ProcedureService
 {
@@ -23,15 +24,17 @@ class ProcedureService
 
     public function create(User $admin, ProcedureData $data): Procedure
     {
-        return $this->procedures->create(
+        return DB::transaction(fn (): Procedure => $this->procedures->create(
             ['clinic_id' => $admin->clinic_id] + $data->toAttributes(),
             $data->equipmentIds,
-        );
+        ));
     }
 
     public function update(Procedure $procedure, ProcedureData $data): Procedure
     {
-        return $this->procedures->update($procedure, $data->toAttributes(), $data->equipmentIds);
+        return DB::transaction(
+            fn (): Procedure => $this->procedures->update($procedure, $data->toAttributes(), $data->equipmentIds)
+        );
     }
 
     public function deactivate(Procedure $procedure): Procedure
