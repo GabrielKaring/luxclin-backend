@@ -58,11 +58,12 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $exceptions->render(function (ResourceConflictException $e, Request $request) use ($isApi) {
             if ($isApi($request)) {
-                return response()->json([
+                return response()->json(array_filter([
                     'error' => true,
                     'code' => 'RESOURCE_CONFLICT',
                     'message' => $e->getMessage(),
-                ], 409);
+                    'conflict' => $e->conflict,
+                ], static fn ($value): bool => $value !== null), 409);
             }
         });
 
