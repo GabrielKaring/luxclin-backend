@@ -1,0 +1,59 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\DTOs\Resource;
+
+use Illuminate\Foundation\Http\FormRequest;
+
+readonly class ProcedureData
+{
+    /**
+     * @param  list<string>  $equipmentIds
+     */
+    public function __construct(
+        public string $name,
+        public int $durationMinutes,
+        public float $price,
+        public string $commissionType,
+        public float $commissionValue,
+        public ?string $description,
+        public bool $roomRequired,
+        public bool $availableOnline,
+        public array $equipmentIds,
+    ) {}
+
+    public static function fromRequest(FormRequest $request): self
+    {
+        return new self(
+            name: $request->input('name'),
+            durationMinutes: (int) $request->input('duration_minutes'),
+            price: (float) $request->input('price'),
+            commissionType: $request->input('commission_type'),
+            commissionValue: (float) $request->input('commission_value'),
+            description: $request->input('description'),
+            roomRequired: (bool) $request->input('room_required', false),
+            availableOnline: (bool) $request->input('available_online', false),
+            equipmentIds: $request->input('equipment_ids', []),
+        );
+    }
+
+    /**
+     * Atributos persistíveis do procedimento (sem os vínculos de equipamentos).
+     *
+     * @return array<string, mixed>
+     */
+    public function toAttributes(): array
+    {
+        return [
+            'name' => $this->name,
+            'duration_minutes' => $this->durationMinutes,
+            'price' => $this->price,
+            'commission_type' => $this->commissionType,
+            'commission_value' => $this->commissionValue,
+            'description' => $this->description,
+            'room_required' => $this->roomRequired,
+            'available_online' => $this->availableOnline,
+        ];
+    }
+}

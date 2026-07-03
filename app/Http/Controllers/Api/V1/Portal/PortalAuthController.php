@@ -7,7 +7,6 @@ namespace App\Http\Controllers\Api\V1\Portal;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Portal\PortalRegisterRequest;
 use App\Http\Resources\UserResource;
-use App\Models\User;
 use App\Services\Auth\PortalAuthService;
 use Illuminate\Http\JsonResponse;
 use Knuckles\Scribe\Attributes\Endpoint;
@@ -25,12 +24,10 @@ class PortalAuthController extends Controller
     #[Response(['data' => ['access_token' => 'string', 'refresh_token' => 'string']], status: 201)]
     public function register(PortalRegisterRequest $request): JsonResponse
     {
-        $tokens = $this->portalAuthService->register($request->validated());
-
-        $user = User::where('email', $request->validated('email'))->first();
+        $result = $this->portalAuthService->register($request->validated());
 
         return response()->json([
-            'data' => array_merge(['user' => new UserResource($user)], $tokens),
+            'data' => array_merge(['user' => new UserResource($result['user'])], $result['tokens']),
         ], 201);
     }
 }
