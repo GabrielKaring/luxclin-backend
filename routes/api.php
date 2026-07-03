@@ -44,5 +44,8 @@ Route::prefix('v1')->group(function () {
 
         // Módulo de Recursos Físicos (proteção role:admin|owner aplicada dentro do arquivo)
         require base_path('routes/api/resources.php');
+
+        // Módulo de Clientes/Pacientes (proteção via permissões patients.* aplicada dentro do arquivo)
+        require base_path('routes/api/clients.php');
     });
 });
