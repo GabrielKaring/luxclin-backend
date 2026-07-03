@@ -1,0 +1,49 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Resources;
+
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+class AppointmentResource extends JsonResource
+{
+    public function toArray(Request $request): array
+    {
+        return [
+            'id' => $this->id,
+            'status' => $this->status,
+            'starts_at' => $this->starts_at?->toISOString(),
+            'ends_at' => $this->ends_at?->toISOString(),
+            'price' => $this->price,
+            'notes' => $this->notes,
+            'cancelled_at' => $this->cancelled_at?->toISOString(),
+            'cancellation_reason' => $this->cancellation_reason,
+            'late_cancellation' => (bool) $this->late_cancellation,
+            'client_id' => $this->client_id,
+            'professional_id' => $this->professional_id,
+            'procedure_id' => $this->procedure_id,
+            'room_id' => $this->room_id,
+            'equipment_id' => $this->equipment_id,
+            'client' => $this->whenLoaded('client', fn () => [
+                'id' => $this->client->id,
+                'name' => $this->client->name,
+            ]),
+            'professional' => $this->whenLoaded('professional', fn () => [
+                'id' => $this->professional->id,
+                'name' => $this->professional->name,
+            ]),
+            'procedure' => $this->whenLoaded('procedure', fn () => [
+                'id' => $this->procedure->id,
+                'name' => $this->procedure->name,
+                'duration_minutes' => $this->procedure->duration_minutes,
+            ]),
+            'room' => $this->whenLoaded('room', fn () => [
+                'id' => $this->room->id,
+                'name' => $this->room->name,
+            ]),
+            'created_at' => $this->created_at?->toISOString(),
+        ];
+    }
+}
