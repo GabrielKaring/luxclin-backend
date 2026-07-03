@@ -54,9 +54,12 @@ class ClinicalRecordRepository implements ClinicalRecordRepositoryInterface
 
     public function professionalHasAttended(string $professionalId, string $clientId): bool
     {
+        // "Atendeu" = teve atendimento efetivo. Agendamentos apenas pendentes,
+        // confirmados, cancelados ou no-show não concedem acesso ao histórico.
         return Appointment::query()
             ->where('professional_id', $professionalId)
             ->where('client_id', $clientId)
+            ->whereIn('status', [Appointment::STATUS_IN_PROGRESS, Appointment::STATUS_COMPLETED])
             ->exists();
     }
 }

@@ -317,3 +317,13 @@ it('profissional só acessa a timeline de pacientes que atendeu', function (): v
     // Cliente que o profissional nunca atendeu → 404
     $this->getJson("/api/v1/clients/{$strangerClient->id}/timeline")->assertNotFound();
 });
+
+it('profissional não acessa timeline quando o agendamento não foi efetivado (pending/cancelled)', function (): void {
+    $strangerClient = makeMember($this->clinic->id, 'client');
+    // Apenas um agendamento pendente entre o profissional e o cliente: não é atendimento.
+    makeAppointment($this->clinic, $this->professional, $strangerClient, $this->procedure, Appointment::STATUS_PENDING);
+
+    Passport::actingAs($this->professional);
+
+    $this->getJson("/api/v1/clients/{$strangerClient->id}/timeline")->assertNotFound();
+});
