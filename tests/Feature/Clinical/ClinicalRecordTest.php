@@ -194,6 +194,24 @@ it('rejeita upload de arquivo que não é imagem', function (): void {
     ])->assertStatus(422);
 });
 
+it('rejeita imagem acima da dimensão máxima (anti image bomb)', function (): void {
+    config(['clinical.max_photo_dimension' => 100]);
+
+    $record = ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+    ]);
+
+    Passport::actingAs($this->professional);
+
+    $this->postJson("/api/v1/appointments/{$this->appointment->id}/records/{$record->id}/photos", [
+        'type' => 'before',
+        'photos' => [UploadedFile::fake()->image('huge.jpg', 200, 200)],
+    ])->assertStatus(422);
+});
+
 // ─── Finalização e imutabilidade (CA05, CA06) ────────────────────────────────
 
 it('finaliza o prontuário e conclui o atendimento', function (): void {

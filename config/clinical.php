@@ -34,7 +34,8 @@ return [
     |--------------------------------------------------------------------------
     */
     'max_photos_per_request' => 10,
-    'max_photo_size_kb' => 5120, // 5 MB
-    'thumbnail_size' => 200,      // 200x200 px
+    'max_photo_size_kb' => 5120,      // 5 MB
+    'max_photo_dimension' => 4000,    // largura/altura máx. em px (anti image bomb)
+    'thumbnail_size' => 200,          // 200x200 px
 
 ];
