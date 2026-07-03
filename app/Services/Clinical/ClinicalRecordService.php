@@ -138,7 +138,11 @@ class ClinicalRecordService
     {
         $this->ensureCanAccessClient($actor, $client);
 
-        return $this->records->timeline($client->id, $perPage);
+        // LGPD: admin/owner veem todo o histórico; o profissional só enxerga
+        // os prontuários que ele próprio redigiu.
+        $professionalId = $this->hasFullAccess($actor) ? null : $actor->id;
+
+        return $this->records->timeline($client->id, $perPage, $professionalId);
     }
 
     /**
