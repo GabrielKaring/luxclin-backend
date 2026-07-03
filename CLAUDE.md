@@ -50,7 +50,8 @@ O `clinic_id` do usuário é o *team ID* do Spatie. O middleware `SetPermissionT
 Todas as rotas da API ficam em `routes/api.php` e são prefixadas com `/api/v1`. Sub-grupos temáticos são incluídos via `base_path('routes/api/<modulo>.php')`:
 - `routes/api/auth.php` — login, registro, refresh, logout, set-password
 - `routes/api/portal.php` — registro e agendamento de clientes (público + `role:client`)
-- `routes/api/financial.php` — comissões (requer `auth:api`)
+- `routes/api/financial.php` — comissões (`auth:api` + `role:admin|owner`)
+- `routes/api/resources.php` — recursos físicos: salas, equipamentos e procedimentos (`auth:api` + `role:admin|owner`)
 
 ### Camada de serviços e repositórios
 Controllers são finos: validam entrada via `FormRequest`, delegam para o `Service` correspondente e retornam `JsonResponse`. Toda lógica de negócio fica nos `Services/`.

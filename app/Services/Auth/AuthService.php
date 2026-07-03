@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
-use App\Models\User;
+use App\Repositories\Contracts\UserRepositoryInterface;
 use GuzzleHttp\Psr7\Response as Psr7Response;
 use GuzzleHttp\Psr7\ServerRequest as Psr7Request;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -13,9 +13,13 @@ use Laravel\Passport\Http\Controllers\AccessTokenController;
 
 class AuthService
 {
+    public function __construct(
+        private readonly UserRepositoryInterface $users,
+    ) {}
+
     public function register(string $name, string $email, string $password): array
     {
-        User::create([
+        $this->users->create([
             'name' => $name,
             'email' => $email,
             'password' => $password,
