@@ -345,3 +345,30 @@ it('profissional não acessa timeline quando o agendamento não foi efetivado (p
 
     $this->getJson("/api/v1/clients/{$strangerClient->id}/timeline")->assertNotFound();
 });
+
+it('profissional só vê na timeline os prontuários de sua própria autoria (LGPD)', function (): void {
+    // O atendimento in_progress do beforeEach garante acesso ao cliente.
+    $ownRecord = ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id, 'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id, 'professional_id' => $this->professional->id,
+    ]);
+    // Prontuário do MESMO cliente redigido por outro profissional: não deve aparecer.
+    $otherAppointment = makeAppointment($this->clinic, $this->otherProfessional, $this->client, $this->procedure, Appointment::STATUS_COMPLETED);
+    ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id, 'appointment_id' => $otherAppointment->id,
+        'client_id' => $this->client->id, 'professional_id' => $this->otherProfessional->id,
+    ]);
+
+    Passport::actingAs($this->professional);
+
+    $response = $this->getJson("/api/v1/clients/{$this->client->id}/timeline")->assertOk();
+
+    expect($response->json('data'))->toHaveCount(1);
+    expect($response->json('data.0.id'))->toBe($ownRecord->id);
+
+    // Admin enxerga o histórico completo (os dois prontuários).
+    Passport::actingAs($this->admin);
+    $this->getJson("/api/v1/clients/{$this->client->id}/timeline")
+        ->assertOk()
+        ->assertJsonCount(2, 'data');
+});
