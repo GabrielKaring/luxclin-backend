@@ -5,32 +5,32 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
+use App\Repositories\Contracts\CommissionRepositoryInterface;
 use App\Repositories\Contracts\EquipmentRepositoryInterface;
+use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\RoomRepositoryInterface;
+use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Repositories\Eloquent\ClinicalRecordRepository;
+use App\Repositories\Eloquent\CommissionRepository;
 use App\Repositories\Eloquent\EquipmentRepository;
+use App\Repositories\Eloquent\ProcedureRepository;
 use App\Repositories\Eloquent\RoomRepository;
+use App\Repositories\Eloquent\UserRepository;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Passport\Passport;
 
 class AppServiceProvider extends ServiceProvider
 {
-    /**
-     * Registro de bindings de Repositories e demais serviços.
-     *
-     * Padrão: Interface → Implementação Eloquent
-     * Permite substituição fácil em testes e futuras migrações de banco.
-     */
     public function register(): void
     {
         $this->app->bind(RoomRepositoryInterface::class, RoomRepository::class);
         $this->app->bind(EquipmentRepositoryInterface::class, EquipmentRepository::class);
         $this->app->bind(ClinicalRecordRepositoryInterface::class, ClinicalRecordRepository::class);
+        $this->app->bind(ProcedureRepositoryInterface::class, ProcedureRepository::class);
+        $this->app->bind(UserRepositoryInterface::class, UserRepository::class);
+        $this->app->bind(CommissionRepositoryInterface::class, CommissionRepository::class);
     }
 
-    /**
-     * Bootstrap de serviços da aplicação.
-     */
     public function boot(): void
     {
         Passport::$validateKeyPermissions = false;

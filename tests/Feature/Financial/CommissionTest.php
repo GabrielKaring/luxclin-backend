@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Commission;
@@ -9,6 +10,7 @@ use App\Models\Procedure;
 use App\Models\User;
 use App\Services\Financial\CommissionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Validation\ValidationException;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -187,12 +189,12 @@ it('retorna 409 ao tentar fechar período já fechado', function (): void {
     ]);
 
     expect(fn () => $this->service->closePeriod($this->clinic->id, $period))
-        ->toThrow(DomainException::class, 'Period already closed');
+        ->toThrow(ResourceConflictException::class, 'Period already closed');
 });
 
 it('retorna 422 ao fechar período sem atendimentos completed', function (): void {
     expect(fn () => $this->service->closePeriod($this->clinic->id, '2020-01'))
-        ->toThrow(UnderflowException::class, 'No completed appointments in this period');
+        ->toThrow(ValidationException::class);
 });
 
 // ─── HTTP Endpoints ───────────────────────────────────────────────────────────
@@ -244,7 +246,7 @@ it('POST /api/v1/commissions/close retorna 409 para período já fechado', funct
 
     $this->postJson($this->closeUrl, ['period' => $period])
         ->assertStatus(409)
-        ->assertJson(['message' => 'Period already closed']);
+        ->assertJson(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'Period already closed']);
 });
 
 it('POST /api/v1/commissions/close retorna 422 para período sem atendimentos', function (): void {

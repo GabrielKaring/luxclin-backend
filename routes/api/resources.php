@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Resource\EquipmentController;
+use App\Http\Controllers\Api\V1\Resource\ProcedureController;
 use App\Http\Controllers\Api\V1\Resource\RoomController;
 use Illuminate\Support\Facades\Route;
 
@@ -25,4 +26,9 @@ Route::middleware('role:admin|owner')->group(function (): void {
     Route::post('/equipment', [EquipmentController::class, 'store']);
     Route::put('/equipment/{equipment}', [EquipmentController::class, 'update']);
     Route::delete('/equipment/{equipment}', [EquipmentController::class, 'destroy']);
+
+    Route::get('/procedures', [ProcedureController::class, 'index']);
+    Route::post('/procedures', [ProcedureController::class, 'store']);
+    Route::put('/procedures/{procedure}', [ProcedureController::class, 'update']);
+    Route::delete('/procedures/{procedure}', [ProcedureController::class, 'destroy']);
 });
