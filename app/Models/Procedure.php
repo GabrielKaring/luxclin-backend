@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Spatie\Activitylog\LogOptions;
@@ -27,6 +28,7 @@ class Procedure extends Model
         'commission_type',
         'commission_value',
         'available_online',
+        'room_required',
         'is_active',
         'equipment_id',
     ];
@@ -37,6 +39,7 @@ class Procedure extends Model
             'price' => 'decimal:2',
             'commission_value' => 'decimal:2',
             'available_online' => 'boolean',
+            'room_required' => 'boolean',
             'is_active' => 'boolean',
         ];
     }
@@ -54,9 +57,9 @@ class Procedure extends Model
         return $this->belongsTo(Clinic::class);
     }
 
-    public function equipment(): BelongsTo
+    public function equipment(): BelongsToMany
     {
-        return $this->belongsTo(Equipment::class);
+        return $this->belongsToMany(Equipment::class, 'procedure_equipment');
     }
 
     public function appointments(): HasMany
