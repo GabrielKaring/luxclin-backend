@@ -15,7 +15,7 @@ return [
     | disco público — o acesso é sempre por URL assinada com TTL curto.
     |
     */
-    'disk' => env('CLINICAL_DISK', 's3'),
+    'disk' => env('CLINICAL_DISK', 'clinical'),
 
     /*
     |--------------------------------------------------------------------------
