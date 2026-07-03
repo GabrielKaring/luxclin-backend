@@ -265,7 +265,7 @@ class AppointmentSchedulingService
         Carbon $slotEnd,
     ): bool {
         $overlapping = $busy->filter(
-            fn (Appointment $a): bool => $a->starts_at->lt($slotEnd) && $a->ends_at->gt($slotStart)
+            fn (Appointment $a): bool => $a->overlaps($slotStart, $slotEnd)
         );
 
         $professionalBusy = $overlapping->contains(

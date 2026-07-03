@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Models\Concerns\HasTenantScope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 use Spatie\Activitylog\LogOptions;
 use Spatie\Activitylog\Traits\LogsActivity;
 
@@ -117,5 +119,27 @@ class Appointment extends Model
     public function isCheckInable(): bool
     {
         return in_array($this->status, self::EDITABLE_STATUSES, true);
+    }
+
+    /**
+     * Restringe a query aos agendamentos que se sobrepõem ao intervalo
+     * semiaberto [start, end): colidem quando starts_at < end e ends_at > start.
+     *
+     * @param  Builder<Appointment>  $query
+     * @return Builder<Appointment>
+     */
+    public function scopeOverlapping(Builder $query, Carbon $start, Carbon $end): Builder
+    {
+        return $query
+            ->where('starts_at', '<', $end)
+            ->where('ends_at', '>', $start);
+    }
+
+    /**
+     * Indica se este agendamento se sobrepõe ao intervalo semiaberto [start, end).
+     */
+    public function overlaps(Carbon $start, Carbon $end): bool
+    {
+        return $this->starts_at->lt($end) && $this->ends_at->gt($start);
     }
 }
