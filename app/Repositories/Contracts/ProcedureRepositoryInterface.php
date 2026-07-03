@@ -16,4 +16,9 @@ interface ProcedureRepositoryInterface
     public function update(Procedure $procedure, array $data, array $equipmentIds): Procedure;
 
     public function deactivate(Procedure $procedure): Procedure;
+
+    /**
+     * Busca um procedimento ativo da clínica, ou null se inexistente/inativo.
+     */
+    public function findActiveForClinic(string $clinicId, string $id): ?Procedure;
 }
