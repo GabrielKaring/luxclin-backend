@@ -1,4 +1,4 @@
-# Conventions — Meu Contador API
+# Conventions — Luxclin
 
 ## PHP Code Conventions
 
