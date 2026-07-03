@@ -28,7 +28,7 @@ class PhotoStorageService
     {
         $disk = $this->disk();
         $directory = "clinical-records/{$record->id}";
-        $extension = strtolower($file->getClientOriginalExtension() ?: $file->extension() ?: 'jpg');
+        $extension = $this->safeExtension($file);
 
         $path = $file->storeAs($directory, Str::uuid()->toString().'.'.$extension, ['disk' => $disk]);
         $thumbnailPath = $this->makeThumbnail($disk, $directory, $file, $extension);
@@ -42,7 +42,7 @@ class PhotoStorageService
                 'path' => $path,
                 'thumbnail_path' => $thumbnailPath,
                 'original_name' => $file->getClientOriginalName(),
-                'mime_type' => $file->getClientMimeType(),
+                'mime_type' => $this->safeMime($file),
                 'size' => $file->getSize(),
             ]);
         } catch (\Throwable $e) {
@@ -55,7 +55,29 @@ class PhotoStorageService
 
     private function disk(): string
     {
-        return (string) config('clinical.disk', 's3');
+        return (string) config('clinical.disk', 'clinical');
+    }
+
+    /**
+     * Extensão derivada do conteúdo real do arquivo (via mime detectado pelo
+     * servidor), nunca do valor enviado pelo cliente. O valor entra na chave
+     * de armazenamento, então precisa vir de um whitelist para evitar
+     * path/extension injection. Uploads já são restritos a jpeg/png no Request.
+     */
+    private function safeExtension(UploadedFile $file): string
+    {
+        return $this->safeMime($file) === 'image/png' ? 'png' : 'jpg';
+    }
+
+    /**
+     * MIME derivado do conteúdo real do arquivo (detectado pelo servidor),
+     * nunca do header enviado pelo cliente. Usado tanto na coluna mime_type
+     * quanto no Content-Type gravado no storage — evita que um polyglot
+     * enviado como text/html seja servido como HTML (XSS armazenado).
+     */
+    private function safeMime(UploadedFile $file): string
+    {
+        return $file->getMimeType() === 'image/png' ? 'image/png' : 'image/jpeg';
     }
 
     /**
@@ -76,7 +98,7 @@ class PhotoStorageService
             } else {
                 $thumbnailPath = $directory.'/thumb_'.Str::uuid()->toString().'.'.$extension;
                 $binary = (string) file_get_contents($file->getRealPath());
-                $contentType = $file->getClientMimeType();
+                $contentType = $this->safeMime($file);
             }
 
             Storage::disk($disk)->put($thumbnailPath, $binary, ['ContentType' => $contentType]);
