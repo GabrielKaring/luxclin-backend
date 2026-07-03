@@ -26,7 +26,10 @@ class StoreClientRequest extends FormRequest
                 'nullable',
                 'email',
                 'max:255',
-                Rule::unique('users', 'email')->whereNull('deleted_at'),
+                // Sem filtro de deleted_at: o índice users_email_unique conta registros
+                // soft-deleted, então a validação também precisa contá-los para retornar
+                // 422 em vez de deixar o INSERT estourar um 500. Mesma semântica do CPF.
+                Rule::unique('users', 'email'),
             ],
             'gender' => ['required', Rule::in(['male', 'female', 'other'])],
             'notes' => ['nullable', 'string', 'max:1000'],

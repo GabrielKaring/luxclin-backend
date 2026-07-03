@@ -105,6 +105,18 @@ it('GET /api/v1/clients busca por CPF', function (): void {
         ->and($response->json('data.0.full_name'))->toBe('João Lima');
 });
 
+it('GET /api/v1/clients busca por telefone ignorando a máscara', function (): void {
+    makeClient($this->clinic->id, ['name' => 'Maria Souza', 'cpf' => '52998224725', 'phone' => '(48) 99999-0000']);
+    makeClient($this->clinic->id, ['name' => 'João Lima', 'cpf' => '11144477735', 'email' => null, 'phone' => '48911112222']);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson('/api/v1/clients?search=48999')->assertOk();
+
+    expect($response->json('data'))->toHaveCount(1)
+        ->and($response->json('data.0.full_name'))->toBe('Maria Souza');
+});
+
 it('GET /api/v1/clients filtra apenas inativos', function (): void {
     makeClient($this->clinic->id, ['name' => 'Ativo', 'cpf' => '52998224725', 'is_active' => true]);
     makeClient($this->clinic->id, ['name' => 'Inativo', 'cpf' => '11144477735', 'email' => null, 'is_active' => false]);
@@ -167,6 +179,24 @@ it('POST /api/v1/clients retorna 409 para CPF duplicado na mesma clínica', func
     ])
         ->assertStatus(409)
         ->assertJsonPath('code', 'RESOURCE_CONFLICT');
+});
+
+it('POST /api/v1/clients retorna 422 (não 500) para e-mail de cliente excluído', function (): void {
+    $deleted = makeClient($this->clinic->id, ['cpf' => '11144477735', 'email' => 'reuso@email.com']);
+    $deleted->delete();
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson('/api/v1/clients', [
+        'full_name' => 'Novo Cliente',
+        'cpf' => CPF_A,
+        'birth_date' => '1990-05-20',
+        'phone' => '48999990000',
+        'email' => 'reuso@email.com',
+        'gender' => 'female',
+    ])
+        ->assertStatus(422)
+        ->assertJsonPath('details.email.0', fn ($m) => is_string($m));
 });
 
 it('POST /api/v1/clients retorna 422 para CPF inválido', function (): void {

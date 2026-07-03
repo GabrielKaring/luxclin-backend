@@ -29,11 +29,13 @@ class ClientRepository implements ClientRepositoryInterface
                 $digits = Cpf::digits($search);
 
                 $q->where(function ($q) use ($search, $digits): void {
-                    $q->where('name', 'ilike', "%{$search}%")
-                        ->orWhere('phone', 'ilike', "%{$search}%");
+                    $q->where('name', 'ilike', "%{$search}%");
 
+                    // Telefone e CPF são armazenados com formatação livre; a busca compara
+                    // apenas dígitos (via regexp_replace) para casar independente da máscara.
                     if ($digits !== '') {
-                        $q->orWhere('cpf', 'ilike', "%{$digits}%");
+                        $q->orWhereRaw("regexp_replace(users.phone, '\\D', '', 'g') ilike ?", ["%{$digits}%"])
+                            ->orWhere('cpf', 'ilike', "%{$digits}%");
                     }
                 });
             })
@@ -49,21 +51,21 @@ class ClientRepository implements ClientRepositoryInterface
         app(PermissionRegistrar::class)->setPermissionsTeamId($client->clinic_id);
         $client->assignRole('client');
 
-        return $client->load('roles');
+        return $client;
     }
 
     public function update(User $client, array $data): User
     {
         $client->update($data);
 
-        return $client->fresh(['roles']);
+        return $client->fresh();
     }
 
     public function deactivate(User $client): User
     {
         $client->update(['is_active' => false]);
 
-        return $client->fresh(['roles']);
+        return $client->fresh();
     }
 
     public function cpfExistsInClinic(string $cpf, string $clinicId, ?string $exceptId = null): bool
