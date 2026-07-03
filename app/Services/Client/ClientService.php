@@ -1,0 +1,132 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Client;
+
+use App\Exceptions\ResourceConflictException;
+use App\Models\User;
+use App\Repositories\Contracts\ClientRepositoryInterface;
+use App\Support\Cpf;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+
+class ClientService
+{
+    public function __construct(
+        private readonly ClientRepositoryInterface $clients,
+    ) {}
+
+    public function list(User $actor, ?string $search = null, ?bool $active = null): LengthAwarePaginator
+    {
+        return $this->clients->paginate($actor->clinic_id, $search, $active);
+    }
+
+    public function create(User $actor, array $data): User
+    {
+        $this->ensureGuardianForMinor($data);
+
+        $cpf = Cpf::digits($data['cpf']);
+
+        if ($this->clients->cpfExistsInClinic($cpf, $actor->clinic_id)) {
+            throw new ResourceConflictException('Já existe um cliente com este CPF nesta clínica.');
+        }
+
+        return $this->clients->create($this->mapAttributes($data, $cpf, [
+            'clinic_id' => $actor->clinic_id,
+            'is_active' => true,
+        ]));
+    }
+
+    public function update(User $actor, User $client, array $data): User
+    {
+        $this->ensureClientOfClinic($actor, $client);
+        $this->ensureGuardianForMinor($data);
+
+        $cpf = Cpf::digits($data['cpf']);
+
+        if ($this->clients->cpfExistsInClinic($cpf, $actor->clinic_id, $client->id)) {
+            throw new ResourceConflictException('Já existe um cliente com este CPF nesta clínica.');
+        }
+
+        return $this->clients->update($client, $this->mapAttributes($data, $cpf));
+    }
+
+    public function find(User $actor, User $client): User
+    {
+        $this->ensureClientOfClinic($actor, $client);
+
+        return $client;
+    }
+
+    public function deactivate(User $actor, User $client): User
+    {
+        $this->ensureClientOfClinic($actor, $client);
+
+        return $this->clients->deactivate($client);
+    }
+
+    public function appointments(User $actor, User $client): LengthAwarePaginator
+    {
+        $this->ensureClientOfClinic($actor, $client);
+
+        return $this->clients->paginateAppointments($client);
+    }
+
+    /**
+     * RN02 – Menores de 18 anos exigem nome e CPF do responsável.
+     */
+    private function ensureGuardianForMinor(array $data): void
+    {
+        $age = Carbon::parse($data['birth_date'])->age;
+
+        if ($age >= 18) {
+            return;
+        }
+
+        $errors = [];
+
+        if (empty($data['guardian_name'])) {
+            $errors['guardian_name'] = ['O nome do responsável é obrigatório para menores de 18 anos.'];
+        }
+
+        if (empty($data['guardian_cpf'])) {
+            $errors['guardian_cpf'] = ['O CPF do responsável é obrigatório para menores de 18 anos.'];
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
+    }
+
+    /**
+     * Garante que o usuário-alvo pertence à clínica do ator e é um cliente.
+     * Caso contrário, comporta-se como recurso inexistente (404).
+     */
+    private function ensureClientOfClinic(User $actor, User $client): void
+    {
+        if ($client->clinic_id !== $actor->clinic_id || ! $client->hasRole('client')) {
+            throw new NotFoundHttpException('Cliente não encontrado.');
+        }
+    }
+
+    /**
+     * Mapeia os campos da requisição para os atributos do model User.
+     */
+    private function mapAttributes(array $data, string $cpf, array $extra = []): array
+    {
+        return array_merge([
+            'name' => $data['full_name'],
+            'cpf' => $cpf,
+            'birth_date' => $data['birth_date'],
+            'phone' => $data['phone'],
+            'email' => $data['email'] ?? null,
+            'gender' => $data['gender'],
+            'notes' => $data['notes'] ?? null,
+            'guardian_name' => $data['guardian_name'] ?? null,
+            'guardian_cpf' => isset($data['guardian_cpf']) ? Cpf::digits($data['guardian_cpf']) : null,
+        ], $extra);
+    }
+}
