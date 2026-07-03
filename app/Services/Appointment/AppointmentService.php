@@ -6,6 +6,7 @@ namespace App\Services\Appointment;
 
 use App\Models\Appointment;
 use App\Models\Procedure;
+use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Carbon;
@@ -13,6 +14,10 @@ use Illuminate\Validation\ValidationException;
 
 class AppointmentService
 {
+    public function __construct(
+        private readonly AppointmentRepositoryInterface $appointments,
+    ) {}
+
     /**
      * Lista agendamentos do cliente com paginação.
      *
@@ -60,7 +65,7 @@ class AppointmentService
         $startsAt = Carbon::parse($data['starts_at']);
         $endsAt = $startsAt->copy()->addMinutes($procedure->duration_minutes);
 
-        $this->assertNoConflict($data['professional_id'], $startsAt, $endsAt);
+        $this->assertProfessionalAvailable($clinicId, $data['professional_id'], $startsAt, $endsAt);
 
         return Appointment::create([
             'clinic_id' => $clinicId,
@@ -103,26 +108,13 @@ class AppointmentService
     }
 
     /**
-     * Valida que não há conflito de horário para o profissional.
+     * Valida que não há conflito de horário para o profissional na clínica.
      *
      * @throws ValidationException
      */
-    private function assertNoConflict(string $professionalId, Carbon $startsAt, Carbon $endsAt): void
+    private function assertProfessionalAvailable(string $clinicId, string $professionalId, Carbon $startsAt, Carbon $endsAt): void
     {
-        $conflict = Appointment::withoutGlobalScopes()
-            ->where('professional_id', $professionalId)
-            ->whereNotIn('status', [Appointment::STATUS_CANCELLED, Appointment::STATUS_NO_SHOW])
-            ->where(function ($q) use ($startsAt, $endsAt): void {
-                $q->whereBetween('starts_at', [$startsAt, $endsAt->copy()->subSecond()])
-                    ->orWhereBetween('ends_at', [$startsAt->copy()->addSecond(), $endsAt])
-                    ->orWhere(function ($q2) use ($startsAt, $endsAt): void {
-                        $q2->where('starts_at', '<=', $startsAt)
-                            ->where('ends_at', '>=', $endsAt);
-                    });
-            })
-            ->exists();
-
-        if ($conflict) {
+        if ($this->appointments->hasOverlap($clinicId, 'professional_id', $professionalId, $startsAt, $endsAt)) {
             throw ValidationException::withMessages([
                 'starts_at' => ['O profissional já possui um agendamento nesse horário.'],
             ]);

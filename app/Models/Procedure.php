@@ -30,6 +30,7 @@ class Procedure extends Model
         'available_online',
         'room_required',
         'is_active',
+        'equipment_id',
     ];
 
     protected function casts(): array
