@@ -22,7 +22,7 @@ return new class extends Migration
 
         DB::statement('ALTER TABLE appointments DROP CONSTRAINT IF EXISTS appointments_status_check');
         DB::statement(
-            "ALTER TABLE appointments ADD CONSTRAINT appointments_status_check ".
+            'ALTER TABLE appointments ADD CONSTRAINT appointments_status_check '.
             "CHECK (status::text = ANY (ARRAY['pending','confirmed','in_progress','completed','cancelled','no_show']::text[]))"
         );
     }
@@ -35,7 +35,7 @@ return new class extends Migration
 
         DB::statement('ALTER TABLE appointments DROP CONSTRAINT IF EXISTS appointments_status_check');
         DB::statement(
-            "ALTER TABLE appointments ADD CONSTRAINT appointments_status_check ".
+            'ALTER TABLE appointments ADD CONSTRAINT appointments_status_check '.
             "CHECK (status::text = ANY (ARRAY['pending','confirmed','completed','cancelled','no_show']::text[]))"
         );
     }
