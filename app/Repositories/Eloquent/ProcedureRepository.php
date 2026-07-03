@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace App\Repositories\Eloquent;
 
 use App\Models\Procedure;
+use App\Repositories\Concerns\FindsActiveForClinic;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 class ProcedureRepository implements ProcedureRepositoryInterface
 {
+    use FindsActiveForClinic;
+
     public function list(string $clinicId, ?string $search = null, ?bool $active = null): LengthAwarePaginator
     {
         return Procedure::query()
@@ -46,9 +49,6 @@ class ProcedureRepository implements ProcedureRepositoryInterface
 
     public function findActiveForClinic(string $clinicId, string $id): ?Procedure
     {
-        return Procedure::query()
-            ->where('clinic_id', $clinicId)
-            ->where('is_active', true)
-            ->find($id);
+        return $this->findActiveForClinicIn(Procedure::class, $clinicId, $id);
     }
 }

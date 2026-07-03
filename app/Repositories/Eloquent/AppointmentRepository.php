@@ -35,9 +35,7 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->where($column, $resourceId)
             ->whereNotIn('status', self::INACTIVE_STATUSES)
             ->when($ignoreId, fn ($q) => $q->where('id', '!=', $ignoreId))
-            // Sobreposição de intervalos semiabertos: [starts_at, ends_at)
-            ->where('starts_at', '<', $endsAt)
-            ->where('ends_at', '>', $startsAt)
+            ->overlapping($startsAt, $endsAt)
             ->when($lock, fn ($q) => $q->lockForUpdate())
             ->exists();
     }
@@ -51,8 +49,7 @@ class AppointmentRepository implements AppointmentRepositoryInterface
     {
         return Appointment::query()
             ->where('clinic_id', $clinicId)
-            ->where('starts_at', '<', $to)
-            ->where('ends_at', '>', $from)
+            ->overlapping($from, $to)
             ->when($professionalId, fn ($q) => $q->where('professional_id', $professionalId))
             ->with(['client', 'professional', 'procedure', 'room'])
             ->orderBy('starts_at')
@@ -71,8 +68,7 @@ class AppointmentRepository implements AppointmentRepositoryInterface
         return Appointment::query()
             ->where('clinic_id', $clinicId)
             ->whereNotIn('status', self::INACTIVE_STATUSES)
-            ->where('starts_at', '<', $to)
-            ->where('ends_at', '>', $from)
+            ->overlapping($from, $to)
             ->get(['id', 'professional_id', 'room_id', 'equipment_id', 'starts_at', 'ends_at']);
     }
 }

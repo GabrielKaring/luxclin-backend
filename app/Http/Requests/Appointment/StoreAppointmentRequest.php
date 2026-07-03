@@ -5,15 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Requests\Appointment;
 
 use App\Rules\BelongsToClinic;
-use Illuminate\Foundation\Http\FormRequest;
 
-class StoreAppointmentRequest extends FormRequest
+class StoreAppointmentRequest extends AppointmentRequest
 {
-    public function authorize(): bool
-    {
-        return $this->user()?->hasAnyRole(['admin', 'owner', 'receptionist']) ?? false;
-    }
-
     public function rules(): array
     {
         return [
