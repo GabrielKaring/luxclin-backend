@@ -47,13 +47,13 @@ Route::prefix('v1')->group(function () {
             Route::put('/users/{user}', [UserController::class, 'update']);
         });
 
-        // Módulo Financeiro (admin e owner)
-        Route::group([], base_path('routes/api/financial.php'));
+        // Módulo Financeiro (proteção role:admin|owner aplicada dentro do arquivo)
+        require base_path('routes/api/financial.php');
 
-        // Módulo de Recursos Físicos (admin e owner)
-        Route::group([], base_path('routes/api/resources.php'));
+        // Módulo de Recursos Físicos (proteção role:admin|owner aplicada dentro do arquivo)
+        require base_path('routes/api/resources.php');
 
         // Módulo de Prontuário (permissões medical-records.*)
-        Route::group([], base_path('routes/api/clinical.php'));
+        require base_path('routes/api/clinical.php');
     });
 });

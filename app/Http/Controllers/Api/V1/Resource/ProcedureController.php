@@ -1,0 +1,73 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api\V1\Resource;
+
+use App\DTOs\Resource\ProcedureData;
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Resource\IndexProcedureRequest;
+use App\Http\Requests\Resource\StoreProcedureRequest;
+use App\Http\Requests\Resource\UpdateProcedureRequest;
+use App\Http\Resources\ProcedureResource;
+use App\Models\Procedure;
+use App\Services\Resource\ProcedureService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Knuckles\Scribe\Attributes\Endpoint;
+use Knuckles\Scribe\Attributes\Group;
+use Knuckles\Scribe\Attributes\Response;
+
+#[Group('Procedimentos', 'Gestão de procedimentos da clínica')]
+class ProcedureController extends Controller
+{
+    public function __construct(
+        private readonly ProcedureService $procedureService,
+    ) {}
+
+    #[Endpoint('Listar procedimentos', 'Retorna procedimentos da clínica com paginação, busca e filtro por ativo')]
+    #[Response(['data' => []], status: 200)]
+    public function index(IndexProcedureRequest $request): AnonymousResourceCollection
+    {
+        $procedures = $this->procedureService->list(
+            admin: $request->user(),
+            search: $request->query('search'),
+            active: $request->activeFilter(),
+        );
+
+        return ProcedureResource::collection($procedures);
+    }
+
+    #[Endpoint('Criar procedimento', 'Cria novo procedimento na clínica')]
+    #[Response(['data' => []], status: 201)]
+    public function store(StoreProcedureRequest $request): JsonResponse
+    {
+        $procedure = $this->procedureService->create(
+            admin: $request->user(),
+            data: ProcedureData::fromRequest($request),
+        );
+
+        return response()->json(['data' => new ProcedureResource($procedure)], 201);
+    }
+
+    #[Endpoint('Atualizar procedimento', 'Atualiza dados do procedimento')]
+    #[Response(['data' => []], status: 200)]
+    public function update(UpdateProcedureRequest $request, Procedure $procedure): JsonResponse
+    {
+        $updated = $this->procedureService->update(
+            procedure: $procedure,
+            data: ProcedureData::fromRequest($request),
+        );
+
+        return response()->json(['data' => new ProcedureResource($updated)]);
+    }
+
+    #[Endpoint('Inativar procedimento', 'Inativa o procedimento (marca is_active=false)')]
+    #[Response([], status: 204)]
+    public function destroy(Procedure $procedure): JsonResponse
+    {
+        $this->procedureService->deactivate($procedure);
+
+        return response()->json(null, 204);
+    }
+}

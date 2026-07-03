@@ -31,4 +31,13 @@ class UpdateUserRequest extends FormRequest
             'is_active.required' => 'O status é obrigatório.',
         ];
     }
+
+    public function bodyParameters(): array
+    {
+        return [
+            'name' => ['description' => 'Nome completo do usuário.', 'example' => 'Ana Lima'],
+            'role' => ['description' => 'Papel: owner, admin, professional ou receptionist.', 'example' => 'professional'],
+            'is_active' => ['description' => 'Status do usuário (true = ativo, false = inativo).', 'example' => true],
+        ];
+    }
 }
