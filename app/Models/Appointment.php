@@ -118,7 +118,9 @@ class Appointment extends Model
 
     public function isCheckInable(): bool
     {
-        return in_array($this->status, self::EDITABLE_STATUSES, true);
+        // O check-in compartilha a mesma pré-condição do cancelamento: o
+        // agendamento precisa estar pendente ou confirmado.
+        return $this->isCancellable();
     }
 
     /**
