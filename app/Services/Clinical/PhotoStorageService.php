@@ -20,6 +20,10 @@ use Illuminate\Support\Str;
  */
 class PhotoStorageService
 {
+    private const MIME_PNG = 'image/png';
+
+    private const MIME_JPEG = 'image/jpeg';
+
     public function __construct(
         private readonly ClinicalRecordRepositoryInterface $records,
     ) {}
@@ -66,7 +70,7 @@ class PhotoStorageService
      */
     private function safeExtension(UploadedFile $file): string
     {
-        return $this->safeMime($file) === 'image/png' ? 'png' : 'jpg';
+        return $this->safeMime($file) === self::MIME_PNG ? 'png' : 'jpg';
     }
 
     /**
@@ -77,7 +81,7 @@ class PhotoStorageService
      */
     private function safeMime(UploadedFile $file): string
     {
-        return $file->getMimeType() === 'image/png' ? 'image/png' : 'image/jpeg';
+        return $file->getMimeType() === self::MIME_PNG ? self::MIME_PNG : self::MIME_JPEG;
     }
 
     /**
@@ -94,7 +98,7 @@ class PhotoStorageService
             // ContentType ao conteúdo real. Sem GD, degrada copiando o original.
             if ($binary !== null) {
                 $thumbnailPath = $directory.'/thumb_'.Str::uuid()->toString().'.jpg';
-                $contentType = 'image/jpeg';
+                $contentType = self::MIME_JPEG;
             } else {
                 $thumbnailPath = $directory.'/thumb_'.Str::uuid()->toString().'.'.$extension;
                 $binary = (string) file_get_contents($file->getRealPath());
