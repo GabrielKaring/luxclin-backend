@@ -32,6 +32,16 @@ class Appointment extends Model
 
     public const STATUS_NO_SHOW = 'no_show';
 
+    /** Todos os estados válidos de um agendamento. */
+    public const STATUSES = [
+        self::STATUS_PENDING,
+        self::STATUS_CONFIRMED,
+        self::STATUS_IN_PROGRESS,
+        self::STATUS_COMPLETED,
+        self::STATUS_CANCELLED,
+        self::STATUS_NO_SHOW,
+    ];
+
     /** Estados em que o agendamento ainda pode ser cancelado ou iniciar atendimento. */
     public const EDITABLE_STATUSES = [self::STATUS_PENDING, self::STATUS_CONFIRMED];
 
