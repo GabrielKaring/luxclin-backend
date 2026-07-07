@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1\Client;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Client\ClientAppointmentsRequest;
 use App\Http\Requests\Client\StoreClientRequest;
 use App\Http\Requests\Client\UpdateClientRequest;
 use App\Http\Resources\ClientAppointmentResource;
@@ -80,11 +81,15 @@ class ClientController extends Controller
         return response()->json(null, 204);
     }
 
-    #[Endpoint('Histórico de agendamentos', 'Retorna os agendamentos do cliente com paginação')]
+    #[Endpoint('Histórico de agendamentos', 'Retorna os agendamentos do cliente com paginação e filtro opcional por status')]
     #[Response(['data' => []], status: 200)]
-    public function appointments(Request $request, User $client): AnonymousResourceCollection
+    public function appointments(ClientAppointmentsRequest $request, User $client): AnonymousResourceCollection
     {
-        $appointments = $this->clientService->appointments($request->user(), $client);
+        $appointments = $this->clientService->appointments(
+            $request->user(),
+            $client,
+            $request->validated('status'),
+        );
 
         return ClientAppointmentResource::collection($appointments);
     }

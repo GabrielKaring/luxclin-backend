@@ -78,10 +78,11 @@ class ClientRepository implements ClientRepositoryInterface
             ->exists();
     }
 
-    public function paginateAppointments(User $client): LengthAwarePaginator
+    public function paginateAppointments(User $client, ?string $status = null): LengthAwarePaginator
     {
         return $client->appointmentsAsClient()
             ->with(['procedure', 'professional'])
+            ->when($status !== null, fn ($query) => $query->where('status', $status))
             ->orderByDesc('starts_at')
             ->paginate(15);
     }

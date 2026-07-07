@@ -19,5 +19,5 @@ interface ClientRepositoryInterface
 
     public function cpfExistsInClinic(string $cpf, string $clinicId, ?string $exceptId = null): bool;
 
-    public function paginateAppointments(User $client): LengthAwarePaginator;
+    public function paginateAppointments(User $client, ?string $status = null): LengthAwarePaginator;
 }
