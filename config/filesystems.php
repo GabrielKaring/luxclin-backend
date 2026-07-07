@@ -60,6 +60,24 @@ return [
             'report' => false,
         ],
 
+        /*
+         | Disco privado para prontuários (fotos clínicas). Object storage
+         | S3-compatible — em produção usa Cloudflare R2. Bucket PRIVADO:
+         | acesso apenas por URL assinada (LGPD - dados sensíveis de saúde).
+         */
+        'clinical' => [
+            'driver' => 's3',
+            'key' => env('R2_ACCESS_KEY_ID', env('AWS_ACCESS_KEY_ID')),
+            'secret' => env('R2_SECRET_ACCESS_KEY', env('AWS_SECRET_ACCESS_KEY')),
+            'region' => env('R2_DEFAULT_REGION', 'auto'),
+            'bucket' => env('R2_BUCKET', 'luxclin-clinical'),
+            'endpoint' => env('R2_ENDPOINT'),
+            'use_path_style_endpoint' => true,
+            'visibility' => 'private',
+            'throw' => true,
+            'report' => false,
+        ],
+
     ],
 
     /*

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Auth\MeController;
+use App\Http\Controllers\Api\V1\Clinical\ClinicalPhotoController;
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\UserController;
 use Illuminate\Support\Facades\Route;
@@ -27,6 +28,13 @@ Route::prefix('v1')->group(function () {
     // Portal do Cliente (registro público + rotas autenticadas com papel 'client')
     Route::prefix('portal')->group(base_path('routes/api/portal.php'));
 
+    // Servir foto clínica via URL assinada (acesso autorizado pela assinatura).
+    // Usado apenas por discos sem URL temporária nativa (dev/testes).
+    Route::get('/clinical/photos/{photo}/{variant}', ClinicalPhotoController::class)
+        ->middleware('signed')
+        ->whereIn('variant', ['full', 'thumb'])
+        ->name('clinical.photos.serve');
+
     // Rotas protegidas por Passport
     Route::middleware('auth:api')->group(function () {
         // Perfil do usuário autenticado
@@ -44,6 +52,9 @@ Route::prefix('v1')->group(function () {
 
         // Módulo de Recursos Físicos (proteção role:admin|owner aplicada dentro do arquivo)
         require base_path('routes/api/resources.php');
+
+        // Módulo de Prontuário (permissões medical-records.*)
+        require base_path('routes/api/clinical.php');
 
         // Módulo de Agendamentos (proteção de papéis aplicada dentro do arquivo)
         require base_path('routes/api/appointments.php');
