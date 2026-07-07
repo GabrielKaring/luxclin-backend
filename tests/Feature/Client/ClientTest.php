@@ -329,6 +329,38 @@ it('GET /api/v1/clients/{id}/appointments retorna histórico do cliente', functi
         ->assertJsonCount(2, 'data');
 });
 
+it('GET /api/v1/clients/{id}/appointments filtra por status', function (): void {
+    $client = makeClient($this->clinic->id, ['cpf' => '52998224725']);
+    $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
+
+    $base = [
+        'clinic_id' => $this->clinic->id,
+        'client_id' => $client->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $procedure->id,
+    ];
+
+    Appointment::factory()->count(3)->create([...$base, 'status' => Appointment::STATUS_COMPLETED]);
+    Appointment::factory()->count(2)->create([...$base, 'status' => Appointment::STATUS_PENDING]);
+
+    Passport::actingAs($this->admin);
+
+    $this->getJson("/api/v1/clients/{$client->id}/appointments?status=completed")
+        ->assertOk()
+        ->assertJsonCount(3, 'data')
+        ->assertJsonPath('data.0.status', Appointment::STATUS_COMPLETED);
+});
+
+it('GET /api/v1/clients/{id}/appointments rejeita status inválido', function (): void {
+    $client = makeClient($this->clinic->id, ['cpf' => '52998224725']);
+
+    Passport::actingAs($this->admin);
+
+    $this->getJson("/api/v1/clients/{$client->id}/appointments?status=foo")
+        ->assertStatus(422)
+        ->assertJsonPath('code', 'VALIDATION_ERROR');
+});
+
 // ─── RN04 – Mascaramento de dados sensíveis ──────────────────────────────────
 
 it('mascara CPF e oculta data de nascimento para profissional', function (): void {

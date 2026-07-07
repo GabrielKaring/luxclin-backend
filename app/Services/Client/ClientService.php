@@ -68,11 +68,11 @@ class ClientService
         return $this->clients->deactivate($client);
     }
 
-    public function appointments(User $actor, User $client): LengthAwarePaginator
+    public function appointments(User $actor, User $client, ?string $status = null): LengthAwarePaginator
     {
         $this->ensureClientOfClinic($actor, $client);
 
-        return $this->clients->paginateAppointments($client);
+        return $this->clients->paginateAppointments($client, $status);
     }
 
     /**
