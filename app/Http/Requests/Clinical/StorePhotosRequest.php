@@ -10,6 +10,17 @@ use Illuminate\Validation\Rule;
 
 class StorePhotosRequest extends FormRequest
 {
+    /**
+     * Tetos rígidos de upload. Garantem um limite de tamanho seguro
+     * independentemente de como o config estiver definido, evitando
+     * requisições excessivamente grandes (DoS) e image bombs.
+     */
+    private const HARD_MAX_PHOTOS = 20;
+
+    private const HARD_MAX_SIZE_KB = 10240;      // 10 MB por arquivo
+
+    private const HARD_MAX_DIMENSION = 8000;     // px
+
     public function authorize(): bool
     {
         return true;
@@ -17,9 +28,9 @@ class StorePhotosRequest extends FormRequest
 
     public function rules(): array
     {
-        $maxPhotos = (int) config('clinical.max_photos_per_request', 10);
-        $maxSizeKb = (int) config('clinical.max_photo_size_kb', 5120);
-        $maxDimension = (int) config('clinical.max_photo_dimension', 4000);
+        $maxPhotos = min((int) config('clinical.max_photos_per_request', 10), self::HARD_MAX_PHOTOS);
+        $maxSizeKb = min((int) config('clinical.max_photo_size_kb', 5120), self::HARD_MAX_SIZE_KB);
+        $maxDimension = min((int) config('clinical.max_photo_dimension', 4000), self::HARD_MAX_DIMENSION);
 
         return [
             'type' => ['required', Rule::in([ClinicalRecordPhoto::TYPE_BEFORE, ClinicalRecordPhoto::TYPE_AFTER])],

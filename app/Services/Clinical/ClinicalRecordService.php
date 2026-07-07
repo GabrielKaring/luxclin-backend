@@ -138,7 +138,7 @@ class ClinicalRecordService
     {
         $this->ensureCanAccessClient($actor, $client);
 
-        // LGPD: admin/owner veem todo o histórico; o profissional só enxerga
+        // LGPD: admin/owner enxergam o histórico completo; o profissional só vê
         // os prontuários que ele próprio redigiu.
         $professionalId = $this->hasFullAccess($actor) ? null : $actor->id;
 
