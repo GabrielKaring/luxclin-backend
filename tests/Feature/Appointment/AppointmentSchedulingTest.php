@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\Appointment;
 use App\Models\Clinic;
+use App\Models\ClinicalRecord;
 use App\Models\Equipment;
 use App\Models\Procedure;
 use App\Models\Room;
@@ -311,4 +312,126 @@ it('retorna 422 ao iniciar atendimento de agendamento já cancelado', function (
     $this->patchJson("/api/v1/appointments/{$appointment->id}/check-in")
         ->assertUnprocessable()
         ->assertJsonValidationErrors('status', 'details');
+});
+
+// ─── Conflitos combinados (recursos compartilhados) ──────────────────────────
+
+it('retorna conflict=professional quando profissional, sala e equipamento conflitam juntos', function (): void {
+    $procedureWithEquipment = Procedure::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'duration_minutes' => 60,
+        'equipment_id' => $this->equipment->id,
+    ]);
+
+    // Mesmo profissional, mesma sala e mesmo equipamento já ocupados no horário.
+    bookExisting([
+        'procedure_id' => $procedureWithEquipment->id,
+        'equipment_id' => $this->equipment->id,
+    ]);
+
+    Passport::actingAs($this->receptionist);
+
+    $this->postJson('/api/v1/appointments', [
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $procedureWithEquipment->id,
+        'room_id' => $this->room->id,
+        'starts_at' => $this->slotStart->copy()->addMinutes(30)->toIso8601String(),
+    ])
+        ->assertStatus(409)
+        ->assertJsonPath('conflict', 'professional');
+});
+
+it('retorna conflict=room quando sala e equipamento conflitam com outro profissional', function (): void {
+    $procedureWithEquipment = Procedure::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'duration_minutes' => 60,
+        'equipment_id' => $this->equipment->id,
+    ]);
+    $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
+
+    // Sala e equipamento compartilhados, ocupados por outro profissional.
+    bookExisting([
+        'professional_id' => $otherProfessional->id,
+        'procedure_id' => $procedureWithEquipment->id,
+        'equipment_id' => $this->equipment->id,
+    ]);
+
+    Passport::actingAs($this->receptionist);
+
+    $this->postJson('/api/v1/appointments', [
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $procedureWithEquipment->id,
+        'room_id' => $this->room->id,
+        'starts_at' => $this->slotStart->copy()->addMinutes(30)->toIso8601String(),
+    ])
+        ->assertStatus(409)
+        ->assertJsonPath('conflict', 'room');
+});
+
+it('permite horários adjacentes sem sobreposição nos mesmos recursos', function (): void {
+    bookExisting(); // ocupa 10:00-11:00
+
+    Passport::actingAs($this->receptionist);
+
+    // Mesmo profissional e mesma sala imediatamente após o término: sem conflito.
+    $this->postJson('/api/v1/appointments', [
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+        'room_id' => $this->room->id,
+        'starts_at' => $this->slotStart->copy()->addMinutes(60)->toIso8601String(),
+    ])->assertCreated();
+});
+
+// ─── Cobertura de bordas restantes ───────────────────────────────────────────
+
+it('retorna 404 no check-in de agendamento inexistente', function (): void {
+    Passport::actingAs($this->receptionist);
+
+    $this->patchJson('/api/v1/appointments/'.fake()->uuid().'/check-in')
+        ->assertNotFound();
+});
+
+it('disponibilidade exclui slots com o equipamento ocupado por outro profissional', function (): void {
+    $procedureWithEquipment = Procedure::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'duration_minutes' => 60,
+        'equipment_id' => $this->equipment->id,
+    ]);
+    $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
+    $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+
+    // Equipamento em uso por outro profissional em outra sala às 10:00.
+    bookExisting([
+        'professional_id' => $otherProfessional->id,
+        'room_id' => $otherRoom->id,
+        'procedure_id' => $procedureWithEquipment->id,
+        'equipment_id' => $this->equipment->id,
+    ]);
+
+    Passport::actingAs($this->receptionist);
+
+    $slots = $this->getJson('/api/v1/appointments/availability?'.http_build_query([
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $procedureWithEquipment->id,
+        'date' => $this->slotStart->format('Y-m-d'),
+    ]))->assertOk()->json('data');
+
+    expect($slots)->not->toContain($this->slotStart->copy()->setTime(10, 0)->toIso8601String())
+        ->and($slots)->toContain($this->slotStart->copy()->setTime(8, 0)->toIso8601String());
+});
+
+it('expõe os prontuários do atendimento pela relação records', function (): void {
+    $appointment = bookExisting(['status' => Appointment::STATUS_IN_PROGRESS]);
+
+    ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $appointment->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+    ]);
+
+    expect($appointment->records)->toHaveCount(1);
 });
