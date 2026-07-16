@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Clinical;
 
+use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordAddendum;
@@ -51,6 +52,28 @@ class ClinicalRecordService
             'skin_observations' => $data['skin_observations'] ?? null,
             'applied_products' => $data['applied_products'] ?? null,
             'status' => ClinicalRecord::STATUS_DRAFT,
+        ])->load(['photos', 'addenda']);
+    }
+
+    /**
+     * Atualiza um prontuário em rascunho. Registros finalizados são imutáveis
+     * e retornam conflito — a forma de complementá-los é o adendo.
+     *
+     * @param  array{notes: string, skin_observations?: array, applied_products?: array}  $data
+     */
+    public function update(User $actor, string $recordId, array $data): ClinicalRecord
+    {
+        $record = $this->records->find($recordId);
+        $this->ensureCanWriteRecord($actor, $record);
+
+        if ($record->isFinalized()) {
+            throw new ResourceConflictException('Prontuário finalizado é imutável; adicione um adendo.');
+        }
+
+        return $this->records->update($record, [
+            'notes' => $data['notes'],
+            'skin_observations' => $data['skin_observations'] ?? null,
+            'applied_products' => $data['applied_products'] ?? null,
         ])->load(['photos', 'addenda']);
     }
 
