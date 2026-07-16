@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Clinical;
 
+use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordAddendum;
@@ -27,8 +28,8 @@ class ClinicalRecordService
     ) {}
 
     /**
-     * Cria o prontuário de um atendimento (RN01: apenas com status
-     * in_progress ou completed).
+     * Cria o prontuário de um atendimento (apenas com status in_progress
+     * ou completed).
      *
      * @param  array{notes: string, skin_observations?: array, applied_products?: array}  $data
      */
@@ -51,12 +52,31 @@ class ClinicalRecordService
             'skin_observations' => $data['skin_observations'] ?? null,
             'applied_products' => $data['applied_products'] ?? null,
             'status' => ClinicalRecord::STATUS_DRAFT,
-        ]);
+        ])->load(['photos', 'addenda']);
+    }
+
+    /**
+     * Atualiza um prontuário em rascunho. Registros finalizados são imutáveis
+     * e retornam conflito — a forma de complementá-los é o adendo.
+     *
+     * @param  array{notes: string, skin_observations?: array, applied_products?: array}  $data
+     */
+    public function update(User $actor, string $recordId, array $data): ClinicalRecord
+    {
+        $record = $this->records->find($recordId);
+        $this->ensureCanWriteRecord($actor, $record);
+        $this->ensureNotFinalized($record);
+
+        return $this->records->update($record, [
+            'notes' => $data['notes'],
+            'skin_observations' => $data['skin_observations'] ?? null,
+            'applied_products' => $data['applied_products'] ?? null,
+        ])->load(['photos', 'addenda']);
     }
 
     /**
      * Anexa fotos before/after ao prontuário. Registros finalizados são
-     * imutáveis (CA05). O lote é atômico: falha em qualquer arquivo reverte o
+     * imutáveis. O lote é atômico: falha em qualquer arquivo reverte o
      * banco e remove do storage as imagens já gravadas.
      *
      * @param  array<int, UploadedFile>  $files
@@ -81,12 +101,12 @@ class ClinicalRecordService
                 throw $e;
             }
 
-            return $record->fresh(['photos']);
+            return $record->fresh(['photos', 'addenda']);
         });
     }
 
     /**
-     * Finaliza o prontuário: torna-o imutável e conclui o atendimento (CA06 UI).
+     * Finaliza o prontuário: torna-o imutável e conclui o atendimento.
      */
     public function finalize(User $actor, string $recordId): ClinicalRecord
     {
@@ -107,8 +127,8 @@ class ClinicalRecordService
     }
 
     /**
-     * Adiciona um adendo a um prontuário finalizado (CA05: a forma de
-     * complementar um registro imutável).
+     * Adiciona um adendo a um prontuário finalizado — a forma de
+     * complementar um registro imutável.
      */
     public function addAddendum(User $actor, string $recordId, string $notes): ClinicalRecordAddendum
     {
@@ -130,7 +150,7 @@ class ClinicalRecordService
     }
 
     /**
-     * Linha do tempo clínica do paciente (CA03).
+     * Linha do tempo clínica do paciente.
      *
      * @return LengthAwarePaginator<ClinicalRecord>
      */
@@ -172,7 +192,7 @@ class ClinicalRecordService
     }
 
     /**
-     * Regra de acesso à linha do tempo (CA04): admin/owner irrestrito;
+     * Regra de acesso à linha do tempo: admin/owner irrestrito;
      * profissional apenas de pacientes que atendeu.
      */
     private function ensureCanAccessClient(User $actor, User $client): void
@@ -193,9 +213,7 @@ class ClinicalRecordService
     private function ensureNotFinalized(ClinicalRecord $record): void
     {
         if ($record->isFinalized()) {
-            throw ValidationException::withMessages([
-                'record' => ['Prontuário finalizado é imutável; adicione um adendo.'],
-            ]);
+            throw new ResourceConflictException('Prontuário finalizado é imutável; adicione um adendo.');
         }
     }
 

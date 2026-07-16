@@ -46,7 +46,7 @@ class ClinicalRecord extends Model
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()
-            ->logOnly(['status', 'finalized_at'])
+            ->logOnly(['notes', 'skin_observations', 'applied_products', 'status', 'finalized_at'])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs();
     }

@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api\V1\Clinical;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Clinical\StoreAddendumRequest;
 use App\Http\Requests\Clinical\StoreClinicalRecordRequest;
+use App\Http\Requests\Clinical\UpdateClinicalRecordRequest;
 use App\Http\Resources\AddendumResource;
 use App\Http\Resources\ClinicalRecordResource;
 use App\Models\Appointment;
@@ -32,6 +33,15 @@ class ClinicalRecordController extends Controller
         $record = $this->service->createForAppointment($request->user(), $appointment, $request->validated());
 
         return response()->json(['data' => new ClinicalRecordResource($record)], 201);
+    }
+
+    #[Endpoint('Atualizar prontuário', 'Atualiza a evolução clínica de um prontuário em rascunho (finalizado é imutável)')]
+    #[Response(['data' => []], status: 200)]
+    public function update(UpdateClinicalRecordRequest $request, ClinicalRecord $record): JsonResponse
+    {
+        $updated = $this->service->update($request->user(), $record->id, $request->validated());
+
+        return response()->json(['data' => new ClinicalRecordResource($updated)]);
     }
 
     #[Endpoint('Finalizar prontuário', 'Torna o prontuário imutável e conclui o atendimento')]
