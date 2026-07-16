@@ -11,6 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Passport\Passport;
+use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\PermissionRegistrar;
 
 uses(RefreshDatabase::class);
@@ -519,4 +520,30 @@ it('respostas de criação, atualização e finalização incluem photos e adden
 
     expect($finalized->json('data.photos'))->toBeArray();
     expect($finalized->json('data.addenda'))->toBeArray();
+});
+
+it('edição de rascunho deixa trilha de auditoria com os campos alterados', function (): void {
+    $record = ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+        'notes' => 'Texto original.',
+    ]);
+
+    Passport::actingAs($this->professional);
+
+    $this->putJson("/api/v1/records/{$record->id}", ['notes' => 'Texto revisado.'])
+        ->assertOk();
+
+    $activity = Activity::query()
+        ->where('subject_type', ClinicalRecord::class)
+        ->where('subject_id', $record->id)
+        ->where('event', 'updated')
+        ->latest('id')
+        ->first();
+
+    expect($activity)->not->toBeNull();
+    expect($activity->properties['attributes']['notes'])->toBe('Texto revisado.');
+    expect($activity->properties['old']['notes'])->toBe('Texto original.');
 });
