@@ -23,6 +23,13 @@ class ClinicalRecordRepository implements ClinicalRecordRepositoryInterface
         return ClinicalRecord::with(['appointment', 'photos'])->findOrFail($id);
     }
 
+    public function update(ClinicalRecord $record, array $data): ClinicalRecord
+    {
+        $record->update($data);
+
+        return $record;
+    }
+
     public function addPhoto(array $data): ClinicalRecordPhoto
     {
         return ClinicalRecordPhoto::create($data);

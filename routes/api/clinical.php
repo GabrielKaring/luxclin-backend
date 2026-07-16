@@ -25,5 +25,8 @@ Route::middleware('permission:medical-records.create')->group(function (): void 
     Route::post('/records/{record}/addenda', [ClinicalRecordController::class, 'storeAddendum']);
 });
 
+Route::put('/records/{record}', [ClinicalRecordController::class, 'update'])
+    ->middleware('permission:medical-records.update');
+
 Route::get('/clients/{client}/timeline', [TimelineController::class, 'show'])
     ->middleware('permission:medical-records.view');

@@ -32,6 +32,7 @@ class RolesAndPermissionsSeeder extends Seeder
             // Clínico (Prontuário)
             'medical-records.view',
             'medical-records.create',
+            'medical-records.update',
 
             // Financeiro
             'financial.view-reports',
@@ -62,6 +63,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'appointments.view-own',
             'medical-records.view',
             'medical-records.create',
+            'medical-records.update',
             'financial.view-own-commissions',
         ]);
 
