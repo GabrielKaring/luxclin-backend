@@ -1,0 +1,29 @@
+# Arquitetura do Luxclin Backend
+
+Documentação dos padrões arquiteturais do projeto: **por que** cada decisão foi tomada e **como**
+ela funciona por dentro, sempre apontando para os arquivos reais do código.
+
+## Documentos
+
+| # | Documento | Tema central |
+|---|-----------|--------------|
+| 1 | [Camadas: Controller → Service → Repository](01-camadas.md) | Onde cada tipo de código vive e por quê |
+| 2 | [Multi-tenancy com HasTenantScope](02-multi-tenancy.md) | Isolamento por `clinic_id` e riscos de vazamento |
+| 3 | [Autenticação: Passport proxy](03-autenticacao-passport.md) | OAuth2 Password Grant sem requisição HTTP interna |
+| 4 | [Autorização: Spatie Permission com teams](04-autorizacao-spatie-teams.md) | Roles por clínica e o middleware `SetPermissionTeamId` |
+| 5 | [Estratégia de testes (Pest)](05-testes-pest.md) | Como o projeto testa e as armadilhas comuns |
+| 6 | [Concorrência e lock pessimista](06-concorrencia-lock.md) | Transações, race conditions e a base da LUX-108 |
+
+Os documentos citam caminhos reais (ex.: `app/Models/Concerns/HasTenantScope.php`) — em caso de
+divergência entre a documentação e o código, o código na `develop` é a fonte da verdade e a
+documentação deve ser atualizada.
+
+## Convenções que valem para tudo
+
+- Código, nomes e mensagens internas em inglês; documentação e respostas JSON em pt-BR.
+- `declare(strict_types=1)` e type hints em todo arquivo PHP.
+- Respostas de sucesso: `{"data": ...}`. Erros padronizados (handlers em `bootstrap/app.php`):
+  `{"error": true, "code": "...", "message": "...", "details": {...}}` com os códigos
+  `VALIDATION_ERROR` (422), `RESOURCE_CONFLICT` (409), `NOT_FOUND` (404), `UNAUTHENTICATED` (401)
+  e `FORBIDDEN` (403).
+- Ambiente via Laravel Sail (Docker): `sail up -d` antes de qualquer comando.
