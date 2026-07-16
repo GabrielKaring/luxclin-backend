@@ -65,10 +65,7 @@ class ClinicalRecordService
     {
         $record = $this->records->find($recordId);
         $this->ensureCanWriteRecord($actor, $record);
-
-        if ($record->isFinalized()) {
-            throw new ResourceConflictException('Prontuário finalizado é imutável; adicione um adendo.');
-        }
+        $this->ensureNotFinalized($record);
 
         return $this->records->update($record, [
             'notes' => $data['notes'],
@@ -216,9 +213,7 @@ class ClinicalRecordService
     private function ensureNotFinalized(ClinicalRecord $record): void
     {
         if ($record->isFinalized()) {
-            throw ValidationException::withMessages([
-                'record' => ['Prontuário finalizado é imutável; adicione um adendo.'],
-            ]);
+            throw new ResourceConflictException('Prontuário finalizado é imutável; adicione um adendo.');
         }
     }
 
