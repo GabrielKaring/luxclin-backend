@@ -372,3 +372,149 @@ it('profissional só vê na timeline os prontuários de sua própria autoria (LG
         ->assertOk()
         ->assertJsonCount(2, 'data');
 });
+
+// ─── Atualização de rascunho ─────────────────────────────────────────────────
+
+it('profissional atualiza o próprio rascunho', function (): void {
+    $record = ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+    ]);
+
+    Passport::actingAs($this->professional);
+
+    $this->putJson("/api/v1/records/{$record->id}", [
+        'notes' => 'Evolução revisada após a sessão.',
+        'skin_observations' => ['sensível'],
+        'applied_products' => ['Ácido hialurônico'],
+    ])
+        ->assertOk()
+        ->assertJsonPath('data.notes', 'Evolução revisada após a sessão.')
+        ->assertJsonPath('data.skin_observations.0', 'sensível')
+        ->assertJsonPath('data.status', ClinicalRecord::STATUS_DRAFT);
+
+    expect($record->fresh()->notes)->toBe('Evolução revisada após a sessão.');
+});
+
+it('admin atualiza rascunho de qualquer profissional da clínica', function (): void {
+    $record = ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+    ]);
+
+    Passport::actingAs($this->admin);
+
+    $this->putJson("/api/v1/records/{$record->id}", ['notes' => 'Ajuste pelo admin.'])
+        ->assertOk();
+});
+
+it('prontuário finalizado não pode ser editado (409 RESOURCE_CONFLICT)', function (): void {
+    $record = ClinicalRecord::factory()->finalized()->create([
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+    ]);
+
+    Passport::actingAs($this->professional);
+
+    $this->putJson("/api/v1/records/{$record->id}", ['notes' => 'Tentativa de alteração.'])
+        ->assertStatus(409)
+        ->assertJsonPath('code', 'RESOURCE_CONFLICT');
+
+    expect($record->fresh()->notes)->not->toBe('Tentativa de alteração.');
+});
+
+it('profissional não atualiza rascunho de outro profissional (404)', function (): void {
+    $record = ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->otherProfessional->id,
+    ]);
+
+    Passport::actingAs($this->professional);
+
+    $this->putJson("/api/v1/records/{$record->id}", ['notes' => 'x'])
+        ->assertNotFound();
+});
+
+it('recepcionista não tem permissão de atualizar prontuário (403)', function (): void {
+    $record = ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+    ]);
+
+    Passport::actingAs($this->receptionist);
+
+    $this->putJson("/api/v1/records/{$record->id}", ['notes' => 'x'])
+        ->assertForbidden();
+});
+
+it('não atualiza prontuário de outra clínica (404)', function (): void {
+    $otherClinic = Clinic::factory()->create();
+    $otherPro = makeMember($otherClinic->id, 'professional');
+    $otherClient = makeMember($otherClinic->id, 'client');
+    $otherProc = Procedure::factory()->create(['clinic_id' => $otherClinic->id]);
+    $foreignAppointment = makeAppointment($otherClinic, $otherPro, $otherClient, $otherProc, Appointment::STATUS_IN_PROGRESS);
+
+    $record = ClinicalRecord::factory()->create([
+        'clinic_id' => $otherClinic->id,
+        'appointment_id' => $foreignAppointment->id,
+        'client_id' => $otherClient->id,
+        'professional_id' => $otherPro->id,
+    ]);
+
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+    Passport::actingAs($this->admin);
+
+    $this->putJson("/api/v1/records/{$record->id}", ['notes' => 'x'])
+        ->assertNotFound();
+});
+
+it('atualização exige notes válido', function (): void {
+    $record = ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+    ]);
+
+    Passport::actingAs($this->professional);
+
+    $this->putJson("/api/v1/records/{$record->id}", ['notes' => ''])
+        ->assertStatus(422)
+        ->assertJsonPath('code', 'VALIDATION_ERROR');
+});
+
+// ─── Contrato das respostas: relações sempre presentes ───────────────────────
+
+it('respostas de criação, atualização e finalização incluem photos e addenda como arrays', function (): void {
+    Passport::actingAs($this->professional);
+
+    $created = $this->postJson("/api/v1/appointments/{$this->appointment->id}/records", [
+        'notes' => 'Primeira evolução.',
+    ])->assertCreated();
+
+    expect($created->json('data.photos'))->toBeArray()->toBeEmpty();
+    expect($created->json('data.addenda'))->toBeArray()->toBeEmpty();
+
+    $recordId = $created->json('data.id');
+
+    $updated = $this->putJson("/api/v1/records/{$recordId}", ['notes' => 'Evolução ajustada.'])
+        ->assertOk();
+
+    expect($updated->json('data.photos'))->toBeArray();
+    expect($updated->json('data.addenda'))->toBeArray();
+
+    $finalized = $this->postJson("/api/v1/records/{$recordId}/finalize")->assertOk();
+
+    expect($finalized->json('data.photos'))->toBeArray();
+    expect($finalized->json('data.addenda'))->toBeArray();
+});
