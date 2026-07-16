@@ -51,7 +51,7 @@ class ClinicalRecordService
             'skin_observations' => $data['skin_observations'] ?? null,
             'applied_products' => $data['applied_products'] ?? null,
             'status' => ClinicalRecord::STATUS_DRAFT,
-        ]);
+        ])->load(['photos', 'addenda']);
     }
 
     /**
@@ -81,7 +81,7 @@ class ClinicalRecordService
                 throw $e;
             }
 
-            return $record->fresh(['photos']);
+            return $record->fresh(['photos', 'addenda']);
         });
     }
 
