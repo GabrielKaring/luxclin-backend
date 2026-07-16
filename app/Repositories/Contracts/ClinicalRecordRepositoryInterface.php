@@ -19,6 +19,8 @@ interface ClinicalRecordRepositoryInterface
      */
     public function find(string $id): ClinicalRecord;
 
+    public function update(ClinicalRecord $record, array $data): ClinicalRecord;
+
     public function addPhoto(array $data): ClinicalRecordPhoto;
 
     public function addAddendum(array $data): ClinicalRecordAddendum;
