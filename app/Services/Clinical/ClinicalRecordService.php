@@ -28,8 +28,8 @@ class ClinicalRecordService
     ) {}
 
     /**
-     * Cria o prontuário de um atendimento (RN01: apenas com status
-     * in_progress ou completed).
+     * Cria o prontuário de um atendimento (apenas com status in_progress
+     * ou completed).
      *
      * @param  array{notes: string, skin_observations?: array, applied_products?: array}  $data
      */
@@ -76,7 +76,7 @@ class ClinicalRecordService
 
     /**
      * Anexa fotos before/after ao prontuário. Registros finalizados são
-     * imutáveis (CA05). O lote é atômico: falha em qualquer arquivo reverte o
+     * imutáveis. O lote é atômico: falha em qualquer arquivo reverte o
      * banco e remove do storage as imagens já gravadas.
      *
      * @param  array<int, UploadedFile>  $files
@@ -106,7 +106,7 @@ class ClinicalRecordService
     }
 
     /**
-     * Finaliza o prontuário: torna-o imutável e conclui o atendimento (CA06 UI).
+     * Finaliza o prontuário: torna-o imutável e conclui o atendimento.
      */
     public function finalize(User $actor, string $recordId): ClinicalRecord
     {
@@ -127,8 +127,8 @@ class ClinicalRecordService
     }
 
     /**
-     * Adiciona um adendo a um prontuário finalizado (CA05: a forma de
-     * complementar um registro imutável).
+     * Adiciona um adendo a um prontuário finalizado — a forma de
+     * complementar um registro imutável.
      */
     public function addAddendum(User $actor, string $recordId, string $notes): ClinicalRecordAddendum
     {
@@ -150,7 +150,7 @@ class ClinicalRecordService
     }
 
     /**
-     * Linha do tempo clínica do paciente (CA03).
+     * Linha do tempo clínica do paciente.
      *
      * @return LengthAwarePaginator<ClinicalRecord>
      */
@@ -192,7 +192,7 @@ class ClinicalRecordService
     }
 
     /**
-     * Regra de acesso à linha do tempo (CA04): admin/owner irrestrito;
+     * Regra de acesso à linha do tempo: admin/owner irrestrito;
      * profissional apenas de pacientes que atendeu.
      */
     private function ensureCanAccessClient(User $actor, User $client): void
