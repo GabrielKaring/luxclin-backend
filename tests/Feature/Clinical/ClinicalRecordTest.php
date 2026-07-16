@@ -245,7 +245,9 @@ it('prontuário finalizado é imutável para novas fotos', function (): void {
     $this->postJson("/api/v1/appointments/{$this->appointment->id}/records/{$record->id}/photos", [
         'type' => 'before',
         'photos' => [UploadedFile::fake()->image('a.jpg')],
-    ])->assertStatus(422);
+    ])
+        ->assertStatus(409)
+        ->assertJsonPath('code', 'RESOURCE_CONFLICT');
 });
 
 it('adendo só é aceito em prontuário finalizado', function (): void {
