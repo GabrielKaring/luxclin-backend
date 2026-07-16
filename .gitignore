@@ -33,3 +33,6 @@ Thumbs.db
 /.scribe/endpoints/
 /.scribe/endpoints.cache/
 /resources/views/scribe/index.blade.php
+
+# Claude assisted-dev workflow state (por sessão)
+/.claude/state/
