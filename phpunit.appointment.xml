@@ -25,6 +25,7 @@
             <file>app/Models/Appointment.php</file>
             <file>app/Repositories/Eloquent/AppointmentRepository.php</file>
             <file>app/Http/Resources/AppointmentResource.php</file>
+            <file>app/Exceptions/ResourceConflictException.php</file>
         </include>
     </source>
     <php>
