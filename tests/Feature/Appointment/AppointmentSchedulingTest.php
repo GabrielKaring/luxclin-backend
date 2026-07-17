@@ -181,6 +181,123 @@ it('retorna 409 conflict=equipment quando o equipamento do procedimento está em
         ->assertJsonPath('conflict', 'equipment');
 });
 
+// ─── Sugestões de horário no corpo do 409 ────────────────────────────────────
+
+it('sugere os 3 próximos horários livres a partir do horário solicitado no 409', function (): void {
+    $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+    // Profissional e sala ocupados das 10h às 11h.
+    bookExisting();
+
+    Passport::actingAs($this->receptionist);
+
+    $response = $this->postJson('/api/v1/appointments', [
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+        'room_id' => $otherRoom->id,
+        'starts_at' => $this->slotStart->copy()->addMinutes(30)->toIso8601String(),
+    ])
+        ->assertStatus(409)
+        ->assertJsonPath('conflict', 'professional');
+
+    $suggestions = $response->json('suggestions');
+
+    expect($suggestions)->toHaveCount(3)
+        ->and($suggestions[0])->toBe($this->slotStart->copy()->setTime(11, 0)->toIso8601String())
+        ->and($suggestions[1])->toBe($this->slotStart->copy()->setTime(11, 30)->toIso8601String())
+        ->and($suggestions[2])->toBe($this->slotStart->copy()->setTime(12, 0)->toIso8601String());
+});
+
+it('sugere apenas horários que respeitam os três recursos', function (): void {
+    $procedureWithEquipment = Procedure::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'duration_minutes' => 60,
+        'equipment_id' => $this->equipment->id,
+    ]);
+    $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
+    $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+
+    // Profissional pedido livre, mas o equipamento fica ocupado das 11h às 12h;
+    // o slot das 11h não pode ser sugerido.
+    bookExisting();
+    bookExisting([
+        'professional_id' => $otherProfessional->id,
+        'room_id' => $otherRoom->id,
+        'procedure_id' => $procedureWithEquipment->id,
+        'equipment_id' => $this->equipment->id,
+        'starts_at' => $this->slotStart->copy()->setTime(11, 0),
+        'ends_at' => $this->slotStart->copy()->setTime(12, 0),
+    ]);
+
+    Passport::actingAs($this->receptionist);
+
+    $response = $this->postJson('/api/v1/appointments', [
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $procedureWithEquipment->id,
+        'room_id' => $otherRoom->id,
+        'starts_at' => $this->slotStart->copy()->addMinutes(30)->toIso8601String(),
+    ])
+        ->assertStatus(409);
+
+    $suggestions = $response->json('suggestions');
+    $blocked = $this->slotStart->copy()->setTime(11, 0)->toIso8601String();
+
+    expect($suggestions)->not->toContain($blocked)
+        ->and($suggestions[0])->toBe($this->slotStart->copy()->setTime(12, 0)->toIso8601String());
+});
+
+it('no conflito de sala não sugere o horário solicitado e restringe à sala escolhida', function (): void {
+    $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
+    // A sala escolhida fica ocupada das 10h às 11h por outro profissional;
+    // o profissional solicitado está livre — conflito é só de sala.
+    bookExisting([
+        'professional_id' => $otherProfessional->id,
+        'starts_at' => $this->slotStart,
+        'ends_at' => $this->slotStart->copy()->addMinutes(60),
+    ]);
+
+    Passport::actingAs($this->receptionist);
+
+    $response = $this->postJson('/api/v1/appointments', [
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+        'room_id' => $this->room->id,
+        'starts_at' => $this->slotStart->toIso8601String(),
+    ])
+        ->assertStatus(409)
+        ->assertJsonPath('conflict', 'room');
+
+    $suggestions = $response->json('suggestions');
+    $requested = $this->slotStart->toIso8601String();
+
+    expect($suggestions)->not->toContain($requested)
+        ->and($suggestions[0])->toBe($this->slotStart->copy()->setTime(11, 0)->toIso8601String());
+});
+
+it('retorna sugestões vazias quando o dia não tem mais horário livre', function (): void {
+    $lateStart = $this->slotStart->copy()->setTime(17, 0);
+    // Único slot possível do fim do dia ocupado pelo próprio profissional.
+    bookExisting([
+        'starts_at' => $lateStart,
+        'ends_at' => $lateStart->copy()->addMinutes(60),
+    ]);
+
+    Passport::actingAs($this->receptionist);
+
+    $response = $this->postJson('/api/v1/appointments', [
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+        'room_id' => $this->room->id,
+        'starts_at' => $lateStart->toIso8601String(),
+    ])
+        ->assertStatus(409)
+        ->assertJsonPath('conflict', 'professional')
+        ->assertJsonPath('suggestions', []);
+});
+
 it('retorna 422 quando o agendamento tem menos de 1h de antecedência', function (): void {
     Passport::actingAs($this->receptionist);
 

@@ -120,10 +120,15 @@ function postAppointment(): TestResponse
 it('aceita apenas uma de duas criações concorrentes no mesmo horário', function (): void {
     raceOnInsert();
 
-    postAppointment()
+    $response = postAppointment()
         ->assertStatus(409)
         ->assertJsonPath('code', 'RESOURCE_CONFLICT')
         ->assertJsonPath('conflict', 'professional');
+
+    // O conflito vindo da constraint do banco também traz as sugestões.
+    expect($response->json('suggestions'))->toContain(
+        $this->slotStart->copy()->setTime(11, 0)->toIso8601String()
+    );
 
     expect(Appointment::withoutGlobalScopes()->count())->toBe(1);
 });
