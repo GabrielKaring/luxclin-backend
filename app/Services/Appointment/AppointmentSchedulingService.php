@@ -11,6 +11,7 @@ use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\RoomRepositoryInterface;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -36,6 +37,20 @@ class AppointmentSchedulingService
     /** RN04 — cancelamento com menos disso é marcado como tardio (horas). */
     private const LATE_CANCELLATION_HOURS = 2;
 
+    /** SQLSTATE do PostgreSQL para violação de constraint EXCLUDE. */
+    private const EXCLUSION_VIOLATION = '23P01';
+
+    /**
+     * Constraint de sobreposição → recurso conflitante e mensagem exibida.
+     *
+     * @var array<string, array{string, string}>
+     */
+    private const OVERLAP_CONSTRAINTS = [
+        'appointments_professional_no_overlap' => ['professional', 'O profissional já possui um agendamento nesse horário.'],
+        'appointments_room_no_overlap' => ['room', 'A sala já está ocupada nesse horário.'],
+        'appointments_equipment_no_overlap' => ['equipment', 'O equipamento necessário está em uso nesse horário.'],
+    ];
+
     public function __construct(
         private readonly AppointmentRepositoryInterface $appointments,
         private readonly ProcedureRepositoryInterface $procedures,
@@ -43,8 +58,12 @@ class AppointmentSchedulingService
     ) {}
 
     /**
-     * Cria um agendamento validando profissional + sala + equipamento sob lock
-     * pessimista (RN05) para evitar overbooking em concorrência.
+     * Cria um agendamento validando profissional + sala + equipamento.
+     *
+     * A verificação prévia rejeita o conflito já visível e devolve qual recurso
+     * está ocupado. Contra concorrência quem garante são as constraints de
+     * sobreposição do banco: o FOR UPDATE da verificação não trava nada quando
+     * o horário está livre, porque não há linha existente para travar.
      *
      * @param array{
      *     client_id: string,
@@ -95,19 +114,23 @@ class AppointmentSchedulingService
                 endsAt: $endsAt,
             );
 
-            return $this->appointments->create([
-                'clinic_id' => $clinicId,
-                'client_id' => $data['client_id'],
-                'professional_id' => $data['professional_id'],
-                'procedure_id' => $procedure->id,
-                'room_id' => $data['room_id'],
-                'equipment_id' => $procedure->equipment_id,
-                'starts_at' => $startsAt,
-                'ends_at' => $endsAt,
-                'status' => Appointment::STATUS_PENDING,
-                'price' => $procedure->price,
-                'notes' => $data['notes'] ?? null,
-            ]);
+            try {
+                return $this->appointments->create([
+                    'clinic_id' => $clinicId,
+                    'client_id' => $data['client_id'],
+                    'professional_id' => $data['professional_id'],
+                    'procedure_id' => $procedure->id,
+                    'room_id' => $data['room_id'],
+                    'equipment_id' => $procedure->equipment_id,
+                    'starts_at' => $startsAt,
+                    'ends_at' => $endsAt,
+                    'status' => Appointment::STATUS_PENDING,
+                    'price' => $procedure->price,
+                    'notes' => $data['notes'] ?? null,
+                ]);
+            } catch (QueryException $e) {
+                throw $this->conflictFromOverlapConstraint($e);
+            }
         });
     }
 
@@ -247,6 +270,27 @@ class AppointmentSchedulingService
         ) {
             throw new ResourceConflictException('O equipamento necessário está em uso nesse horário.', 'equipment');
         }
+    }
+
+    /**
+     * Traduz a violação das constraints de sobreposição no mesmo conflito que a
+     * verificação prévia produz. A pré-checagem cobre o caso comum; a constraint
+     * só dispara quando duas transações simultâneas passam por ela e o banco
+     * rejeita a segunda inserção.
+     */
+    private function conflictFromOverlapConstraint(QueryException $e): ResourceConflictException
+    {
+        if ($e->getCode() !== self::EXCLUSION_VIOLATION) {
+            throw $e;
+        }
+
+        foreach (self::OVERLAP_CONSTRAINTS as $constraint => [$resource, $message]) {
+            if (str_contains($e->getMessage(), $constraint)) {
+                return new ResourceConflictException($message, $resource);
+            }
+        }
+
+        throw $e;
     }
 
     /**
