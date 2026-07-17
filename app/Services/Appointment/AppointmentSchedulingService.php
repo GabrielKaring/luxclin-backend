@@ -11,6 +11,7 @@ use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\RoomRepositoryInterface;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -43,8 +44,12 @@ class AppointmentSchedulingService
     ) {}
 
     /**
-     * Cria um agendamento validando profissional + sala + equipamento sob lock
-     * pessimista (RN05) para evitar overbooking em concorrência.
+     * Cria um agendamento validando profissional + sala + equipamento.
+     *
+     * A verificação prévia rejeita o conflito já visível e devolve qual recurso
+     * está ocupado. Contra concorrência quem garante são as constraints de
+     * sobreposição do banco: o FOR UPDATE da verificação não trava nada quando
+     * o horário está livre, porque não há linha existente para travar.
      *
      * @param array{
      *     client_id: string,
@@ -95,19 +100,23 @@ class AppointmentSchedulingService
                 endsAt: $endsAt,
             );
 
-            return $this->appointments->create([
-                'clinic_id' => $clinicId,
-                'client_id' => $data['client_id'],
-                'professional_id' => $data['professional_id'],
-                'procedure_id' => $procedure->id,
-                'room_id' => $data['room_id'],
-                'equipment_id' => $procedure->equipment_id,
-                'starts_at' => $startsAt,
-                'ends_at' => $endsAt,
-                'status' => Appointment::STATUS_PENDING,
-                'price' => $procedure->price,
-                'notes' => $data['notes'] ?? null,
-            ]);
+            try {
+                return $this->appointments->create([
+                    'clinic_id' => $clinicId,
+                    'client_id' => $data['client_id'],
+                    'professional_id' => $data['professional_id'],
+                    'procedure_id' => $procedure->id,
+                    'room_id' => $data['room_id'],
+                    'equipment_id' => $procedure->equipment_id,
+                    'starts_at' => $startsAt,
+                    'ends_at' => $endsAt,
+                    'status' => Appointment::STATUS_PENDING,
+                    'price' => $procedure->price,
+                    'notes' => $data['notes'] ?? null,
+                ]);
+            } catch (QueryException $e) {
+                throw ResourceConflictException::fromOverlapViolation($e) ?? $e;
+            }
         });
     }
 
