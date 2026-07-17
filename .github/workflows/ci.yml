@@ -117,6 +117,29 @@ jobs:
           name: coverage-report
           path: coverage.xml
 
+      # O módulo de agendamento é medido à parte e com piso mais alto: um bug
+      # aqui gera overbooking real. O binário do Pest é chamado direto porque o
+      # `artisan test` descarta o --coverage quando recebe uma configuração.
+      - name: Run appointment module tests with coverage
+        run: |
+          ./vendor/bin/pest --configuration=phpunit.appointment.xml \
+            --coverage --coverage-clover=coverage-appointment.xml --min=90
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: luxclin_testing
+          DB_USERNAME: sail
+          DB_PASSWORD: secret
+          PASSPORT_PROXY_CLIENT_ID: ${{ secrets.PASSPORT_PROXY_CLIENT_ID }}
+          PASSPORT_PROXY_CLIENT_SECRET: ${{ secrets.PASSPORT_PROXY_CLIENT_SECRET }}
+
+      - name: Upload appointment coverage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report-appointment
+          path: coverage-appointment.xml
+
   sonarcloud:
     name: SonarCloud Analysis
     runs-on: ubuntu-latest
