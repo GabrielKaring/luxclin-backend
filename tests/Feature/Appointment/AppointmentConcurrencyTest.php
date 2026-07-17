@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\Appointment;
 use App\Models\Clinic;
+use App\Models\Equipment;
 use App\Models\Procedure;
 use App\Models\Room;
 use App\Models\User;
@@ -135,6 +136,31 @@ it('identifica a sala como recurso conflitante quando só ela colide', function 
     postAppointment()
         ->assertStatus(409)
         ->assertJsonPath('conflict', 'room');
+
+    expect(Appointment::withoutGlobalScopes()->count())->toBe(1);
+});
+
+it('identifica o equipamento como recurso conflitante quando só ele colide', function (): void {
+    $equipment = Equipment::factory()->create(['clinic_id' => $this->clinic->id]);
+
+    $this->procedure = Procedure::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'duration_minutes' => 60,
+        'equipment_id' => $equipment->id,
+    ]);
+
+    $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+
+    raceOnInsert([
+        'professional_id' => $otherProfessional->id,
+        'room_id' => $otherRoom->id,
+        'equipment_id' => $equipment->id,
+    ]);
+
+    postAppointment()
+        ->assertStatus(409)
+        ->assertJsonPath('conflict', 'equipment');
 
     expect(Appointment::withoutGlobalScopes()->count())->toBe(1);
 });

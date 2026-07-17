@@ -370,6 +370,49 @@ it('retorna conflict=room quando sala e equipamento conflitam com outro profissi
         ->assertJsonPath('conflict', 'room');
 });
 
+it('libera o horário quando o agendamento que o ocupava é removido', function (): void {
+    // Não há endpoint de remoção de agendamento: o soft-delete é provocado pelo model.
+    bookExisting()->delete(); // ocupava 10:00-11:00
+
+    Passport::actingAs($this->receptionist);
+
+    // Agendamento removido não ocupa horário: mesmos profissional, sala e horário.
+    $this->postJson('/api/v1/appointments', [
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+        'room_id' => $this->room->id,
+        'starts_at' => $this->slotStart->toIso8601String(),
+    ])->assertCreated();
+});
+
+it('libera o equipamento quando o agendamento que o usava é removido', function (): void {
+    $procedureWithEquipment = Procedure::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'duration_minutes' => 60,
+        'equipment_id' => $this->equipment->id,
+    ]);
+    $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
+    $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+
+    bookExisting([
+        'professional_id' => $otherProfessional->id,
+        'room_id' => $otherRoom->id,
+        'procedure_id' => $procedureWithEquipment->id,
+        'equipment_id' => $this->equipment->id,
+    ])->delete();
+
+    Passport::actingAs($this->receptionist);
+
+    $this->postJson('/api/v1/appointments', [
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $procedureWithEquipment->id,
+        'room_id' => $this->room->id,
+        'starts_at' => $this->slotStart->toIso8601String(),
+    ])->assertCreated();
+});
+
 it('permite horários adjacentes sem sobreposição nos mesmos recursos', function (): void {
     bookExisting(); // ocupa 10:00-11:00
 
