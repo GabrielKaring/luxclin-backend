@@ -1,0 +1,146 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\Appointment;
+use App\Models\Clinic;
+use App\Models\Procedure;
+use App\Models\Room;
+use App\Models\User;
+use App\Repositories\Contracts\AppointmentRepositoryInterface;
+use App\Repositories\Eloquent\AppointmentRepository;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
+use Laravel\Passport\Passport;
+use Spatie\Permission\PermissionRegistrar;
+use Tests\TestCase;
+
+/*
+ * A verificação de disponibilidade e a inserção acontecem na mesma transação,
+ * então duas requisições simultâneas só se enxergam depois do commit. Estes
+ * testes precisam de dados commitados e de uma segunda conexão real — o que a
+ * transação do RefreshDatabase impediria.
+ */
+uses(DatabaseTruncation::class);
+
+beforeEach(function (): void {
+    if (DB::getDriverName() !== 'pgsql') {
+        $this->markTestSkipped('As constraints de sobreposição existem apenas no PostgreSQL.');
+    }
+
+    config(['database.connections.concurrent' => config('database.connections.pgsql')]);
+
+    $this->clinic = Clinic::factory()->create();
+
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+
+    $this->receptionist = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $this->receptionist->assignRole('receptionist');
+
+    $this->client = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $this->professional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+
+    $this->room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+
+    $this->procedure = Procedure::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'duration_minutes' => 60,
+        'equipment_id' => null,
+    ]);
+
+    $this->slotStart = Carbon::now()->addDays(2)->setTime(10, 0);
+});
+
+/**
+ * Insere um agendamento por fora da conexão da requisição, commitando na hora —
+ * a requisição rival que venceu a corrida.
+ */
+function commitRivalAppointment(array $overrides = []): void
+{
+    /** @var TestCase $test */
+    $test = test();
+
+    DB::connection('concurrent')->table('appointments')->insert(array_merge([
+        'id' => (string) Str::uuid(),
+        'clinic_id' => $test->clinic->id,
+        'client_id' => $test->client->id,
+        'professional_id' => $test->professional->id,
+        'procedure_id' => $test->procedure->id,
+        'room_id' => $test->room->id,
+        'equipment_id' => null,
+        'starts_at' => $test->slotStart,
+        'ends_at' => $test->slotStart->copy()->addMinutes(60),
+        'status' => Appointment::STATUS_PENDING,
+        'price' => 100,
+        'created_at' => now(),
+        'updated_at' => now(),
+    ], $overrides));
+}
+
+/**
+ * Faz a rival commitar entre a verificação de disponibilidade e a inserção —
+ * a janela exata em que o FOR UPDATE não protege, por não existir linha para
+ * travar enquanto o horário está livre.
+ */
+function raceOnInsert(array $rivalOverrides = []): void
+{
+    app()->bind(AppointmentRepositoryInterface::class, fn () => new class($rivalOverrides) extends AppointmentRepository
+    {
+        public function __construct(private readonly array $rivalOverrides) {}
+
+        public function create(array $data): Appointment
+        {
+            commitRivalAppointment($this->rivalOverrides);
+
+            return parent::create($data);
+        }
+    });
+}
+
+function postAppointment(): TestResponse
+{
+    /** @var TestCase $test */
+    $test = test();
+
+    Passport::actingAs($test->receptionist);
+
+    return $test->postJson('/api/v1/appointments', [
+        'client_id' => $test->client->id,
+        'professional_id' => $test->professional->id,
+        'procedure_id' => $test->procedure->id,
+        'room_id' => $test->room->id,
+        'starts_at' => $test->slotStart->toIso8601String(),
+    ]);
+}
+
+it('aceita apenas uma de duas criações concorrentes no mesmo horário', function (): void {
+    raceOnInsert();
+
+    postAppointment()
+        ->assertStatus(409)
+        ->assertJsonPath('code', 'RESOURCE_CONFLICT')
+        ->assertJsonPath('conflict', 'professional');
+
+    expect(Appointment::withoutGlobalScopes()->count())->toBe(1);
+});
+
+it('identifica a sala como recurso conflitante quando só ela colide', function (): void {
+    $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+
+    raceOnInsert(['professional_id' => $otherProfessional->id]);
+
+    postAppointment()
+        ->assertStatus(409)
+        ->assertJsonPath('conflict', 'room');
+
+    expect(Appointment::withoutGlobalScopes()->count())->toBe(1);
+});
+
+it('não impede que um horário liberado por cancelamento seja reocupado', function (): void {
+    commitRivalAppointment(['status' => Appointment::STATUS_CANCELLED]);
+
+    postAppointment()->assertStatus(201);
+});
