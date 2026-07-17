@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace App\Services\Appointment;
 
+use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Procedure;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 
@@ -47,6 +49,11 @@ class AppointmentService
     /**
      * Cria um agendamento, validando conflitos de horário do profissional.
      *
+     * A verificação prévia não protege contra concorrência — quem garante são as
+     * constraints de sobreposição do banco. Como aqui o conflito é reportado
+     * como erro de validação, a violação é traduzida na mesma mensagem, para o
+     * portal não responder de dois jeitos diferentes ao mesmo conflito.
+     *
      * @param array{
      *     client_id: string,
      *     professional_id: string,
@@ -54,6 +61,8 @@ class AppointmentService
      *     starts_at: string,
      *     notes?: string
      * } $data
+     *
+     * @throws ValidationException
      */
     public function create(string $clinicId, array $data): Appointment
     {
@@ -67,17 +76,25 @@ class AppointmentService
 
         $this->assertProfessionalAvailable($clinicId, $data['professional_id'], $startsAt, $endsAt);
 
-        return Appointment::create([
-            'clinic_id' => $clinicId,
-            'client_id' => $data['client_id'],
-            'professional_id' => $data['professional_id'],
-            'procedure_id' => $procedure->id,
-            'starts_at' => $startsAt,
-            'ends_at' => $endsAt,
-            'status' => Appointment::STATUS_PENDING,
-            'price' => $procedure->price,
-            'notes' => $data['notes'] ?? null,
-        ]);
+        try {
+            return $this->appointments->create([
+                'clinic_id' => $clinicId,
+                'client_id' => $data['client_id'],
+                'professional_id' => $data['professional_id'],
+                'procedure_id' => $procedure->id,
+                'starts_at' => $startsAt,
+                'ends_at' => $endsAt,
+                'status' => Appointment::STATUS_PENDING,
+                'price' => $procedure->price,
+                'notes' => $data['notes'] ?? null,
+            ]);
+        } catch (QueryException $e) {
+            $conflict = ResourceConflictException::fromOverlapViolation($e);
+
+            throw $conflict === null ? $e : ValidationException::withMessages([
+                'starts_at' => [$conflict->getMessage()],
+            ]);
+        }
     }
 
     /**

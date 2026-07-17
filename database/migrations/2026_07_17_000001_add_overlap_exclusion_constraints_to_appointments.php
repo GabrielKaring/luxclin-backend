@@ -26,6 +26,11 @@ return new class extends Migration
      * para travar, duas transações simultâneas passam pela verificação e ambas
      * inserem. As constraints abaixo fecham essa janela — o range [inicio, fim)
      * reproduz a mesma semântica de sobreposição usada na consulta.
+     *
+     * A predicate precisa espelhar exatamente o que a aplicação considera
+     * ocupado: agendamento cancelado, no_show ou removido libera o horário. Sem
+     * o recorte de deleted_at o banco recusaria horários que a consulta mostra
+     * como livres.
      */
     public function up(): void
     {
@@ -39,7 +44,8 @@ return new class extends Migration
             DB::statement(
                 "ALTER TABLE appointments ADD CONSTRAINT {$name} ".
                 "EXCLUDE USING gist ({$column} WITH =, tsrange(starts_at, ends_at) WITH &&) ".
-                "WHERE ({$column} IS NOT NULL AND status::text NOT IN ('cancelled','no_show'))"
+                "WHERE ({$column} IS NOT NULL AND deleted_at IS NULL ".
+                "AND status::text NOT IN ('cancelled','no_show'))"
             );
         }
     }
