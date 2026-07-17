@@ -8,10 +8,19 @@ use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordAddendum;
 use App\Models\ClinicalRecordPhoto;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Collection;
 
 interface ClinicalRecordRepositoryInterface
 {
     public function create(array $data): ClinicalRecord;
+
+    /**
+     * Todos os prontuários de um cliente com adendos e fotos carregados —
+     * base do pacote de exportação (portabilidade LGPD).
+     *
+     * @return Collection<int, ClinicalRecord>
+     */
+    public function allForClient(string $clientId): Collection;
 
     /**
      * Busca um prontuário da clínica ativa (escopo de tenant aplicado),

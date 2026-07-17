@@ -18,3 +18,7 @@ use Illuminate\Support\Facades\Route;
 Route::middleware('role:client')->group(function (): void {
     Route::post('/privacy/requests', [DataSubjectRequestController::class, 'store']);
 });
+
+Route::middleware('role:admin|owner')->group(function (): void {
+    Route::post('/privacy/requests/{dataSubjectRequest}/export', [DataSubjectRequestController::class, 'export']);
+});

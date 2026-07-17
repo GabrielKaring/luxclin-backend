@@ -10,12 +10,22 @@ use App\Models\ClinicalRecordAddendum;
 use App\Models\ClinicalRecordPhoto;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Collection;
 
 class ClinicalRecordRepository implements ClinicalRecordRepositoryInterface
 {
     public function create(array $data): ClinicalRecord
     {
         return ClinicalRecord::create($data);
+    }
+
+    public function allForClient(string $clientId): Collection
+    {
+        return ClinicalRecord::query()
+            ->where('client_id', $clientId)
+            ->with(['addenda', 'photos'])
+            ->orderByDesc('created_at')
+            ->get();
     }
 
     public function find(string $id): ClinicalRecord

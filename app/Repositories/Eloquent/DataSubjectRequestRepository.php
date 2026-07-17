@@ -13,4 +13,15 @@ class DataSubjectRequestRepository implements DataSubjectRequestRepositoryInterf
     {
         return DataSubjectRequest::create($data);
     }
+
+    public function markExecuted(DataSubjectRequest $request, string $executedBy): DataSubjectRequest
+    {
+        $request->update([
+            'status' => DataSubjectRequest::STATUS_COMPLETED,
+            'executed_by' => $executedBy,
+            'executed_at' => now(),
+        ]);
+
+        return $request;
+    }
 }

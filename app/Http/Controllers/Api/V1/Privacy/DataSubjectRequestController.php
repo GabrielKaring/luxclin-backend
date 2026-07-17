@@ -6,9 +6,13 @@ namespace App\Http\Controllers\Api\V1\Privacy;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Privacy\StoreDataSubjectRequestRequest;
+use App\Http\Resources\ClientResource;
+use App\Http\Resources\ClinicalRecordResource;
 use App\Http\Resources\DataSubjectRequestResource;
+use App\Models\DataSubjectRequest;
 use App\Services\Privacy\DataSubjectRequestService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
 use Knuckles\Scribe\Attributes\Response;
@@ -27,5 +31,19 @@ class DataSubjectRequestController extends Controller
         $solicitation = $this->service->createForClient($request->user(), $request->validated());
 
         return response()->json(['data' => new DataSubjectRequestResource($solicitation)], 201);
+    }
+
+    #[Endpoint('Executar exportação', 'Admin/owner executa uma solicitação de exportação e recebe os prontuários do titular')]
+    #[Response(['data' => ['client' => [], 'records' => []]], status: 200)]
+    public function export(Request $request, DataSubjectRequest $dataSubjectRequest): JsonResponse
+    {
+        $export = $this->service->executeExport($request->user(), $dataSubjectRequest);
+
+        return response()->json([
+            'data' => [
+                'client' => new ClientResource($export['client']),
+                'records' => ClinicalRecordResource::collection($export['records']),
+            ],
+        ]);
     }
 }
