@@ -46,4 +46,13 @@ class DataSubjectRequestController extends Controller
             ],
         ]);
     }
+
+    #[Endpoint('Executar anonimização', 'Admin/owner executa a exclusão anonimizando o titular e removendo as fotos, preservando os registros clínicos')]
+    #[Response(['data' => []], status: 200)]
+    public function anonymize(Request $request, DataSubjectRequest $dataSubjectRequest): JsonResponse
+    {
+        $executed = $this->service->executeAnonymization($request->user(), $dataSubjectRequest);
+
+        return response()->json(['data' => new DataSubjectRequestResource($executed)]);
+    }
 }

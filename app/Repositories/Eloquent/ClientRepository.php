@@ -68,6 +68,25 @@ class ClientRepository implements ClientRepositoryInterface
         return $client->fresh();
     }
 
+    public function anonymize(User $client): User
+    {
+        $client->update([
+            'name' => 'Titular anonimizado',
+            'email' => "anon-{$client->id}@anonimizado.invalid",
+            'cpf' => null,
+            'phone' => null,
+            'birth_date' => null,
+            'gender' => null,
+            'notes' => null,
+            'guardian_name' => null,
+            'guardian_cpf' => null,
+            'is_active' => false,
+            'anonymized_at' => now(),
+        ]);
+
+        return $client->fresh();
+    }
+
     public function cpfExistsInClinic(string $cpf, string $clinicId, ?string $exceptId = null): bool
     {
         return User::query()

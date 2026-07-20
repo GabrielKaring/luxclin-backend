@@ -28,6 +28,22 @@ class ClinicalRecordRepository implements ClinicalRecordRepositoryInterface
             ->get();
     }
 
+    public function photosForClient(string $clientId): Collection
+    {
+        return ClinicalRecordPhoto::query()
+            ->whereIn('clinical_record_id', ClinicalRecord::query()->where('client_id', $clientId)->select('id'))
+            ->get();
+    }
+
+    public function deletePhotos(Collection $photos): void
+    {
+        // Deleção por model (não em massa) para disparar o evento auditado
+        // pelo LogsActivity de cada ClinicalRecordPhoto.
+        foreach ($photos as $photo) {
+            $photo->delete();
+        }
+    }
+
     public function find(string $id): ClinicalRecord
     {
         return ClinicalRecord::with(['appointment', 'photos'])->findOrFail($id);

@@ -8,9 +8,12 @@ use App\Exceptions\ResourceConflictException;
 use App\Models\ClinicalRecord;
 use App\Models\DataSubjectRequest;
 use App\Models\User;
+use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 class DataSubjectRequestService
@@ -18,6 +21,7 @@ class DataSubjectRequestService
     public function __construct(
         private readonly DataSubjectRequestRepositoryInterface $requests,
         private readonly ClinicalRecordRepositoryInterface $records,
+        private readonly ClientRepositoryInterface $clients,
     ) {}
 
     /**
@@ -55,6 +59,33 @@ class DataSubjectRequestService
         $this->requests->markExecuted($request, $actor->id);
 
         return ['client' => $client, 'records' => $records];
+    }
+
+    /**
+     * Executa uma solicitação de exclusão anonimizando o titular: apaga a PII
+     * do cliente e remove os binários de foto do storage, preservando os
+     * registros clínicos (retenção legal — sem hard delete). Admin/owner
+     * executa — a autorização de papel é garantida na rota.
+     *
+     * @throws ValidationException|ResourceConflictException
+     */
+    public function executeAnonymization(User $actor, DataSubjectRequest $request): DataSubjectRequest
+    {
+        $this->ensureExecutable($request, DataSubjectRequest::TYPE_DELETION);
+
+        $client = $request->loadMissing('client')->client;
+        $photos = $this->records->photosForClient($request->client_id);
+
+        return DB::transaction(function () use ($actor, $request, $client, $photos): DataSubjectRequest {
+            foreach ($photos as $photo) {
+                Storage::disk($photo->disk)->delete(array_filter([$photo->path, $photo->thumbnail_path]));
+            }
+
+            $this->records->deletePhotos($photos);
+            $this->clients->anonymize($client);
+
+            return $this->requests->markExecuted($request, $actor->id);
+        });
     }
 
     /**

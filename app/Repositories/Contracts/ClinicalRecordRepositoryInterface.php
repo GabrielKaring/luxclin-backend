@@ -23,6 +23,23 @@ interface ClinicalRecordRepositoryInterface
     public function allForClient(string $clientId): Collection;
 
     /**
+     * Fotos de todos os prontuários do cliente — usadas para apagar os
+     * binários do storage na anonimização.
+     *
+     * @return Collection<int, ClinicalRecordPhoto>
+     */
+    public function photosForClient(string $clientId): Collection;
+
+    /**
+     * Remove as linhas de foto uma a uma (não em massa) para que o evento de
+     * exclusão de cada foto seja auditado pelo LogsActivity — dado sensível de
+     * saúde. A remoção dos binários do storage é responsabilidade do Service.
+     *
+     * @param  Collection<int, ClinicalRecordPhoto>  $photos
+     */
+    public function deletePhotos(Collection $photos): void;
+
+    /**
      * Busca um prontuário da clínica ativa (escopo de tenant aplicado),
      * com o atendimento relacionado carregado.
      */
