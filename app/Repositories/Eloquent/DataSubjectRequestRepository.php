@@ -6,12 +6,21 @@ namespace App\Repositories\Eloquent;
 
 use App\Models\DataSubjectRequest;
 use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
+use Illuminate\Database\Eloquent\Collection;
 
 class DataSubjectRequestRepository implements DataSubjectRequestRepositoryInterface
 {
     public function create(array $data): DataSubjectRequest
     {
         return DataSubjectRequest::create($data);
+    }
+
+    public function listForClient(string $clientId): Collection
+    {
+        return DataSubjectRequest::query()
+            ->where('client_id', $clientId)
+            ->latest()
+            ->get();
     }
 
     public function markExecuted(DataSubjectRequest $request, string $executedBy): DataSubjectRequest

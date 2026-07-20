@@ -41,6 +41,18 @@ class DataSubjectRequestService
     }
 
     /**
+     * Lista as solicitações de um titular. Serve tanto o próprio cliente
+     * (suas solicitações) quanto admin/owner (de um titular específico); o
+     * isolamento por clínica é garantido pelo tenant scope do model.
+     *
+     * @return Collection<int, DataSubjectRequest>
+     */
+    public function listForSubject(string $clientId): Collection
+    {
+        return $this->requests->listForClient($clientId);
+    }
+
+    /**
      * Executa uma solicitação de exportação (portabilidade): reúne os
      * prontuários do titular e conclui a solicitação. Admin/owner executa —
      * a autorização de papel é garantida na rota.

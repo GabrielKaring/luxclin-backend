@@ -10,6 +10,7 @@ use App\Http\Resources\ClientResource;
 use App\Http\Resources\ClinicalRecordResource;
 use App\Http\Resources\DataSubjectRequestResource;
 use App\Models\DataSubjectRequest;
+use App\Models\User;
 use App\Services\Privacy\DataSubjectRequestService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,6 +24,24 @@ class DataSubjectRequestController extends Controller
     public function __construct(
         private readonly DataSubjectRequestService $service,
     ) {}
+
+    #[Endpoint('Listar as próprias solicitações', 'O cliente lista as solicitações de privacidade que registrou')]
+    #[Response(['data' => []], status: 200)]
+    public function index(Request $request): JsonResponse
+    {
+        $solicitations = $this->service->listForSubject($request->user()->id);
+
+        return response()->json(['data' => DataSubjectRequestResource::collection($solicitations)]);
+    }
+
+    #[Endpoint('Listar solicitações de um titular', 'Admin/owner lista as solicitações de privacidade de um titular específico')]
+    #[Response(['data' => []], status: 200)]
+    public function indexForClient(User $client): JsonResponse
+    {
+        $solicitations = $this->service->listForSubject($client->id);
+
+        return response()->json(['data' => DataSubjectRequestResource::collection($solicitations)]);
+    }
 
     #[Endpoint('Registrar solicitação', 'O cliente solicita exportação (portabilidade) ou exclusão dos seus prontuários')]
     #[Response(['data' => []], status: 201)]
