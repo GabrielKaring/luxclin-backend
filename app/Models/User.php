@@ -38,6 +38,7 @@ class User extends Authenticatable
         'notes',
         'guardian_name',
         'guardian_cpf',
+        'anonymized_at',
     ];
 
     protected $hidden = [
@@ -52,6 +53,7 @@ class User extends Authenticatable
             'password' => 'hashed',
             'is_active' => 'boolean',
             'birth_date' => 'date',
+            'anonymized_at' => 'datetime',
         ];
     }
 
@@ -82,6 +84,7 @@ class User extends Authenticatable
                 'gender',
                 'guardian_name',
                 'guardian_cpf',
+                'anonymized_at',
             ])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs();

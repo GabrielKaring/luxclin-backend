@@ -17,6 +17,8 @@ interface ClientRepositoryInterface
 
     public function deactivate(User $client): User;
 
+    public function anonymize(User $client): User;
+
     public function cpfExistsInClinic(string $cpf, string $clinicId, ?string $exceptId = null): bool;
 
     public function paginateAppointments(User $client, ?string $status = null): LengthAwarePaginator;
