@@ -17,6 +17,41 @@ sem que o histórico médico seja destruído.
 Por isso o luxclin **não apaga o cliente** num pedido de exclusão. Ele **anonimiza a pessoa e
 mantém o conteúdo clínico**, agora sem dono identificável.
 
+## Fundamentação jurídica (base legal da decisão)
+
+Esta seção sustenta, com base normativa, *por que* a exclusão foi implementada como anonimização —
+e por que não seria possível "fugir" dessa obrigação por outro caminho (por exemplo, uma cláusula
+no termo de uso dizendo que o sistema é um mero intermediário que não retém dados).
+
+**1. O dever de guardar o prontuário não nasce da LGPD — nasce da norma médica.** A retenção mínima
+do prontuário é imposta pela **Resolução CFM nº 1.821/2007** (guarda por prazo na casa de décadas —
+20 anos a partir do último registro), como obrigação do profissional/estabelecimento de saúde.
+É uma obrigação legal que independe da vontade do titular ou do desenvolvedor do software.
+
+**2. A LGPD reconhece e acomoda essa retenção.** O **art. 16, I** da Lei 13.709/2018 autoriza a
+conservação de dados **para o cumprimento de obrigação legal ou regulatória** pelo controlador,
+mesmo após o término do tratamento. Ou seja, o direito de eliminação do titular (**art. 18, VI**)
+**não é absoluto**: ele cede diante de uma guarda obrigatória por lei. A anonimização (**art. 5º,
+XI**, e **art. 12**) é o mecanismo que a própria lei oferece para reconciliar os dois lados —
+dado anonimizado deixa de ser dado pessoal e sai do escopo da LGPD, preservando o histórico clínico.
+
+**3. Papel na LGPD é definido pelos fatos, não pelo contrato.** Quem trata dado pessoal é
+**controlador** (decide finalidade e meios) ou **operador** (trata em nome do controlador) —
+**arts. 5º, VI e VII, e 37 a 39**. Esse enquadramento decorre da conduta real, não do rótulo que se
+dá a si mesmo. Declarar-se "intermediário que não retém dados" **num termo de uso não afasta a
+responsabilidade** se, de fato, o sistema **persiste** os prontuários no banco: a realidade técnica
+prevalece, e uma cláusula que o código desmente tende a **agravar** a responsabilidade, não a
+excluí-la. No arranjo típico deste produto, a **clínica é a controladora** (decide coletar o
+prontuário e para quê) e o **luxclin é operador** — mas o operador mantém deveres próprios de
+segurança e de tratar conforme instrução (**art. 39**) e responde solidariamente (**art. 42**),
+e o sistema precisa **tecnicamente suportar** a retenção e o atendimento de direitos para que a
+clínica consiga cumprir a lei.
+
+**Conclusão:** implementar exclusão como anonimização não é excesso de zelo — é o desenho que
+**maximiza a conformidade**, conciliando o dever de guarda (CFM) com o direito de eliminação
+(LGPD art. 18) exatamente pela via que a LGPD prevê (arts. 16 e 12). Remover esse fluxo, sob
+qualquer reformulação contratual, deixaria o produto **menos** conforme, não mais.
+
 ## O que some e o que fica
 
 - **Some (ou vira placeholder):** nome, e-mail, CPF, telefone, data de nascimento, gênero,
