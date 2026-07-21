@@ -36,9 +36,9 @@ class DataSubjectRequestController extends Controller
 
     #[Endpoint('Listar solicitações de um titular', 'Admin/owner lista as solicitações de privacidade de um titular específico')]
     #[Response(['data' => []], status: 200)]
-    public function indexForClient(User $client): JsonResponse
+    public function indexForClient(Request $request, User $client): JsonResponse
     {
-        $solicitations = $this->service->listForSubject($client->id);
+        $solicitations = $this->service->listForClientAsStaff($request->user(), $client);
 
         return response()->json(['data' => DataSubjectRequestResource::collection($solicitations)]);
     }

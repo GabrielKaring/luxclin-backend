@@ -77,10 +77,13 @@ it('GET /api/v1/privacy/requests/clients/{client} retorna o envelope {data: []} 
 
 // ─── Isolamento de tenant ────────────────────────────────────────────────────
 
-it('GET /api/v1/privacy/requests/clients/{client} não vaza solicitações de titular de outra clínica', function (): void {
+it('GET /api/v1/privacy/requests/clients/{client} retorna 404 ao tentar listar titular de outra clínica (sem oráculo de existência)', function (): void {
     $otherClinic = Clinic::factory()->create();
     $otherClient = User::factory()->create(['clinic_id' => $otherClinic->id, 'is_active' => true]);
-    $foreignRequest = DataSubjectRequest::factory()->create([
+    app(PermissionRegistrar::class)->setPermissionsTeamId($otherClinic->id);
+    $otherClient->assignRole('client');
+
+    DataSubjectRequest::factory()->create([
         'clinic_id' => $otherClinic->id,
         'client_id' => $otherClient->id,
     ]);
@@ -88,13 +91,27 @@ it('GET /api/v1/privacy/requests/clients/{client} não vaza solicitações de ti
     // admin da clínica atual tenta ler as solicitações de um titular da outra clínica
     Passport::actingAs($this->admin);
 
-    $response = $this->getJson("/api/v1/privacy/requests/clients/{$otherClient->id}")
-        ->assertOk()
-        ->assertJsonCount(0, 'data');
+    $this->getJson("/api/v1/privacy/requests/clients/{$otherClient->id}")
+        ->assertNotFound()
+        ->assertJsonPath('error', true)
+        ->assertJsonPath('code', 'NOT_FOUND');
 
-    $ids = collect($response->json('data'))->pluck('id');
+    // sanidade: o admin da própria clínica consegue listar o titular legítimo
+    Passport::actingAs($this->admin);
+    $this->getJson("/api/v1/privacy/requests/clients/{$this->client->id}")->assertOk();
+});
 
-    expect($ids)->not->toContain($foreignRequest->id);
+it('GET /api/v1/privacy/requests/clients/{client} retorna 404 quando o {client} existe na mesma clínica mas não tem role client', function (): void {
+    $notAClient = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+    $notAClient->assignRole('professional');
+
+    Passport::actingAs($this->admin);
+
+    $this->getJson("/api/v1/privacy/requests/clients/{$notAClient->id}")
+        ->assertNotFound()
+        ->assertJsonPath('error', true)
+        ->assertJsonPath('code', 'NOT_FOUND');
 });
 
 // ─── Autorização ─────────────────────────────────────────────────────────────
@@ -104,9 +121,13 @@ it('GET /api/v1/privacy/requests/clients/{client} retorna 401 sem autenticação
         ->assertUnauthorized();
 });
 
-it('GET /api/v1/privacy/requests/clients/{client} retorna 403 para role:client', function (): void {
-    Passport::actingAs($this->client);
+it('GET /api/v1/privacy/requests/clients/{client} retorna 403 para papéis sem permissão de listar (%s)', function (string $role): void {
+    $user = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+    $user->assignRole($role);
+
+    Passport::actingAs($user);
 
     $this->getJson("/api/v1/privacy/requests/clients/{$this->client->id}")
         ->assertForbidden();
-});
+})->with(['client', 'professional', 'receptionist']);

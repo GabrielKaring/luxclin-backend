@@ -221,6 +221,41 @@ it('POST anonymize remove as linhas de foto do titular e os binários do storage
     Storage::disk($disk)->assertMissing($photo->thumbnail_path);
 });
 
+// ─── Atomicidade / sem órfãos (CA 03) ────────────────────────────────────────
+
+it('POST anonymize preserva fotos (linhas e binários) e não conclui a solicitação se a anonimização falhar no meio da transação', function (): void {
+    $record = makeAnonRecordFor($this->clinic, $this->client, $this->professional);
+    $photo = makeAnonPhotoFor($this->clinic, $record);
+
+    $disk = config('clinical.disk');
+
+    $mock = Mockery::mock(\App\Repositories\Contracts\ClientRepositoryInterface::class);
+    $mock->shouldReceive('anonymize')->once()->andThrow(new RuntimeException('falha simulada no meio da transação'));
+    $this->app->instance(\App\Repositories\Contracts\ClientRepositoryInterface::class, $mock);
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")
+        ->assertStatus(500);
+
+    // solicitação continua pendente, sem executor
+    $this->assertDatabaseHas('data_subject_requests', [
+        'id' => $this->request->id,
+        'status' => DataSubjectRequest::STATUS_PENDING,
+        'executed_by' => null,
+    ]);
+
+    // titular não foi anonimizado (rollback da transação)
+    expect($this->client->fresh()->cpf)->not->toBeNull();
+
+    // linha da foto preservada e binários continuam no storage — nenhum órfão
+    $this->assertDatabaseHas('clinical_record_photos', [
+        'id' => $photo->id,
+    ]);
+    Storage::disk($disk)->assertExists($photo->path);
+    Storage::disk($disk)->assertExists($photo->thumbnail_path);
+});
+
 // ─── Guardas de tipo/estado ──────────────────────────────────────────────────
 
 it('POST anonymize sobre solicitação de export retorna 422 no formato padronizado', function (): void {

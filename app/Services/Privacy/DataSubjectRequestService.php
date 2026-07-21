@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
+use App\Services\Client\ClientService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -22,6 +23,7 @@ class DataSubjectRequestService
         private readonly DataSubjectRequestRepositoryInterface $requests,
         private readonly ClinicalRecordRepositoryInterface $records,
         private readonly ClientRepositoryInterface $clients,
+        private readonly ClientService $clientService,
     ) {}
 
     /**
@@ -41,15 +43,29 @@ class DataSubjectRequestService
     }
 
     /**
-     * Lista as solicitações de um titular. Serve tanto o próprio cliente
-     * (suas solicitações) quanto admin/owner (de um titular específico); o
-     * isolamento por clínica é garantido pelo tenant scope do model.
+     * Lista as próprias solicitações do titular autenticado. O isolamento por
+     * clínica é garantido pelo tenant scope do model.
      *
      * @return Collection<int, DataSubjectRequest>
      */
     public function listForSubject(string $clientId): Collection
     {
         return $this->requests->listForClient($clientId);
+    }
+
+    /**
+     * Lista as solicitações de um titular específico a pedido de admin/owner.
+     * Valida que o titular pertence à clínica ativa e é de fato um cliente
+     * antes de listar — sem isso, o binding aceitaria um id de outra clínica
+     * como oráculo de existência.
+     *
+     * @return Collection<int, DataSubjectRequest>
+     */
+    public function listForClientAsStaff(User $actor, User $client): Collection
+    {
+        $this->clientService->find($actor, $client);
+
+        return $this->requests->listForClient($client->id);
     }
 
     /**
@@ -88,16 +104,22 @@ class DataSubjectRequestService
         $client = $request->loadMissing('client')->client;
         $photos = $this->records->photosForClient($request->client_id);
 
-        return DB::transaction(function () use ($actor, $request, $client, $photos): DataSubjectRequest {
-            foreach ($photos as $photo) {
-                Storage::disk($photo->disk)->delete(array_filter([$photo->path, $photo->thumbnail_path]));
-            }
-
+        $executed = DB::transaction(function () use ($actor, $request, $client, $photos): DataSubjectRequest {
             $this->records->deletePhotos($photos);
             $this->clients->anonymize($client);
 
             return $this->requests->markExecuted($request, $actor->id)->load('executedBy');
         });
+
+        // Binários fora da transação: storage não é transacional, então removê-los
+        // só após o commit evita linhas órfãs apontando para arquivos já apagados
+        // caso a transação falhe. O resíduo possível é o inverso (arquivo órfão,
+        // sem vínculo em banco), retryável e sem PII referenciável.
+        foreach ($photos as $photo) {
+            Storage::disk($photo->disk)->delete(array_filter([$photo->path, $photo->thumbnail_path]));
+        }
+
+        return $executed;
     }
 
     /**
