@@ -96,7 +96,7 @@ class DataSubjectRequestService
             $this->records->deletePhotos($photos);
             $this->clients->anonymize($client);
 
-            return $this->requests->markExecuted($request, $actor->id);
+            return $this->requests->markExecuted($request, $actor->id)->load('executedBy');
         });
     }
 

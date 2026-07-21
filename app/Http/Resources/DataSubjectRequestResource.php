@@ -20,6 +20,8 @@ class DataSubjectRequestResource extends JsonResource
             'client_id' => $this->client_id,
             'type' => $this->type,
             'status' => $this->status,
+            'executed_by' => $this->executed_by,
+            'executed_by_name' => $this->executedBy?->name,
             'executed_at' => $this->executed_at?->toISOString(),
             'created_at' => $this->created_at?->toISOString(),
             'updated_at' => $this->updated_at?->toISOString(),
