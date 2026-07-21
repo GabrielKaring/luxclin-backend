@@ -6,6 +6,7 @@ namespace App\Services\Appointment;
 
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
+use App\Models\Procedure;
 use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
@@ -18,8 +19,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * US-BE-007 — Agendamento pela recepção/administração com validação simultânea
- * de profissional, sala e equipamento.
+ * Agendamento pela recepção/administração com validação simultânea de
+ * profissional, sala e equipamento.
  */
 class AppointmentSchedulingService
 {
@@ -31,10 +32,13 @@ class AppointmentSchedulingService
     /** Granularidade da grade de slots sugeridos (minutos). */
     private const SLOT_STEP_MINUTES = 30;
 
-    /** RN01 — antecedência mínima para criar um agendamento (horas). */
+    /** Antecedência mínima para criar um agendamento (horas). */
     private const MIN_ADVANCE_HOURS = 1;
 
-    /** RN04 — cancelamento com menos disso é marcado como tardio (horas). */
+    /** Quantos horários alternativos sugerir no corpo do conflito. */
+    private const MAX_SUGGESTIONS = 3;
+
+    /** Cancelamento com menos antecedência que isto é marcado como tardio (horas). */
     private const LATE_CANCELLATION_HOURS = 2;
 
     public function __construct(
@@ -80,44 +84,52 @@ class AppointmentSchedulingService
 
         $startsAt = Carbon::parse($data['starts_at']);
 
-        // RN01 — antecedência mínima de 1 hora.
         if ($startsAt->lt(now()->addHours(self::MIN_ADVANCE_HOURS))) {
             throw ValidationException::withMessages([
                 'starts_at' => ['O agendamento deve ter no mínimo 1 hora de antecedência.'],
             ]);
         }
 
-        // RN02 — término calculado a partir da duração do procedimento.
+        // Término calculado a partir da duração do procedimento.
         $endsAt = $startsAt->copy()->addMinutes($procedure->duration_minutes);
 
-        return DB::transaction(function () use ($clinicId, $data, $procedure, $startsAt, $endsAt): Appointment {
-            $this->assertResourcesAvailable(
-                clinicId: $clinicId,
-                professionalId: $data['professional_id'],
-                roomId: $data['room_id'],
-                equipmentId: $procedure->equipment_id,
-                startsAt: $startsAt,
-                endsAt: $endsAt,
-            );
+        try {
+            return DB::transaction(function () use ($clinicId, $data, $procedure, $startsAt, $endsAt): Appointment {
+                $this->assertResourcesAvailable(
+                    clinicId: $clinicId,
+                    professionalId: $data['professional_id'],
+                    roomId: $data['room_id'],
+                    equipmentId: $procedure->equipment_id,
+                    startsAt: $startsAt,
+                    endsAt: $endsAt,
+                );
 
-            try {
-                return $this->appointments->create([
-                    'clinic_id' => $clinicId,
-                    'client_id' => $data['client_id'],
-                    'professional_id' => $data['professional_id'],
-                    'procedure_id' => $procedure->id,
-                    'room_id' => $data['room_id'],
-                    'equipment_id' => $procedure->equipment_id,
-                    'starts_at' => $startsAt,
-                    'ends_at' => $endsAt,
-                    'status' => Appointment::STATUS_PENDING,
-                    'price' => $procedure->price,
-                    'notes' => $data['notes'] ?? null,
-                ]);
-            } catch (QueryException $e) {
-                throw ResourceConflictException::fromOverlapViolation($e) ?? $e;
-            }
-        });
+                try {
+                    return $this->appointments->create([
+                        'clinic_id' => $clinicId,
+                        'client_id' => $data['client_id'],
+                        'professional_id' => $data['professional_id'],
+                        'procedure_id' => $procedure->id,
+                        'room_id' => $data['room_id'],
+                        'equipment_id' => $procedure->equipment_id,
+                        'starts_at' => $startsAt,
+                        'ends_at' => $endsAt,
+                        'status' => Appointment::STATUS_PENDING,
+                        'price' => $procedure->price,
+                        'notes' => $data['notes'] ?? null,
+                    ]);
+                } catch (QueryException $e) {
+                    throw ResourceConflictException::fromOverlapViolation($e) ?? $e;
+                }
+            });
+        } catch (ResourceConflictException $e) {
+            // Tanto a verificação prévia quanto a violação de constraint chegam
+            // aqui; anexa as alternativas num único ponto, fora da transação já
+            // revertida.
+            throw $e->withSuggestions(
+                $this->nextFreeSlots($clinicId, $data['professional_id'], $procedure, $data['room_id'], $startsAt)
+            );
+        }
     }
 
     /**
@@ -135,7 +147,7 @@ class AppointmentSchedulingService
     }
 
     /**
-     * CA05 — slots livres do dia considerando os 3 recursos (profissional,
+     * Slots livres do dia considerando os três recursos (profissional,
      * equipamento do procedimento e ao menos uma sala ativa disponível).
      *
      * @return list<string> horários de início em ISO 8601
@@ -152,10 +164,45 @@ class AppointmentSchedulingService
             ]);
 
         $day = Carbon::parse($date)->startOfDay();
-        $dayEnd = $day->copy()->endOfDay();
 
-        $busy = $this->appointments->activeBetween($clinicId, $day, $dayEnd);
-        $roomIds = $this->rooms->activeIds($clinicId);
+        // Disponibilidade da grade: livre se qualquer sala ativa comporta o slot.
+        return $this->freeSlotsForDay($clinicId, $professionalId, $procedure, $day, $this->rooms->activeIds($clinicId));
+    }
+
+    /**
+     * Próximos horários livres do dia a partir do horário solicitado, para
+     * oferecer alternativas quando a criação falha por conflito. Diferente da
+     * grade, restringe à sala escolhida — assim toda sugestão é reservável com
+     * os mesmos recursos do formulário e o próprio horário em conflito nunca é
+     * sugerido. Devolve no máximo os primeiros três; dia sem vaga resulta em
+     * lista vazia.
+     *
+     * @return list<string> horários de início em ISO 8601
+     */
+    private function nextFreeSlots(string $clinicId, string $professionalId, Procedure $procedure, string $roomId, Carbon $startsAt): array
+    {
+        $slots = $this->freeSlotsForDay($clinicId, $professionalId, $procedure, $startsAt->copy()->startOfDay(), [$roomId]);
+
+        $upcoming = array_values(array_filter(
+            $slots,
+            fn (string $iso): bool => Carbon::parse($iso)->gte($startsAt),
+        ));
+
+        return array_slice($upcoming, 0, self::MAX_SUGGESTIONS);
+    }
+
+    /**
+     * Varre o dia na granularidade da grade e devolve os horários em que o
+     * profissional, o equipamento e ao menos uma das salas informadas estão
+     * livres, respeitando a janela de funcionamento e a antecedência mínima.
+     *
+     * @param  list<string>  $roomIds  salas candidatas — uma única quando a
+     *                                 disponibilidade é restrita à sala escolhida
+     * @return list<string> horários de início em ISO 8601
+     */
+    private function freeSlotsForDay(string $clinicId, string $professionalId, Procedure $procedure, Carbon $day, array $roomIds): array
+    {
+        $busy = $this->appointments->activeBetween($clinicId, $day, $day->copy()->endOfDay());
 
         $slots = [];
         $cursor = $day->copy()->setTime(self::BUSINESS_START_HOUR, 0);
@@ -180,7 +227,7 @@ class AppointmentSchedulingService
     }
 
     /**
-     * CA06 — cancela o agendamento com motivo; marca cancelamento tardio (RN04).
+     * Cancela o agendamento com motivo, marcando quando o cancelamento é tardio.
      *
      * @throws ModelNotFoundException
      * @throws ValidationException
@@ -207,8 +254,8 @@ class AppointmentSchedulingService
     }
 
     /**
-     * CA05 (US-FE-003) — inicia o atendimento, movendo o agendamento para
-     * 'in_progress' (habilita o acesso ao prontuário).
+     * Inicia o atendimento, movendo o agendamento para 'in_progress' (habilita
+     * o acesso ao prontuário).
      *
      * @throws ModelNotFoundException
      * @throws ValidationException

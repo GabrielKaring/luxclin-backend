@@ -25,13 +25,30 @@ class ResourceConflictException extends Exception
 
     /**
      * Identifica qual recurso gerou o conflito (ex.: 'professional', 'room',
-     * 'equipment'). Exposto no corpo do 409 para o frontend tratar o feedback.
+     * 'equipment') e, quando disponíveis, os próximos horários livres do dia
+     * (ISO 8601). Ambos são expostos no corpo do 409 para o frontend tratar o
+     * feedback e oferecer alternativas.
+     *
+     * @param  list<string>  $suggestions
      */
     public function __construct(
         string $message = 'Conflito de recurso detectado.',
         public readonly ?string $conflict = null,
+        public readonly array $suggestions = [],
     ) {
         parent::__construct($message);
+    }
+
+    /**
+     * Copia o conflito anexando os horários sugeridos, preservando mensagem e
+     * recurso. Permite calcular as sugestões só depois que o conflito é
+     * detectado, sem acoplar o cálculo ao ponto onde a exception é lançada.
+     *
+     * @param  list<string>  $suggestions
+     */
+    public function withSuggestions(array $suggestions): self
+    {
+        return new self($this->getMessage(), $this->conflict, $suggestions);
     }
 
     /**

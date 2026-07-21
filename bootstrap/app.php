@@ -63,6 +63,7 @@ return Application::configure(basePath: dirname(__DIR__))
                     'code' => 'RESOURCE_CONFLICT',
                     'message' => $e->getMessage(),
                     'conflict' => $e->conflict,
+                    'suggestions' => $e->suggestions,
                 ], static fn ($value): bool => $value !== null), 409);
             }
         });
