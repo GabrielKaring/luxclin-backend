@@ -16,7 +16,7 @@ interface ClientRepositoryInterface
     public function update(User $client, array $data): User;
 
     public function deactivate(User $client): User;
-    
+
     public function anonymize(User $client): User;
 
     public function cpfExistsInClinic(string $cpf, string $clinicId, ?string $exceptId = null): bool;

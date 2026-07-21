@@ -8,6 +8,7 @@ use App\Models\ClinicalRecordAddendum;
 use App\Models\ClinicalRecordPhoto;
 use App\Models\DataSubjectRequest;
 use App\Models\User;
+use App\Repositories\Contracts\ClientRepositoryInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Passport\Passport;
@@ -229,9 +230,9 @@ it('POST anonymize preserva fotos (linhas e binários) e não conclui a solicita
 
     $disk = config('clinical.disk');
 
-    $mock = Mockery::mock(\App\Repositories\Contracts\ClientRepositoryInterface::class);
+    $mock = Mockery::mock(ClientRepositoryInterface::class);
     $mock->shouldReceive('anonymize')->once()->andThrow(new RuntimeException('falha simulada no meio da transação'));
-    $this->app->instance(\App\Repositories\Contracts\ClientRepositoryInterface::class, $mock);
+    $this->app->instance(ClientRepositoryInterface::class, $mock);
 
     Passport::actingAs($this->admin);
 
