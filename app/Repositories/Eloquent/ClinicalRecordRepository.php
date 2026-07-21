@@ -10,12 +10,38 @@ use App\Models\ClinicalRecordAddendum;
 use App\Models\ClinicalRecordPhoto;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Collection;
 
 class ClinicalRecordRepository implements ClinicalRecordRepositoryInterface
 {
     public function create(array $data): ClinicalRecord
     {
         return ClinicalRecord::create($data);
+    }
+
+    public function allForClient(string $clientId): Collection
+    {
+        return ClinicalRecord::query()
+            ->where('client_id', $clientId)
+            ->with(['addenda', 'photos'])
+            ->orderByDesc('created_at')
+            ->get();
+    }
+
+    public function photosForClient(string $clientId): Collection
+    {
+        return ClinicalRecordPhoto::query()
+            ->whereIn('clinical_record_id', ClinicalRecord::query()->where('client_id', $clientId)->select('id'))
+            ->get();
+    }
+
+    public function deletePhotos(Collection $photos): void
+    {
+        // Deleção por model (não em massa) para disparar o evento auditado
+        // pelo LogsActivity de cada ClinicalRecordPhoto.
+        foreach ($photos as $photo) {
+            $photo->delete();
+        }
     }
 
     public function find(string $id): ClinicalRecord

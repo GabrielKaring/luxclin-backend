@@ -1,0 +1,356 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\Clinic;
+use App\Models\ClinicalRecord;
+use App\Models\ClinicalRecordAddendum;
+use App\Models\ClinicalRecordPhoto;
+use App\Models\DataSubjectRequest;
+use App\Models\User;
+use App\Repositories\Contracts\ClientRepositoryInterface;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
+use Laravel\Passport\Passport;
+use Spatie\Permission\PermissionRegistrar;
+
+uses(RefreshDatabase::class);
+
+/**
+ * Cria um prontuário do titular na clínica informada.
+ */
+function makeAnonRecordFor(Clinic $clinic, User $client, User $professional): ClinicalRecord
+{
+    return ClinicalRecord::factory()->create([
+        'clinic_id' => $clinic->id,
+        'client_id' => $client->id,
+        'professional_id' => $professional->id,
+    ]);
+}
+
+/**
+ * Cria uma foto real no disco falso e devolve o model persistido.
+ */
+function makeAnonPhotoFor(Clinic $clinic, ClinicalRecord $record): ClinicalRecordPhoto
+{
+    $disk = config('clinical.disk');
+
+    $photo = ClinicalRecordPhoto::factory()->create([
+        'clinic_id' => $clinic->id,
+        'clinical_record_id' => $record->id,
+        'disk' => $disk,
+    ]);
+
+    Storage::disk($disk)->put($photo->path, 'conteudo-original');
+    Storage::disk($disk)->put($photo->thumbnail_path, 'conteudo-thumb');
+
+    return $photo;
+}
+
+function makeAnonAdminFor(Clinic $clinic): User
+{
+    $admin = User::factory()->create(['clinic_id' => $clinic->id, 'is_active' => true]);
+    app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
+    $admin->assignRole('admin');
+
+    return $admin;
+}
+
+beforeEach(function (): void {
+    Storage::fake(config('clinical.disk'));
+
+    $this->clinic = Clinic::factory()->create();
+
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+
+    $this->client = User::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'is_active' => true,
+        'cpf' => '111.222.333-44',
+        'phone' => '(11) 99999-8888',
+        'birth_date' => '1990-05-10',
+        'gender' => 'female',
+        'notes' => 'observações do titular',
+        'guardian_name' => 'Responsável Legal',
+        'guardian_cpf' => '555.666.777-88',
+    ]);
+    $this->client->assignRole('client');
+
+    $this->professional = User::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'is_active' => true,
+    ]);
+
+    $this->admin = User::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'is_active' => true,
+    ]);
+    $this->admin->assignRole('admin');
+
+    $this->request = DataSubjectRequest::factory()->deletion()->create([
+        'clinic_id' => $this->clinic->id,
+        'client_id' => $this->client->id,
+    ]);
+});
+
+// ─── Caminho feliz ───────────────────────────────────────────────────────────
+
+it('POST anonymize executa solicitação deletion pending e conclui como completed (admin)', function (): void {
+    makeAnonRecordFor($this->clinic, $this->client, $this->professional);
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")
+        ->assertOk()
+        ->assertJsonPath('data.id', $this->request->id)
+        ->assertJsonPath('data.type', DataSubjectRequest::TYPE_DELETION)
+        ->assertJsonPath('data.status', DataSubjectRequest::STATUS_COMPLETED);
+
+    $this->assertDatabaseHas('data_subject_requests', [
+        'id' => $this->request->id,
+        'status' => DataSubjectRequest::STATUS_COMPLETED,
+        'executed_by' => $this->admin->id,
+    ]);
+
+    expect($this->request->fresh()->executed_at)->not->toBeNull();
+});
+
+it('POST anonymize pode ser executado por um owner', function (): void {
+    $owner = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+    $owner->assignRole('owner');
+
+    Passport::actingAs($owner);
+
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")
+        ->assertOk()
+        ->assertJsonPath('data.status', DataSubjectRequest::STATUS_COMPLETED);
+
+    $this->assertDatabaseHas('data_subject_requests', [
+        'id' => $this->request->id,
+        'status' => DataSubjectRequest::STATUS_COMPLETED,
+        'executed_by' => $owner->id,
+    ]);
+});
+
+it('POST anonymize sem fotos conclui normalmente', function (): void {
+    makeAnonRecordFor($this->clinic, $this->client, $this->professional);
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")
+        ->assertOk()
+        ->assertJsonPath('data.status', DataSubjectRequest::STATUS_COMPLETED);
+
+    $this->assertDatabaseHas('data_subject_requests', [
+        'id' => $this->request->id,
+        'status' => DataSubjectRequest::STATUS_COMPLETED,
+        'executed_by' => $this->admin->id,
+    ]);
+});
+
+// ─── Anonimização da PII ─────────────────────────────────────────────────────
+
+it('POST anonymize apaga a PII do titular e marca anonymized_at', function (): void {
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")
+        ->assertOk();
+
+    $fresh = $this->client->fresh();
+
+    expect($fresh->name)->toBe('Titular anonimizado')
+        ->and($fresh->email)->toBe("anon-{$this->client->id}@anonimizado.invalid")
+        ->and($fresh->cpf)->toBeNull()
+        ->and($fresh->phone)->toBeNull()
+        ->and($fresh->birth_date)->toBeNull()
+        ->and($fresh->gender)->toBeNull()
+        ->and($fresh->notes)->toBeNull()
+        ->and($fresh->guardian_name)->toBeNull()
+        ->and($fresh->guardian_cpf)->toBeNull()
+        ->and($fresh->is_active)->toBeFalse()
+        ->and($fresh->anonymized_at)->not->toBeNull();
+});
+
+// ─── Retenção dos registros clínicos (CA 04) ─────────────────────────────────
+
+it('POST anonymize preserva os prontuários e adendos do titular', function (): void {
+    $record = makeAnonRecordFor($this->clinic, $this->client, $this->professional);
+
+    $addendum = ClinicalRecordAddendum::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'clinical_record_id' => $record->id,
+        'author_id' => $this->professional->id,
+    ]);
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")
+        ->assertOk();
+
+    $this->assertDatabaseHas('clinical_records', [
+        'id' => $record->id,
+        'client_id' => $this->client->id,
+    ]);
+
+    $this->assertDatabaseHas('clinical_record_addenda', [
+        'id' => $addendum->id,
+        'clinical_record_id' => $record->id,
+    ]);
+});
+
+// ─── Remoção das fotos (linhas + binários) ───────────────────────────────────
+
+it('POST anonymize remove as linhas de foto do titular e os binários do storage', function (): void {
+    $record = makeAnonRecordFor($this->clinic, $this->client, $this->professional);
+    $photo = makeAnonPhotoFor($this->clinic, $record);
+
+    $disk = config('clinical.disk');
+    Storage::disk($disk)->assertExists($photo->path);
+    Storage::disk($disk)->assertExists($photo->thumbnail_path);
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")
+        ->assertOk();
+
+    $this->assertDatabaseMissing('clinical_record_photos', [
+        'id' => $photo->id,
+    ]);
+
+    Storage::disk($disk)->assertMissing($photo->path);
+    Storage::disk($disk)->assertMissing($photo->thumbnail_path);
+});
+
+// ─── Atomicidade / sem órfãos (CA 03) ────────────────────────────────────────
+
+it('POST anonymize preserva fotos (linhas e binários) e não conclui a solicitação se a anonimização falhar no meio da transação', function (): void {
+    $record = makeAnonRecordFor($this->clinic, $this->client, $this->professional);
+    $photo = makeAnonPhotoFor($this->clinic, $record);
+
+    $disk = config('clinical.disk');
+
+    $mock = Mockery::mock(ClientRepositoryInterface::class);
+    $mock->shouldReceive('anonymize')->once()->andThrow(new RuntimeException('falha simulada no meio da transação'));
+    $this->app->instance(ClientRepositoryInterface::class, $mock);
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")
+        ->assertStatus(500);
+
+    // solicitação continua pendente, sem executor
+    $this->assertDatabaseHas('data_subject_requests', [
+        'id' => $this->request->id,
+        'status' => DataSubjectRequest::STATUS_PENDING,
+        'executed_by' => null,
+    ]);
+
+    // titular não foi anonimizado (rollback da transação)
+    expect($this->client->fresh()->cpf)->not->toBeNull();
+
+    // linha da foto preservada e binários continuam no storage — nenhum órfão
+    $this->assertDatabaseHas('clinical_record_photos', [
+        'id' => $photo->id,
+    ]);
+    Storage::disk($disk)->assertExists($photo->path);
+    Storage::disk($disk)->assertExists($photo->thumbnail_path);
+});
+
+// ─── Guardas de tipo/estado ──────────────────────────────────────────────────
+
+it('POST anonymize sobre solicitação de export retorna 422 no formato padronizado', function (): void {
+    $export = DataSubjectRequest::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'client_id' => $this->client->id,
+    ]);
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$export->id}/anonymize")
+        ->assertUnprocessable()
+        ->assertJsonPath('error', true)
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonValidationErrors('type', 'details');
+
+    $this->assertDatabaseHas('data_subject_requests', [
+        'id' => $export->id,
+        'status' => DataSubjectRequest::STATUS_PENDING,
+        'executed_by' => null,
+    ]);
+});
+
+it('POST anonymize sobre solicitação já completed retorna 409 RESOURCE_CONFLICT', function (): void {
+    $completed = DataSubjectRequest::factory()->deletion()->completed()->create([
+        'clinic_id' => $this->clinic->id,
+        'client_id' => $this->client->id,
+        'executed_by' => $this->admin->id,
+    ]);
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$completed->id}/anonymize")
+        ->assertStatus(409)
+        ->assertJsonPath('error', true)
+        ->assertJsonPath('code', 'RESOURCE_CONFLICT');
+});
+
+// ─── Autorização ─────────────────────────────────────────────────────────────
+
+it('POST anonymize retorna 401 sem autenticação', function (): void {
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")
+        ->assertUnauthorized();
+
+    $this->assertDatabaseHas('data_subject_requests', [
+        'id' => $this->request->id,
+        'status' => DataSubjectRequest::STATUS_PENDING,
+    ]);
+});
+
+it('POST anonymize retorna 403 para papéis sem permissão de execução', function (string $role): void {
+    $user = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+    $user->assignRole($role);
+
+    Passport::actingAs($user);
+
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")
+        ->assertForbidden();
+
+    $this->assertDatabaseHas('data_subject_requests', [
+        'id' => $this->request->id,
+        'status' => DataSubjectRequest::STATUS_PENDING,
+        'executed_by' => null,
+    ]);
+})->with(['client', 'professional', 'receptionist']);
+
+// ─── Isolamento de tenant ────────────────────────────────────────────────────
+
+it('POST anonymize retorna 404 ao tentar executar solicitação de outra clínica', function (): void {
+    $otherClinic = Clinic::factory()->create();
+    $otherClient = User::factory()->create(['clinic_id' => $otherClinic->id, 'is_active' => true]);
+    $otherRequest = DataSubjectRequest::factory()->deletion()->create([
+        'clinic_id' => $otherClinic->id,
+        'client_id' => $otherClient->id,
+    ]);
+
+    $foreignAdmin = makeAnonAdminFor($otherClinic);
+
+    // admin da clínica atual tenta executar solicitação da outra clínica
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$otherRequest->id}/anonymize")
+        ->assertNotFound()
+        ->assertJsonPath('error', true)
+        ->assertJsonPath('code', 'NOT_FOUND');
+
+    $this->assertDatabaseHas('data_subject_requests', [
+        'id' => $otherRequest->id,
+        'status' => DataSubjectRequest::STATUS_PENDING,
+        'executed_by' => null,
+    ]);
+
+    // sanidade: o admin da própria clínica consegue executá-la
+    Passport::actingAs($foreignAdmin);
+    $this->postJson("/api/v1/privacy/requests/{$otherRequest->id}/anonymize")->assertOk();
+});

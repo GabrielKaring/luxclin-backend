@@ -61,5 +61,8 @@ Route::prefix('v1')->group(function () {
 
         // Módulo de Clientes/Pacientes (proteção via permissões patients.* aplicada dentro do arquivo)
         require base_path('routes/api/clients.php');
+
+        // Módulo de Privacidade/LGPD (proteção de papéis aplicada dentro do arquivo)
+        require base_path('routes/api/privacy.php');
     });
 });
