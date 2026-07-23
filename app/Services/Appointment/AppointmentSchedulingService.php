@@ -6,9 +6,11 @@ namespace App\Services\Appointment;
 
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
+use App\Models\Clinic;
 use App\Models\Procedure;
 use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
+use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\RoomRepositoryInterface;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -24,11 +26,6 @@ use Illuminate\Validation\ValidationException;
  */
 class AppointmentSchedulingService
 {
-    /** Janela de funcionamento considerada no cálculo de disponibilidade. */
-    private const BUSINESS_START_HOUR = 8;
-
-    private const BUSINESS_END_HOUR = 18;
-
     /** Granularidade da grade de slots sugeridos (minutos). */
     private const SLOT_STEP_MINUTES = 30;
 
@@ -45,6 +42,7 @@ class AppointmentSchedulingService
         private readonly AppointmentRepositoryInterface $appointments,
         private readonly ProcedureRepositoryInterface $procedures,
         private readonly RoomRepositoryInterface $rooms,
+        private readonly ClinicRepositoryInterface $clinics,
     ) {}
 
     /**
@@ -127,7 +125,7 @@ class AppointmentSchedulingService
             // aqui; anexa as alternativas num único ponto, fora da transação já
             // revertida.
             throw $e->withSuggestions(
-                $this->nextFreeSlots($clinicId, $data['professional_id'], $procedure, $data['room_id'], $startsAt)
+                $this->nextFreeSlots($this->clinic($clinicId), $data['professional_id'], $procedure, $data['room_id'], $startsAt)
             );
         }
     }
@@ -163,10 +161,24 @@ class AppointmentSchedulingService
                 'procedure_id' => ['Procedimento não encontrado ou inativo.'],
             ]);
 
-        $day = Carbon::parse($date)->startOfDay();
+        $clinic = $this->clinic($clinicId);
+
+        // O dia consultado é interpretado no fuso da clínica (a janela é local).
+        $day = Carbon::parse($date, $clinic->timezone)->startOfDay();
 
         // Disponibilidade da grade: livre se qualquer sala ativa comporta o slot.
-        return $this->freeSlotsForDay($clinicId, $professionalId, $procedure, $day, $this->rooms->activeIds($clinicId));
+        return $this->freeSlotsForDay($clinic, $professionalId, $procedure, $day, $this->rooms->activeIds($clinicId));
+    }
+
+    /**
+     * Resolve a clínica do ator para ler a janela de funcionamento (fuso,
+     * abertura e fechamento).
+     *
+     * @throws ModelNotFoundException
+     */
+    private function clinic(string $clinicId): Clinic
+    {
+        return $this->clinics->find($clinicId) ?? throw new ModelNotFoundException;
     }
 
     /**
@@ -179,9 +191,11 @@ class AppointmentSchedulingService
      *
      * @return list<string> horários de início em ISO 8601
      */
-    private function nextFreeSlots(string $clinicId, string $professionalId, Procedure $procedure, string $roomId, Carbon $startsAt): array
+    private function nextFreeSlots(Clinic $clinic, string $professionalId, Procedure $procedure, string $roomId, Carbon $startsAt): array
     {
-        $slots = $this->freeSlotsForDay($clinicId, $professionalId, $procedure, $startsAt->copy()->startOfDay(), [$roomId]);
+        $day = $startsAt->copy()->setTimezone($clinic->timezone)->startOfDay();
+
+        $slots = $this->freeSlotsForDay($clinic, $professionalId, $procedure, $day, [$roomId]);
 
         $upcoming = array_values(array_filter(
             $slots,
@@ -195,18 +209,21 @@ class AppointmentSchedulingService
      * Varre o dia na granularidade da grade e devolve os horários em que o
      * profissional, o equipamento e ao menos uma das salas informadas estão
      * livres, respeitando a janela de funcionamento e a antecedência mínima.
-     *
      * @param  list<string>  $roomIds  salas candidatas — uma única quando a
      *                                 disponibilidade é restrita à sala escolhida
      * @return list<string> horários de início em ISO 8601
      */
-    private function freeSlotsForDay(string $clinicId, string $professionalId, Procedure $procedure, Carbon $day, array $roomIds): array
+    private function freeSlotsForDay(Clinic $clinic, string $professionalId, Procedure $procedure, Carbon $day, array $roomIds): array
     {
-        $busy = $this->appointments->activeBetween($clinicId, $day, $day->copy()->endOfDay());
+        $busy = $this->appointments->activeBetween(
+            $clinic->id,
+            $day->copy()->utc(),
+            $day->copy()->endOfDay()->utc(),
+        );
 
         $slots = [];
-        $cursor = $day->copy()->setTime(self::BUSINESS_START_HOUR, 0);
-        $lastStart = $day->copy()->setTime(self::BUSINESS_END_HOUR, 0)
+        $cursor = $day->copy()->setTimeFromTimeString($clinic->opening_time);
+        $lastStart = $day->copy()->setTimeFromTimeString($clinic->closing_time)
             ->subMinutes($procedure->duration_minutes);
         $minStart = now()->addHours(self::MIN_ADVANCE_HOURS);
 
