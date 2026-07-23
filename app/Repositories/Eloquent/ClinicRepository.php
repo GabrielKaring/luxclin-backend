@@ -13,4 +13,11 @@ class ClinicRepository implements ClinicRepositoryInterface
     {
         return Clinic::query()->find($id);
     }
+
+    public function update(Clinic $clinic, array $data): Clinic
+    {
+        $clinic->update($data);
+
+        return $clinic->fresh();
+    }
 }

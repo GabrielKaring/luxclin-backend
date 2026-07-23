@@ -209,6 +209,7 @@ class AppointmentSchedulingService
      * Varre o dia na granularidade da grade e devolve os horários em que o
      * profissional, o equipamento e ao menos uma das salas informadas estão
      * livres, respeitando a janela de funcionamento e a antecedência mínima.
+     *
      * @param  list<string>  $roomIds  salas candidatas — uma única quando a
      *                                 disponibilidade é restrita à sala escolhida
      * @return list<string> horários de início em ISO 8601

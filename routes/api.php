@@ -53,6 +53,9 @@ Route::prefix('v1')->group(function () {
         // Módulo de Recursos Físicos (proteção role:admin|owner aplicada dentro do arquivo)
         require base_path('routes/api/resources.php');
 
+        // Configuração da Clínica (proteção role:admin|owner aplicada dentro do arquivo)
+        require base_path('routes/api/clinic.php');
+
         // Módulo de Prontuário (permissões medical-records.*)
         require base_path('routes/api/clinical.php');
 
