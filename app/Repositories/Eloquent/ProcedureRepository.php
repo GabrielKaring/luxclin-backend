@@ -7,6 +7,7 @@ namespace App\Repositories\Eloquent;
 use App\Models\Procedure;
 use App\Repositories\Concerns\FindsActiveForClinic;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 class ProcedureRepository implements ProcedureRepositoryInterface
@@ -50,5 +51,13 @@ class ProcedureRepository implements ProcedureRepositoryInterface
     public function findActiveForClinic(string $clinicId, string $id): ?Procedure
     {
         return $this->findActiveForClinicIn(Procedure::class, $clinicId, $id);
+    }
+
+    public function activeProfessionals(Procedure $procedure): Collection
+    {
+        return $procedure->professionals()
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get();
     }
 }

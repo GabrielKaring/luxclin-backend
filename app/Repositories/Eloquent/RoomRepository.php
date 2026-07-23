@@ -7,6 +7,7 @@ namespace App\Repositories\Eloquent;
 use App\Models\Room;
 use App\Repositories\Concerns\FindsActiveForClinic;
 use App\Repositories\Contracts\RoomRepositoryInterface;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 class RoomRepository implements RoomRepositoryInterface
@@ -30,6 +31,15 @@ class RoomRepository implements RoomRepositoryInterface
             ->orderBy('name')
             ->pluck('id')
             ->all();
+    }
+
+    public function activeForClinic(string $clinicId): Collection
+    {
+        return Room::query()
+            ->where('clinic_id', $clinicId)
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get();
     }
 
     public function findActiveForClinic(string $clinicId, string $id): ?Room

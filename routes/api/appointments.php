@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Appointment\AppointmentController;
+use App\Http\Controllers\Api\V1\Appointment\AppointmentLookupController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -17,6 +18,8 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware('role:admin|owner|receptionist')->group(function (): void {
     Route::get('/appointments/availability', [AppointmentController::class, 'availability']);
+    Route::get('/procedures/{procedure}/professionals', [AppointmentLookupController::class, 'professionals']);
+    Route::get('/procedures/{procedure}/rooms', [AppointmentLookupController::class, 'rooms']);
     Route::get('/appointments', [AppointmentController::class, 'index']);
     Route::post('/appointments', [AppointmentController::class, 'store']);
     Route::patch('/appointments/{id}/cancel', [AppointmentController::class, 'cancel']);

@@ -20,6 +20,13 @@ class EquipmentRepository implements EquipmentRepositoryInterface
             ->paginate(15);
     }
 
+    public function findForClinic(string $clinicId, string $id): ?Equipment
+    {
+        return Equipment::query()
+            ->where('clinic_id', $clinicId)
+            ->find($id);
+    }
+
     public function create(array $data): Equipment
     {
         return Equipment::create($data)->fresh(['room']);

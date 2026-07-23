@@ -62,6 +62,11 @@ class Procedure extends Model
         return $this->belongsToMany(Equipment::class, 'procedure_equipment');
     }
 
+    public function professionals(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'procedure_professional');
+    }
+
     public function appointments(): HasMany
     {
         return $this->hasMany(Appointment::class);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repositories\Contracts;
 
 use App\Models\Room;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 interface RoomRepositoryInterface
@@ -17,6 +18,13 @@ interface RoomRepositoryInterface
      * @return list<string>
      */
     public function activeIds(string $clinicId): array;
+
+    /**
+     * Salas ativas da clínica, ordenadas por nome.
+     *
+     * @return Collection<int, Room>
+     */
+    public function activeForClinic(string $clinicId): Collection;
 
     /**
      * Busca uma sala ativa da clínica, ou null se inexistente/inativa.
