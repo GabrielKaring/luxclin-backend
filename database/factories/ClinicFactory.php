@@ -21,6 +21,9 @@ class ClinicFactory extends Factory
             'document' => fake()->unique()->numerify('##.###.###/####-##'),
             'email' => fake()->companyEmail(),
             'phone' => fake()->phoneNumber(),
+            'timezone' => 'America/Sao_Paulo',
+            'opening_time' => '08:00',
+            'closing_time' => '18:00',
             'is_active' => true,
         ];
     }

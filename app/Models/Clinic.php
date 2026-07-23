@@ -23,6 +23,9 @@ class Clinic extends Model
         'document',
         'email',
         'phone',
+        'timezone',
+        'opening_time',
+        'closing_time',
         'is_active',
     ];
 
