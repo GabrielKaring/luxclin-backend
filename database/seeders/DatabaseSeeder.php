@@ -14,6 +14,7 @@ class DatabaseSeeder extends Seeder
             PassportSeeder::class,
             RolesAndPermissionsSeeder::class,
             TestUsersSeeder::class,
+            ProcedureProfessionalSeeder::class,
         ]);
     }
 }

@@ -11,6 +11,8 @@ interface EquipmentRepositoryInterface
 {
     public function list(string $clinicId, ?string $search = null): LengthAwarePaginator;
 
+    public function findForClinic(string $clinicId, string $id): ?Equipment;
+
     public function create(array $data): Equipment;
 
     public function update(Equipment $equipment, array $data): Equipment;
