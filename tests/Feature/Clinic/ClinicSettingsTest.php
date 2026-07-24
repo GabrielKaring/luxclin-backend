@@ -80,13 +80,19 @@ describe('GET /api/v1/clinic/settings', function (): void {
         Passport::actingAs($this->receptionist);
 
         $this->getJson('/api/v1/clinic/settings')
-            ->assertForbidden();
+            ->assertForbidden()
+            ->assertJsonPath('error', true)
+            ->assertJsonPath('code', 'FORBIDDEN')
+            ->assertJsonPath('message', 'Acesso negado.');
     });
 
     it('retorna 403 FORBIDDEN para professional', function (): void {
         Passport::actingAs($this->professional);
 
-        $this->getJson('/api/v1/clinic/settings')->assertForbidden();
+        $this->getJson('/api/v1/clinic/settings')
+            ->assertForbidden()
+            ->assertJsonPath('error', true)
+            ->assertJsonPath('code', 'FORBIDDEN');
     });
 
     it('retorna 401 UNAUTHENTICATED sem token', function (): void {
@@ -245,7 +251,10 @@ describe('PUT /api/v1/clinic/settings — gating de papel', function (): void {
         $this->putJson('/api/v1/clinic/settings', [
             'opening_time' => '09:00',
             'closing_time' => '19:00',
-        ])->assertForbidden();
+        ])->assertForbidden()
+            ->assertJsonPath('error', true)
+            ->assertJsonPath('code', 'FORBIDDEN')
+            ->assertJsonPath('message', 'Acesso negado.');
 
         // Nada foi alterado.
         $this->assertDatabaseHas('clinics', [
@@ -261,7 +270,9 @@ describe('PUT /api/v1/clinic/settings — gating de papel', function (): void {
         $this->putJson('/api/v1/clinic/settings', [
             'opening_time' => '09:00',
             'closing_time' => '19:00',
-        ])->assertForbidden();
+        ])->assertForbidden()
+            ->assertJsonPath('error', true)
+            ->assertJsonPath('code', 'FORBIDDEN');
     });
 
     it('retorna 401 UNAUTHENTICATED sem token', function (): void {
