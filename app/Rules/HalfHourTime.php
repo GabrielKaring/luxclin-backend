@@ -15,7 +15,7 @@ class HalfHourTime implements ValidationRule
 {
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
-        if (! is_string($value) || preg_match('/^\d{2}:(00|30)$/', $value) !== 1) {
+        if (! is_string($value) || preg_match('/^([01]\d|2[0-3]):(00|30)$/', $value) !== 1) {
             $fail('O horário deve estar em intervalos de 30 minutos (ex.: 08:00 ou 08:30).');
         }
     }

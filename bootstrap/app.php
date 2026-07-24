@@ -10,6 +10,7 @@ use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Exceptions\UnauthorizedException;
@@ -45,6 +46,15 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $isApi = static fn (Request $r): bool => $r->is('api/*') || $r->expectsJson();
+
+        // Duas exceções distintas levam ao mesmo 403: a AuthorizationException do
+        // Laravel e a UnauthorizedException do Spatie (lançada pelos middlewares
+        // role:/permission:), que não estende a primeira.
+        $forbidden = static fn (): JsonResponse => response()->json([
+            'error' => true,
+            'code' => 'FORBIDDEN',
+            'message' => 'Acesso negado.',
+        ], 403);
 
         $exceptions->render(function (ValidationException $e, Request $request) use ($isApi) {
             if ($isApi($request)) {
@@ -89,23 +99,15 @@ return Application::configure(basePath: dirname(__DIR__))
             }
         });
 
-        $exceptions->render(function (AuthorizationException $_, Request $request) use ($isApi) {
+        $exceptions->render(function (AuthorizationException $_, Request $request) use ($isApi, $forbidden) {
             if ($isApi($request)) {
-                return response()->json([
-                    'error' => true,
-                    'code' => 'FORBIDDEN',
-                    'message' => 'Acesso negado.',
-                ], 403);
+                return $forbidden();
             }
         });
 
-        $exceptions->render(function (UnauthorizedException $_, Request $request) use ($isApi) {
+        $exceptions->render(function (UnauthorizedException $_, Request $request) use ($isApi, $forbidden) {
             if ($isApi($request)) {
-                return response()->json([
-                    'error' => true,
-                    'code' => 'FORBIDDEN',
-                    'message' => 'Acesso negado.',
-                ], 403);
+                return $forbidden();
             }
         });
     })
