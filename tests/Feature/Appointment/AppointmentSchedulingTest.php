@@ -37,7 +37,10 @@ beforeEach(function (): void {
         'equipment_id' => null,
     ]);
 
-    $this->slotStart = Carbon::now()->addDays(2)->setTime(10, 0);
+    // 13:00 UTC = 10:00 no fuso local da clínica (America/Sao_Paulo, -03:00).
+    // Os agendamentos são armazenados/consultados em UTC, então mantemos a base
+    // em UTC (wall == instante); 10:00 local fica dentro da janela 08:00–18:00.
+    $this->slotStart = Carbon::now()->addDays(2)->setTime(13, 0);
 });
 
 function bookExisting(array $overrides = []): Appointment
@@ -55,6 +58,20 @@ function bookExisting(array $overrides = []): Appointment
         'ends_at' => $test->slotStart->copy()->addMinutes(60),
         'status' => Appointment::STATUS_PENDING,
     ], $overrides));
+}
+
+/**
+ * Horário de início de um slot expresso no fuso local da clínica
+ * (America/Sao_Paulo), que é o formato em que o endpoint de disponibilidade e
+ * as sugestões do 409 devolvem os horários. `$this->slotStart` é UTC 13:00, ou
+ * seja 10:00 local, então `localSlot(8)` resulta em `...T08:00:00-03:00`.
+ */
+function localSlot(int $hour, int $minute = 0): string
+{
+    return test()->slotStart->copy()
+        ->setTimezone('America/Sao_Paulo')
+        ->setTime($hour, $minute)
+        ->toIso8601String();
 }
 
 // ─── GET /api/v1/appointments ────────────────────────────────────────────────
@@ -202,10 +219,11 @@ it('sugere os 3 próximos horários livres a partir do horário solicitado no 40
 
     $suggestions = $response->json('suggestions');
 
+    // Ocupado 10:00–11:00 local; próximos livres saem no fuso local da clínica.
     expect($suggestions)->toHaveCount(3)
-        ->and($suggestions[0])->toBe($this->slotStart->copy()->setTime(11, 0)->toIso8601String())
-        ->and($suggestions[1])->toBe($this->slotStart->copy()->setTime(11, 30)->toIso8601String())
-        ->and($suggestions[2])->toBe($this->slotStart->copy()->setTime(12, 0)->toIso8601String());
+        ->and($suggestions[0])->toBe(localSlot(11, 0))
+        ->and($suggestions[1])->toBe(localSlot(11, 30))
+        ->and($suggestions[2])->toBe(localSlot(12, 0));
 });
 
 it('sugere apenas horários que respeitam os três recursos', function (): void {
@@ -220,13 +238,14 @@ it('sugere apenas horários que respeitam os três recursos', function (): void 
     // Profissional pedido livre, mas o equipamento fica ocupado das 11h às 12h;
     // o slot das 11h não pode ser sugerido.
     bookExisting();
+    // Equipamento ocupado 11:00–12:00 local (UTC 14:00–15:00, base +3h).
     bookExisting([
         'professional_id' => $otherProfessional->id,
         'room_id' => $otherRoom->id,
         'procedure_id' => $procedureWithEquipment->id,
         'equipment_id' => $this->equipment->id,
-        'starts_at' => $this->slotStart->copy()->setTime(11, 0),
-        'ends_at' => $this->slotStart->copy()->setTime(12, 0),
+        'starts_at' => $this->slotStart->copy()->setTime(14, 0),
+        'ends_at' => $this->slotStart->copy()->setTime(15, 0),
     ]);
 
     Passport::actingAs($this->receptionist);
@@ -241,10 +260,10 @@ it('sugere apenas horários que respeitam os três recursos', function (): void 
         ->assertStatus(409);
 
     $suggestions = $response->json('suggestions');
-    $blocked = $this->slotStart->copy()->setTime(11, 0)->toIso8601String();
+    $blocked = localSlot(11, 0);
 
     expect($suggestions)->not->toContain($blocked)
-        ->and($suggestions[0])->toBe($this->slotStart->copy()->setTime(12, 0)->toIso8601String());
+        ->and($suggestions[0])->toBe(localSlot(12, 0));
 });
 
 it('no conflito de sala não sugere o horário solicitado e restringe à sala escolhida', function (): void {
@@ -270,15 +289,17 @@ it('no conflito de sala não sugere o horário solicitado e restringe à sala es
         ->assertJsonPath('conflict', 'room');
 
     $suggestions = $response->json('suggestions');
-    $requested = $this->slotStart->toIso8601String();
+    // O horário solicitado (10:00 local) não pode aparecer entre as sugestões.
+    $requested = localSlot(10, 0);
 
     expect($suggestions)->not->toContain($requested)
-        ->and($suggestions[0])->toBe($this->slotStart->copy()->setTime(11, 0)->toIso8601String());
+        ->and($suggestions[0])->toBe(localSlot(11, 0));
 });
 
 it('retorna sugestões vazias quando o dia não tem mais horário livre', function (): void {
-    $lateStart = $this->slotStart->copy()->setTime(17, 0);
-    // Único slot possível do fim do dia ocupado pelo próprio profissional.
+    // 17:00 local (UTC 20:00) é o último slot possível da janela (fecha 18:00,
+    // procedimento de 60 min). Ocupado pelo próprio profissional, não sobra vaga.
+    $lateStart = $this->slotStart->copy()->setTime(20, 0);
     bookExisting([
         'starts_at' => $lateStart,
         'ends_at' => $lateStart->copy()->addMinutes(60),
@@ -356,10 +377,11 @@ it('lista slots livres e exclui horários já ocupados pelo profissional', funct
     ]))->assertOk()->assertJsonStructure(['data']);
 
     $slots = $response->json('data');
-    $busy = $this->slotStart->copy()->setTime(10, 0)->toIso8601String();
+    // Slots devolvidos no fuso local da clínica: 10:00 local ocupado, 08:00 livre.
+    $busy = localSlot(10, 0);
 
     expect($slots)->not->toContain($busy)
-        ->and($slots)->toContain($this->slotStart->copy()->setTime(8, 0)->toIso8601String());
+        ->and($slots)->toContain(localSlot(8, 0));
 });
 
 // ─── PATCH /api/v1/appointments/{id}/cancel ──────────────────────────────────
@@ -579,8 +601,8 @@ it('disponibilidade exclui slots com o equipamento ocupado por outro profissiona
         'date' => $this->slotStart->format('Y-m-d'),
     ]))->assertOk()->json('data');
 
-    expect($slots)->not->toContain($this->slotStart->copy()->setTime(10, 0)->toIso8601String())
-        ->and($slots)->toContain($this->slotStart->copy()->setTime(8, 0)->toIso8601String());
+    expect($slots)->not->toContain(localSlot(10, 0))
+        ->and($slots)->toContain(localSlot(8, 0));
 });
 
 it('expõe os prontuários do atendimento pela relação records', function (): void {

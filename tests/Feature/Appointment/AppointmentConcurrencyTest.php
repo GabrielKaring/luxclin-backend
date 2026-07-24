@@ -52,7 +52,10 @@ beforeEach(function (): void {
         'equipment_id' => null,
     ]);
 
-    $this->slotStart = Carbon::now()->addDays(2)->setTime(10, 0);
+    // 13:00 UTC = 10:00 no fuso local da clínica (America/Sao_Paulo, -03:00),
+    // dentro da janela de funcionamento (08:00–18:00 local) para que as
+    // sugestões do 409 caiam na grade da clínica.
+    $this->slotStart = Carbon::now()->addDays(2)->setTime(13, 0);
 });
 
 /**
@@ -125,9 +128,11 @@ it('aceita apenas uma de duas criações concorrentes no mesmo horário', functi
         ->assertJsonPath('code', 'RESOURCE_CONFLICT')
         ->assertJsonPath('conflict', 'professional');
 
-    // O conflito vindo da constraint do banco também traz as sugestões.
+    // O conflito vindo da constraint do banco também traz as sugestões, e elas
+    // saem no fuso local da clínica (11:00 local = próximo slot livre após o
+    // horário ocupado das 10:00–11:00 local).
     expect($response->json('suggestions'))->toContain(
-        $this->slotStart->copy()->setTime(11, 0)->toIso8601String()
+        $this->slotStart->copy()->setTimezone('America/Sao_Paulo')->setTime(11, 0)->toIso8601String()
     );
 
     expect(Appointment::withoutGlobalScopes()->count())->toBe(1);
