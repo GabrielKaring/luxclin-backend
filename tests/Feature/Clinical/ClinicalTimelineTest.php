@@ -6,11 +6,14 @@ use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordAddendum;
+use App\Models\ClinicalRecordPhoto;
 use App\Models\Procedure;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -74,6 +77,17 @@ function makeTimelineRecord(object $ctx, User $professional, string $status = Cl
         'client_id' => $ctx->client->id,
         'professional_id' => $professional->id,
         'status' => $status,
+    ]);
+}
+
+function makeTimelinePhoto(ClinicalRecord $record, string $type, CarbonInterface $createdAt): ClinicalRecordPhoto
+{
+    return ClinicalRecordPhoto::factory()->create([
+        'clinic_id' => $record->clinic_id,
+        'clinical_record_id' => $record->id,
+        'type' => $type,
+        'disk' => 'clinical',
+        'created_at' => $createdAt,
     ]);
 }
 
@@ -307,6 +321,51 @@ it('respostas de prontuário (POST/PUT) não expõem author_name nos adendos', f
 
     expect($updated->json('data.addenda'))->toHaveCount(1);
     expect($updated->json('data.addenda.0'))->not->toHaveKey('author_name');
+});
+
+// ─── Fotos na linha do tempo ─────────────────────────────────────────────────
+
+it('ordena as fotos do prontuário da mais antiga para a mais recente', function (): void {
+    Storage::fake('clinical');
+    config(['clinical.disk' => 'clinical']);
+
+    $record = makeTimelineRecord($this, $this->professional);
+
+    // Inserção fora de ordem cronológica de propósito.
+    $middle = makeTimelinePhoto($record, ClinicalRecordPhoto::TYPE_AFTER, now()->subHours(5));
+    $newest = makeTimelinePhoto($record, ClinicalRecordPhoto::TYPE_AFTER, now());
+    $oldest = makeTimelinePhoto($record, ClinicalRecordPhoto::TYPE_BEFORE, now()->subDay());
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson("/api/v1/clients/{$this->client->id}/timeline")->assertOk();
+
+    expect(collect($response->json('data.0.photos'))->pluck('id')->all())
+        ->toBe([$oldest->id, $middle->id, $newest->id]);
+});
+
+it('mantém a mesma ordem das fotos da timeline entre requisições', function (): void {
+    $this->freezeTime();
+    Storage::fake('clinical');
+    config(['clinical.disk' => 'clinical']);
+
+    $record = makeTimelineRecord($this, $this->professional);
+
+    // Mesmo instante de criação: sem critério de desempate a ordem oscilaria.
+    foreach (range(1, 8) as $ignored) {
+        makeTimelinePhoto($record, ClinicalRecordPhoto::TYPE_BEFORE, now());
+    }
+
+    Passport::actingAs($this->admin);
+
+    $orders = collect(range(1, 3))->map(function (): array {
+        $response = $this->getJson("/api/v1/clients/{$this->client->id}/timeline")->assertOk();
+
+        return collect($response->json('data.0.photos'))->pluck('id')->all();
+    });
+
+    expect($orders->first())->toHaveCount(8);
+    expect($orders->unique(fn (array $order) => json_encode($order)))->toHaveCount(1);
 });
 
 // ─── Desempenho: sem N+1 ─────────────────────────────────────────────────────

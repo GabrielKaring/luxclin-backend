@@ -42,11 +42,13 @@ class CompareController extends Controller
     ], status: 200)]
     public function __invoke(CompareSessionsRequest $request, User $client): JsonResponse
     {
+        $validated = $request->validated();
+
         $comparison = $this->service->compareSessions(
             $request->user(),
             $client,
-            $request->string('session_a')->toString(),
-            $request->string('session_b')->toString(),
+            $validated['session_a'],
+            $validated['session_b'],
         );
 
         return response()->json([

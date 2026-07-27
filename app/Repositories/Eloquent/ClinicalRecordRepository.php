@@ -76,7 +76,7 @@ class ClinicalRecordRepository implements ClinicalRecordRepositoryInterface
             ->leftJoin('appointments', 'appointments.id', '=', 'clinical_records.appointment_id')
             ->where('clinical_records.client_id', $clientId)
             ->with([
-                'photos',
+                'photos' => fn (HasMany $query) => $query->orderBy('created_at')->orderBy('id'),
                 'addenda' => fn (HasMany $query) => $query->orderBy('created_at')->orderBy('id'),
                 'addenda.author:id,name',
                 'professional:id,name',
