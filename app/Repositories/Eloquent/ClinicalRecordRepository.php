@@ -88,6 +88,19 @@ class ClinicalRecordRepository implements ClinicalRecordRepositoryInterface
             ->paginate($perPage);
     }
 
+    public function findManyForClient(string $clientId, array $ids): Collection
+    {
+        return ClinicalRecord::query()
+            ->where('client_id', $clientId)
+            ->whereIn('id', $ids)
+            ->with([
+                'photos' => fn (HasMany $query) => $query->orderBy('created_at')->orderBy('id'),
+                'appointment:id,starts_at,procedure_id',
+                'appointment.procedure:id,name',
+            ])
+            ->get();
+    }
+
     public function professionalHasAttended(string $professionalId, string $clientId): bool
     {
         // "Atendeu" = teve atendimento efetivo. Agendamentos apenas pendentes,

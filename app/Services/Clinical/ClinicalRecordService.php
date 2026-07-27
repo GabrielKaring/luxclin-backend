@@ -8,9 +8,11 @@ use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordAddendum;
+use App\Models\ClinicalRecordPhoto;
 use App\Models\User;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -164,6 +166,47 @@ class ClinicalRecordService
         $this->ensureCanAccessClient($actor, $client);
 
         return $this->records->timeline($client->id, $perPage);
+    }
+
+    /**
+     * Duas sessões do mesmo paciente lado a lado, com as fotos separadas em
+     * before e after — base do modal de comparação da evolução clínica.
+     *
+     * Sessão que não pertence ao cliente informado é indistinguível de sessão
+     * inexistente: ambas resultam em 404, para não revelar que o registro
+     * existe em outro prontuário.
+     *
+     * @return array{session_a: array{record: ClinicalRecord, before: Collection<int, ClinicalRecordPhoto>, after: Collection<int, ClinicalRecordPhoto>}, session_b: array{record: ClinicalRecord, before: Collection<int, ClinicalRecordPhoto>, after: Collection<int, ClinicalRecordPhoto>}}
+     */
+    public function compareSessions(User $actor, User $client, string $sessionA, string $sessionB): array
+    {
+        $this->ensureCanAccessClient($actor, $client);
+
+        $records = $this->records->findManyForClient($client->id, [$sessionA, $sessionB])->keyBy('id');
+
+        $a = $records->get($sessionA);
+        $b = $records->get($sessionB);
+
+        if ($a === null || $b === null) {
+            throw new NotFoundHttpException('Prontuário não encontrado.');
+        }
+
+        return [
+            'session_a' => $this->splitPhotosByType($a),
+            'session_b' => $this->splitPhotosByType($b),
+        ];
+    }
+
+    /**
+     * @return array{record: ClinicalRecord, before: Collection<int, ClinicalRecordPhoto>, after: Collection<int, ClinicalRecordPhoto>}
+     */
+    private function splitPhotosByType(ClinicalRecord $record): array
+    {
+        return [
+            'record' => $record,
+            'before' => $record->photos->where('type', ClinicalRecordPhoto::TYPE_BEFORE)->values(),
+            'after' => $record->photos->where('type', ClinicalRecordPhoto::TYPE_AFTER)->values(),
+        ];
     }
 
     /**

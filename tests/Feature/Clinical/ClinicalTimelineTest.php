@@ -8,6 +8,7 @@ use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordAddendum;
 use App\Models\Procedure;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Laravel\Passport\Passport;
@@ -25,14 +26,32 @@ function makeTimelineMember(string $clinicId, string $role): User
     return $user;
 }
 
+/**
+ * Slot horário determinístico e sempre novo.
+ *
+ * A tabela appointments tem constraint GiST que proíbe sobreposição de horário
+ * por profissional; o horário sorteado pela factory faz dois agendamentos do
+ * mesmo profissional colidirem de forma intermitente.
+ */
+function timelineSlot(): CarbonImmutable
+{
+    static $slot = 0;
+
+    return CarbonImmutable::parse('2026-01-05 08:00:00')->addHours($slot++);
+}
+
 function makeTimelineAppointment(Clinic $clinic, User $professional, User $client, Procedure $procedure, string $status): Appointment
 {
+    $startsAt = timelineSlot();
+
     return Appointment::factory()->create([
         'clinic_id' => $clinic->id,
         'client_id' => $client->id,
         'professional_id' => $professional->id,
         'procedure_id' => $procedure->id,
         'status' => $status,
+        'starts_at' => $startsAt,
+        'ends_at' => $startsAt->addHour(),
     ]);
 }
 
