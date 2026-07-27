@@ -16,7 +16,7 @@ use Illuminate\Support\Str;
  *
  * O arquivo é gravado num bucket PRIVADO; a leitura acontece apenas por URL
  * assinada (ver App\Support\ClinicalPhotoUrl). Um thumbnail 200x200 é gerado
- * no momento do upload e guardado como variante separada (RN02 US-BE-008b).
+ * no momento do upload e guardado como variante separada.
  */
 class PhotoStorageService
 {

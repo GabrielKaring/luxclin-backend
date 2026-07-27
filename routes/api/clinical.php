@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Clinical\ClinicalRecordController;
 use App\Http\Controllers\Api\V1\Clinical\ClinicalRecordPhotoController;
+use App\Http\Controllers\Api\V1\Clinical\CompareController;
 use App\Http\Controllers\Api\V1\Clinical\TimelineController;
 use Illuminate\Support\Facades\Route;
 
@@ -29,4 +30,7 @@ Route::put('/records/{record}', [ClinicalRecordController::class, 'update'])
     ->middleware('permission:medical-records.update');
 
 Route::get('/clients/{client}/timeline', [TimelineController::class, 'show'])
+    ->middleware('permission:medical-records.view');
+
+Route::get('/clients/{client}/compare', CompareController::class)
     ->middleware('permission:medical-records.view');

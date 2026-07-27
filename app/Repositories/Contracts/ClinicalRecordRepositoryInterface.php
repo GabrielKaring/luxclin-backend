@@ -55,12 +55,19 @@ interface ClinicalRecordRepositoryInterface
      * Linha do tempo do paciente: prontuários ordenados do mais recente
      * para o mais antigo, com fotos e dados do atendimento carregados.
      *
-     * Quando $professionalId é informado, restringe aos prontuários daquele
-     * profissional (LGPD: profissional só vê os registros de sua autoria).
-     *
      * @return LengthAwarePaginator<ClinicalRecord>
      */
-    public function timeline(string $clientId, int $perPage = 15, ?string $professionalId = null): LengthAwarePaginator;
+    public function timeline(string $clientId, int $perPage = 15): LengthAwarePaginator;
+
+    /**
+     * Prontuários do cliente entre os ids informados, com fotos e dados do
+     * atendimento carregados. Registros de outro cliente simplesmente não
+     * voltam — cabe ao Service tratar a ausência.
+     *
+     * @param  array<int, string>  $ids
+     * @return Collection<int, ClinicalRecord>
+     */
+    public function findManyForClient(string $clientId, array $ids): Collection;
 
     /**
      * Indica se o profissional já atendeu o cliente (base para a regra de

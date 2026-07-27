@@ -51,6 +51,18 @@ beforeEach(function (): void {
     $this->slotStart = Carbon::now()->addDays(2)->setTime(10, 0);
 });
 
+/*
+ * Sem transação envolvendo o teste, os dados criados aqui ficam commitados e
+ * sobrevivem ao arquivo — outros arquivos, que usam RefreshDatabase, herdariam
+ * essas linhas e falhariam de forma intermitente (e-mail duplicado, por
+ * exemplo). Limpa o rastro ao fim de cada cenário.
+ */
+afterEach(function (): void {
+    if (DB::getDriverName() === 'pgsql') {
+        $this->truncateTablesForAllConnections();
+    }
+});
+
 /**
  * Ocupa o horário do profissional por fora da conexão da requisição,
  * commitando na hora — o agendamento rival que venceu a corrida.

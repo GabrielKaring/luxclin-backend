@@ -8,9 +8,11 @@ use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordAddendum;
+use App\Models\ClinicalRecordPhoto;
 use App\Models\User;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -152,17 +154,59 @@ class ClinicalRecordService
     /**
      * Linha do tempo clínica do paciente.
      *
+     * Quem passa por ensureCanAccessClient() lê o histórico completo, mesmo o
+     * redigido por colegas: profissionais têm especialidades distintas e quem
+     * atende hoje precisa da sessão anterior para não repetir ativo nem ignorar
+     * reação registrada. A escrita continua restrita ao autor.
+     *
      * @return LengthAwarePaginator<ClinicalRecord>
      */
     public function timelineForClient(User $actor, User $client, int $perPage = 15): LengthAwarePaginator
     {
         $this->ensureCanAccessClient($actor, $client);
 
-        // LGPD: admin/owner enxergam o histórico completo; o profissional só vê
-        // os prontuários que ele próprio redigiu.
-        $professionalId = $this->hasFullAccess($actor) ? null : $actor->id;
+        return $this->records->timeline($client->id, $perPage);
+    }
 
-        return $this->records->timeline($client->id, $perPage, $professionalId);
+    /**
+     * Duas sessões do mesmo paciente lado a lado, com as fotos separadas em
+     * before e after — base do modal de comparação da evolução clínica.
+     *
+     * Sessão que não pertence ao cliente informado é indistinguível de sessão
+     * inexistente: ambas resultam em 404, para não revelar que o registro
+     * existe em outro prontuário.
+     *
+     * @return array{session_a: array{record: ClinicalRecord, before: Collection<int, ClinicalRecordPhoto>, after: Collection<int, ClinicalRecordPhoto>}, session_b: array{record: ClinicalRecord, before: Collection<int, ClinicalRecordPhoto>, after: Collection<int, ClinicalRecordPhoto>}}
+     */
+    public function compareSessions(User $actor, User $client, string $sessionA, string $sessionB): array
+    {
+        $this->ensureCanAccessClient($actor, $client);
+
+        $records = $this->records->findManyForClient($client->id, [$sessionA, $sessionB])->keyBy('id');
+
+        $a = $records->get($sessionA);
+        $b = $records->get($sessionB);
+
+        if ($a === null || $b === null) {
+            throw new NotFoundHttpException('Prontuário não encontrado.');
+        }
+
+        return [
+            'session_a' => $this->splitPhotosByType($a),
+            'session_b' => $this->splitPhotosByType($b),
+        ];
+    }
+
+    /**
+     * @return array{record: ClinicalRecord, before: Collection<int, ClinicalRecordPhoto>, after: Collection<int, ClinicalRecordPhoto>}
+     */
+    private function splitPhotosByType(ClinicalRecord $record): array
+    {
+        return [
+            'record' => $record,
+            'before' => $record->photos->where('type', ClinicalRecordPhoto::TYPE_BEFORE)->values(),
+            'after' => $record->photos->where('type', ClinicalRecordPhoto::TYPE_AFTER)->values(),
+        ];
     }
 
     /**
