@@ -58,6 +58,12 @@ beforeEach(function (): void {
     $this->slotStart = Carbon::now()->addDays(2)->setTime(13, 0);
 });
 
+afterEach(function (): void {
+    if (DB::getDriverName() === 'pgsql') {
+        $this->truncateTablesForAllConnections();
+    }
+});
+
 /**
  * Insere um agendamento por fora da conexão da requisição, commitando na hora —
  * a requisição rival que venceu a corrida.

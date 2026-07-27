@@ -10,7 +10,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Str;
 
 /**
- * Entrada da linha do tempo do paciente (CA03 US-BE-008).
+ * Entrada da linha do tempo do paciente.
  *
  * @mixin ClinicalRecord
  */
@@ -27,6 +27,7 @@ class TimelineEntryResource extends JsonResource
             'notes_summary' => Str::limit((string) $this->notes, 200),
             'status' => $this->status,
             'photos' => ClinicalRecordPhotoResource::collection($this->whenLoaded('photos')),
+            'addenda' => AddendumResource::collection($this->whenLoaded('addenda')),
         ];
     }
 }
