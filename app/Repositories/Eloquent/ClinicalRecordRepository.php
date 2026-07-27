@@ -11,6 +11,7 @@ use App\Models\ClinicalRecordPhoto;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ClinicalRecordRepository implements ClinicalRecordRepositoryInterface
 {
@@ -66,7 +67,7 @@ class ClinicalRecordRepository implements ClinicalRecordRepositoryInterface
         return ClinicalRecordAddendum::create($data);
     }
 
-    public function timeline(string $clientId, int $perPage = 15, ?string $professionalId = null): LengthAwarePaginator
+    public function timeline(string $clientId, int $perPage = 15): LengthAwarePaginator
     {
         // Ordena pela data exibida (starts_at do atendimento), com desempate
         // por created_at para registros do mesmo atendimento.
@@ -74,9 +75,10 @@ class ClinicalRecordRepository implements ClinicalRecordRepositoryInterface
             ->select('clinical_records.*')
             ->leftJoin('appointments', 'appointments.id', '=', 'clinical_records.appointment_id')
             ->where('clinical_records.client_id', $clientId)
-            ->when($professionalId !== null, fn ($query) => $query->where('clinical_records.professional_id', $professionalId))
             ->with([
                 'photos',
+                'addenda' => fn (HasMany $query) => $query->orderBy('created_at')->orderBy('id'),
+                'addenda.author:id,name',
                 'professional:id,name',
                 'appointment:id,starts_at,procedure_id',
                 'appointment.procedure:id,name',

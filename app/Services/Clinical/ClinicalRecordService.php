@@ -152,17 +152,18 @@ class ClinicalRecordService
     /**
      * Linha do tempo clínica do paciente.
      *
+     * Quem passa por ensureCanAccessClient() lê o histórico completo, mesmo o
+     * redigido por colegas: profissionais têm especialidades distintas e quem
+     * atende hoje precisa da sessão anterior para não repetir ativo nem ignorar
+     * reação registrada. A escrita continua restrita ao autor.
+     *
      * @return LengthAwarePaginator<ClinicalRecord>
      */
     public function timelineForClient(User $actor, User $client, int $perPage = 15): LengthAwarePaginator
     {
         $this->ensureCanAccessClient($actor, $client);
 
-        // LGPD: admin/owner enxergam o histórico completo; o profissional só vê
-        // os prontuários que ele próprio redigiu.
-        $professionalId = $this->hasFullAccess($actor) ? null : $actor->id;
-
-        return $this->records->timeline($client->id, $perPage, $professionalId);
+        return $this->records->timeline($client->id, $perPage);
     }
 
     /**

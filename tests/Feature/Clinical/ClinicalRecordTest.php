@@ -349,15 +349,15 @@ it('profissional não acessa timeline quando o agendamento não foi efetivado (p
     $this->getJson("/api/v1/clients/{$strangerClient->id}/timeline")->assertNotFound();
 });
 
-it('profissional só vê na timeline os prontuários de sua própria autoria (LGPD)', function (): void {
+it('profissional que atendeu o cliente vê na timeline também o prontuário redigido por colega', function (): void {
     // O atendimento in_progress do beforeEach garante acesso ao cliente.
     $ownRecord = ClinicalRecord::factory()->create([
         'clinic_id' => $this->clinic->id, 'appointment_id' => $this->appointment->id,
         'client_id' => $this->client->id, 'professional_id' => $this->professional->id,
     ]);
-    // Prontuário do MESMO cliente redigido por outro profissional: não deve aparecer.
+    // Prontuário do MESMO cliente redigido por outro profissional: também deve aparecer.
     $otherAppointment = makeAppointment($this->clinic, $this->otherProfessional, $this->client, $this->procedure, Appointment::STATUS_COMPLETED);
-    ClinicalRecord::factory()->create([
+    $colleagueRecord = ClinicalRecord::factory()->create([
         'clinic_id' => $this->clinic->id, 'appointment_id' => $otherAppointment->id,
         'client_id' => $this->client->id, 'professional_id' => $this->otherProfessional->id,
     ]);
@@ -366,14 +366,164 @@ it('profissional só vê na timeline os prontuários de sua própria autoria (LG
 
     $response = $this->getJson("/api/v1/clients/{$this->client->id}/timeline")->assertOk();
 
-    expect($response->json('data'))->toHaveCount(1);
-    expect($response->json('data.0.id'))->toBe($ownRecord->id);
+    expect($response->json('data'))->toHaveCount(2);
+    expect(collect($response->json('data'))->pluck('id')->all())
+        ->toContain($ownRecord->id)
+        ->toContain($colleagueRecord->id);
+});
 
-    // Admin enxerga o histórico completo (os dois prontuários).
+it('timeline identifica o autor de cada prontuário para o profissional que atendeu', function (): void {
+    $otherAppointment = makeAppointment($this->clinic, $this->otherProfessional, $this->client, $this->procedure, Appointment::STATUS_COMPLETED);
+    $colleagueRecord = ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id, 'appointment_id' => $otherAppointment->id,
+        'client_id' => $this->client->id, 'professional_id' => $this->otherProfessional->id,
+    ]);
+
+    Passport::actingAs($this->professional);
+
+    $this->getJson("/api/v1/clients/{$this->client->id}/timeline")
+        ->assertOk()
+        ->assertJsonPath('data.0.id', $colleagueRecord->id)
+        ->assertJsonPath('data.0.professional_name', $this->otherProfessional->name);
+});
+
+it('admin vê na timeline o histórico completo do cliente, de todos os profissionais', function (): void {
+    ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id, 'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id, 'professional_id' => $this->professional->id,
+    ]);
+    $otherAppointment = makeAppointment($this->clinic, $this->otherProfessional, $this->client, $this->procedure, Appointment::STATUS_COMPLETED);
+    ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id, 'appointment_id' => $otherAppointment->id,
+        'client_id' => $this->client->id, 'professional_id' => $this->otherProfessional->id,
+    ]);
+
     Passport::actingAs($this->admin);
+
     $this->getJson("/api/v1/clients/{$this->client->id}/timeline")
         ->assertOk()
         ->assertJsonCount(2, 'data');
+});
+
+it('admin acessa a timeline de cliente que nenhum profissional atendeu ainda', function (): void {
+    $strangerClient = makeMember($this->clinic->id, 'client');
+
+    Passport::actingAs($this->admin);
+
+    $this->getJson("/api/v1/clients/{$strangerClient->id}/timeline")
+        ->assertOk()
+        ->assertJsonCount(0, 'data');
+});
+
+it('não acessa a timeline de cliente de outra clínica (404)', function (): void {
+    $otherClinic = Clinic::factory()->create();
+    $otherClient = makeMember($otherClinic->id, 'client');
+
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+    Passport::actingAs($this->admin);
+
+    $this->getJson("/api/v1/clients/{$otherClient->id}/timeline")
+        ->assertNotFound()
+        ->assertJsonPath('code', 'NOT_FOUND');
+});
+
+it('timeline não expõe prontuário de outra clínica vinculado ao mesmo cliente', function (): void {
+    $otherClinic = Clinic::factory()->create();
+    $otherPro = makeMember($otherClinic->id, 'professional');
+    $otherProc = Procedure::factory()->create(['clinic_id' => $otherClinic->id]);
+    $foreignAppointment = makeAppointment($otherClinic, $otherPro, $this->client, $otherProc, Appointment::STATUS_COMPLETED);
+
+    // Registro gravado sob outra clínica: jamais deve vazar para a timeline daqui.
+    ClinicalRecord::factory()->create([
+        'clinic_id' => $otherClinic->id, 'appointment_id' => $foreignAppointment->id,
+        'client_id' => $this->client->id, 'professional_id' => $otherPro->id,
+    ]);
+
+    $ownRecord = ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id, 'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id, 'professional_id' => $this->professional->id,
+    ]);
+
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson("/api/v1/clients/{$this->client->id}/timeline")->assertOk();
+
+    expect($response->json('data'))->toHaveCount(1);
+    expect($response->json('data.0.id'))->toBe($ownRecord->id);
+});
+
+it('recepcionista não tem permissão de ver a timeline (403 FORBIDDEN)', function (): void {
+    Passport::actingAs($this->receptionist);
+
+    $this->getJson("/api/v1/clients/{$this->client->id}/timeline")
+        ->assertForbidden()
+        ->assertJsonPath('code', 'FORBIDDEN');
+});
+
+it('timeline pagina com 15 itens por padrão', function (): void {
+    ClinicalRecord::factory()->count(16)->create([
+        'clinic_id' => $this->clinic->id, 'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id, 'professional_id' => $this->professional->id,
+    ]);
+
+    Passport::actingAs($this->admin);
+
+    $this->getJson("/api/v1/clients/{$this->client->id}/timeline")
+        ->assertOk()
+        ->assertJsonCount(15, 'data')
+        ->assertJsonPath('meta.per_page', 15)
+        ->assertJsonPath('meta.total', 16);
+});
+
+it('timeline respeita o per_page informado', function (): void {
+    ClinicalRecord::factory()->count(8)->create([
+        'clinic_id' => $this->clinic->id, 'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id, 'professional_id' => $this->professional->id,
+    ]);
+
+    Passport::actingAs($this->admin);
+
+    $this->getJson("/api/v1/clients/{$this->client->id}/timeline?per_page=5")
+        ->assertOk()
+        ->assertJsonCount(5, 'data')
+        ->assertJsonPath('meta.per_page', 5);
+});
+
+it('timeline limita o per_page ao teto de 20', function (): void {
+    ClinicalRecord::factory()->count(22)->create([
+        'clinic_id' => $this->clinic->id, 'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id, 'professional_id' => $this->professional->id,
+    ]);
+
+    Passport::actingAs($this->admin);
+
+    $this->getJson("/api/v1/clients/{$this->client->id}/timeline?per_page=100")
+        ->assertOk()
+        ->assertJsonCount(20, 'data')
+        ->assertJsonPath('meta.per_page', 20);
+});
+
+it('desempata registros do mesmo atendimento pelo created_at mais recente', function (): void {
+    $this->appointment->update(['starts_at' => now()->subDay(), 'ends_at' => now()->subDay()->addHour()]);
+
+    $first = ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id, 'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id, 'professional_id' => $this->professional->id,
+        'created_at' => now()->subHours(3),
+    ]);
+    $second = ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id, 'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id, 'professional_id' => $this->professional->id,
+        'created_at' => now(),
+    ]);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson("/api/v1/clients/{$this->client->id}/timeline")->assertOk();
+
+    expect($response->json('data.0.id'))->toBe($second->id);
+    expect($response->json('data.1.id'))->toBe($first->id);
 });
 
 // ─── Atualização de rascunho ─────────────────────────────────────────────────
@@ -444,6 +594,30 @@ it('profissional não atualiza rascunho de outro profissional (404)', function (
 
     $this->putJson("/api/v1/records/{$record->id}", ['notes' => 'x'])
         ->assertNotFound();
+});
+
+it('profissional que atendeu o cliente lê mas não escreve no prontuário do colega (404)', function (): void {
+    // Contraponto do afrouxamento da leitura: a escrita segue restrita ao autor.
+    $otherAppointment = makeAppointment($this->clinic, $this->otherProfessional, $this->client, $this->procedure, Appointment::STATUS_COMPLETED);
+    $colleagueRecord = ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $otherAppointment->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->otherProfessional->id,
+        'notes' => 'Evolução do colega.',
+    ]);
+
+    Passport::actingAs($this->professional);
+
+    $this->getJson("/api/v1/clients/{$this->client->id}/timeline")
+        ->assertOk()
+        ->assertJsonPath('data.0.id', $colleagueRecord->id);
+
+    $this->putJson("/api/v1/records/{$colleagueRecord->id}", ['notes' => 'Alteração indevida.'])
+        ->assertNotFound()
+        ->assertJsonPath('code', 'NOT_FOUND');
+
+    expect($colleagueRecord->fresh()->notes)->toBe('Evolução do colega.');
 });
 
 it('recepcionista não tem permissão de atualizar prontuário (403)', function (): void {
