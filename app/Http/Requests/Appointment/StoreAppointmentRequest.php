@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Appointment;
 
+use App\Repositories\Contracts\ProcedureRepositoryInterface;
+use App\Repositories\Contracts\RoomRepositoryInterface;
+use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Rules\BelongsToClinic;
 
 class StoreAppointmentRequest extends AppointmentRequest
@@ -11,10 +14,10 @@ class StoreAppointmentRequest extends AppointmentRequest
     public function rules(): array
     {
         return [
-            'client_id' => ['required', 'uuid', new BelongsToClinic('users')],
-            'professional_id' => ['required', 'uuid', new BelongsToClinic('users')],
-            'procedure_id' => ['required', 'uuid', 'exists:procedures,id'],
-            'room_id' => ['required', 'uuid', 'exists:rooms,id'],
+            'client_id' => ['required', 'uuid', new BelongsToClinic(UserRepositoryInterface::class)],
+            'professional_id' => ['required', 'uuid', new BelongsToClinic(UserRepositoryInterface::class)],
+            'procedure_id' => ['required', 'uuid', new BelongsToClinic(ProcedureRepositoryInterface::class)],
+            'room_id' => ['required', 'uuid', new BelongsToClinic(RoomRepositoryInterface::class)],
             'starts_at' => ['required', 'date', 'after:now'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ];

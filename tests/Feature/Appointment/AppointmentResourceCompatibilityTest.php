@@ -141,6 +141,80 @@ it('recusa professional_id fora do formato uuid na disponibilidade com 422', fun
         ->assertJsonValidationErrors('professional_id', 'details');
 });
 
+// ─── Escopo de clínica nos ids referenciados ─────────────────────────────────
+
+it('recusa procedure_id de outra clínica na criação', function (): void {
+    $outraClinica = Clinic::factory()->create();
+    $procedimentoEstrangeiro = Procedure::factory()->create([
+        'clinic_id' => $outraClinica->id,
+        'duration_minutes' => 60,
+        'equipment_id' => null,
+    ]);
+    $procedimentoEstrangeiro->professionals()->attach($this->professional->id);
+
+    createAppointment(['procedure_id' => $procedimentoEstrangeiro->id])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonValidationErrors('procedure_id', 'details');
+
+    $this->assertDatabaseCount('appointments', 0);
+});
+
+it('recusa procedure_id de outra clínica na disponibilidade', function (): void {
+    $outraClinica = Clinic::factory()->create();
+    $procedimentoEstrangeiro = Procedure::factory()->create([
+        'clinic_id' => $outraClinica->id,
+        'duration_minutes' => 60,
+    ]);
+
+    Passport::actingAs($this->receptionist);
+
+    $this->getJson('/api/v1/appointments/availability?'.http_build_query([
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $procedimentoEstrangeiro->id,
+        'date' => $this->slotStart->format('Y-m-d'),
+    ]))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('procedure_id', 'details');
+});
+
+it('recusa procedimento removido (soft-delete) da própria clínica', function (): void {
+    $this->procedure->professionals()->attach($this->professional->id);
+    $this->procedure->delete();
+
+    createAppointment()
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('procedure_id', 'details');
+});
+
+// ─── Fronteira: inativo é assunto do Service, não da Rule ────────────────────
+
+it('procedimento inativo da própria clínica recebe a mensagem do Service, não a genérica da Rule', function (): void {
+    $this->procedure->professionals()->attach($this->professional->id);
+    $this->procedure->update(['is_active' => false]);
+
+    $response = createAppointment()
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('procedure_id', 'details');
+
+    // `existsInClinic` de propósito não olha `is_active`: o recurso existe e é
+    // da clínica, então quem reprova é o Service, com a mensagem específica.
+    expect($response->json('details.procedure_id'))
+        ->toBe(['Procedimento não encontrado ou inativo.']);
+});
+
+it('sala inativa da própria clínica recebe a mensagem do Service, não a genérica da Rule', function (): void {
+    $this->procedure->professionals()->attach($this->professional->id);
+    $this->room->update(['is_active' => false]);
+
+    $response = createAppointment()
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('room_id', 'details');
+
+    expect($response->json('details.room_id'))
+        ->toBe(['Sala não encontrada ou inativa.']);
+});
+
 // ─── Sala: regra permissiva derivada do equipamento ──────────────────────────
 
 it('procedimento sem equipamento aceita qualquer sala ativa da clínica', function (): void {

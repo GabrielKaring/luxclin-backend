@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repositories\Eloquent;
 
 use App\Models\Procedure;
+use App\Repositories\Concerns\ChecksExistsInClinic;
 use App\Repositories\Concerns\FindsActiveForClinic;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use Illuminate\Database\Eloquent\Collection;
@@ -12,7 +13,12 @@ use Illuminate\Pagination\LengthAwarePaginator;
 
 class ProcedureRepository implements ProcedureRepositoryInterface
 {
-    use FindsActiveForClinic;
+    use ChecksExistsInClinic, FindsActiveForClinic;
+
+    public function existsInClinic(string $id, string $clinicId): bool
+    {
+        return $this->existsInClinicIn(Procedure::class, $id, $clinicId);
+    }
 
     /**
      * Vínculos que acompanham o procedimento nas respostas do CRUD.

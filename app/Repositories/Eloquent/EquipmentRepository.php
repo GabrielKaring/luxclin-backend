@@ -5,11 +5,19 @@ declare(strict_types=1);
 namespace App\Repositories\Eloquent;
 
 use App\Models\Equipment;
+use App\Repositories\Concerns\ChecksExistsInClinic;
 use App\Repositories\Contracts\EquipmentRepositoryInterface;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 class EquipmentRepository implements EquipmentRepositoryInterface
 {
+    use ChecksExistsInClinic;
+
+    public function existsInClinic(string $id, string $clinicId): bool
+    {
+        return $this->existsInClinicIn(Equipment::class, $id, $clinicId);
+    }
+
     public function list(string $clinicId, ?string $search = null): LengthAwarePaginator
     {
         return Equipment::query()

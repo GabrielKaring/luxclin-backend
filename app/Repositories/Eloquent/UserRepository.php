@@ -5,11 +5,19 @@ declare(strict_types=1);
 namespace App\Repositories\Eloquent;
 
 use App\Models\User;
+use App\Repositories\Concerns\ChecksExistsInClinic;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
 class UserRepository implements UserRepositoryInterface
 {
+    use ChecksExistsInClinic;
+
+    public function existsInClinic(string $id, string $clinicId): bool
+    {
+        return $this->existsInClinicIn(User::class, $id, $clinicId);
+    }
+
     public function paginate(string $clinicId, ?string $search = null): LengthAwarePaginator
     {
         return User::query()

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Resource\Concerns;
 
+use App\Repositories\Contracts\RoomRepositoryInterface;
+use App\Rules\BelongsToClinic;
 use Illuminate\Validation\Rule;
 
 trait InteractsWithEquipmentRules
@@ -29,13 +31,7 @@ trait InteractsWithEquipmentRules
             ],
             'model' => ['nullable', 'string', 'max:255'],
             'serial_number' => ['nullable', 'string', 'max:255'],
-            'room_id' => [
-                'nullable',
-                'uuid',
-                Rule::exists('rooms', 'id')
-                    ->where('clinic_id', $clinicId)
-                    ->whereNull('deleted_at'),
-            ],
+            'room_id' => ['nullable', 'uuid', new BelongsToClinic(RoomRepositoryInterface::class)],
         ];
     }
 

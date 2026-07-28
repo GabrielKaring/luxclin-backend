@@ -7,7 +7,7 @@ namespace App\Repositories\Contracts;
 use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
-interface UserRepositoryInterface
+interface UserRepositoryInterface extends ScopedByClinic
 {
     public function paginate(string $clinicId, ?string $search = null): LengthAwarePaginator;
 

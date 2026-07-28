@@ -8,7 +8,7 @@ use App\Models\Room;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Pagination\LengthAwarePaginator;
 
-interface RoomRepositoryInterface
+interface RoomRepositoryInterface extends ScopedByClinic
 {
     public function list(string $clinicId, ?string $search = null): LengthAwarePaginator;
 

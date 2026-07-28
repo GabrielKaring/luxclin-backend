@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Resource\Concerns;
 
+use App\Repositories\Contracts\EquipmentRepositoryInterface;
+use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Rules\BelongsToClinic;
 use App\Rules\HasRoleInClinic;
 use App\Rules\ValidCommissionValue;
@@ -38,14 +40,13 @@ trait InteractsWithProcedureRules
             'room_required' => ['boolean'],
             'available_online' => ['boolean'],
             'equipment_ids' => ['nullable', 'array'],
-            'equipment_ids.*' => [
-                'uuid',
-                Rule::exists('equipment', 'id')
-                    ->where('clinic_id', $clinicId)
-                    ->whereNull('deleted_at'),
-            ],
+            'equipment_ids.*' => ['uuid', new BelongsToClinic(EquipmentRepositoryInterface::class)],
             'professional_ids' => ['nullable', 'array'],
-            'professional_ids.*' => ['uuid', new BelongsToClinic('users'), new HasRoleInClinic('professional', 'owner')],
+            'professional_ids.*' => [
+                'uuid',
+                new BelongsToClinic(UserRepositoryInterface::class),
+                new HasRoleInClinic('professional', 'owner'),
+            ],
         ];
     }
 

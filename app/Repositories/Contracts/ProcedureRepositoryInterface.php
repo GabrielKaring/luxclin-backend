@@ -9,7 +9,7 @@ use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Pagination\LengthAwarePaginator;
 
-interface ProcedureRepositoryInterface
+interface ProcedureRepositoryInterface extends ScopedByClinic
 {
     public function list(string $clinicId, ?string $search = null, ?bool $active = null): LengthAwarePaginator;
 

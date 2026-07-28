@@ -4,21 +4,24 @@ declare(strict_types=1);
 
 namespace App\Rules;
 
+use App\Repositories\Contracts\ScopedByClinic;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
  * Garante que o registro referenciado pertence à clínica do usuário autenticado,
  * evitando referência cruzada entre tenants (ex.: agendar cliente/profissional
- * de outra clínica). Assume que a tabela possui as colunas `clinic_id` e
- * `deleted_at` (SoftDeletes).
+ * de outra clínica). A consulta fica no repositório do recurso, informado por
+ * contrato no construtor.
  */
 class BelongsToClinic implements ValidationRule
 {
-    public function __construct(private readonly string $table) {}
+    /**
+     * @param  class-string<ScopedByClinic>  $repository
+     */
+    public function __construct(private readonly string $repository) {}
 
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
@@ -36,13 +39,7 @@ class BelongsToClinic implements ValidationRule
             return;
         }
 
-        $exists = DB::table($this->table)
-            ->where('id', $value)
-            ->where('clinic_id', $clinicId)
-            ->whereNull('deleted_at')
-            ->exists();
-
-        if (! $exists) {
+        if (! app($this->repository)->existsInClinic($value, $clinicId)) {
             $fail('O registro informado não pertence à sua clínica.');
         }
     }

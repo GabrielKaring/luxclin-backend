@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Appointment;
 
+use App\Repositories\Contracts\ProcedureRepositoryInterface;
+use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Rules\BelongsToClinic;
 
 class AvailabilityRequest extends AppointmentRequest
@@ -11,8 +13,8 @@ class AvailabilityRequest extends AppointmentRequest
     public function rules(): array
     {
         return [
-            'professional_id' => ['required', 'uuid', new BelongsToClinic('users')],
-            'procedure_id' => ['required', 'uuid', 'exists:procedures,id'],
+            'professional_id' => ['required', 'uuid', new BelongsToClinic(UserRepositoryInterface::class)],
+            'procedure_id' => ['required', 'uuid', new BelongsToClinic(ProcedureRepositoryInterface::class)],
             'date' => ['required', 'date_format:Y-m-d'],
         ];
     }

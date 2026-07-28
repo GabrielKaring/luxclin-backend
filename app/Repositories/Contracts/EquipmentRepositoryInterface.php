@@ -7,7 +7,7 @@ namespace App\Repositories\Contracts;
 use App\Models\Equipment;
 use Illuminate\Pagination\LengthAwarePaginator;
 
-interface EquipmentRepositoryInterface
+interface EquipmentRepositoryInterface extends ScopedByClinic
 {
     public function list(string $clinicId, ?string $search = null): LengthAwarePaginator;
 

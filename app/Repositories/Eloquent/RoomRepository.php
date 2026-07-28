@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repositories\Eloquent;
 
 use App\Models\Room;
+use App\Repositories\Concerns\ChecksExistsInClinic;
 use App\Repositories\Concerns\FindsActiveForClinic;
 use App\Repositories\Contracts\RoomRepositoryInterface;
 use Illuminate\Database\Eloquent\Collection;
@@ -12,7 +13,12 @@ use Illuminate\Pagination\LengthAwarePaginator;
 
 class RoomRepository implements RoomRepositoryInterface
 {
-    use FindsActiveForClinic;
+    use ChecksExistsInClinic, FindsActiveForClinic;
+
+    public function existsInClinic(string $id, string $clinicId): bool
+    {
+        return $this->existsInClinicIn(Room::class, $id, $clinicId);
+    }
 
     public function list(string $clinicId, ?string $search = null): LengthAwarePaginator
     {

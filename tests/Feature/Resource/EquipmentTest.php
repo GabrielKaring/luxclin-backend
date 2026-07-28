@@ -103,6 +103,21 @@ it('POST /api/v1/equipment vincula equipamento a uma sala', function (): void {
         ->assertJsonPath('data.room_id', $room->id);
 });
 
+it('POST /api/v1/equipment retorna 422 para sala de outra clínica', function (): void {
+    $otherClinic = Clinic::factory()->create();
+    $foreignRoom = Room::factory()->create(['clinic_id' => $otherClinic->id]);
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson('/api/v1/equipment', [
+        'name' => 'Equipamento Vazado',
+        'room_id' => $foreignRoom->id,
+    ])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonValidationErrors('room_id', 'details');
+});
+
 it('POST /api/v1/equipment retorna 422 para nome duplicado na mesma clínica', function (): void {
     Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'Equipamento Duplicado']);
 
