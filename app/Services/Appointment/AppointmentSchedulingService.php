@@ -81,7 +81,15 @@ class AppointmentSchedulingService
             ]);
         }
 
-        $startsAt = Carbon::parse($data['starts_at']);
+        $clinic = $this->clinic($clinicId);
+
+        // O horário pedido é interpretado no fuso da clínica, como o dia em
+        // `availability()`: quem agenda raciocina no relógio da recepção. String
+        // com offset vale pelo offset; sem offset, é hora local. A normalização
+        // para UTC não é cosmética: a coluna é `timestamp` sem fuso e o Eloquent
+        // grava o relógio de parede do Carbon, então um valor ainda deslocado
+        // seria persistido — e comparado em `hasOverlap` — com o fuso perdido.
+        $startsAt = Carbon::parse($data['starts_at'], $clinic->timezone)->utc();
 
         if ($startsAt->lt(now()->addHours(self::MIN_ADVANCE_HOURS))) {
             throw ValidationException::withMessages([
@@ -89,10 +97,12 @@ class AppointmentSchedulingService
             ]);
         }
 
-        $this->assertResourcesCompatible($clinicId, $procedure, $data['professional_id'], $data['room_id']);
-
         // Término calculado a partir da duração do procedimento.
         $endsAt = $startsAt->copy()->addMinutes($procedure->duration_minutes);
+
+        $this->assertWithinBusinessHours($clinic, $startsAt, $endsAt);
+
+        $this->assertResourcesCompatible($clinicId, $procedure, $data['professional_id'], $data['room_id']);
 
         try {
             return DB::transaction(function () use ($clinicId, $data, $procedure, $startsAt, $endsAt): Appointment {
@@ -128,7 +138,7 @@ class AppointmentSchedulingService
             // aqui; anexa as alternativas num único ponto, fora da transação já
             // revertida.
             throw $e->withSuggestions(
-                $this->nextFreeSlots($this->clinic($clinicId), $data['professional_id'], $procedure, $data['room_id'], $startsAt)
+                $this->nextFreeSlots($clinic, $data['professional_id'], $procedure, $data['room_id'], $startsAt)
             );
         }
     }
@@ -295,6 +305,34 @@ class AppointmentSchedulingService
         $appointment->update(['status' => Appointment::STATUS_IN_PROGRESS]);
 
         return $appointment->fresh()->load(['client', 'professional', 'procedure', 'room']);
+    }
+
+    /**
+     * Recusa horário fora da janela de funcionamento da clínica. A janela é
+     * local: `opening_time` e `closing_time` valem no fuso da clínica, não no do
+     * servidor, então o intervalo é convertido antes da comparação. O
+     * atendimento precisa começar depois da abertura e terminar até o
+     * fechamento — o que também barra quem atravessa a virada do dia.
+     *
+     * @throws ValidationException
+     */
+    private function assertWithinBusinessHours(Clinic $clinic, Carbon $startsAt, Carbon $endsAt): void
+    {
+        $localStart = $startsAt->copy()->setTimezone($clinic->timezone);
+        $localEnd = $endsAt->copy()->setTimezone($clinic->timezone);
+
+        $opening = $localStart->copy()->setTimeFromTimeString($clinic->opening_time);
+        $closing = $localStart->copy()->setTimeFromTimeString($clinic->closing_time);
+
+        if ($localStart->lt($opening) || $localEnd->gt($closing)) {
+            throw ValidationException::withMessages([
+                'starts_at' => [sprintf(
+                    'O atendimento precisa ocorrer dentro do horário de funcionamento da clínica (%s às %s).',
+                    $opening->format('H:i'),
+                    $closing->format('H:i'),
+                )],
+            ]);
+        }
     }
 
     /**

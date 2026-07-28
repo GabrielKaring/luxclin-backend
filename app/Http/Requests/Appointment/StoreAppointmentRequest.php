@@ -18,7 +18,7 @@ class StoreAppointmentRequest extends AppointmentRequest
             'professional_id' => ['required', 'uuid', new BelongsToClinic(UserRepositoryInterface::class)],
             'procedure_id' => ['required', 'uuid', new BelongsToClinic(ProcedureRepositoryInterface::class)],
             'room_id' => ['required', 'uuid', new BelongsToClinic(RoomRepositoryInterface::class)],
-            'starts_at' => ['required', 'date', 'after:now'],
+            'starts_at' => ['required', 'date'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ];
     }
@@ -43,7 +43,7 @@ class StoreAppointmentRequest extends AppointmentRequest
                 'example' => '01900000-0000-7000-8000-000000000004',
             ],
             'starts_at' => [
-                'description' => 'Início do agendamento (ISO 8601, mínimo 1h de antecedência).',
+                'description' => 'Início do agendamento (ISO 8601, mínimo 1h de antecedência). Sem offset, vale o fuso da clínica; deve caber no horário de funcionamento.',
                 'example' => '2026-07-10T14:00:00',
             ],
             'notes' => [
