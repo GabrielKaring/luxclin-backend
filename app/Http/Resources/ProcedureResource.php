@@ -23,6 +23,7 @@ class ProcedureResource extends JsonResource
             'available_online' => $this->available_online,
             'is_active' => $this->is_active,
             'equipment' => EquipmentResource::collection($this->whenLoaded('equipment')),
+            'professionals' => ProfessionalLookupResource::collection($this->whenLoaded('professionals')),
             'created_at' => $this->created_at?->toISOString(),
             'updated_at' => $this->updated_at?->toISOString(),
         ];

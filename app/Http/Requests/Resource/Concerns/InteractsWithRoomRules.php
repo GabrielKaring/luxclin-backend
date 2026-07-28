@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Resource\Concerns;
 
-use Illuminate\Validation\Rule;
+use App\Repositories\Contracts\RoomRepositoryInterface;
+use App\Rules\UniqueNameInClinic;
 
 trait InteractsWithRoomRules
 {
@@ -15,17 +16,12 @@ trait InteractsWithRoomRules
      */
     protected function roomRules(?string $ignoreId = null): array
     {
-        $clinicId = $this->user('api')?->clinic_id;
-
         return [
             'name' => [
                 'required',
                 'string',
                 'max:255',
-                Rule::unique('rooms', 'name')
-                    ->ignore($ignoreId)
-                    ->where('clinic_id', $clinicId)
-                    ->whereNull('deleted_at'),
+                new UniqueNameInClinic(RoomRepositoryInterface::class, $ignoreId),
             ],
             'capacity' => ['required', 'integer', 'min:1'],
         ];

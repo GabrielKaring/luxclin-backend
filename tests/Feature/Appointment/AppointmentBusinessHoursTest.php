@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Procedure;
@@ -44,6 +45,9 @@ function bootClinic(array $clinicAttrs = [])
         'duration_minutes' => 60,
         'equipment_id' => null,
     ]);
+
+    // Pré-condição do POST /appointments: profissional habilitado ao procedimento.
+    $test->procedure->professionals()->attach($test->professional->id);
 
     return $test;
 }
@@ -166,7 +170,7 @@ it('as sugestões do 409 caem na janela local da clínica', function (): void {
         'room_id' => $test->room->id,
         'starts_at' => Carbon::parse('2026-09-10 13:00:00'),
         'ends_at' => Carbon::parse('2026-09-10 14:00:00'),
-        'status' => Appointment::STATUS_PENDING,
+        'status' => AppointmentStatus::Pending,
     ]);
 
     Passport::actingAs($test->receptionist);

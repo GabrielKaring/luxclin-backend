@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Services\Appointment;
 
+use App\Enums\AppointmentStatus;
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
-use App\Models\Procedure;
+use App\Models\Clinic;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
+use App\Repositories\Contracts\ClinicRepositoryInterface;
+use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
@@ -18,6 +21,9 @@ class AppointmentService
 {
     public function __construct(
         private readonly AppointmentRepositoryInterface $appointments,
+        private readonly ProcedureRepositoryInterface $procedures,
+        private readonly ClinicRepositoryInterface $clinics,
+        private readonly AppointmentTimeRules $timeRules,
     ) {}
 
     /**
@@ -27,10 +33,7 @@ class AppointmentService
      */
     public function listForClient(string $clientId): LengthAwarePaginator
     {
-        return Appointment::with(['procedure:id,name,duration_minutes', 'professional:id,name'])
-            ->where('client_id', $clientId)
-            ->orderByDesc('starts_at')
-            ->paginate(15);
+        return $this->appointments->listForClient($clientId);
     }
 
     /**
@@ -41,7 +44,8 @@ class AppointmentService
      */
     public function cancelForClient(string $clientId, string $appointmentId): Appointment
     {
-        $appointment = Appointment::where('client_id', $clientId)->findOrFail($appointmentId);
+        $appointment = $this->appointments->findForClient($clientId, $appointmentId)
+            ?? throw new ModelNotFoundException;
 
         return $this->cancel($appointment, fromPortal: true);
     }
@@ -66,13 +70,28 @@ class AppointmentService
      */
     public function create(string $clinicId, array $data): Appointment
     {
-        $procedure = Procedure::withoutGlobalScopes()
-            ->where('id', $data['procedure_id'])
-            ->where('clinic_id', $clinicId)
-            ->firstOrFail();
+        $procedure = $this->procedures->findActiveForClinic($clinicId, $data['procedure_id'])
+            ?? throw ValidationException::withMessages([
+                'procedure_id' => ['Procedimento não encontrado ou inativo.'],
+            ]);
 
-        $startsAt = Carbon::parse($data['starts_at']);
+        if (! $this->procedures->hasActiveProfessional($procedure, $data['professional_id'])) {
+            throw ValidationException::withMessages([
+                'professional_id' => ['O profissional selecionado não realiza este procedimento.'],
+            ]);
+        }
+
+        $clinic = $this->clinic($clinicId);
+
+        $startsAt = $this->timeRules->parse($clinic, $data['starts_at']);
+
+        $this->timeRules->assertMinimumAdvance($startsAt);
+
         $endsAt = $startsAt->copy()->addMinutes($procedure->duration_minutes);
+
+        // O cliente marca a qualquer hora, sem depender da recepção — o que não
+        // pode é o atendimento cair fora do funcionamento da clínica.
+        $this->timeRules->assertWithinBusinessHours($clinic, $startsAt, $endsAt);
 
         $this->assertProfessionalAvailable($clinicId, $data['professional_id'], $startsAt, $endsAt);
 
@@ -84,7 +103,7 @@ class AppointmentService
                 'procedure_id' => $procedure->id,
                 'starts_at' => $startsAt,
                 'ends_at' => $endsAt,
-                'status' => Appointment::STATUS_PENDING,
+                'status' => AppointmentStatus::Pending,
                 'price' => $procedure->price,
                 'notes' => $data['notes'] ?? null,
             ]);
@@ -116,12 +135,21 @@ class AppointmentService
             ]);
         }
 
-        $appointment->update([
-            'status' => Appointment::STATUS_CANCELLED,
+        return $this->appointments->update($appointment, [
+            'status' => AppointmentStatus::Cancelled,
             'cancelled_at' => now(),
         ]);
+    }
 
-        return $appointment->fresh();
+    /**
+     * Resolve a clínica para ler a janela de funcionamento (fuso, abertura e
+     * fechamento).
+     *
+     * @throws ModelNotFoundException
+     */
+    private function clinic(string $clinicId): Clinic
+    {
+        return $this->clinics->find($clinicId) ?? throw new ModelNotFoundException;
     }
 
     /**

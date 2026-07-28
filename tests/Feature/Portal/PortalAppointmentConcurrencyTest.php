@@ -2,10 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
-use App\Models\Clinic;
-use App\Models\Procedure;
-use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Eloquent\AppointmentRepository;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
@@ -14,7 +12,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
-use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\PortalFixtures;
 use Tests\TestCase;
 
 /*
@@ -31,24 +29,13 @@ beforeEach(function (): void {
 
     config(['database.connections.concurrent' => config('database.connections.pgsql')]);
 
-    $this->clinic = Clinic::factory()->create();
+    Carbon::setTestNow('2026-09-09 12:00:00');
 
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+    PortalFixtures::boot($this);
 
-    $this->client = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $this->client->assignRole('client');
-
-    $this->professional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $this->professional->assignRole('professional');
-
-    $this->procedure = Procedure::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'duration_minutes' => 60,
-        'equipment_id' => null,
-        'available_online' => true,
-    ]);
-
-    $this->slotStart = Carbon::now()->addDays(2)->setTime(10, 0);
+    // 14:00 UTC = 11:00 em São Paulo: dentro do expediente da clínica, para que
+    // o que barra a segunda reserva seja a corrida, não a janela de funcionamento.
+    $this->slotStart = Carbon::now()->addDays(2)->setTime(14, 0);
 });
 
 /*
@@ -82,7 +69,7 @@ function commitRivalPortalAppointment(): void
         'equipment_id' => null,
         'starts_at' => $test->slotStart,
         'ends_at' => $test->slotStart->copy()->addMinutes(60),
-        'status' => Appointment::STATUS_PENDING,
+        'status' => AppointmentStatus::Pending,
         'price' => 100,
         'created_at' => now(),
         'updated_at' => now(),

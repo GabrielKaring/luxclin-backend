@@ -14,6 +14,11 @@ class ClinicRepository implements ClinicRepositoryInterface
         return Clinic::query()->find($id);
     }
 
+    public function exists(string $id): bool
+    {
+        return Clinic::query()->whereKey($id)->exists();
+    }
+
     public function update(Clinic $clinic, array $data): Clinic
     {
         $clinic->update($data);

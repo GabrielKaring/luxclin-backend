@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Client;
 
-use App\Models\Appointment;
+use App\Enums\AppointmentStatus;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -18,7 +18,7 @@ class ClientAppointmentsRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'status' => ['nullable', 'string', Rule::in(Appointment::STATUSES)],
+            'status' => ['nullable', 'string', Rule::in(AppointmentStatus::values())],
         ];
     }
 
@@ -27,7 +27,7 @@ class ClientAppointmentsRequest extends FormRequest
         return [
             'status' => [
                 'description' => 'Filtra os agendamentos por status (ex.: completed para o prontuário).',
-                'example' => Appointment::STATUS_COMPLETED,
+                'example' => AppointmentStatus::Completed->value,
             ],
         ];
     }

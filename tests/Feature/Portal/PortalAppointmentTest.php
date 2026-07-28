@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Procedure;
@@ -10,31 +11,16 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\PortalFixtures;
 
 uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
-    $this->clinic = Clinic::factory()->create();
+    // 12:00 UTC = 09:00 em São Paulo, dentro da janela 08:00–18:00: os horários
+    // relativos abaixo ficam determinísticos em vez de depender do relógio real.
+    Carbon::setTestNow('2026-09-09 12:00:00');
 
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-
-    $this->client = User::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'is_active' => true,
-    ]);
-    $this->client->assignRole('client');
-
-    $this->professional = User::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'is_active' => true,
-    ]);
-    $this->professional->assignRole('professional');
-
-    $this->procedure = Procedure::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'duration_minutes' => 60,
-        'available_online' => true,
-    ]);
+    PortalFixtures::boot($this);
 });
 
 // ─── GET /api/v1/portal/appointments ─────────────────────────────────────────
@@ -52,6 +38,25 @@ it('GET /api/v1/portal/appointments lista agendamentos do cliente autenticado', 
     $this->getJson('/api/v1/portal/appointments')
         ->assertOk()
         ->assertJsonStructure(['data']);
+});
+
+it('GET /api/v1/portal/appointments serializa o status como string crua', function (): void {
+    Appointment::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+        'status' => AppointmentStatus::NoShow,
+    ]);
+
+    Passport::actingAs($this->client);
+
+    // O portal devolve o paginator cru: os itens ficam em data.data.
+    $response = $this->getJson('/api/v1/portal/appointments')
+        ->assertOk()
+        ->assertJsonPath('data.data.0.status', 'no_show');
+
+    expect($response->json('data.data.0.status'))->toBeString();
 });
 
 it('GET /api/v1/portal/appointments retorna 403 para usuário sem role client', function (): void {
@@ -87,7 +92,7 @@ it('POST /api/v1/portal/appointments cria agendamento com sucesso', function ():
     $this->assertDatabaseHas('appointments', [
         'client_id' => $this->client->id,
         'professional_id' => $this->professional->id,
-        'status' => Appointment::STATUS_PENDING,
+        'status' => 'pending',
     ]);
 });
 
@@ -101,7 +106,7 @@ it('POST /api/v1/portal/appointments retorna 422 para conflito de horário', fun
         'procedure_id' => $this->procedure->id,
         'starts_at' => $startsAt,
         'ends_at' => $startsAt->copy()->addMinutes(60),
-        'status' => Appointment::STATUS_PENDING,
+        'status' => AppointmentStatus::Pending,
     ]);
 
     Passport::actingAs($this->client);
@@ -125,6 +130,156 @@ it('POST /api/v1/portal/appointments retorna 422 para data no passado', function
         ->assertJsonValidationErrors('starts_at', 'details');
 });
 
+it('POST /api/v1/portal/appointments retorna 422 quando o profissional é de outra clínica', function (): void {
+    $otherClinic = Clinic::factory()->create();
+
+    app(PermissionRegistrar::class)->setPermissionsTeamId($otherClinic->id);
+
+    $foreignProfessional = User::factory()->create([
+        'clinic_id' => $otherClinic->id,
+        'is_active' => true,
+    ]);
+    $foreignProfessional->assignRole('professional');
+
+    Passport::actingAs($this->client);
+
+    $response = $this->postJson('/api/v1/portal/appointments', [
+        'professional_id' => $foreignProfessional->id,
+        'procedure_id' => $this->procedure->id,
+        'starts_at' => Carbon::now()->addDays(2)->toIso8601String(),
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors('professional_id', 'details');
+
+    // O motivo precisa ser o tenant, e não qualquer outra recusa que caia no
+    // mesmo campo.
+    expect($response->json('details.professional_id'))
+        ->toContain('O registro informado não pertence à sua clínica.');
+
+    $this->assertDatabaseCount('appointments', 0);
+});
+
+it('POST /api/v1/portal/appointments retorna 422 quando o profissional informado é um cliente da própria clínica', function (): void {
+    $anotherClient = User::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'is_active' => true,
+    ]);
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+    $anotherClient->assignRole('client');
+
+    Passport::actingAs($this->client);
+
+    $response = $this->postJson('/api/v1/portal/appointments', [
+        'professional_id' => $anotherClient->id,
+        'procedure_id' => $this->procedure->id,
+        'starts_at' => Carbon::now()->addDays(2)->toIso8601String(),
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors('professional_id', 'details');
+
+    expect($response->json('details.professional_id'))
+        ->toContain('O usuário informado não possui o papel necessário nesta clínica.');
+});
+
+it('POST /api/v1/portal/appointments retorna 422 quando o profissional informado é recepcionista da própria clínica', function (): void {
+    $receptionist = User::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'is_active' => true,
+    ]);
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+    $receptionist->assignRole('receptionist');
+
+    Passport::actingAs($this->client);
+
+    $response = $this->postJson('/api/v1/portal/appointments', [
+        'professional_id' => $receptionist->id,
+        'procedure_id' => $this->procedure->id,
+        'starts_at' => Carbon::now()->addDays(2)->toIso8601String(),
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors('professional_id', 'details');
+
+    expect($response->json('details.professional_id'))
+        ->toContain('O usuário informado não possui o papel necessário nesta clínica.');
+});
+
+it('POST /api/v1/portal/appointments recusa profissional que não realiza o procedimento escolhido', function (): void {
+    // Profissional legítimo da clínica, mas sem vínculo com o procedimento: o
+    // portal precisa recusar exatamente como a recepção recusa.
+    $outsider = User::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'is_active' => true,
+    ]);
+    $outsider->assignRole('professional');
+
+    Passport::actingAs($this->client);
+
+    $response = $this->postJson('/api/v1/portal/appointments', [
+        'professional_id' => $outsider->id,
+        'procedure_id' => $this->procedure->id,
+        'starts_at' => Carbon::now()->addDays(2)->toIso8601String(),
+    ])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonValidationErrors('professional_id', 'details');
+
+    expect($response->json('details.professional_id'))
+        ->toBe(['O profissional selecionado não realiza este procedimento.']);
+
+    $this->assertDatabaseCount('appointments', 0);
+});
+
+it('POST /api/v1/portal/appointments aceita profissional com papel owner', function (): void {
+    $owner = User::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'is_active' => true,
+    ]);
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+    $owner->assignRole('owner');
+
+    PortalFixtures::enableProfessional($this->procedure, $owner);
+
+    Passport::actingAs($this->client);
+
+    $this->postJson('/api/v1/portal/appointments', [
+        'professional_id' => $owner->id,
+        'procedure_id' => $this->procedure->id,
+        'starts_at' => Carbon::now()->addDays(2)->toIso8601String(),
+    ])->assertCreated();
+
+    $this->assertDatabaseHas('appointments', [
+        'client_id' => $this->client->id,
+        'professional_id' => $owner->id,
+    ]);
+});
+
+it('POST /api/v1/portal/appointments retorna 422 quando o profissional não existe', function (): void {
+    Passport::actingAs($this->client);
+
+    $this->postJson('/api/v1/portal/appointments', [
+        'professional_id' => '00000000-0000-0000-0000-000000000000',
+        'procedure_id' => $this->procedure->id,
+        'starts_at' => Carbon::now()->addDays(2)->toIso8601String(),
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors('professional_id', 'details');
+});
+
+it('POST /api/v1/portal/appointments retorna 422 quando o procedimento é de outra clínica', function (): void {
+    $otherClinic = Clinic::factory()->create();
+
+    $foreignProcedure = Procedure::factory()->create([
+        'clinic_id' => $otherClinic->id,
+        'duration_minutes' => 60,
+        'available_online' => true,
+    ]);
+
+    Passport::actingAs($this->client);
+
+    $this->postJson('/api/v1/portal/appointments', [
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $foreignProcedure->id,
+        'starts_at' => Carbon::now()->addDays(2)->toIso8601String(),
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors('procedure_id', 'details');
+});
+
 // ─── PATCH /api/v1/portal/appointments/{id}/cancel ───────────────────────────
 
 it('PATCH /api/v1/portal/appointments/{id}/cancel cancela agendamento com mais de 24h de antecedência', function (): void {
@@ -137,14 +292,14 @@ it('PATCH /api/v1/portal/appointments/{id}/cancel cancela agendamento com mais d
         'procedure_id' => $this->procedure->id,
         'starts_at' => $startsAt,
         'ends_at' => $startsAt->copy()->addHour(),
-        'status' => Appointment::STATUS_PENDING,
+        'status' => AppointmentStatus::Pending,
     ]);
 
     Passport::actingAs($this->client);
 
     $this->patchJson("/api/v1/portal/appointments/{$appointment->id}/cancel")
         ->assertOk()
-        ->assertJsonPath('data.status', Appointment::STATUS_CANCELLED);
+        ->assertJsonPath('data.status', 'cancelled');
 });
 
 it('PATCH /api/v1/portal/appointments/{id}/cancel retorna 422 com menos de 24h de antecedência', function (): void {
@@ -157,7 +312,7 @@ it('PATCH /api/v1/portal/appointments/{id}/cancel retorna 422 com menos de 24h d
         'procedure_id' => $this->procedure->id,
         'starts_at' => $startsAt,
         'ends_at' => $startsAt->copy()->addHour(),
-        'status' => Appointment::STATUS_PENDING,
+        'status' => AppointmentStatus::Pending,
     ]);
 
     Passport::actingAs($this->client);
@@ -181,7 +336,7 @@ it('PATCH /api/v1/portal/appointments/{id}/cancel retorna 404 para agendamento d
         'procedure_id' => $this->procedure->id,
         'starts_at' => $startsAt,
         'ends_at' => $startsAt->copy()->addHour(),
-        'status' => Appointment::STATUS_PENDING,
+        'status' => AppointmentStatus::Pending,
     ]);
 
     Passport::actingAs($this->client);
@@ -200,7 +355,7 @@ it('PATCH /api/v1/portal/appointments/{id}/cancel retorna 422 para agendamento j
         'procedure_id' => $this->procedure->id,
         'starts_at' => $startsAt,
         'ends_at' => $startsAt->copy()->addHour(),
-        'status' => Appointment::STATUS_CANCELLED,
+        'status' => AppointmentStatus::Cancelled,
     ]);
 
     Passport::actingAs($this->client);

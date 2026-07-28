@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Equipment;
@@ -52,6 +53,9 @@ beforeEach(function (): void {
         'equipment_id' => null,
     ]);
 
+    // Pré-condição do POST /appointments: profissional habilitado ao procedimento.
+    $this->procedure->professionals()->attach($this->professional->id);
+
     // 13:00 UTC = 10:00 no fuso local da clínica (America/Sao_Paulo, -03:00),
     // dentro da janela de funcionamento (08:00–18:00 local) para que as
     // sugestões do 409 caiam na grade da clínica.
@@ -83,7 +87,7 @@ function commitRivalAppointment(array $overrides = []): void
         'equipment_id' => null,
         'starts_at' => $test->slotStart,
         'ends_at' => $test->slotStart->copy()->addMinutes(60),
-        'status' => Appointment::STATUS_PENDING,
+        'status' => AppointmentStatus::Pending,
         'price' => 100,
         'created_at' => now(),
         'updated_at' => now(),
@@ -164,6 +168,7 @@ it('identifica o equipamento como recurso conflitante quando só ele colide', fu
         'duration_minutes' => 60,
         'equipment_id' => $equipment->id,
     ]);
+    $this->procedure->professionals()->attach($this->professional->id);
 
     $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
     $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
@@ -182,7 +187,7 @@ it('identifica o equipamento como recurso conflitante quando só ele colide', fu
 });
 
 it('não impede que um horário liberado por cancelamento seja reocupado', function (): void {
-    commitRivalAppointment(['status' => Appointment::STATUS_CANCELLED]);
+    commitRivalAppointment(['status' => AppointmentStatus::Cancelled]);
 
     postAppointment()->assertStatus(201);
 });

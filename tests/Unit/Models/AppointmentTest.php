@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Commission;
@@ -11,23 +12,23 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 
 describe('Appointment — helpers de status', function (): void {
-    it('isCancellable/isCheckInable liberam apenas pending e confirmed', function (string $status, bool $editable): void {
+    it('isCancellable/isCheckInable liberam apenas pending e confirmed', function (AppointmentStatus $status, bool $editable): void {
         $appointment = new Appointment(['status' => $status]);
 
         expect($appointment->isCancellable())->toBe($editable)
             ->and($appointment->isCheckInable())->toBe($editable);
     })->with([
-        'pending' => [Appointment::STATUS_PENDING, true],
-        'confirmed' => [Appointment::STATUS_CONFIRMED, true],
-        'in_progress' => [Appointment::STATUS_IN_PROGRESS, false],
-        'completed' => [Appointment::STATUS_COMPLETED, false],
-        'cancelled' => [Appointment::STATUS_CANCELLED, false],
-        'no_show' => [Appointment::STATUS_NO_SHOW, false],
+        'pending' => [AppointmentStatus::Pending, true],
+        'confirmed' => [AppointmentStatus::Confirmed, true],
+        'in_progress' => [AppointmentStatus::InProgress, false],
+        'completed' => [AppointmentStatus::Completed, false],
+        'cancelled' => [AppointmentStatus::Cancelled, false],
+        'no_show' => [AppointmentStatus::NoShow, false],
     ]);
 
     it('isCompleted só é verdadeiro no status completed', function (): void {
-        expect((new Appointment(['status' => Appointment::STATUS_COMPLETED]))->isCompleted())->toBeTrue()
-            ->and((new Appointment(['status' => Appointment::STATUS_PENDING]))->isCompleted())->toBeFalse();
+        expect((new Appointment(['status' => AppointmentStatus::Completed]))->isCompleted())->toBeTrue()
+            ->and((new Appointment(['status' => AppointmentStatus::Pending]))->isCompleted())->toBeFalse();
     });
 });
 

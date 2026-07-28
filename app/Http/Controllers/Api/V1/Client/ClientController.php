@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Client;
 
+use App\Enums\AppointmentStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Client\ClientAppointmentsRequest;
 use App\Http\Requests\Client\StoreClientRequest;
@@ -88,7 +89,7 @@ class ClientController extends Controller
         $appointments = $this->clientService->appointments(
             $request->user(),
             $client,
-            $request->validated('status'),
+            $request->enum('status', AppointmentStatus::class),
         );
 
         return ClientAppointmentResource::collection($appointments);

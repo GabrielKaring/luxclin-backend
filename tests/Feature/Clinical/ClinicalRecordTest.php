@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\ClinicalRecord;
@@ -41,7 +42,7 @@ function recordSlot(): CarbonImmutable
     return CarbonImmutable::parse('2026-01-05 08:00:00')->addHours($slot++);
 }
 
-function makeAppointment(Clinic $clinic, User $professional, User $client, Procedure $procedure, string $status): Appointment
+function makeAppointment(Clinic $clinic, User $professional, User $client, Procedure $procedure, AppointmentStatus $status): Appointment
 {
     $startsAt = recordSlot();
 
@@ -77,7 +78,7 @@ beforeEach(function (): void {
         $this->professional,
         $this->client,
         $this->procedure,
-        Appointment::STATUS_IN_PROGRESS,
+        AppointmentStatus::InProgress,
     );
 });
 
@@ -103,7 +104,7 @@ it('profissional cria prontuário quando o atendimento está in_progress', funct
 });
 
 it('não cria prontuário quando o atendimento ainda está pendente (RN01)', function (): void {
-    $pending = makeAppointment($this->clinic, $this->professional, $this->client, $this->procedure, Appointment::STATUS_PENDING);
+    $pending = makeAppointment($this->clinic, $this->professional, $this->client, $this->procedure, AppointmentStatus::Pending);
 
     Passport::actingAs($this->professional);
 
@@ -112,7 +113,7 @@ it('não cria prontuário quando o atendimento ainda está pendente (RN01)', fun
 });
 
 it('profissional não cria prontuário de atendimento que não conduziu', function (): void {
-    $foreign = makeAppointment($this->clinic, $this->otherProfessional, $this->client, $this->procedure, Appointment::STATUS_IN_PROGRESS);
+    $foreign = makeAppointment($this->clinic, $this->otherProfessional, $this->client, $this->procedure, AppointmentStatus::InProgress);
 
     Passport::actingAs($this->professional);
 
@@ -121,7 +122,7 @@ it('profissional não cria prontuário de atendimento que não conduziu', functi
 });
 
 it('admin cria prontuário de qualquer atendimento da clínica', function (): void {
-    $foreign = makeAppointment($this->clinic, $this->otherProfessional, $this->client, $this->procedure, Appointment::STATUS_COMPLETED);
+    $foreign = makeAppointment($this->clinic, $this->otherProfessional, $this->client, $this->procedure, AppointmentStatus::Completed);
 
     Passport::actingAs($this->admin);
 
@@ -141,7 +142,7 @@ it('não acessa atendimento de outra clínica (404)', function (): void {
     $otherPro = makeMember($otherClinic->id, 'professional');
     $otherClient = makeMember($otherClinic->id, 'client');
     $otherProc = Procedure::factory()->create(['clinic_id' => $otherClinic->id]);
-    $foreign = makeAppointment($otherClinic, $otherPro, $otherClient, $otherProc, Appointment::STATUS_IN_PROGRESS);
+    $foreign = makeAppointment($otherClinic, $otherPro, $otherClient, $otherProc, AppointmentStatus::InProgress);
 
     Passport::actingAs($this->admin);
 
@@ -249,7 +250,7 @@ it('finaliza o prontuário e conclui o atendimento', function (): void {
         ->assertJsonPath('data.status', ClinicalRecord::STATUS_FINALIZED);
 
     expect($record->fresh()->isFinalized())->toBeTrue();
-    expect($this->appointment->fresh()->status)->toBe(Appointment::STATUS_COMPLETED);
+    expect($this->appointment->fresh()->status)->toBe(AppointmentStatus::Completed);
 });
 
 it('prontuário finalizado é imutável para novas fotos', function (): void {
@@ -319,10 +320,10 @@ it('retorna a linha do tempo do paciente ordenada da mais recente para a mais an
 });
 
 it('ordena a linha do tempo pela data do atendimento (starts_at), não pela de criação', function (): void {
-    $recentAppointment = makeAppointment($this->clinic, $this->professional, $this->client, $this->procedure, Appointment::STATUS_COMPLETED);
+    $recentAppointment = makeAppointment($this->clinic, $this->professional, $this->client, $this->procedure, AppointmentStatus::Completed);
     $recentAppointment->update(['starts_at' => now()->subDay(), 'ends_at' => now()->subDay()->addHour()]);
 
-    $oldAppointment = makeAppointment($this->clinic, $this->professional, $this->client, $this->procedure, Appointment::STATUS_COMPLETED);
+    $oldAppointment = makeAppointment($this->clinic, $this->professional, $this->client, $this->procedure, AppointmentStatus::Completed);
     $oldAppointment->update(['starts_at' => now()->subMonth(), 'ends_at' => now()->subMonth()->addHour()]);
 
     // O registro do atendimento ANTIGO é criado por último (created_at mais recente):
@@ -361,7 +362,7 @@ it('profissional só acessa a timeline de pacientes que atendeu', function (): v
 it('profissional não acessa timeline quando o agendamento não foi efetivado (pending/cancelled)', function (): void {
     $strangerClient = makeMember($this->clinic->id, 'client');
     // Apenas um agendamento pendente entre o profissional e o cliente: não é atendimento.
-    makeAppointment($this->clinic, $this->professional, $strangerClient, $this->procedure, Appointment::STATUS_PENDING);
+    makeAppointment($this->clinic, $this->professional, $strangerClient, $this->procedure, AppointmentStatus::Pending);
 
     Passport::actingAs($this->professional);
 
@@ -375,7 +376,7 @@ it('profissional que atendeu o cliente vê na timeline também o prontuário red
         'client_id' => $this->client->id, 'professional_id' => $this->professional->id,
     ]);
     // Prontuário do MESMO cliente redigido por outro profissional: também deve aparecer.
-    $otherAppointment = makeAppointment($this->clinic, $this->otherProfessional, $this->client, $this->procedure, Appointment::STATUS_COMPLETED);
+    $otherAppointment = makeAppointment($this->clinic, $this->otherProfessional, $this->client, $this->procedure, AppointmentStatus::Completed);
     $colleagueRecord = ClinicalRecord::factory()->create([
         'clinic_id' => $this->clinic->id, 'appointment_id' => $otherAppointment->id,
         'client_id' => $this->client->id, 'professional_id' => $this->otherProfessional->id,
@@ -392,7 +393,7 @@ it('profissional que atendeu o cliente vê na timeline também o prontuário red
 });
 
 it('timeline identifica o autor de cada prontuário para o profissional que atendeu', function (): void {
-    $otherAppointment = makeAppointment($this->clinic, $this->otherProfessional, $this->client, $this->procedure, Appointment::STATUS_COMPLETED);
+    $otherAppointment = makeAppointment($this->clinic, $this->otherProfessional, $this->client, $this->procedure, AppointmentStatus::Completed);
     $colleagueRecord = ClinicalRecord::factory()->create([
         'clinic_id' => $this->clinic->id, 'appointment_id' => $otherAppointment->id,
         'client_id' => $this->client->id, 'professional_id' => $this->otherProfessional->id,
@@ -411,7 +412,7 @@ it('admin vê na timeline o histórico completo do cliente, de todos os profissi
         'clinic_id' => $this->clinic->id, 'appointment_id' => $this->appointment->id,
         'client_id' => $this->client->id, 'professional_id' => $this->professional->id,
     ]);
-    $otherAppointment = makeAppointment($this->clinic, $this->otherProfessional, $this->client, $this->procedure, Appointment::STATUS_COMPLETED);
+    $otherAppointment = makeAppointment($this->clinic, $this->otherProfessional, $this->client, $this->procedure, AppointmentStatus::Completed);
     ClinicalRecord::factory()->create([
         'clinic_id' => $this->clinic->id, 'appointment_id' => $otherAppointment->id,
         'client_id' => $this->client->id, 'professional_id' => $this->otherProfessional->id,
@@ -450,7 +451,7 @@ it('timeline não expõe prontuário de outra clínica vinculado ao mesmo client
     $otherClinic = Clinic::factory()->create();
     $otherPro = makeMember($otherClinic->id, 'professional');
     $otherProc = Procedure::factory()->create(['clinic_id' => $otherClinic->id]);
-    $foreignAppointment = makeAppointment($otherClinic, $otherPro, $this->client, $otherProc, Appointment::STATUS_COMPLETED);
+    $foreignAppointment = makeAppointment($otherClinic, $otherPro, $this->client, $otherProc, AppointmentStatus::Completed);
 
     // Registro gravado sob outra clínica: jamais deve vazar para a timeline daqui.
     ClinicalRecord::factory()->create([
@@ -617,7 +618,7 @@ it('profissional não atualiza rascunho de outro profissional (404)', function (
 
 it('profissional que atendeu o cliente lê mas não escreve no prontuário do colega (404)', function (): void {
     // Contraponto do afrouxamento da leitura: a escrita segue restrita ao autor.
-    $otherAppointment = makeAppointment($this->clinic, $this->otherProfessional, $this->client, $this->procedure, Appointment::STATUS_COMPLETED);
+    $otherAppointment = makeAppointment($this->clinic, $this->otherProfessional, $this->client, $this->procedure, AppointmentStatus::Completed);
     $colleagueRecord = ClinicalRecord::factory()->create([
         'clinic_id' => $this->clinic->id,
         'appointment_id' => $otherAppointment->id,
@@ -658,7 +659,7 @@ it('não atualiza prontuário de outra clínica (404)', function (): void {
     $otherPro = makeMember($otherClinic->id, 'professional');
     $otherClient = makeMember($otherClinic->id, 'client');
     $otherProc = Procedure::factory()->create(['clinic_id' => $otherClinic->id]);
-    $foreignAppointment = makeAppointment($otherClinic, $otherPro, $otherClient, $otherProc, Appointment::STATUS_IN_PROGRESS);
+    $foreignAppointment = makeAppointment($otherClinic, $otherPro, $otherClient, $otherProc, AppointmentStatus::InProgress);
 
     $record = ClinicalRecord::factory()->create([
         'clinic_id' => $otherClinic->id,

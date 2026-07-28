@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Client;
 
+use App\Enums\AppointmentStatus;
 use App\Exceptions\ResourceConflictException;
 use App\Models\User;
 use App\Repositories\Contracts\ClientRepositoryInterface;
@@ -68,7 +69,7 @@ class ClientService
         return $this->clients->deactivate($client);
     }
 
-    public function appointments(User $actor, User $client, ?string $status = null): LengthAwarePaginator
+    public function appointments(User $actor, User $client, ?AppointmentStatus $status = null): LengthAwarePaginator
     {
         $this->ensureClientOfClinic($actor, $client);
 

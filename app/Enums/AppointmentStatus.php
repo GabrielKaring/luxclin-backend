@@ -1,0 +1,82 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Enums;
+
+/**
+ * Ciclo de vida do agendamento. Os valores são os mesmos persistidos na coluna
+ * `appointments.status` e cobertos pela CHECK constraint do banco.
+ */
+enum AppointmentStatus: string
+{
+    case Pending = 'pending';
+
+    case Confirmed = 'confirmed';
+
+    case InProgress = 'in_progress';
+
+    case Completed = 'completed';
+
+    case Cancelled = 'cancelled';
+
+    case NoShow = 'no_show';
+
+    /**
+     * O agendamento ainda está em aberto: não começou nem foi encerrado, então
+     * aceita edição, cancelamento e check-in.
+     */
+    public function isOpen(): bool
+    {
+        return match ($this) {
+            self::Pending, self::Confirmed => true,
+            self::InProgress, self::Completed, self::Cancelled, self::NoShow => false,
+        };
+    }
+
+    /**
+     * O prontuário só pode ser aberto depois que o atendimento começou.
+     */
+    public function allowsClinicalRecord(): bool
+    {
+        return match ($this) {
+            self::InProgress, self::Completed => true,
+            self::Pending, self::Confirmed, self::Cancelled, self::NoShow => false,
+        };
+    }
+
+    /**
+     * O agendamento reserva profissional, sala e equipamento na agenda —
+     * cancelamento e falta liberam o horário para outra reserva.
+     */
+    public function occupiesAgenda(): bool
+    {
+        return match ($this) {
+            self::Pending, self::Confirmed, self::InProgress, self::Completed => true,
+            self::Cancelled, self::NoShow => false,
+        };
+    }
+
+    /**
+     * Valores que liberam o horário, para excluir das consultas de agenda.
+     *
+     * @return list<string>
+     */
+    public static function valuesFreeingAgenda(): array
+    {
+        return array_column(
+            array_filter(self::cases(), fn (self $status): bool => ! $status->occupiesAgenda()),
+            'value',
+        );
+    }
+
+    /**
+     * Todos os valores aceitos, para regras de validação.
+     *
+     * @return list<string>
+     */
+    public static function values(): array
+    {
+        return array_column(self::cases(), 'value');
+    }
+}

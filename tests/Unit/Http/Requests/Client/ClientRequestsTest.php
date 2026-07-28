@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Http\Requests\Client\ClientAppointmentsRequest;
-use App\Models\Appointment;
 
 describe('Requests do módulo de Clientes', function (): void {
     it('ClientAppointmentsRequest valida o status contra os estados válidos', function (): void {
@@ -19,6 +18,6 @@ describe('Requests do módulo de Clientes', function (): void {
 
         expect(array_keys($request->queryParameters()))->toBe(['status'])
             ->and($request->queryParameters()['status'])->toHaveKeys(['description', 'example'])
-            ->and($request->queryParameters()['status']['example'])->toBe(Appointment::STATUS_COMPLETED);
+            ->and($request->queryParameters()['status']['example'])->toBe('completed');
     });
 });

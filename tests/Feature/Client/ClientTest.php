@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Procedure;
@@ -329,6 +330,31 @@ it('GET /api/v1/clients/{id}/appointments retorna histórico do cliente', functi
         ->assertJsonCount(2, 'data');
 });
 
+it('GET /api/v1/clients/{id}/appointments sem filtro devolve todos os status', function (): void {
+    $client = makeClient($this->clinic->id, ['cpf' => '52998224725']);
+    $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
+
+    $base = [
+        'clinic_id' => $this->clinic->id,
+        'client_id' => $client->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $procedure->id,
+    ];
+
+    foreach ([AppointmentStatus::Completed, AppointmentStatus::Cancelled, AppointmentStatus::Pending] as $status) {
+        Appointment::factory()->create([...$base, 'status' => $status]);
+    }
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson("/api/v1/clients/{$client->id}/appointments")
+        ->assertOk()
+        ->assertJsonCount(3, 'data');
+
+    expect(collect($response->json('data'))->pluck('status')->sort()->values()->all())
+        ->toBe(['cancelled', 'completed', 'pending']);
+});
+
 it('GET /api/v1/clients/{id}/appointments filtra por status', function (): void {
     $client = makeClient($this->clinic->id, ['cpf' => '52998224725']);
     $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
@@ -340,15 +366,15 @@ it('GET /api/v1/clients/{id}/appointments filtra por status', function (): void 
         'procedure_id' => $procedure->id,
     ];
 
-    Appointment::factory()->count(3)->create([...$base, 'status' => Appointment::STATUS_COMPLETED]);
-    Appointment::factory()->count(2)->create([...$base, 'status' => Appointment::STATUS_PENDING]);
+    Appointment::factory()->count(3)->create([...$base, 'status' => AppointmentStatus::Completed]);
+    Appointment::factory()->count(2)->create([...$base, 'status' => AppointmentStatus::Pending]);
 
     Passport::actingAs($this->admin);
 
     $this->getJson("/api/v1/clients/{$client->id}/appointments?status=completed")
         ->assertOk()
         ->assertJsonCount(3, 'data')
-        ->assertJsonPath('data.0.status', Appointment::STATUS_COMPLETED);
+        ->assertJsonPath('data.0.status', 'completed');
 });
 
 it('GET /api/v1/clients/{id}/appointments rejeita status inválido', function (): void {

@@ -10,6 +10,7 @@ readonly class ProcedureData
 {
     /**
      * @param  list<string>  $equipmentIds
+     * @param  list<string>  $professionalIds
      */
     public function __construct(
         public string $name,
@@ -21,6 +22,7 @@ readonly class ProcedureData
         public bool $roomRequired,
         public bool $availableOnline,
         public array $equipmentIds,
+        public array $professionalIds,
     ) {}
 
     public static function fromRequest(FormRequest $request): self
@@ -34,12 +36,14 @@ readonly class ProcedureData
             description: $request->input('description'),
             roomRequired: (bool) $request->input('room_required', false),
             availableOnline: (bool) $request->input('available_online', false),
-            equipmentIds: $request->input('equipment_ids', []),
+            equipmentIds: $request->input('equipment_ids') ?? [],
+            professionalIds: $request->input('professional_ids') ?? [],
         );
     }
 
     /**
-     * Atributos persistíveis do procedimento (sem os vínculos de equipamentos).
+     * Atributos persistíveis do procedimento (sem os vínculos de equipamentos
+     * e profissionais).
      *
      * @return array<string, mixed>
      */

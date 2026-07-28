@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Repositories\Contracts;
 
+use App\Enums\AppointmentStatus;
 use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
@@ -21,5 +22,5 @@ interface ClientRepositoryInterface
 
     public function cpfExistsInClinic(string $cpf, string $clinicId, ?string $exceptId = null): bool;
 
-    public function paginateAppointments(User $client, ?string $status = null): LengthAwarePaginator;
+    public function paginateAppointments(User $client, ?AppointmentStatus $status = null): LengthAwarePaginator;
 }
