@@ -77,6 +77,7 @@ class ProcedureRepository implements ProcedureRepositoryInterface
     public function activeProfessionals(Procedure $procedure): Collection
     {
         return $procedure->professionals()
+            ->where('users.clinic_id', $procedure->clinic_id)
             ->where('is_active', true)
             ->orderBy('name')
             ->get();

@@ -75,6 +75,12 @@ class AppointmentService
                 'procedure_id' => ['Procedimento não encontrado ou inativo.'],
             ]);
 
+        if (! $this->procedures->hasActiveProfessional($procedure, $data['professional_id'])) {
+            throw ValidationException::withMessages([
+                'professional_id' => ['O profissional selecionado não realiza este procedimento.'],
+            ]);
+        }
+
         $clinic = $this->clinic($clinicId);
 
         $startsAt = $this->timeRules->parse($clinic, $data['starts_at']);

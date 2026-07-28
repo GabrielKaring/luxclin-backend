@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
-use App\Models\Clinic;
 use App\Models\Procedure;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -12,38 +11,24 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
-use Spatie\Permission\PermissionRegistrar;
+use Pest\Support\HigherOrderTapProxy;
+use Tests\Support\PortalFixtures;
 use Tests\TestCase;
 
 uses(RefreshDatabase::class);
 
 /**
  * Contexto mínimo do portal: clínica com a janela informada, cliente
- * autenticável, profissional e procedimento de 60 min disponível online.
+ * autenticável, profissional habilitado e procedimento disponível online.
  *
  * @param  array<string, mixed>  $clinicAttrs
  */
-function bootPortalWindowClinic(array $clinicAttrs = [], int $durationMinutes = 60)
+function bootPortalWindowClinic(array $clinicAttrs = [], int $durationMinutes = 60): TestCase|HigherOrderTapProxy
 {
     /** @var TestCase $test */
     $test = test();
 
-    $test->clinic = Clinic::factory()->create($clinicAttrs);
-
-    app(PermissionRegistrar::class)->setPermissionsTeamId($test->clinic->id);
-
-    $test->client = User::factory()->create(['clinic_id' => $test->clinic->id, 'is_active' => true]);
-    $test->client->assignRole('client');
-
-    $test->professional = User::factory()->create(['clinic_id' => $test->clinic->id, 'is_active' => true]);
-    $test->professional->assignRole('professional');
-
-    $test->procedure = Procedure::factory()->create([
-        'clinic_id' => $test->clinic->id,
-        'duration_minutes' => $durationMinutes,
-        'equipment_id' => null,
-        'available_online' => true,
-    ]);
+    PortalFixtures::boot($test, $clinicAttrs, $durationMinutes);
 
     return $test;
 }

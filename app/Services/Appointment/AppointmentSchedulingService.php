@@ -117,7 +117,7 @@ class AppointmentSchedulingService
 
         $this->assertEditable($appointment);
 
-        $plan = $this->plan($clinicId, $data);
+        $plan = $this->plan($clinicId, $data, $appointment->starts_at);
 
         $rescheduled = $appointment->starts_at->ne($plan->startsAt);
 
@@ -148,11 +148,16 @@ class AppointmentSchedulingService
      *     room_id: string,
      *     starts_at: string
      * } $data
+     * @param  Carbon|null  $currentStartsAt  horário que o agendamento já ocupa
+     *                                        — reenviá-lo intacto dispensa a
+     *                                        antecedência mínima, senão corrigir
+     *                                        uma observação na última hora seria
+     *                                        recusado por causa do horário
      *
      * @throws ModelNotFoundException
      * @throws ValidationException
      */
-    private function plan(string $clinicId, array $data): AppointmentPlan
+    private function plan(string $clinicId, array $data, ?Carbon $currentStartsAt = null): AppointmentPlan
     {
         $procedure = $this->procedures->findActiveForClinic($clinicId, $data['procedure_id'])
             ?? throw ValidationException::withMessages([
@@ -169,11 +174,15 @@ class AppointmentSchedulingService
 
         $startsAt = $this->timeRules->parse($clinic, $data['starts_at']);
 
-        $this->timeRules->assertMinimumAdvance($startsAt);
+        if ($currentStartsAt === null || $startsAt->ne($currentStartsAt)) {
+            $this->timeRules->assertMinimumAdvance($startsAt);
+        }
 
         // Término calculado a partir da duração do procedimento.
         $endsAt = $startsAt->copy()->addMinutes($procedure->duration_minutes);
 
+        // A janela é conferida sempre: mesmo com o início intacto, um
+        // procedimento mais longo pode estourar o fechamento da clínica.
         $this->timeRules->assertWithinBusinessHours($clinic, $startsAt, $endsAt);
 
         $this->assertResourcesCompatible($clinicId, $procedure, $data['professional_id'], $data['room_id']);
@@ -358,14 +367,12 @@ class AppointmentSchedulingService
             ]);
         }
 
-        $appointment->update([
+        return $this->appointments->update($appointment, [
             'status' => AppointmentStatus::Cancelled,
             'cancelled_at' => now(),
             'cancellation_reason' => $reason,
             'late_cancellation' => now()->diffInHours($appointment->starts_at, false) < self::LATE_CANCELLATION_HOURS,
         ]);
-
-        return $appointment->fresh();
     }
 
     /**
@@ -386,9 +393,8 @@ class AppointmentSchedulingService
             ]);
         }
 
-        $appointment->update(['status' => AppointmentStatus::InProgress]);
-
-        return $appointment->fresh()->load(['client', 'professional', 'procedure', 'room']);
+        return $this->appointments->update($appointment, ['status' => AppointmentStatus::InProgress])
+            ->load(['client', 'professional', 'procedure', 'room']);
     }
 
     /**
