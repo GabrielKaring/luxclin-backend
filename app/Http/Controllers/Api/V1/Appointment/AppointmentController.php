@@ -9,6 +9,7 @@ use App\Http\Requests\Appointment\AvailabilityRequest;
 use App\Http\Requests\Appointment\CancelAppointmentRequest;
 use App\Http\Requests\Appointment\IndexAppointmentRequest;
 use App\Http\Requests\Appointment\StoreAppointmentRequest;
+use App\Http\Requests\Appointment\UpdateAppointmentRequest;
 use App\Http\Resources\AppointmentResource;
 use App\Services\Appointment\AppointmentSchedulingService;
 use Illuminate\Http\JsonResponse;
@@ -49,6 +50,18 @@ class AppointmentController extends Controller
         return response()->json([
             'data' => new AppointmentResource($appointment->load(['client', 'professional', 'procedure', 'room'])),
         ], 201);
+    }
+
+    #[Endpoint('Editar agendamento', 'Reagenda/edita um agendamento revalidando profissional, sala e equipamento')]
+    #[Response(['data' => []], status: 200)]
+    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'conflict' => 'room'], status: 409)]
+    public function update(UpdateAppointmentRequest $request, string $id): JsonResponse
+    {
+        $appointment = $this->scheduling->update($request->user(), $id, $request->validated());
+
+        return response()->json([
+            'data' => new AppointmentResource($appointment->load(['client', 'professional', 'procedure', 'room'])),
+        ]);
     }
 
     #[Endpoint('Disponibilidade', 'Retorna os slots livres do dia considerando os 3 recursos')]

@@ -35,6 +35,17 @@ class AppointmentSchedulingService
     /** Cancelamento com menos antecedência que isto é marcado como tardio (horas). */
     private const LATE_CANCELLATION_HOURS = 2;
 
+    /**
+     * Por que o agendamento não pode mais ser editado. Quem decide se pode é
+     * Appointment::EDITABLE_STATUSES; aqui mora só a explicação para a recepção.
+     */
+    private const NOT_EDITABLE_REASONS = [
+        Appointment::STATUS_IN_PROGRESS => 'Agendamento em atendimento não pode ser editado.',
+        Appointment::STATUS_COMPLETED => 'Agendamento concluído não pode ser editado.',
+        Appointment::STATUS_CANCELLED => 'Agendamento cancelado não pode ser editado.',
+        Appointment::STATUS_NO_SHOW => 'Agendamento marcado como falta não pode ser editado.',
+    ];
+
     public function __construct(
         private readonly AppointmentRepositoryInterface $appointments,
         private readonly ProcedureRepositoryInterface $procedures,
@@ -68,6 +79,90 @@ class AppointmentSchedulingService
     {
         $clinicId = $actor->clinic_id;
 
+        $plan = $this->plan($clinicId, $data);
+
+        return $this->reserve($plan, $data, null, fn (): Appointment => $this->appointments->create([
+            'clinic_id' => $clinicId,
+            'client_id' => $data['client_id'],
+            'professional_id' => $data['professional_id'],
+            'procedure_id' => $plan->procedure->id,
+            'room_id' => $data['room_id'],
+            'equipment_id' => $plan->procedure->equipment_id,
+            'starts_at' => $plan->startsAt,
+            'ends_at' => $plan->endsAt,
+            'status' => Appointment::STATUS_PENDING,
+            'price' => $plan->procedure->price,
+            'notes' => $data['notes'] ?? null,
+        ]));
+    }
+
+    /**
+     * Reagenda/edita um agendamento revalidando os três recursos, agora
+     * ignorando o próprio agendamento — sem isso ele conflitaria consigo mesmo,
+     * já que o horário que ocupa hoje está livre para ele.
+     *
+     * A constraint EXCLUDE do banco não conflita com a própria linha num UPDATE,
+     * então a exclusão precisa ser explícita apenas na verificação em PHP; a
+     * rede do banco continua valendo contra terceiros.
+     *
+     * @param array{
+     *     professional_id: string,
+     *     procedure_id: string,
+     *     room_id: string,
+     *     starts_at: string,
+     *     notes?: string|null
+     * } $data
+     *
+     * @throws ModelNotFoundException
+     * @throws ValidationException
+     * @throws ResourceConflictException
+     */
+    public function update(User $actor, string $id, array $data): Appointment
+    {
+        $clinicId = $actor->clinic_id;
+
+        $appointment = $this->appointments->findForClinic($clinicId, $id)
+            ?? throw new ModelNotFoundException;
+
+        $this->assertEditable($appointment);
+
+        $plan = $this->plan($clinicId, $data);
+
+        $rescheduled = $appointment->starts_at->ne($plan->startsAt);
+
+        return $this->reserve($plan, $data, $appointment->id, fn (): Appointment => $this->appointments->update($appointment, [
+            'professional_id' => $data['professional_id'],
+            'procedure_id' => $plan->procedure->id,
+            'room_id' => $data['room_id'],
+            'equipment_id' => $plan->procedure->equipment_id,
+            'starts_at' => $plan->startsAt,
+            'ends_at' => $plan->endsAt,
+            'price' => $plan->procedure->price,
+            'notes' => $data['notes'] ?? null,
+            'status' => $rescheduled ? Appointment::STATUS_PENDING : $appointment->status,
+        ]));
+    }
+
+    /**
+     * Valida o que marcar e reagendar exigem igualmente — procedimento e sala
+     * ativos da clínica, antecedência mínima, janela de funcionamento e
+     * compatibilidade dos recursos — e devolve o intervalo já em UTC.
+     *
+     * A ordem importa: é ela que define qual campo erra quando o payload tem
+     * mais de um problema.
+     *
+     * @param array{
+     *     professional_id: string,
+     *     procedure_id: string,
+     *     room_id: string,
+     *     starts_at: string
+     * } $data
+     *
+     * @throws ModelNotFoundException
+     * @throws ValidationException
+     */
+    private function plan(string $clinicId, array $data): AppointmentPlan
+    {
         $procedure = $this->procedures->findActiveForClinic($clinicId, $data['procedure_id'])
             ?? throw ValidationException::withMessages([
                 'procedure_id' => ['Procedimento não encontrado ou inativo.'],
@@ -92,31 +187,38 @@ class AppointmentSchedulingService
 
         $this->assertResourcesCompatible($clinicId, $procedure, $data['professional_id'], $data['room_id']);
 
+        return new AppointmentPlan($clinic, $procedure, $startsAt, $endsAt);
+    }
+
+    /**
+     * Persiste o agendamento com os três recursos travados, traduzindo qualquer
+     * conflito para a resposta que o front espera.
+     *
+     * @param  array{professional_id: string, room_id: string}  $data
+     * @param  string|null  $ignoreId  agendamento a desconsiderar na verificação
+     *                                 — no reagendamento ele não conflita
+     *                                 consigo mesmo, e a constraint EXCLUDE do
+     *                                 banco também não o faz num UPDATE
+     * @param  callable(): Appointment  $persist
+     *
+     * @throws ResourceConflictException
+     */
+    private function reserve(AppointmentPlan $plan, array $data, ?string $ignoreId, callable $persist): Appointment
+    {
         try {
-            return DB::transaction(function () use ($clinicId, $data, $procedure, $startsAt, $endsAt): Appointment {
+            return DB::transaction(function () use ($plan, $data, $ignoreId, $persist): Appointment {
                 $this->assertResourcesAvailable(
-                    clinicId: $clinicId,
+                    clinicId: $plan->clinic->id,
                     professionalId: $data['professional_id'],
                     roomId: $data['room_id'],
-                    equipmentId: $procedure->equipment_id,
-                    startsAt: $startsAt,
-                    endsAt: $endsAt,
+                    equipmentId: $plan->procedure->equipment_id,
+                    startsAt: $plan->startsAt,
+                    endsAt: $plan->endsAt,
+                    ignoreId: $ignoreId,
                 );
 
                 try {
-                    return $this->appointments->create([
-                        'clinic_id' => $clinicId,
-                        'client_id' => $data['client_id'],
-                        'professional_id' => $data['professional_id'],
-                        'procedure_id' => $procedure->id,
-                        'room_id' => $data['room_id'],
-                        'equipment_id' => $procedure->equipment_id,
-                        'starts_at' => $startsAt,
-                        'ends_at' => $endsAt,
-                        'status' => Appointment::STATUS_PENDING,
-                        'price' => $procedure->price,
-                        'notes' => $data['notes'] ?? null,
-                    ]);
+                    return $persist();
                 } catch (QueryException $e) {
                     throw ResourceConflictException::fromOverlapViolation($e) ?? $e;
                 }
@@ -126,7 +228,7 @@ class AppointmentSchedulingService
             // aqui; anexa as alternativas num único ponto, fora da transação já
             // revertida.
             throw $e->withSuggestions(
-                $this->nextFreeSlots($clinic, $data['professional_id'], $procedure, $data['room_id'], $startsAt)
+                $this->nextFreeSlots($plan->clinic, $data['professional_id'], $plan->procedure, $data['room_id'], $plan->startsAt, $ignoreId)
             );
         }
     }
@@ -192,11 +294,11 @@ class AppointmentSchedulingService
      *
      * @return list<string> horários de início em ISO 8601
      */
-    private function nextFreeSlots(Clinic $clinic, string $professionalId, Procedure $procedure, string $roomId, Carbon $startsAt): array
+    private function nextFreeSlots(Clinic $clinic, string $professionalId, Procedure $procedure, string $roomId, Carbon $startsAt, ?string $ignoreId = null): array
     {
         $day = $startsAt->copy()->setTimezone($clinic->timezone)->startOfDay();
 
-        $slots = $this->freeSlotsForDay($clinic, $professionalId, $procedure, $day, [$roomId]);
+        $slots = $this->freeSlotsForDay($clinic, $professionalId, $procedure, $day, [$roomId], $ignoreId);
 
         $upcoming = array_values(array_filter(
             $slots,
@@ -213,15 +315,18 @@ class AppointmentSchedulingService
      *
      * @param  list<string>  $roomIds  salas candidatas — uma única quando a
      *                                 disponibilidade é restrita à sala escolhida
+     * @param  string|null  $ignoreId  agendamento a desconsiderar — no
+     *                                 reagendamento, o horário que ele ocupa
+     *                                 hoje está livre para ele mesmo
      * @return list<string> horários de início em ISO 8601
      */
-    private function freeSlotsForDay(Clinic $clinic, string $professionalId, Procedure $procedure, Carbon $day, array $roomIds): array
+    private function freeSlotsForDay(Clinic $clinic, string $professionalId, Procedure $procedure, Carbon $day, array $roomIds, ?string $ignoreId = null): array
     {
         $busy = $this->appointments->activeBetween(
             $clinic->id,
             $day->copy()->utc(),
             $day->copy()->endOfDay()->utc(),
-        );
+        )->reject(fn (Appointment $a): bool => $a->id === $ignoreId);
 
         $slots = [];
         $cursor = $day->copy()->setTimeFromTimeString($clinic->opening_time);
@@ -296,6 +401,31 @@ class AppointmentSchedulingService
     }
 
     /**
+     * Recusa a edição de agendamento que não está mais em estado editável,
+     * dizendo qual é o motivo — o front precisa distinguir "já passou" de
+     * "cancelado" para orientar quem está na recepção.
+     *
+     * @throws ValidationException
+     */
+    private function assertEditable(Appointment $appointment): void
+    {
+        if (! in_array($appointment->status, Appointment::EDITABLE_STATUSES, true)) {
+            throw ValidationException::withMessages([
+                'status' => [
+                    self::NOT_EDITABLE_REASONS[$appointment->status]
+                        ?? 'Agendamento neste estado não pode ser editado.',
+                ],
+            ]);
+        }
+
+        if ($appointment->starts_at->isPast()) {
+            throw ValidationException::withMessages([
+                'status' => ['Agendamento que já ocorreu não pode ser editado.'],
+            ]);
+        }
+    }
+
+    /**
      * Recusa profissional e sala que o procedimento não aceita. O agendamento
      * só admite a combinação que os lookups do formulário oferecem: o
      * profissional precisa estar habilitado ao procedimento e a sala precisa
@@ -335,17 +465,18 @@ class AppointmentSchedulingService
         ?string $equipmentId,
         Carbon $startsAt,
         Carbon $endsAt,
+        ?string $ignoreId = null,
     ): void {
-        if ($this->appointments->hasOverlap($clinicId, 'professional_id', $professionalId, $startsAt, $endsAt, lock: true)) {
+        if ($this->appointments->hasOverlap($clinicId, 'professional_id', $professionalId, $startsAt, $endsAt, lock: true, ignoreId: $ignoreId)) {
             throw new ResourceConflictException('O profissional já possui um agendamento nesse horário.', 'professional');
         }
 
-        if ($this->appointments->hasOverlap($clinicId, 'room_id', $roomId, $startsAt, $endsAt, lock: true)) {
+        if ($this->appointments->hasOverlap($clinicId, 'room_id', $roomId, $startsAt, $endsAt, lock: true, ignoreId: $ignoreId)) {
             throw new ResourceConflictException('A sala já está ocupada nesse horário.', 'room');
         }
 
         if ($equipmentId !== null
-            && $this->appointments->hasOverlap($clinicId, 'equipment_id', $equipmentId, $startsAt, $endsAt, lock: true)
+            && $this->appointments->hasOverlap($clinicId, 'equipment_id', $equipmentId, $startsAt, $endsAt, lock: true, ignoreId: $ignoreId)
         ) {
             throw new ResourceConflictException('O equipamento necessário está em uso nesse horário.', 'equipment');
         }

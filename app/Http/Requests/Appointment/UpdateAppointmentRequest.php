@@ -1,0 +1,37 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Requests\Appointment;
+
+use App\Http\Requests\Appointment\Concerns\InteractsWithAppointmentRules;
+
+class UpdateAppointmentRequest extends AppointmentRequest
+{
+    use InteractsWithAppointmentRules;
+
+    /**
+     * O payload é completo, como manda o PUT. `client_id` fica de fora de
+     * propósito: trocar o paciente não é editar o agendamento, é outro
+     * agendamento.
+     */
+    public function rules(): array
+    {
+        return $this->appointmentRules();
+    }
+
+    public function bodyParameters(): array
+    {
+        return [
+            ...$this->appointmentBodyParameters(),
+            'starts_at' => [
+                'description' => 'Novo início do agendamento (ISO 8601, mínimo 1h de antecedência). Sem offset, vale o fuso da clínica; deve caber no horário de funcionamento. Mudar o horário devolve o agendamento para pendente.',
+                'example' => '2026-07-10T15:00:00',
+            ],
+            'notes' => [
+                'description' => 'Observações do agendamento (opcional, máx. 1000 caracteres). Omitir limpa o valor anterior.',
+                'example' => 'Cliente remarcou por telefone.',
+            ],
+        ];
+    }
+}
