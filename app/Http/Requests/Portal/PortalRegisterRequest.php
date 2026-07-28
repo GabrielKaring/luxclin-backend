@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Portal;
 
+use App\Rules\UniqueEmail;
 use Illuminate\Foundation\Http\FormRequest;
 
 class PortalRegisterRequest extends FormRequest
@@ -17,7 +18,7 @@ class PortalRegisterRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
+            'email' => ['required', 'email', 'max:255', new UniqueEmail],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
             'cpf' => ['required', 'string', 'max:14'],
             'phone' => ['nullable', 'string', 'max:20'],

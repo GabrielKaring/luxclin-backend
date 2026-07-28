@@ -4,9 +4,10 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Resource\Concerns;
 
+use App\Repositories\Contracts\EquipmentRepositoryInterface;
 use App\Repositories\Contracts\RoomRepositoryInterface;
 use App\Rules\BelongsToClinic;
-use Illuminate\Validation\Rule;
+use App\Rules\UniqueNameInClinic;
 
 trait InteractsWithEquipmentRules
 {
@@ -17,17 +18,12 @@ trait InteractsWithEquipmentRules
      */
     protected function equipmentRules(?string $ignoreId = null): array
     {
-        $clinicId = $this->user('api')?->clinic_id;
-
         return [
             'name' => [
                 'required',
                 'string',
                 'max:255',
-                Rule::unique('equipment', 'name')
-                    ->ignore($ignoreId)
-                    ->where('clinic_id', $clinicId)
-                    ->whereNull('deleted_at'),
+                new UniqueNameInClinic(EquipmentRepositoryInterface::class, $ignoreId),
             ],
             'model' => ['nullable', 'string', 'max:255'],
             'serial_number' => ['nullable', 'string', 'max:255'],

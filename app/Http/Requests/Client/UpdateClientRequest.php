@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Client;
 
-use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Unique;
+use App\Rules\UniqueEmail;
+use Illuminate\Contracts\Validation\ValidationRule;
 
 class UpdateClientRequest extends ClientRequest
 {
-    protected function emailUniqueRule(): Unique
+    protected function emailUniqueRule(): ValidationRule
     {
-        return Rule::unique('users', 'email')->ignore($this->route('client')?->id);
+        return new UniqueEmail($this->route('client')?->id);
     }
 }

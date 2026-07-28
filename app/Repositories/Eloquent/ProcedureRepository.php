@@ -6,6 +6,7 @@ namespace App\Repositories\Eloquent;
 
 use App\Models\Procedure;
 use App\Repositories\Concerns\ChecksExistsInClinic;
+use App\Repositories\Concerns\ChecksUniqueNameInClinic;
 use App\Repositories\Concerns\FindsActiveForClinic;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use Illuminate\Database\Eloquent\Collection;
@@ -13,11 +14,16 @@ use Illuminate\Pagination\LengthAwarePaginator;
 
 class ProcedureRepository implements ProcedureRepositoryInterface
 {
-    use ChecksExistsInClinic, FindsActiveForClinic;
+    use ChecksExistsInClinic, ChecksUniqueNameInClinic, FindsActiveForClinic;
 
     public function existsInClinic(string $id, string $clinicId): bool
     {
         return $this->existsInClinicIn(Procedure::class, $id, $clinicId);
+    }
+
+    public function nameExistsInClinic(string $name, string $clinicId, ?string $ignoreId = null): bool
+    {
+        return $this->nameExistsInClinicIn(Procedure::class, $name, $clinicId, $ignoreId);
     }
 
     /**

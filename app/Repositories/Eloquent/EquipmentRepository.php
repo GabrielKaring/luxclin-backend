@@ -6,16 +6,22 @@ namespace App\Repositories\Eloquent;
 
 use App\Models\Equipment;
 use App\Repositories\Concerns\ChecksExistsInClinic;
+use App\Repositories\Concerns\ChecksUniqueNameInClinic;
 use App\Repositories\Contracts\EquipmentRepositoryInterface;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 class EquipmentRepository implements EquipmentRepositoryInterface
 {
-    use ChecksExistsInClinic;
+    use ChecksExistsInClinic, ChecksUniqueNameInClinic;
 
     public function existsInClinic(string $id, string $clinicId): bool
     {
         return $this->existsInClinicIn(Equipment::class, $id, $clinicId);
+    }
+
+    public function nameExistsInClinic(string $name, string $clinicId, ?string $ignoreId = null): bool
+    {
+        return $this->nameExistsInClinicIn(Equipment::class, $name, $clinicId, $ignoreId);
     }
 
     public function list(string $clinicId, ?string $search = null): LengthAwarePaginator

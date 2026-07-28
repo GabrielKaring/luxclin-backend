@@ -31,9 +31,12 @@ class UserRepository implements UserRepositoryInterface
             ->paginate(15);
     }
 
-    public function emailExistsIncludingTrashed(string $email): bool
+    public function emailExistsIncludingTrashed(string $email, ?string $ignoreId = null): bool
     {
-        return User::withTrashed()->where('email', $email)->exists();
+        return User::withTrashed()
+            ->where('email', $email)
+            ->when($ignoreId, fn ($q) => $q->whereKeyNot($ignoreId))
+            ->exists();
     }
 
     public function create(array $data): User

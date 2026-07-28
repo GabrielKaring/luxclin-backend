@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Requests\Client;
 
 use App\Rules\ValidCpf;
+use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Unique;
 
 abstract class ClientRequest extends FormRequest
 {
@@ -43,7 +43,7 @@ abstract class ClientRequest extends FormRequest
      * soft-deleted, então a validação também precisa contá-los para retornar
      * 422 em vez de deixar a escrita estourar um 500. Mesma semântica do CPF.
      */
-    abstract protected function emailUniqueRule(): Unique;
+    abstract protected function emailUniqueRule(): ValidationRule;
 
     public function bodyParameters(): array
     {

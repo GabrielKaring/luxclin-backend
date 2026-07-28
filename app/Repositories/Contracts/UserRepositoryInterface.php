@@ -11,7 +11,7 @@ interface UserRepositoryInterface extends ScopedByClinic
 {
     public function paginate(string $clinicId, ?string $search = null): LengthAwarePaginator;
 
-    public function emailExistsIncludingTrashed(string $email): bool;
+    public function emailExistsIncludingTrashed(string $email, ?string $ignoreId = null): bool;
 
     public function create(array $data): User;
 

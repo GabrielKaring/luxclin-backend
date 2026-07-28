@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Http\Requests\Resource\Concerns;
 
 use App\Repositories\Contracts\EquipmentRepositoryInterface;
+use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Rules\BelongsToClinic;
 use App\Rules\HasRoleInClinic;
+use App\Rules\UniqueNameInClinic;
 use App\Rules\ValidCommissionValue;
 use Illuminate\Validation\Rule;
 
@@ -20,17 +22,12 @@ trait InteractsWithProcedureRules
      */
     protected function procedureRules(?string $ignoreId = null): array
     {
-        $clinicId = $this->user('api')?->clinic_id;
-
         return [
             'name' => [
                 'required',
                 'string',
                 'max:255',
-                Rule::unique('procedures', 'name')
-                    ->ignore($ignoreId)
-                    ->where('clinic_id', $clinicId)
-                    ->whereNull('deleted_at'),
+                new UniqueNameInClinic(ProcedureRepositoryInterface::class, $ignoreId),
             ],
             'description' => ['nullable', 'string', 'max:1000'],
             'duration_minutes' => ['required', 'integer', 'min:15', 'max:480'],
