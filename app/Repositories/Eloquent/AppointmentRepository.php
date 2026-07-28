@@ -6,6 +6,7 @@ namespace App\Repositories\Eloquent;
 
 use App\Models\Appointment;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -61,6 +62,29 @@ class AppointmentRepository implements AppointmentRepositoryInterface
         return Appointment::query()
             ->where('clinic_id', $clinicId)
             ->find($id);
+    }
+
+    public function findForClient(string $clientId, string $id): ?Appointment
+    {
+        return Appointment::query()
+            ->where('client_id', $clientId)
+            ->find($id);
+    }
+
+    public function listForClient(string $clientId, int $perPage = 15): LengthAwarePaginator
+    {
+        return Appointment::query()
+            ->where('client_id', $clientId)
+            ->with(['procedure:id,name,duration_minutes', 'professional:id,name'])
+            ->orderByDesc('starts_at')
+            ->paginate($perPage);
+    }
+
+    public function update(Appointment $appointment, array $data): Appointment
+    {
+        $appointment->update($data);
+
+        return $appointment->fresh();
     }
 
     public function activeBetween(string $clinicId, Carbon $from, Carbon $to): Collection

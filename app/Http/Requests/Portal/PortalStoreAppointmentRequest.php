@@ -27,7 +27,7 @@ class PortalStoreAppointmentRequest extends FormRequest
                 new HasRoleInClinic('professional', 'owner'),
             ],
             'procedure_id' => ['required', 'uuid', new BelongsToClinic(ProcedureRepositoryInterface::class)],
-            'starts_at' => ['required', 'date', 'after:now'],
+            'starts_at' => ['required', 'date'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ];
     }
@@ -44,7 +44,7 @@ class PortalStoreAppointmentRequest extends FormRequest
                 'example' => '01900000-0000-7000-8000-000000000003',
             ],
             'starts_at' => [
-                'description' => 'Data e hora de início do agendamento (ISO 8601, deve ser futura).',
+                'description' => 'Início do agendamento (ISO 8601, mínimo 1h de antecedência). Sem offset, vale o fuso da clínica; deve caber no horário de funcionamento.',
                 'example' => '2026-05-15T14:00:00',
             ],
             'notes' => [

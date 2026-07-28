@@ -48,7 +48,9 @@ beforeEach(function (): void {
         'available_online' => true,
     ]);
 
-    $this->slotStart = Carbon::now()->addDays(2)->setTime(10, 0);
+    // 14:00 UTC = 11:00 em São Paulo: dentro do expediente da clínica, para que
+    // o que barra a segunda reserva seja a corrida, não a janela de funcionamento.
+    $this->slotStart = Carbon::now()->addDays(2)->setTime(14, 0);
 });
 
 /*
