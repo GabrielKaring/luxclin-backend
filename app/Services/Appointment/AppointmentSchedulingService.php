@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Appointment;
 
+use App\Enums\AppointmentStatus;
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Clinic;
@@ -19,6 +20,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use LogicException;
 
 /**
  * Agendamento pela recepção/administração com validação simultânea de
@@ -34,17 +36,6 @@ class AppointmentSchedulingService
 
     /** Cancelamento com menos antecedência que isto é marcado como tardio (horas). */
     private const LATE_CANCELLATION_HOURS = 2;
-
-    /**
-     * Por que o agendamento não pode mais ser editado. Quem decide se pode é
-     * Appointment::EDITABLE_STATUSES; aqui mora só a explicação para a recepção.
-     */
-    private const NOT_EDITABLE_REASONS = [
-        Appointment::STATUS_IN_PROGRESS => 'Agendamento em atendimento não pode ser editado.',
-        Appointment::STATUS_COMPLETED => 'Agendamento concluído não pode ser editado.',
-        Appointment::STATUS_CANCELLED => 'Agendamento cancelado não pode ser editado.',
-        Appointment::STATUS_NO_SHOW => 'Agendamento marcado como falta não pode ser editado.',
-    ];
 
     public function __construct(
         private readonly AppointmentRepositoryInterface $appointments,
@@ -90,7 +81,7 @@ class AppointmentSchedulingService
             'equipment_id' => $plan->procedure->equipment_id,
             'starts_at' => $plan->startsAt,
             'ends_at' => $plan->endsAt,
-            'status' => Appointment::STATUS_PENDING,
+            'status' => AppointmentStatus::Pending,
             'price' => $plan->procedure->price,
             'notes' => $data['notes'] ?? null,
         ]));
@@ -139,7 +130,7 @@ class AppointmentSchedulingService
             'ends_at' => $plan->endsAt,
             'price' => $plan->procedure->price,
             'notes' => $data['notes'] ?? null,
-            'status' => $rescheduled ? Appointment::STATUS_PENDING : $appointment->status,
+            'status' => $rescheduled ? AppointmentStatus::Pending : $appointment->status,
         ]));
     }
 
@@ -368,7 +359,7 @@ class AppointmentSchedulingService
         }
 
         $appointment->update([
-            'status' => Appointment::STATUS_CANCELLED,
+            'status' => AppointmentStatus::Cancelled,
             'cancelled_at' => now(),
             'cancellation_reason' => $reason,
             'late_cancellation' => now()->diffInHours($appointment->starts_at, false) < self::LATE_CANCELLATION_HOURS,
@@ -395,7 +386,7 @@ class AppointmentSchedulingService
             ]);
         }
 
-        $appointment->update(['status' => Appointment::STATUS_IN_PROGRESS]);
+        $appointment->update(['status' => AppointmentStatus::InProgress]);
 
         return $appointment->fresh()->load(['client', 'professional', 'procedure', 'room']);
     }
@@ -409,13 +400,16 @@ class AppointmentSchedulingService
      */
     private function assertEditable(Appointment $appointment): void
     {
-        if (! in_array($appointment->status, Appointment::EDITABLE_STATUSES, true)) {
-            throw ValidationException::withMessages([
-                'status' => [
-                    self::NOT_EDITABLE_REASONS[$appointment->status]
-                        ?? 'Agendamento neste estado não pode ser editado.',
-                ],
-            ]);
+        if (! $appointment->status->isOpen()) {
+            throw ValidationException::withMessages(['status' => [match ($appointment->status) {
+                AppointmentStatus::InProgress => 'Agendamento em atendimento não pode ser editado.',
+                AppointmentStatus::Completed => 'Agendamento concluído não pode ser editado.',
+                AppointmentStatus::Cancelled => 'Agendamento cancelado não pode ser editado.',
+                AppointmentStatus::NoShow => 'Agendamento marcado como falta não pode ser editado.',
+                AppointmentStatus::Pending, AppointmentStatus::Confirmed => throw new LogicException(
+                    'Status em aberto não bloqueia a edição.'
+                ),
+            }]]);
         }
 
         if ($appointment->starts_at->isPast()) {

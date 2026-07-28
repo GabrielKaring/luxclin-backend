@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\ClinicalRecord;
@@ -43,7 +44,7 @@ function timelineSlot(): CarbonImmutable
     return CarbonImmutable::parse('2026-01-05 08:00:00')->addHours($slot++);
 }
 
-function makeTimelineAppointment(Clinic $clinic, User $professional, User $client, Procedure $procedure, string $status): Appointment
+function makeTimelineAppointment(Clinic $clinic, User $professional, User $client, Procedure $procedure, AppointmentStatus $status): Appointment
 {
     $startsAt = timelineSlot();
 
@@ -68,7 +69,7 @@ function makeTimelineRecord(object $ctx, User $professional, string $status = Cl
         $professional,
         $ctx->client,
         $ctx->procedure,
-        Appointment::STATUS_COMPLETED,
+        AppointmentStatus::Completed,
     );
 
     return ClinicalRecord::factory()->create([
@@ -107,7 +108,7 @@ beforeEach(function (): void {
         $this->professional,
         $this->client,
         $this->procedure,
-        Appointment::STATUS_IN_PROGRESS,
+        AppointmentStatus::InProgress,
     );
 });
 
@@ -296,7 +297,7 @@ it('respostas de prontuário (POST/PUT) não expõem author_name nos adendos', f
         $this->professional,
         $this->client,
         $this->procedure,
-        Appointment::STATUS_IN_PROGRESS,
+        AppointmentStatus::InProgress,
     );
 
     Passport::actingAs($this->professional);

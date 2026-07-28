@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Repositories\Eloquent;
 
+use App\Enums\AppointmentStatus;
 use App\Models\User;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Support\Cpf;
@@ -97,11 +98,11 @@ class ClientRepository implements ClientRepositoryInterface
             ->exists();
     }
 
-    public function paginateAppointments(User $client, ?string $status = null): LengthAwarePaginator
+    public function paginateAppointments(User $client, ?AppointmentStatus $status = null): LengthAwarePaginator
     {
         return $client->appointmentsAsClient()
             ->with(['procedure', 'professional'])
-            ->when($status !== null, fn ($query) => $query->where('status', $status))
+            ->when($status !== null, fn ($query) => $query->where('status', $status->value))
             ->orderByDesc('starts_at')
             ->paginate(15);
     }

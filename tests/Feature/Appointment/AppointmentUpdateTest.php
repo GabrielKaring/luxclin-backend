@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Equipment;
@@ -16,7 +17,6 @@ use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
 uses(RefreshDatabase::class);
-
 
 beforeEach(function (): void {
     Carbon::setTestNow('2026-09-09 12:00:00');
@@ -82,7 +82,7 @@ function bookedAt(int $hour, int $durationMinutes = 60, array $overrides = []): 
         'equipment_id' => null,
         'starts_at' => $startsAt,
         'ends_at' => $startsAt->copy()->addMinutes($durationMinutes),
-        'status' => Appointment::STATUS_PENDING,
+        'status' => AppointmentStatus::Pending,
         'price' => 200.00,
         'notes' => null,
     ], $overrides));
@@ -164,18 +164,18 @@ it('troca procedimento, sala e observações recalculando término, preço e equ
 // ─── Auto-conflito (ignoreId) ────────────────────────────────────────────────
 
 it('não conflita consigo mesmo ao reenviar os mesmos recursos e horário mudando só as observações', function (): void {
-    $appointment = bookedAt(10, overrides: ['status' => Appointment::STATUS_CONFIRMED]);
+    $appointment = bookedAt(10, overrides: ['status' => AppointmentStatus::Confirmed]);
 
     putAppointment($appointment, ['notes' => 'Confirmado por telefone.'])
         ->assertOk()
         // Sem mudança de horário o status confirmado é preservado.
-        ->assertJsonPath('data.status', Appointment::STATUS_CONFIRMED)
+        ->assertJsonPath('data.status', 'confirmed')
         ->assertJsonPath('data.notes', 'Confirmado por telefone.');
 });
 
 // ─── CA 04 — estados que não podem ser editados ──────────────────────────────
 
-it('recusa a edição de agendamento em estado não editável explicando o motivo', function (string $status, string $reason): void {
+it('recusa a edição de agendamento em estado não editável explicando o motivo', function (AppointmentStatus $status, string $reason): void {
     $appointment = bookedAt(10, overrides: ['status' => $status]);
 
     $response = putAppointment($appointment, ['notes' => 'Tentativa de edição.'])
@@ -185,10 +185,10 @@ it('recusa a edição de agendamento em estado não editável explicando o motiv
 
     expect($response->json('details.status.0'))->toBe($reason);
 })->with([
-    'em atendimento' => [Appointment::STATUS_IN_PROGRESS, 'Agendamento em atendimento não pode ser editado.'],
-    'concluído' => [Appointment::STATUS_COMPLETED, 'Agendamento concluído não pode ser editado.'],
-    'cancelado' => [Appointment::STATUS_CANCELLED, 'Agendamento cancelado não pode ser editado.'],
-    'falta' => [Appointment::STATUS_NO_SHOW, 'Agendamento marcado como falta não pode ser editado.'],
+    'em atendimento' => [AppointmentStatus::InProgress, 'Agendamento em atendimento não pode ser editado.'],
+    'concluído' => [AppointmentStatus::Completed, 'Agendamento concluído não pode ser editado.'],
+    'cancelado' => [AppointmentStatus::Cancelled, 'Agendamento cancelado não pode ser editado.'],
+    'falta' => [AppointmentStatus::NoShow, 'Agendamento marcado como falta não pode ser editado.'],
 ]);
 
 it('recusa a edição de agendamento pendente que já ocorreu', function (): void {
@@ -225,7 +225,7 @@ it('devolve 404 ao editar agendamento de outra clínica', function (): void {
         'room_id' => Room::factory()->create(['clinic_id' => $otherClinic->id])->id,
         'starts_at' => utcAt(10),
         'ends_at' => utcAt(11),
-        'status' => Appointment::STATUS_PENDING,
+        'status' => AppointmentStatus::Pending,
     ]);
 
     putAppointment($foreign, ['notes' => 'Invasão de tenant.'])
@@ -241,11 +241,11 @@ it('devolve 404 ao editar agendamento de outra clínica', function (): void {
 // ─── Status no reagendamento ─────────────────────────────────────────────────
 
 it('devolve o agendamento confirmado para pendente quando o horário muda e desloca o término', function (): void {
-    $appointment = bookedAt(10, overrides: ['status' => Appointment::STATUS_CONFIRMED]);
+    $appointment = bookedAt(10, overrides: ['status' => AppointmentStatus::Confirmed]);
 
     putAppointment($appointment, ['starts_at' => '2026-09-10T14:00:00'])
         ->assertOk()
-        ->assertJsonPath('data.status', Appointment::STATUS_PENDING);
+        ->assertJsonPath('data.status', 'pending');
 
     $this->assertDatabaseHas('appointments', [
         'id' => $appointment->id,

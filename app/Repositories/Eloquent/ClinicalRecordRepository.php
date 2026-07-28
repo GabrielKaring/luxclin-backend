@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Repositories\Eloquent;
 
+use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordAddendum;
@@ -108,7 +109,7 @@ class ClinicalRecordRepository implements ClinicalRecordRepositoryInterface
         return Appointment::query()
             ->where('professional_id', $professionalId)
             ->where('client_id', $clientId)
-            ->whereIn('status', [Appointment::STATUS_IN_PROGRESS, Appointment::STATUS_COMPLETED])
+            ->whereIn('status', [AppointmentStatus::InProgress->value, AppointmentStatus::Completed->value])
             ->exists();
     }
 }

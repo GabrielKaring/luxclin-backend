@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\ClinicalRecord;
@@ -12,6 +13,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Laravel\Passport\Passport;
+use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
@@ -73,7 +75,7 @@ function bookExisting(array $overrides = []): Appointment
         'room_id' => $test->room->id,
         'starts_at' => $test->slotStart,
         'ends_at' => $test->slotStart->copy()->addMinutes(60),
-        'status' => Appointment::STATUS_PENDING,
+        'status' => AppointmentStatus::Pending,
     ], $overrides));
 }
 
@@ -142,7 +144,7 @@ it('cria agendamento com sucesso e calcula o término pela duração', function 
     ])
         ->assertCreated()
         ->assertJsonStructure(['data' => ['id', 'status', 'starts_at', 'ends_at', 'room_id', 'professional', 'procedure']])
-        ->assertJsonPath('data.status', Appointment::STATUS_PENDING);
+        ->assertJsonPath('data.status', 'pending');
 
     $this->assertDatabaseHas('appointments', [
         'client_id' => $this->client->id,
@@ -167,6 +169,23 @@ it('retorna 409 conflict=professional quando o profissional já está ocupado', 
         ->assertStatus(409)
         ->assertJsonPath('conflict', 'professional');
 });
+
+it('não conflita com agendamento que liberou o horário', function (AppointmentStatus $status): void {
+    bookExisting(['status' => $status]);
+
+    Passport::actingAs($this->receptionist);
+
+    $this->postJson('/api/v1/appointments', [
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+        'room_id' => $this->room->id,
+        'starts_at' => $this->slotStart->toIso8601String(),
+    ])->assertCreated();
+})->with([
+    'cancelado' => AppointmentStatus::Cancelled,
+    'falta' => AppointmentStatus::NoShow,
+]);
 
 it('retorna 409 conflict=room quando a sala já está ocupada', function (): void {
     $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
@@ -411,7 +430,7 @@ it('cancela agendamento com motivo e não marca como tardio quando há antecedê
 
     $this->patchJson("/api/v1/appointments/{$appointment->id}/cancel", ['reason' => 'Cliente remarcou'])
         ->assertOk()
-        ->assertJsonPath('data.status', Appointment::STATUS_CANCELLED)
+        ->assertJsonPath('data.status', 'cancelled')
         ->assertJsonPath('data.late_cancellation', false);
 
     $this->assertDatabaseHas('appointments', [
@@ -442,6 +461,24 @@ it('retorna 422 ao cancelar sem motivo', function (): void {
         ->assertJsonValidationErrors('reason', 'details');
 });
 
+it('registra a mudança de status como texto legível no log de auditoria ao cancelar', function (): void {
+    $appointment = bookExisting(['starts_at' => Carbon::now()->addDays(3), 'ends_at' => Carbon::now()->addDays(3)->addHour()]);
+
+    Passport::actingAs($this->receptionist);
+
+    $this->patchJson("/api/v1/appointments/{$appointment->id}/cancel", ['reason' => 'Cliente remarcou'])
+        ->assertOk();
+
+    $activity = Activity::query()
+        ->where('subject_id', $appointment->id)
+        ->latest('id')
+        ->first();
+
+    expect($activity)->not->toBeNull()
+        ->and($activity->properties['attributes']['status'])->toBe('cancelled')
+        ->and($activity->properties['old']['status'])->toBe('pending');
+});
+
 it('retorna 404 ao cancelar agendamento inexistente', function (): void {
     Passport::actingAs($this->receptionist);
 
@@ -458,11 +495,11 @@ it('inicia o atendimento movendo o status para in_progress', function (): void {
 
     $this->patchJson("/api/v1/appointments/{$appointment->id}/check-in")
         ->assertOk()
-        ->assertJsonPath('data.status', Appointment::STATUS_IN_PROGRESS);
+        ->assertJsonPath('data.status', 'in_progress');
 });
 
 it('retorna 422 ao iniciar atendimento de agendamento já cancelado', function (): void {
-    $appointment = bookExisting(['status' => Appointment::STATUS_CANCELLED]);
+    $appointment = bookExisting(['status' => AppointmentStatus::Cancelled]);
 
     Passport::actingAs($this->receptionist);
 
@@ -624,7 +661,7 @@ it('disponibilidade exclui slots com o equipamento ocupado por outro profissiona
 });
 
 it('expõe os prontuários do atendimento pela relação records', function (): void {
-    $appointment = bookExisting(['status' => Appointment::STATUS_IN_PROGRESS]);
+    $appointment = bookExisting(['status' => AppointmentStatus::InProgress]);
 
     ClinicalRecord::factory()->create([
         'clinic_id' => $this->clinic->id,

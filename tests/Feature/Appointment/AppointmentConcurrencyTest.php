@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Equipment;
@@ -86,7 +87,7 @@ function commitRivalAppointment(array $overrides = []): void
         'equipment_id' => null,
         'starts_at' => $test->slotStart,
         'ends_at' => $test->slotStart->copy()->addMinutes(60),
-        'status' => Appointment::STATUS_PENDING,
+        'status' => AppointmentStatus::Pending,
         'price' => 100,
         'created_at' => now(),
         'updated_at' => now(),
@@ -186,7 +187,7 @@ it('identifica o equipamento como recurso conflitante quando só ele colide', fu
 });
 
 it('não impede que um horário liberado por cancelamento seja reocupado', function (): void {
-    commitRivalAppointment(['status' => Appointment::STATUS_CANCELLED]);
+    commitRivalAppointment(['status' => AppointmentStatus::Cancelled]);
 
     postAppointment()->assertStatus(201);
 });

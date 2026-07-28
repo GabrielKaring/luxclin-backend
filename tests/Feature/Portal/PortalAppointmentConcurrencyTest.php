@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Procedure;
@@ -84,7 +85,7 @@ function commitRivalPortalAppointment(): void
         'equipment_id' => null,
         'starts_at' => $test->slotStart,
         'ends_at' => $test->slotStart->copy()->addMinutes(60),
-        'status' => Appointment::STATUS_PENDING,
+        'status' => AppointmentStatus::Pending,
         'price' => 100,
         'created_at' => now(),
         'updated_at' => now(),

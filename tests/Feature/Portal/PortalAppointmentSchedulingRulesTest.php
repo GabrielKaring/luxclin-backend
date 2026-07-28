@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Procedure;
@@ -254,7 +255,7 @@ it('não cancela pelo portal agendamento de outro cliente e mantém o registro i
         'procedure_id' => $test->procedure->id,
         'starts_at' => $startsAt,
         'ends_at' => $startsAt->copy()->addHour(),
-        'status' => Appointment::STATUS_PENDING,
+        'status' => AppointmentStatus::Pending,
     ]);
 
     Passport::actingAs($test->client);
@@ -265,7 +266,7 @@ it('não cancela pelo portal agendamento de outro cliente e mantém o registro i
 
     $this->assertDatabaseHas('appointments', [
         'id' => $appointment->id,
-        'status' => Appointment::STATUS_PENDING,
+        'status' => 'pending',
         'cancelled_at' => null,
     ]);
 });

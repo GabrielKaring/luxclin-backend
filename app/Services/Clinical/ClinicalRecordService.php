@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Clinical;
 
+use App\Enums\AppointmentStatus;
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\ClinicalRecord;
@@ -122,7 +123,7 @@ class ClinicalRecordService
                 'finalized_at' => now(),
             ]);
 
-            $record->appointment?->update(['status' => Appointment::STATUS_COMPLETED]);
+            $record->appointment?->update(['status' => AppointmentStatus::Completed]);
 
             return $record->fresh(['photos', 'addenda']);
         });

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Procedure;
@@ -54,6 +55,25 @@ it('GET /api/v1/portal/appointments lista agendamentos do cliente autenticado', 
         ->assertJsonStructure(['data']);
 });
 
+it('GET /api/v1/portal/appointments serializa o status como string crua', function (): void {
+    Appointment::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+        'status' => AppointmentStatus::NoShow,
+    ]);
+
+    Passport::actingAs($this->client);
+
+    // O portal devolve o paginator cru: os itens ficam em data.data.
+    $response = $this->getJson('/api/v1/portal/appointments')
+        ->assertOk()
+        ->assertJsonPath('data.data.0.status', 'no_show');
+
+    expect($response->json('data.data.0.status'))->toBeString();
+});
+
 it('GET /api/v1/portal/appointments retorna 403 para usuário sem role client', function (): void {
     $nonClient = User::factory()->create(['clinic_id' => $this->clinic->id]);
     $nonClient->assignRole('professional');
@@ -87,7 +107,7 @@ it('POST /api/v1/portal/appointments cria agendamento com sucesso', function ():
     $this->assertDatabaseHas('appointments', [
         'client_id' => $this->client->id,
         'professional_id' => $this->professional->id,
-        'status' => Appointment::STATUS_PENDING,
+        'status' => 'pending',
     ]);
 });
 
@@ -101,7 +121,7 @@ it('POST /api/v1/portal/appointments retorna 422 para conflito de horário', fun
         'procedure_id' => $this->procedure->id,
         'starts_at' => $startsAt,
         'ends_at' => $startsAt->copy()->addMinutes(60),
-        'status' => Appointment::STATUS_PENDING,
+        'status' => AppointmentStatus::Pending,
     ]);
 
     Passport::actingAs($this->client);
@@ -248,14 +268,14 @@ it('PATCH /api/v1/portal/appointments/{id}/cancel cancela agendamento com mais d
         'procedure_id' => $this->procedure->id,
         'starts_at' => $startsAt,
         'ends_at' => $startsAt->copy()->addHour(),
-        'status' => Appointment::STATUS_PENDING,
+        'status' => AppointmentStatus::Pending,
     ]);
 
     Passport::actingAs($this->client);
 
     $this->patchJson("/api/v1/portal/appointments/{$appointment->id}/cancel")
         ->assertOk()
-        ->assertJsonPath('data.status', Appointment::STATUS_CANCELLED);
+        ->assertJsonPath('data.status', 'cancelled');
 });
 
 it('PATCH /api/v1/portal/appointments/{id}/cancel retorna 422 com menos de 24h de antecedência', function (): void {
@@ -268,7 +288,7 @@ it('PATCH /api/v1/portal/appointments/{id}/cancel retorna 422 com menos de 24h d
         'procedure_id' => $this->procedure->id,
         'starts_at' => $startsAt,
         'ends_at' => $startsAt->copy()->addHour(),
-        'status' => Appointment::STATUS_PENDING,
+        'status' => AppointmentStatus::Pending,
     ]);
 
     Passport::actingAs($this->client);
@@ -292,7 +312,7 @@ it('PATCH /api/v1/portal/appointments/{id}/cancel retorna 404 para agendamento d
         'procedure_id' => $this->procedure->id,
         'starts_at' => $startsAt,
         'ends_at' => $startsAt->copy()->addHour(),
-        'status' => Appointment::STATUS_PENDING,
+        'status' => AppointmentStatus::Pending,
     ]);
 
     Passport::actingAs($this->client);
@@ -311,7 +331,7 @@ it('PATCH /api/v1/portal/appointments/{id}/cancel retorna 422 para agendamento j
         'procedure_id' => $this->procedure->id,
         'starts_at' => $startsAt,
         'ends_at' => $startsAt->copy()->addHour(),
-        'status' => Appointment::STATUS_CANCELLED,
+        'status' => AppointmentStatus::Cancelled,
     ]);
 
     Passport::actingAs($this->client);

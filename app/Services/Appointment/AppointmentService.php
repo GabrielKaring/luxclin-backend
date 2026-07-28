@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Appointment;
 
+use App\Enums\AppointmentStatus;
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Clinic;
@@ -96,7 +97,7 @@ class AppointmentService
                 'procedure_id' => $procedure->id,
                 'starts_at' => $startsAt,
                 'ends_at' => $endsAt,
-                'status' => Appointment::STATUS_PENDING,
+                'status' => AppointmentStatus::Pending,
                 'price' => $procedure->price,
                 'notes' => $data['notes'] ?? null,
             ]);
@@ -129,7 +130,7 @@ class AppointmentService
         }
 
         return $this->appointments->update($appointment, [
-            'status' => Appointment::STATUS_CANCELLED,
+            'status' => AppointmentStatus::Cancelled,
             'cancelled_at' => now(),
         ]);
     }
