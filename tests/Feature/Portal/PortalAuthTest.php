@@ -104,6 +104,35 @@ it('POST /api/v1/portal/register retorna 422 para clinic_id inexistente', functi
         ->assertJsonValidationErrors('clinic_id', 'details');
 });
 
+it('POST /api/v1/portal/register retorna 422 para clinic_id de clínica removida', function (): void {
+    $deletedClinic = Clinic::factory()->create();
+    $deletedClinic->delete();
+
+    $this->postJson('/api/v1/portal/register', [
+        'name' => 'Paciente Órfão',
+        'email' => 'orfao@email.com',
+        'password' => 'senha@2026',
+        'password_confirmation' => 'senha@2026',
+        'cpf' => '321.654.987-00',
+        'clinic_id' => $deletedClinic->id,
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors('clinic_id', 'details');
+
+    $this->assertDatabaseMissing('users', ['email' => 'orfao@email.com']);
+});
+
+it('POST /api/v1/portal/register retorna 422 para clinic_id malformado', function (): void {
+    $this->postJson('/api/v1/portal/register', [
+        'name' => 'Paciente',
+        'email' => 'malformado@email.com',
+        'password' => 'senha@2026',
+        'password_confirmation' => 'senha@2026',
+        'cpf' => '741.852.963-00',
+        'clinic_id' => 'nao-e-um-uuid',
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors('clinic_id', 'details');
+});
+
 it('POST /api/v1/portal/register retorna 422 para e-mail duplicado', function (): void {
     User::factory()->create(['email' => 'duplicado@email.com']);
 

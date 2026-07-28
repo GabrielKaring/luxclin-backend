@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repositories\Contracts;
 
 use App\Models\Appointment;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -37,6 +38,23 @@ interface AppointmentRepositoryInterface
     public function listForRange(string $clinicId, Carbon $from, Carbon $to, ?string $professionalId = null): Collection;
 
     public function findForClinic(string $clinicId, string $id): ?Appointment;
+
+    /**
+     * Agendamento do próprio cliente, garantindo ownership no portal.
+     */
+    public function findForClient(string $clientId, string $id): ?Appointment;
+
+    /**
+     * Histórico do cliente no portal, do mais recente para o mais antigo.
+     *
+     * @return LengthAwarePaginator<Appointment>
+     */
+    public function listForClient(string $clientId, int $perPage = 15): LengthAwarePaginator;
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public function update(Appointment $appointment, array $data): Appointment;
 
     /**
      * Agendamentos ativos (não cancelados/no_show) que intersectam o intervalo

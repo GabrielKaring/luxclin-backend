@@ -11,6 +11,12 @@ interface ClinicRepositoryInterface
     public function find(string $id): ?Clinic;
 
     /**
+     * Indica se a clínica existe e não foi removida. Diferente dos demais
+     * recursos, não há tenant a escopar: a clínica é o próprio tenant.
+     */
+    public function exists(string $id): bool;
+
+    /**
      * @param  array<string, mixed>  $data
      */
     public function update(Clinic $clinic, array $data): Clinic;

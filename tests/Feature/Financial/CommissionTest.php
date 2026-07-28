@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\AppointmentStatus;
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Clinic;
@@ -51,7 +52,7 @@ it('gera comissão percentual ao concluir agendamento', function (): void {
         'client_id' => $this->client->id,
         'procedure_id' => $procedure->id,
         'price' => 200.00,
-        'status' => Appointment::STATUS_COMPLETED,
+        'status' => AppointmentStatus::Completed,
         'starts_at' => now()->subHour(),
         'ends_at' => now(),
     ]);
@@ -78,7 +79,7 @@ it('gera comissão de valor fixo', function (): void {
         'client_id' => $this->client->id,
         'procedure_id' => $procedure->id,
         'price' => 300.00,
-        'status' => Appointment::STATUS_COMPLETED,
+        'status' => AppointmentStatus::Completed,
         'starts_at' => now()->subHour(),
         'ends_at' => now(),
     ]);
@@ -96,7 +97,7 @@ it('lança exceção ao tentar gerar comissão para agendamento não concluído'
         'professional_id' => $this->professional->id,
         'client_id' => $this->client->id,
         'procedure_id' => $procedure->id,
-        'status' => Appointment::STATUS_PENDING,
+        'status' => AppointmentStatus::Pending,
     ]);
 
     expect(fn () => $this->service->generateForAppointment($appointment))
@@ -115,7 +116,7 @@ it('é idempotente: não duplica comissão para o mesmo agendamento', function (
         'professional_id' => $this->professional->id,
         'client_id' => $this->client->id,
         'procedure_id' => $procedure->id,
-        'status' => Appointment::STATUS_COMPLETED,
+        'status' => AppointmentStatus::Completed,
         'starts_at' => now()->subHour(),
         'ends_at' => now(),
     ]);
@@ -142,7 +143,7 @@ it('fecha período com sucesso e retorna resumo', function (): void {
         'client_id' => $this->client->id,
         'procedure_id' => $procedure->id,
         'price' => 200.00,
-        'status' => Appointment::STATUS_COMPLETED,
+        'status' => AppointmentStatus::Completed,
         'starts_at' => now()->subHour(),
         'ends_at' => now(),
     ]);

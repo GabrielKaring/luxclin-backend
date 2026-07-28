@@ -1,0 +1,589 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\AppointmentStatus;
+use App\Models\Appointment;
+use App\Models\Clinic;
+use App\Models\Equipment;
+use App\Models\Procedure;
+use App\Models\Room;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Testing\TestResponse;
+use Laravel\Passport\Passport;
+use Spatie\Permission\PermissionRegistrar;
+use Tests\TestCase;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    Carbon::setTestNow('2026-09-09 12:00:00');
+
+    $this->clinic = Clinic::factory()->create();
+
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+
+    $this->receptionist = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $this->receptionist->assignRole('receptionist');
+
+    $this->patient = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $this->professional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+
+    $this->room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+
+    $this->procedure = Procedure::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'duration_minutes' => 60,
+        'price' => 200.00,
+        'equipment_id' => null,
+    ]);
+
+    $this->procedure->professionals()->attach($this->professional->id);
+});
+
+/**
+ * Instante UTC gravado na coluna a partir do relógio local da clínica
+ * (America/Sao_Paulo, -03:00) no dia de referência dos testes.
+ */
+function utcAt(int $hour, int $minute = 0, string $date = '2026-09-10'): Carbon
+{
+    return Carbon::parse($date.' 00:00:00', 'America/Sao_Paulo')->setTime($hour, $minute)->utc();
+}
+
+/**
+ * Horário local da clínica em ISO 8601 com offset — formato em que as sugestões
+ * do 409 são devolvidas.
+ */
+function clinicIso(int $hour, int $minute = 0, string $date = '2026-09-10'): string
+{
+    return Carbon::parse($date.' 00:00:00', 'America/Sao_Paulo')->setTime($hour, $minute)->toIso8601String();
+}
+
+/**
+ * Agendamento já existente na clínica do teste. `$hour` é o relógio local.
+ *
+ * @param  array<string, mixed>  $overrides
+ */
+function bookedAt(int $hour, int $durationMinutes = 60, array $overrides = []): Appointment
+{
+    /** @var TestCase $test */
+    $test = test();
+
+    $startsAt = utcAt($hour);
+
+    return Appointment::factory()->create(array_merge([
+        'clinic_id' => $test->clinic->id,
+        'client_id' => $test->patient->id,
+        'professional_id' => $test->professional->id,
+        'procedure_id' => $test->procedure->id,
+        'room_id' => $test->room->id,
+        'equipment_id' => null,
+        'starts_at' => $startsAt,
+        'ends_at' => $startsAt->copy()->addMinutes($durationMinutes),
+        'status' => AppointmentStatus::Pending,
+        'price' => 200.00,
+        'notes' => null,
+    ], $overrides));
+}
+
+/**
+ * PUT autenticado como recepcionista, com o payload completo do agendamento e
+ * os recursos padrão do teste como base.
+ *
+ * @param  array<string, mixed>  $overrides
+ */
+function putAppointment(Appointment $appointment, array $overrides = []): TestResponse
+{
+    /** @var TestCase $test */
+    $test = test();
+
+    Passport::actingAs($test->receptionist);
+
+    return $test->putJson("/api/v1/appointments/{$appointment->id}", array_merge([
+        'professional_id' => $test->professional->id,
+        'procedure_id' => $test->procedure->id,
+        'room_id' => $test->room->id,
+        'starts_at' => $appointment->starts_at->copy()->setTimezone('America/Sao_Paulo')->format('Y-m-d\TH:i:s'),
+    ], $overrides));
+}
+
+/**
+ * Procedimento de 60 min que exige um equipamento portátil — sem sala fixa, ele
+ * é compatível com qualquer sala ativa, o que permite disputar o equipamento sem
+ * esbarrar antes no conflito de sala.
+ */
+function procedureWithPortableEquipment(): Procedure
+{
+    /** @var TestCase $test */
+    $test = test();
+
+    $equipment = Equipment::factory()->create([
+        'clinic_id' => $test->clinic->id,
+        'room_id' => null,
+    ]);
+
+    $procedure = Procedure::factory()->create([
+        'clinic_id' => $test->clinic->id,
+        'duration_minutes' => 60,
+        'price' => 200.00,
+        'equipment_id' => $equipment->id,
+    ]);
+
+    $procedure->professionals()->attach($test->professional->id);
+
+    return $procedure;
+}
+
+// ─── CA 01 + CA 03 — caminho feliz e recálculo da troca de procedimento ──────
+
+it('troca procedimento, sala e observações recalculando término, preço e equipamento sem mexer no paciente', function (): void {
+    $appointment = bookedAt(10);
+
+    $equipmentRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+    $equipment = Equipment::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'room_id' => $equipmentRoom->id,
+    ]);
+    $longerProcedure = Procedure::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'duration_minutes' => 90,
+        'price' => 350.00,
+        'equipment_id' => $equipment->id,
+    ]);
+    $longerProcedure->professionals()->attach($this->professional->id);
+
+    $otherPatient = User::factory()->create(['clinic_id' => $this->clinic->id]);
+
+    $response = putAppointment($appointment, [
+        'procedure_id' => $longerProcedure->id,
+        'room_id' => $equipmentRoom->id,
+        'notes' => 'Cliente pediu o procedimento mais longo.',
+        // O paciente não muda na edição: client_id no corpo é ignorado.
+        'client_id' => $otherPatient->id,
+    ])->assertOk();
+
+    // A resposta precisa refletir o procedimento e a sala novos — não os que
+    // estavam carregados antes da atualização.
+    $response
+        ->assertJsonPath('data.id', $appointment->id)
+        ->assertJsonPath('data.procedure.id', $longerProcedure->id)
+        ->assertJsonPath('data.procedure.duration_minutes', 90)
+        ->assertJsonPath('data.room.id', $equipmentRoom->id)
+        ->assertJsonPath('data.client_id', $this->patient->id)
+        ->assertJsonPath('data.equipment_id', $equipment->id);
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'client_id' => $this->patient->id,
+        'procedure_id' => $longerProcedure->id,
+        'room_id' => $equipmentRoom->id,
+        'equipment_id' => $equipment->id,
+        'price' => '350.00',
+        'notes' => 'Cliente pediu o procedimento mais longo.',
+        // 10:00 local + 90 min = 11:30 local = 14:30 UTC.
+        'starts_at' => utcAt(10)->format('Y-m-d H:i:s'),
+        'ends_at' => utcAt(11, 30)->format('Y-m-d H:i:s'),
+    ]);
+});
+
+// ─── Auto-conflito (ignoreId) ────────────────────────────────────────────────
+
+it('não conflita consigo mesmo ao reenviar os mesmos recursos e horário mudando só as observações', function (): void {
+    $appointment = bookedAt(10, overrides: ['status' => AppointmentStatus::Confirmed]);
+
+    putAppointment($appointment, ['notes' => 'Confirmado por telefone.'])
+        ->assertOk()
+        // Sem mudança de horário o status confirmado é preservado.
+        ->assertJsonPath('data.status', 'confirmed')
+        ->assertJsonPath('data.notes', 'Confirmado por telefone.');
+});
+
+// ─── CA 04 — estados que não podem ser editados ──────────────────────────────
+
+it('recusa a edição de agendamento em estado não editável explicando o motivo', function (AppointmentStatus $status, string $reason): void {
+    $appointment = bookedAt(10, overrides: ['status' => $status]);
+
+    $response = putAppointment($appointment, ['notes' => 'Tentativa de edição.'])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonValidationErrors('status', 'details');
+
+    expect($response->json('details.status.0'))->toBe($reason);
+})->with([
+    'em atendimento' => [AppointmentStatus::InProgress, 'Agendamento em atendimento não pode ser editado.'],
+    'concluído' => [AppointmentStatus::Completed, 'Agendamento concluído não pode ser editado.'],
+    'cancelado' => [AppointmentStatus::Cancelled, 'Agendamento cancelado não pode ser editado.'],
+    'falta' => [AppointmentStatus::NoShow, 'Agendamento marcado como falta não pode ser editado.'],
+]);
+
+it('recusa a edição de agendamento pendente que já ocorreu', function (): void {
+    // Ontem às 10:00 local — pendente, mas no passado.
+    $startsAt = utcAt(10, date: '2026-09-08');
+    $appointment = bookedAt(10, overrides: [
+        'starts_at' => $startsAt,
+        'ends_at' => $startsAt->copy()->addHour(),
+    ]);
+
+    $response = putAppointment($appointment, [
+        'starts_at' => '2026-09-10T15:00:00',
+    ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('status', 'details');
+
+    expect($response->json('details.status.0'))->toBe('Agendamento que já ocorreu não pode ser editado.');
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'starts_at' => $startsAt->format('Y-m-d H:i:s'),
+    ]);
+});
+
+// ─── CA 05 — isolamento entre clínicas ───────────────────────────────────────
+
+it('devolve 404 ao editar agendamento de outra clínica', function (): void {
+    $otherClinic = Clinic::factory()->create();
+    $foreign = Appointment::factory()->create([
+        'clinic_id' => $otherClinic->id,
+        'client_id' => User::factory()->create(['clinic_id' => $otherClinic->id])->id,
+        'professional_id' => User::factory()->create(['clinic_id' => $otherClinic->id])->id,
+        'procedure_id' => Procedure::factory()->create(['clinic_id' => $otherClinic->id])->id,
+        'room_id' => Room::factory()->create(['clinic_id' => $otherClinic->id])->id,
+        'starts_at' => utcAt(10),
+        'ends_at' => utcAt(11),
+        'status' => AppointmentStatus::Pending,
+    ]);
+
+    putAppointment($foreign, ['notes' => 'Invasão de tenant.'])
+        ->assertNotFound()
+        ->assertJsonPath('code', 'NOT_FOUND');
+
+    $this->assertDatabaseMissing('appointments', [
+        'id' => $foreign->id,
+        'notes' => 'Invasão de tenant.',
+    ]);
+});
+
+// ─── Status no reagendamento ─────────────────────────────────────────────────
+
+it('devolve o agendamento confirmado para pendente quando o horário muda e desloca o término', function (): void {
+    $appointment = bookedAt(10, overrides: ['status' => AppointmentStatus::Confirmed]);
+
+    putAppointment($appointment, ['starts_at' => '2026-09-10T14:00:00'])
+        ->assertOk()
+        ->assertJsonPath('data.status', 'pending');
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'starts_at' => utcAt(14)->format('Y-m-d H:i:s'),
+        'ends_at' => utcAt(15)->format('Y-m-d H:i:s'),
+    ]);
+});
+
+// ─── CA 02 — conflito de recursos e sugestões ────────────────────────────────
+
+it('devolve 409 conflict=professional com sugestões ao reagendar sobre outro compromisso do profissional', function (): void {
+    $appointment = bookedAt(10);
+    $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+    // Mesmo profissional ocupado das 14:00 às 15:00 em outra sala.
+    bookedAt(14, overrides: [
+        'room_id' => $otherRoom->id,
+        'client_id' => User::factory()->create(['clinic_id' => $this->clinic->id])->id,
+    ]);
+
+    $response = putAppointment($appointment, ['starts_at' => '2026-09-10T14:00:00'])
+        ->assertStatus(409)
+        ->assertJsonPath('code', 'RESOURCE_CONFLICT')
+        ->assertJsonPath('conflict', 'professional');
+
+    expect($response->json('suggestions'))->not->toBeEmpty();
+
+    // Nada foi alterado: o agendamento continua às 10:00.
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'starts_at' => utcAt(10)->format('Y-m-d H:i:s'),
+    ]);
+});
+
+it('sugere no 409 o horário que o próprio agendamento ocupa hoje', function (): void {
+    // O agendamento editado ocupa 11:00–12:00; ao tentar antecipar para 09:00
+    // encontra a sala ocupada por outro profissional das 09:00 às 10:00.
+    $appointment = bookedAt(11);
+
+    $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
+    bookedAt(9, overrides: [
+        'professional_id' => $otherProfessional->id,
+        'client_id' => User::factory()->create(['clinic_id' => $this->clinic->id])->id,
+    ]);
+
+    $response = putAppointment($appointment, ['starts_at' => '2026-09-10T09:00:00'])
+        ->assertStatus(409)
+        ->assertJsonPath('conflict', 'room');
+
+    // O horário atual do próprio agendamento (11:00) e os que só ele bloqueia
+    // (10:30) continuam disponíveis para ele mesmo.
+    expect($response->json('suggestions'))->toBe([
+        clinicIso(10, 0),
+        clinicIso(10, 30),
+        clinicIso(11, 0),
+    ]);
+});
+
+it('devolve 409 conflict=equipment com sugestões quando só o equipamento está ocupado no novo horário', function (): void {
+    $procedure = procedureWithPortableEquipment();
+
+    $appointment = bookedAt(10, overrides: [
+        'procedure_id' => $procedure->id,
+        'equipment_id' => $procedure->equipment_id,
+    ]);
+
+    // Rival das 14:00 às 15:00: outro profissional, outra sala — o único recurso
+    // disputado é o equipamento.
+    bookedAt(14, overrides: [
+        'client_id' => User::factory()->create(['clinic_id' => $this->clinic->id])->id,
+        'professional_id' => User::factory()->create(['clinic_id' => $this->clinic->id])->id,
+        'room_id' => Room::factory()->create(['clinic_id' => $this->clinic->id])->id,
+        'procedure_id' => $procedure->id,
+        'equipment_id' => $procedure->equipment_id,
+    ]);
+
+    $freeRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+
+    $response = putAppointment($appointment, [
+        'procedure_id' => $procedure->id,
+        'room_id' => $freeRoom->id,
+        'starts_at' => '2026-09-10T14:00:00',
+    ])
+        ->assertStatus(409)
+        ->assertJsonPath('code', 'RESOURCE_CONFLICT')
+        ->assertJsonPath('conflict', 'equipment')
+        ->assertJsonPath('message', 'O equipamento necessário está em uso nesse horário.');
+
+    // Sugestões a partir do horário pedido, já livres do equipamento ocupado até
+    // as 15:00.
+    expect($response->json('suggestions'))->toBe([
+        clinicIso(15, 0),
+        clinicIso(15, 30),
+        clinicIso(16, 0),
+    ]);
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'starts_at' => utcAt(10)->format('Y-m-d H:i:s'),
+        'room_id' => $this->room->id,
+    ]);
+});
+
+it('não conflita com o equipamento que ele próprio ocupa ao trocar de sala mantendo o horário', function (): void {
+    $procedure = procedureWithPortableEquipment();
+
+    $appointment = bookedAt(10, overrides: [
+        'procedure_id' => $procedure->id,
+        'equipment_id' => $procedure->equipment_id,
+    ]);
+
+    $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+
+    putAppointment($appointment, [
+        'procedure_id' => $procedure->id,
+        'room_id' => $otherRoom->id,
+    ])->assertOk();
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'room_id' => $otherRoom->id,
+        'equipment_id' => $procedure->equipment_id,
+    ]);
+});
+
+// ─── Antecedência mínima cobrada só quando o horário muda ────────────────────
+
+it('edita agendamento que começa em menos de 1h quando o horário é reenviado intacto', function (): void {
+    // Agora são 09:00 locais; o agendamento começa às 09:30 do mesmo dia.
+    $startsAt = utcAt(9, 30, '2026-09-09');
+    $appointment = bookedAt(9, overrides: [
+        'starts_at' => $startsAt,
+        'ends_at' => $startsAt->copy()->addHour(),
+    ]);
+
+    $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+
+    putAppointment($appointment, ['room_id' => $otherRoom->id])
+        ->assertOk()
+        ->assertJsonPath('data.room.id', $otherRoom->id);
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'room_id' => $otherRoom->id,
+        'starts_at' => $startsAt->format('Y-m-d H:i:s'),
+    ]);
+});
+
+it('aceita o horário atual reenviado com offset explícito, equivalente ao instante gravado', function (): void {
+    $startsAt = utcAt(9, 30, '2026-09-09');
+    $appointment = bookedAt(9, overrides: [
+        'starts_at' => $startsAt,
+        'ends_at' => $startsAt->copy()->addHour(),
+    ]);
+
+    $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+
+    // Mesmo instante, outra representação: 09:30-03:00 == 12:30 UTC.
+    putAppointment($appointment, [
+        'room_id' => $otherRoom->id,
+        'starts_at' => '2026-09-09T09:30:00-03:00',
+    ])->assertOk();
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'room_id' => $otherRoom->id,
+        'starts_at' => $startsAt->format('Y-m-d H:i:s'),
+    ]);
+});
+
+it('recusa remarcar para outro horário sem 1h de antecedência mesmo já estando próximo', function (): void {
+    $startsAt = utcAt(9, 30, '2026-09-09');
+    $appointment = bookedAt(9, overrides: [
+        'starts_at' => $startsAt,
+        'ends_at' => $startsAt->copy()->addHour(),
+    ]);
+
+    $response = putAppointment($appointment, ['starts_at' => '2026-09-09T09:45:00'])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonValidationErrors('starts_at', 'details');
+
+    expect($response->json('details.starts_at.0'))
+        ->toBe('O agendamento deve ter no mínimo 1 hora de antecedência.');
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'starts_at' => $startsAt->format('Y-m-d H:i:s'),
+    ]);
+});
+
+it('continua recusando a edição de agendamento no passado mesmo com o horário reenviado intacto', function (): void {
+    $startsAt = utcAt(10, date: '2026-09-08');
+    $appointment = bookedAt(10, overrides: [
+        'starts_at' => $startsAt,
+        'ends_at' => $startsAt->copy()->addHour(),
+    ]);
+
+    $response = putAppointment($appointment, ['notes' => 'Ajuste retroativo.'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('status', 'details');
+
+    expect($response->json('details.status.0'))
+        ->toBe('Agendamento que já ocorreu não pode ser editado.');
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'notes' => null,
+    ]);
+});
+
+// ─── Validações de horário, compatibilidade e precedência ────────────────────
+
+it('recusa payload inválido apontando o campo certo', function (string $case, string $field, string $fragment): void {
+    $appointment = bookedAt(10);
+
+    $overrides = match ($case) {
+        // Agora são 09:00 locais de 09/09; 09:30 do mesmo dia tem menos de 1h
+        // de antecedência (e ainda está dentro da janela de funcionamento).
+        'antecedencia' => ['starts_at' => '2026-09-09T09:30:00'],
+        'janela' => ['starts_at' => '2026-09-10T19:00:00'],
+        'profissional-incompativel' => [
+            'professional_id' => User::factory()->create(['clinic_id' => $this->clinic->id])->id,
+        ],
+        'sala-incompativel' => (function (): array {
+            $equipmentRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+            $equipment = Equipment::factory()->create([
+                'clinic_id' => $this->clinic->id,
+                'room_id' => $equipmentRoom->id,
+            ]);
+            $procedure = Procedure::factory()->create([
+                'clinic_id' => $this->clinic->id,
+                'duration_minutes' => 60,
+                'equipment_id' => $equipment->id,
+            ]);
+            $procedure->professionals()->attach(test()->professional->id);
+
+            // Procedimento exige a sala do equipamento; enviamos outra.
+            return ['procedure_id' => $procedure->id];
+        })(),
+        // Dois problemas no mesmo payload: o procedimento é avaliado primeiro.
+        'procedimento-e-sala-inativos' => (function (): array {
+            $procedure = Procedure::factory()->create([
+                'clinic_id' => test()->clinic->id,
+                'duration_minutes' => 60,
+                'equipment_id' => null,
+                'is_active' => false,
+            ]);
+            $procedure->professionals()->attach(test()->professional->id);
+
+            return [
+                'procedure_id' => $procedure->id,
+                'room_id' => Room::factory()->inactive()->create(['clinic_id' => test()->clinic->id])->id,
+            ];
+        })(),
+    };
+
+    $response = putAppointment($appointment, [...$overrides, 'starts_at' => $overrides['starts_at'] ?? '2026-09-10T15:00:00'])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonValidationErrors($field, 'details');
+
+    expect($response->json("details.{$field}.0"))->toContain($fragment)
+        ->and(array_keys($response->json('details')))->toBe([$field]);
+})->with([
+    'menos de 1h de antecedência' => ['antecedencia', 'starts_at', 'antecedência'],
+    'fora do horário de funcionamento' => ['janela', 'starts_at', 'horário de funcionamento'],
+    'profissional não realiza o procedimento' => ['profissional-incompativel', 'professional_id', 'não realiza este procedimento'],
+    'sala não comporta o equipamento' => ['sala-incompativel', 'room_id', 'não é compatível'],
+    'procedimento inativo tem precedência sobre sala inativa' => ['procedimento-e-sala-inativos', 'procedure_id', 'não encontrado ou inativo'],
+]);
+
+// ─── Autorização ─────────────────────────────────────────────────────────────
+
+it('devolve 403 para papéis sem permissão de editar agendamento', function (string $role): void {
+    $appointment = bookedAt(10);
+
+    $user = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $user->assignRole($role);
+
+    Passport::actingAs($user);
+
+    $this->putJson("/api/v1/appointments/{$appointment->id}", [
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+        'room_id' => $this->room->id,
+        'starts_at' => '2026-09-10T15:00:00',
+    ])->assertForbidden();
+})->with(['professional', 'client']);
+
+it('devolve 401 ao editar agendamento sem autenticação', function (): void {
+    $appointment = bookedAt(10);
+
+    $this->putJson("/api/v1/appointments/{$appointment->id}", [
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+        'room_id' => $this->room->id,
+        'starts_at' => '2026-09-10T15:00:00',
+    ])->assertUnauthorized();
+});
+
+// ─── Regressão do trait compartilhado com a criação ──────────────────────────
+
+it('mantém client_id obrigatório na criação depois do trait compartilhado', function (): void {
+    Passport::actingAs($this->receptionist);
+
+    $this->postJson('/api/v1/appointments', [
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+        'room_id' => $this->room->id,
+        'starts_at' => '2026-09-10T15:00:00',
+    ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('client_id', 'details');
+});

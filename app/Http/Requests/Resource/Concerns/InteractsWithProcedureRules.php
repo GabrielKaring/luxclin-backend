@@ -4,6 +4,12 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Resource\Concerns;
 
+use App\Repositories\Contracts\EquipmentRepositoryInterface;
+use App\Repositories\Contracts\ProcedureRepositoryInterface;
+use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Rules\BelongsToClinic;
+use App\Rules\HasRoleInClinic;
+use App\Rules\UniqueNameInClinic;
 use App\Rules\ValidCommissionValue;
 use Illuminate\Validation\Rule;
 
@@ -16,17 +22,12 @@ trait InteractsWithProcedureRules
      */
     protected function procedureRules(?string $ignoreId = null): array
     {
-        $clinicId = $this->user('api')?->clinic_id;
-
         return [
             'name' => [
                 'required',
                 'string',
                 'max:255',
-                Rule::unique('procedures', 'name')
-                    ->ignore($ignoreId)
-                    ->where('clinic_id', $clinicId)
-                    ->whereNull('deleted_at'),
+                new UniqueNameInClinic(ProcedureRepositoryInterface::class, $ignoreId),
             ],
             'description' => ['nullable', 'string', 'max:1000'],
             'duration_minutes' => ['required', 'integer', 'min:15', 'max:480'],
@@ -36,11 +37,12 @@ trait InteractsWithProcedureRules
             'room_required' => ['boolean'],
             'available_online' => ['boolean'],
             'equipment_ids' => ['nullable', 'array'],
-            'equipment_ids.*' => [
+            'equipment_ids.*' => ['uuid', new BelongsToClinic(EquipmentRepositoryInterface::class)],
+            'professional_ids' => ['nullable', 'array'],
+            'professional_ids.*' => [
                 'uuid',
-                Rule::exists('equipment', 'id')
-                    ->where('clinic_id', $clinicId)
-                    ->whereNull('deleted_at'),
+                new BelongsToClinic(UserRepositoryInterface::class),
+                new HasRoleInClinic('professional', 'owner'),
             ],
         ];
     }
@@ -60,6 +62,7 @@ trait InteractsWithProcedureRules
             'room_required' => ['description' => 'Indica se o procedimento requer sala dedicada.', 'example' => false],
             'available_online' => ['description' => 'Indica se o procedimento é exibido no portal do cliente.', 'example' => true],
             'equipment_ids' => ['description' => 'Lista de IDs de equipamentos necessários.', 'example' => []],
+            'professional_ids' => ['description' => 'Lista de IDs dos profissionais habilitados a executar o procedimento.', 'example' => []],
         ];
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Database\Factories;
 
+use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Procedure;
@@ -48,7 +49,7 @@ class AppointmentFactory extends Factory
             'procedure_id' => Procedure::factory(),
             'starts_at' => $startsAt,
             'ends_at' => (clone $startsAt)->modify('+1 hour'),
-            'status' => Appointment::STATUS_PENDING,
+            'status' => AppointmentStatus::Pending,
             'price' => fake()->randomFloat(2, 50, 500),
             'notes' => null,
             'cancelled_at' => null,

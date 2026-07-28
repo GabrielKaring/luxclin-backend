@@ -22,6 +22,7 @@ Route::middleware('role:admin|owner|receptionist')->group(function (): void {
     Route::get('/procedures/{procedure}/rooms', [AppointmentLookupController::class, 'rooms']);
     Route::get('/appointments', [AppointmentController::class, 'index']);
     Route::post('/appointments', [AppointmentController::class, 'store']);
+    Route::put('/appointments/{id}', [AppointmentController::class, 'update']);
     Route::patch('/appointments/{id}/cancel', [AppointmentController::class, 'cancel']);
 });
 

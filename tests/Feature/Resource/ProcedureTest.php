@@ -133,6 +133,25 @@ it('POST /api/v1/procedures vincula equipamentos', function (): void {
         ->and($response->json('data.equipment.0.id'))->toBe($equipment->id);
 });
 
+it('POST /api/v1/procedures retorna 422 para equipamento de outra clínica', function (): void {
+    $otherClinic = Clinic::factory()->create();
+    $foreignEquipment = Equipment::factory()->create(['clinic_id' => $otherClinic->id]);
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson('/api/v1/procedures', [
+        'name' => 'Procedimento Vazado',
+        'duration_minutes' => 45,
+        'price' => 200.00,
+        'commission_type' => 'fixed',
+        'commission_value' => 30,
+        'equipment_ids' => [$foreignEquipment->id],
+    ])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonValidationErrors('equipment_ids.0', 'details');
+});
+
 it('POST /api/v1/procedures retorna 422 para nome duplicado na mesma clínica', function (): void {
     Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'Duplicado']);
 
@@ -330,6 +349,7 @@ it('faz rollback do procedimento quando o vínculo de equipamento falha', functi
         roomRequired: false,
         availableOnline: false,
         equipmentIds: [(string) Str::uuid()], // equipamento inexistente → viola FK no sync
+        professionalIds: [],
     );
 
     expect(fn () => $service->create($this->admin, $data))

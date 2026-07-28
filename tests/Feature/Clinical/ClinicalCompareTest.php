@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\ClinicalRecord;
@@ -47,7 +48,7 @@ function makeCompareAppointment(
     User $professional,
     User $client,
     Procedure $procedure,
-    string $status = Appointment::STATUS_COMPLETED,
+    AppointmentStatus $status = AppointmentStatus::Completed,
     ?CarbonImmutable $startsAt = null,
 ): Appointment {
     $startsAt ??= compareSlot();
@@ -492,7 +493,7 @@ it('agendamento apenas pendente não habilita o profissional a comparar sessões
         $this->otherProfessional,
         $this->client,
         $this->procedure,
-        Appointment::STATUS_PENDING,
+        AppointmentStatus::Pending,
     );
 
     Passport::actingAs($this->otherProfessional);

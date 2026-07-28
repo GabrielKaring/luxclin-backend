@@ -58,6 +58,13 @@ Controllers são finos: validam entrada via `FormRequest`, delegam para o `Servi
 
 **Acesso ao banco é exclusivo dos Repositories** (`app/Repositories/`). Services nunca chamam Eloquent diretamente — eles dependem de interfaces (`Repositories/Contracts/`) injetadas via `AppServiceProvider`. Cada Repository concreto fica em `Repositories/Eloquent/` e deve usar a trait `HasTenantScope` no model correspondente para garantir isolamento de tenant. A estrutura de binding `Interface → Implementação` já está preparada em `AppServiceProvider::register()`.
 
+### Estados e tipos de domínio: enums
+Todo conjunto fechado de valores de domínio (status, tipo, modalidade) é um **backed enum de string** em `app/Enums/`, com o `value` igual à string persistida no banco — nunca `const` string solta no model nem literal cru espalhado pelo código. O model faz o cast em `casts()` (`'status' => AppointmentStatus::class`), e Services, Repositories, Requests, Resources e Controllers trabalham com o enum, não com a string.
+
+Ramificação por estado usa `match` sobre o enum **sem braço `default`** que engula o desconhecido: é isso que faz o PHP cobrar o case faltante (`UnhandledMatchError`) quando alguém adiciona um valor novo. Regras derivadas do estado (ex.: "quais status ainda são editáveis") vivem como método do próprio enum, não como array espalhado.
+
+Vale para **todo código novo**. O que ainda usa `const` string (`ClinicalRecord`, `DataSubjectRequest`, `ClinicalRecordPhoto`, `commission_type`) está sendo migrado gradualmente pela LUX-158 — ao encostar num desses, prefira migrar o conjunto inteiro a acrescentar mais uma const.
+
 ### Roles e permissões
 Quatro papéis definidos em `RolesAndPermissionsSeeder`: `admin`, `professional`, `receptionist`, `client`. O seeder é executado automaticamente antes de cada suite de testes (`TestCase::setUp`). Rotas admin usam `middleware('role:admin')`; permissões granulares usam `middleware('permission:<nome>')`.
 
@@ -82,3 +89,4 @@ O projeto usa **Pest 3** com `RefreshDatabase` nos testes de Feature. Para auten
 - Regras de negócio devem ficar somente em Services
 - Acesso ao banco somente via Repositories (exceto migrations/seeders/factories)
 - Resources e requests não devem ter regras, caso for necessário crie Rules e as import
+- Estado ou tipo de domínio com valores fechados é enum em `app/Enums/`, nunca const string no model
