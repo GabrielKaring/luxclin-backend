@@ -19,5 +19,13 @@ interface UserRepositoryInterface
 
     public function countActiveAdmins(string $clinicId): int;
 
+    /**
+     * Indica se o usuário possui algum dos papéis informados atribuído naquela
+     * clínica (teams do Spatie Permission).
+     *
+     * @param  list<string>  $roles
+     */
+    public function hasRoleInClinic(string $userId, string $clinicId, array $roles): bool;
+
     public function findByCpfAndClinic(string $cpf, string $clinicId): ?User;
 }

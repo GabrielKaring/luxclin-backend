@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Resource\Concerns;
 
+use App\Rules\BelongsToClinic;
+use App\Rules\HasRoleInClinic;
 use App\Rules\ValidCommissionValue;
 use Illuminate\Validation\Rule;
 
@@ -42,6 +44,8 @@ trait InteractsWithProcedureRules
                     ->where('clinic_id', $clinicId)
                     ->whereNull('deleted_at'),
             ],
+            'professional_ids' => ['nullable', 'array'],
+            'professional_ids.*' => ['uuid', new BelongsToClinic('users'), new HasRoleInClinic('professional', 'owner')],
         ];
     }
 
@@ -60,6 +64,7 @@ trait InteractsWithProcedureRules
             'room_required' => ['description' => 'Indica se o procedimento requer sala dedicada.', 'example' => false],
             'available_online' => ['description' => 'Indica se o procedimento é exibido no portal do cliente.', 'example' => true],
             'equipment_ids' => ['description' => 'Lista de IDs de equipamentos necessários.', 'example' => []],
+            'professional_ids' => ['description' => 'Lista de IDs dos profissionais habilitados a executar o procedimento.', 'example' => []],
         ];
     }
 }

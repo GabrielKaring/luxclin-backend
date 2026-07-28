@@ -27,14 +27,18 @@ class ProcedureService
         return DB::transaction(fn (): Procedure => $this->procedures->create(
             ['clinic_id' => $admin->clinic_id] + $data->toAttributes(),
             $data->equipmentIds,
+            $data->professionalIds,
         ));
     }
 
     public function update(Procedure $procedure, ProcedureData $data): Procedure
     {
-        return DB::transaction(
-            fn (): Procedure => $this->procedures->update($procedure, $data->toAttributes(), $data->equipmentIds)
-        );
+        return DB::transaction(fn (): Procedure => $this->procedures->update(
+            $procedure,
+            $data->toAttributes(),
+            $data->equipmentIds,
+            $data->professionalIds,
+        ));
     }
 
     public function deactivate(Procedure $procedure): Procedure

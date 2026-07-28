@@ -43,6 +43,7 @@ class AppointmentSchedulingService
         private readonly ProcedureRepositoryInterface $procedures,
         private readonly RoomRepositoryInterface $rooms,
         private readonly ClinicRepositoryInterface $clinics,
+        private readonly ProcedureRoomCompatibility $roomCompatibility,
     ) {}
 
     /**
@@ -87,6 +88,8 @@ class AppointmentSchedulingService
                 'starts_at' => ['O agendamento deve ter no mínimo 1 hora de antecedência.'],
             ]);
         }
+
+        $this->assertResourcesCompatible($clinicId, $procedure, $data['professional_id'], $data['room_id']);
 
         // Término calculado a partir da duração do procedimento.
         $endsAt = $startsAt->copy()->addMinutes($procedure->duration_minutes);
@@ -292,6 +295,33 @@ class AppointmentSchedulingService
         $appointment->update(['status' => Appointment::STATUS_IN_PROGRESS]);
 
         return $appointment->fresh()->load(['client', 'professional', 'procedure', 'room']);
+    }
+
+    /**
+     * Recusa profissional e sala que o procedimento não aceita. O agendamento
+     * só admite a combinação que os lookups do formulário oferecem: o
+     * profissional precisa estar habilitado ao procedimento e a sala precisa
+     * abrigar o equipamento que ele exige.
+     *
+     * @throws ValidationException
+     */
+    private function assertResourcesCompatible(
+        string $clinicId,
+        Procedure $procedure,
+        string $professionalId,
+        string $roomId,
+    ): void {
+        if (! $this->procedures->hasActiveProfessional($procedure, $professionalId)) {
+            throw ValidationException::withMessages([
+                'professional_id' => ['O profissional selecionado não realiza este procedimento.'],
+            ]);
+        }
+
+        if (! $this->roomCompatibility->accepts($clinicId, $procedure, $roomId)) {
+            throw ValidationException::withMessages([
+                'room_id' => ['A sala selecionada não é compatível com o equipamento exigido pelo procedimento.'],
+            ]);
+        }
     }
 
     /**

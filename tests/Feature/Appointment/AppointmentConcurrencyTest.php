@@ -52,6 +52,9 @@ beforeEach(function (): void {
         'equipment_id' => null,
     ]);
 
+    // Pré-condição do POST /appointments: profissional habilitado ao procedimento.
+    $this->procedure->professionals()->attach($this->professional->id);
+
     // 13:00 UTC = 10:00 no fuso local da clínica (America/Sao_Paulo, -03:00),
     // dentro da janela de funcionamento (08:00–18:00 local) para que as
     // sugestões do 409 caiam na grade da clínica.
@@ -164,6 +167,7 @@ it('identifica o equipamento como recurso conflitante quando só ele colide', fu
         'duration_minutes' => 60,
         'equipment_id' => $equipment->id,
     ]);
+    $this->procedure->professionals()->attach($this->professional->id);
 
     $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
     $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);

@@ -330,6 +330,7 @@ it('faz rollback do procedimento quando o vínculo de equipamento falha', functi
         roomRequired: false,
         availableOnline: false,
         equipmentIds: [(string) Str::uuid()], // equipamento inexistente → viola FK no sync
+        professionalIds: [],
     );
 
     expect(fn () => $service->create($this->admin, $data))

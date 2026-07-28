@@ -45,6 +45,9 @@ function bootClinic(array $clinicAttrs = [])
         'equipment_id' => null,
     ]);
 
+    // Pré-condição do POST /appointments: profissional habilitado ao procedimento.
+    $test->procedure->professionals()->attach($test->professional->id);
+
     return $test;
 }
 

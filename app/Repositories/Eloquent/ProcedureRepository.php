@@ -14,38 +14,47 @@ class ProcedureRepository implements ProcedureRepositoryInterface
 {
     use FindsActiveForClinic;
 
+    /**
+     * Vínculos que acompanham o procedimento nas respostas do CRUD.
+     *
+     * @var list<string>
+     */
+    private const RELATIONS = ['equipment', 'professionals'];
+
     public function list(string $clinicId, ?string $search = null, ?bool $active = null): LengthAwarePaginator
     {
         return Procedure::query()
             ->where('clinic_id', $clinicId)
-            ->with('equipment')
+            ->with(self::RELATIONS)
             ->when($search, fn ($q) => $q->whereRaw('LOWER(name) LIKE ?', ['%'.mb_strtolower($search).'%']))
             ->when($active !== null, fn ($q) => $q->where('is_active', $active))
             ->orderBy('name')
             ->paginate(15);
     }
 
-    public function create(array $data, array $equipmentIds): Procedure
+    public function create(array $data, array $equipmentIds, array $professionalIds): Procedure
     {
         $procedure = Procedure::create($data);
         $procedure->equipment()->sync($equipmentIds);
+        $procedure->professionals()->sync($professionalIds);
 
-        return $procedure->fresh(['equipment']);
+        return $procedure->fresh(self::RELATIONS);
     }
 
-    public function update(Procedure $procedure, array $data, array $equipmentIds): Procedure
+    public function update(Procedure $procedure, array $data, array $equipmentIds, array $professionalIds): Procedure
     {
         $procedure->update($data);
         $procedure->equipment()->sync($equipmentIds);
+        $procedure->professionals()->sync($professionalIds);
 
-        return $procedure->load('equipment');
+        return $procedure->load(self::RELATIONS);
     }
 
     public function deactivate(Procedure $procedure): Procedure
     {
         $procedure->update(['is_active' => false]);
 
-        return $procedure->load('equipment');
+        return $procedure->load(self::RELATIONS);
     }
 
     public function findActiveForClinic(string $clinicId, string $id): ?Procedure
@@ -59,5 +68,16 @@ class ProcedureRepository implements ProcedureRepositoryInterface
             ->where('is_active', true)
             ->orderBy('name')
             ->get();
+    }
+
+    public function hasActiveProfessional(Procedure $procedure, string $professionalId): bool
+    {
+        // O vínculo não basta: users não tem escopo de tenant, então a clínica
+        // do procedimento é reafirmada aqui.
+        return $procedure->professionals()
+            ->where('users.clinic_id', $procedure->clinic_id)
+            ->where('is_active', true)
+            ->whereKey($professionalId)
+            ->exists();
     }
 }

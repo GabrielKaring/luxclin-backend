@@ -48,6 +48,31 @@ class UserRepository implements UserRepositoryInterface
             ->count();
     }
 
+    public function hasRoleInClinic(string $userId, string $clinicId, array $roles): bool
+    {
+        // A relação roles() do Spatie filtra o pivô pelo team ativo no registrar
+        // (estado ambiente do request). Aqui a clínica vem por parâmetro, então o
+        // vínculo é consultado direto para o filtro ser sempre o $clinicId pedido.
+        $pivotTable = config('permission.table_names.model_has_roles');
+        $rolesTable = config('permission.table_names.roles');
+        $morphKey = config('permission.column_names.model_morph_key');
+        $teamKey = config('permission.column_names.team_foreign_key');
+        $roleKey = config('permission.column_names.role_pivot_key') ?? 'role_id';
+
+        return User::query()
+            ->join($pivotTable, function ($join) use ($pivotTable, $morphKey): void {
+                $join->on("{$pivotTable}.{$morphKey}", '=', 'users.id')
+                    ->where("{$pivotTable}.model_type", '=', (new User)->getMorphClass());
+            })
+            ->join($rolesTable, "{$rolesTable}.id", '=', "{$pivotTable}.{$roleKey}")
+            ->whereKey($userId)
+            ->where('users.clinic_id', $clinicId)
+            ->where("{$pivotTable}.{$teamKey}", $clinicId)
+            ->where("{$rolesTable}.guard_name", 'api')
+            ->whereIn("{$rolesTable}.name", $roles)
+            ->exists();
+    }
+
     public function findByCpfAndClinic(string $cpf, string $clinicId): ?User
     {
         return User::where('cpf', $cpf)

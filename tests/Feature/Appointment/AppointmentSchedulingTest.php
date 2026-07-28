@@ -37,11 +37,28 @@ beforeEach(function (): void {
         'equipment_id' => null,
     ]);
 
+    // O agendamento só aceita profissional habilitado ao procedimento; sem o
+    // vínculo o POST para em 422 antes de qualquer checagem de conflito.
+    enableProfessionals($this->procedure, $this->professional);
+
     // 13:00 UTC = 10:00 no fuso local da clínica (America/Sao_Paulo, -03:00).
     // Os agendamentos são armazenados/consultados em UTC, então mantemos a base
     // em UTC (wall == instante); 10:00 local fica dentro da janela 08:00–18:00.
     $this->slotStart = Carbon::now()->addDays(2)->setTime(13, 0);
 });
+
+/**
+ * Habilita os profissionais informados a executar o procedimento
+ * (`procedure_professional`), pré-condição do POST /appointments.
+ */
+function enableProfessionals(Procedure $procedure, User ...$professionals): Procedure
+{
+    $procedure->professionals()->syncWithoutDetaching(
+        collect($professionals)->pluck('id')->all()
+    );
+
+    return $procedure;
+}
 
 function bookExisting(array $overrides = []): Appointment
 {
@@ -153,6 +170,7 @@ it('retorna 409 conflict=professional quando o profissional já está ocupado', 
 
 it('retorna 409 conflict=room quando a sala já está ocupada', function (): void {
     $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
+    enableProfessionals($this->procedure, $otherProfessional);
     bookExisting();
 
     Passport::actingAs($this->receptionist);
@@ -169,11 +187,11 @@ it('retorna 409 conflict=room quando a sala já está ocupada', function (): voi
 });
 
 it('retorna 409 conflict=equipment quando o equipamento do procedimento está em uso', function (): void {
-    $procedureWithEquipment = Procedure::factory()->create([
+    $procedureWithEquipment = enableProfessionals(Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
         'equipment_id' => $this->equipment->id,
-    ]);
+    ]), $this->professional);
     $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
     $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 
@@ -227,11 +245,11 @@ it('sugere os 3 próximos horários livres a partir do horário solicitado no 40
 });
 
 it('sugere apenas horários que respeitam os três recursos', function (): void {
-    $procedureWithEquipment = Procedure::factory()->create([
+    $procedureWithEquipment = enableProfessionals(Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
         'equipment_id' => $this->equipment->id,
-    ]);
+    ]), $this->professional);
     $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
     $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 
@@ -456,11 +474,11 @@ it('retorna 422 ao iniciar atendimento de agendamento já cancelado', function (
 // ─── Conflitos combinados (recursos compartilhados) ──────────────────────────
 
 it('retorna conflict=professional quando profissional, sala e equipamento conflitam juntos', function (): void {
-    $procedureWithEquipment = Procedure::factory()->create([
+    $procedureWithEquipment = enableProfessionals(Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
         'equipment_id' => $this->equipment->id,
-    ]);
+    ]), $this->professional);
 
     // Mesmo profissional, mesma sala e mesmo equipamento já ocupados no horário.
     bookExisting([
@@ -482,11 +500,11 @@ it('retorna conflict=professional quando profissional, sala e equipamento confli
 });
 
 it('retorna conflict=room quando sala e equipamento conflitam com outro profissional', function (): void {
-    $procedureWithEquipment = Procedure::factory()->create([
+    $procedureWithEquipment = enableProfessionals(Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
         'equipment_id' => $this->equipment->id,
-    ]);
+    ]), $this->professional);
     $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
 
     // Sala e equipamento compartilhados, ocupados por outro profissional.
@@ -526,11 +544,11 @@ it('libera o horário quando o agendamento que o ocupava é removido', function 
 });
 
 it('libera o equipamento quando o agendamento que o usava é removido', function (): void {
-    $procedureWithEquipment = Procedure::factory()->create([
+    $procedureWithEquipment = enableProfessionals(Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
         'equipment_id' => $this->equipment->id,
-    ]);
+    ]), $this->professional);
     $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
     $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 
@@ -577,11 +595,11 @@ it('retorna 404 no check-in de agendamento inexistente', function (): void {
 });
 
 it('disponibilidade exclui slots com o equipamento ocupado por outro profissional', function (): void {
-    $procedureWithEquipment = Procedure::factory()->create([
+    $procedureWithEquipment = enableProfessionals(Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
         'equipment_id' => $this->equipment->id,
-    ]);
+    ]), $this->professional);
     $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
     $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 

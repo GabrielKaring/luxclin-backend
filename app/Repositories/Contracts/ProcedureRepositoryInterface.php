@@ -13,9 +13,17 @@ interface ProcedureRepositoryInterface
 {
     public function list(string $clinicId, ?string $search = null, ?bool $active = null): LengthAwarePaginator;
 
-    public function create(array $data, array $equipmentIds): Procedure;
+    /**
+     * @param  list<string>  $equipmentIds
+     * @param  list<string>  $professionalIds
+     */
+    public function create(array $data, array $equipmentIds, array $professionalIds): Procedure;
 
-    public function update(Procedure $procedure, array $data, array $equipmentIds): Procedure;
+    /**
+     * @param  list<string>  $equipmentIds
+     * @param  list<string>  $professionalIds
+     */
+    public function update(Procedure $procedure, array $data, array $equipmentIds, array $professionalIds): Procedure;
 
     public function deactivate(Procedure $procedure): Procedure;
 
@@ -30,4 +38,10 @@ interface ProcedureRepositoryInterface
      * @return Collection<int, User>
      */
     public function activeProfessionals(Procedure $procedure): Collection;
+
+    /**
+     * Indica se o profissional está ativo e habilitado a executar o
+     * procedimento.
+     */
+    public function hasActiveProfessional(Procedure $procedure, string $professionalId): bool;
 }
