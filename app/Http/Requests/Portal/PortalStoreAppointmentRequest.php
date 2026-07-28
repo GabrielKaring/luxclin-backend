@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Portal;
 
+use App\Repositories\Contracts\ProcedureRepositoryInterface;
+use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Rules\BelongsToClinic;
+use App\Rules\HasRoleInClinic;
 use Illuminate\Foundation\Http\FormRequest;
 
 class PortalStoreAppointmentRequest extends FormRequest
@@ -16,8 +20,13 @@ class PortalStoreAppointmentRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'professional_id' => ['required', 'uuid', 'exists:users,id'],
-            'procedure_id' => ['required', 'uuid', 'exists:procedures,id'],
+            'professional_id' => [
+                'required',
+                'uuid',
+                new BelongsToClinic(UserRepositoryInterface::class),
+                new HasRoleInClinic('professional', 'owner'),
+            ],
+            'procedure_id' => ['required', 'uuid', new BelongsToClinic(ProcedureRepositoryInterface::class)],
             'starts_at' => ['required', 'date', 'after:now'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ];

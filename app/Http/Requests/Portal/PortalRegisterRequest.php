@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Portal;
 
+use App\Rules\ClinicExists;
 use App\Rules\UniqueEmail;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -22,7 +23,7 @@ class PortalRegisterRequest extends FormRequest
             'password' => ['required', 'string', 'min:8', 'confirmed'],
             'cpf' => ['required', 'string', 'max:14'],
             'phone' => ['nullable', 'string', 'max:20'],
-            'clinic_id' => ['required', 'uuid', 'exists:clinics,id'],
+            'clinic_id' => ['required', 'uuid', new ClinicExists],
         ];
     }
 
