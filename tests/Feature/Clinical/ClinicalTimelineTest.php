@@ -112,7 +112,6 @@ beforeEach(function (): void {
     );
 });
 
-
 function longClinicalNotes(): string
 {
     return str_repeat('evolução_clínica_detalhada|', 10);
