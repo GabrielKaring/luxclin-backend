@@ -112,6 +112,132 @@ beforeEach(function (): void {
     );
 });
 
+
+function longClinicalNotes(): string
+{
+    return str_repeat('evolução_clínica_detalhada|', 10);
+}
+
+// ─── Campos completos do prontuário na linha do tempo ────────────────────────
+
+it('entrega o texto integral das anotações do prontuário, sem truncar', function (): void {
+    $notes = longClinicalNotes();
+
+    $record = makeTimelineRecord($this, $this->professional);
+    $record->forceFill(['notes' => $notes])->save();
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson("/api/v1/clients/{$this->client->id}/timeline")->assertOk();
+
+    // Pré-condição do cenário: sem isto o teste passaria por texto curto demais.
+    expect(mb_strlen($notes))->toBeGreaterThan(200);
+    expect($response->json('data.0.notes'))->toBe($notes);
+});
+
+it('mantém o resumo das anotações cortado em 200 caracteres no mesmo prontuário de texto longo', function (): void {
+    $notes = longClinicalNotes();
+
+    $record = makeTimelineRecord($this, $this->professional);
+    $record->forceFill(['notes' => $notes])->save();
+
+    Passport::actingAs($this->admin);
+
+    $entry = $this->getJson("/api/v1/clients/{$this->client->id}/timeline")->assertOk()->json('data.0');
+
+    expect($entry)->toHaveKey('notes_summary');
+    expect($entry['notes_summary'])->not->toBe($notes);
+    expect($entry['notes_summary'])->toEndWith('...');
+    expect(mb_substr($entry['notes_summary'], 0, -3))->toBe(mb_substr($notes, 0, 200));
+});
+
+it('não corta o resumo quando as anotações têm exatamente 200 caracteres', function (): void {
+    $notes = str_repeat('a', 200);
+
+    $record = makeTimelineRecord($this, $this->professional);
+    $record->forceFill(['notes' => $notes])->save();
+
+    Passport::actingAs($this->admin);
+
+    $entry = $this->getJson("/api/v1/clients/{$this->client->id}/timeline")->assertOk()->json('data.0');
+
+    expect($entry['notes_summary'])->toBe($notes);
+    expect($entry['notes'])->toBe($notes);
+});
+
+it('preserva acentuação e quebras de linha das anotações na timeline', function (): void {
+    $notes = "Avaliação inicial:\n- pele oleosa na zona T;\n- hiperpigmentação pós-inflamatória.\nOrientação: fotoproteção diária.";
+
+    $record = makeTimelineRecord($this, $this->professional);
+    $record->forceFill(['notes' => $notes])->save();
+
+    Passport::actingAs($this->admin);
+
+    expect($this->getJson("/api/v1/clients/{$this->client->id}/timeline")->assertOk()->json('data.0.notes'))
+        ->toBe($notes);
+});
+
+it('devolve as observações de pele e os produtos aplicados com os valores gravados', function (): void {
+    $record = makeTimelineRecord($this, $this->professional);
+    $record->forceFill([
+        'skin_observations' => ['eritema leve', 'sem descamação'],
+        'applied_products' => ['Ácido mandélico 30%', 'Protetor solar FPS 50'],
+    ])->save();
+
+    Passport::actingAs($this->admin);
+
+    $entry = $this->getJson("/api/v1/clients/{$this->client->id}/timeline")->assertOk()->json('data.0');
+
+    expect($entry['skin_observations'])->toBe(['eritema leve', 'sem descamação']);
+    expect($entry['applied_products'])->toBe(['Ácido mandélico 30%', 'Protetor solar FPS 50']);
+});
+
+it('devolve arrays vazios quando as observações de pele e os produtos aplicados estão nulos', function (): void {
+    $record = makeTimelineRecord($this, $this->professional);
+    $record->forceFill(['skin_observations' => null, 'applied_products' => null])->save();
+
+    Passport::actingAs($this->admin);
+
+    $entry = $this->getJson("/api/v1/clients/{$this->client->id}/timeline")->assertOk()->json('data.0');
+
+    // Chave ausente, null e [] são três respostas distintas: o contrato exige [].
+    expect($entry)->toHaveKey('skin_observations');
+    expect($entry)->toHaveKey('applied_products');
+    expect($entry['skin_observations'])->toBeArray()->toBeEmpty();
+    expect($entry['applied_products'])->toBeArray()->toBeEmpty();
+});
+
+it('mantém como vazios os arrays gravados vazios', function (): void {
+    $record = makeTimelineRecord($this, $this->professional);
+    $record->forceFill(['skin_observations' => [], 'applied_products' => []])->save();
+
+    Passport::actingAs($this->admin);
+
+    $entry = $this->getJson("/api/v1/clients/{$this->client->id}/timeline")->assertOk()->json('data.0');
+
+    expect($entry['skin_observations'])->toBeArray()->toBeEmpty();
+    expect($entry['applied_products'])->toBeArray()->toBeEmpty();
+});
+
+it('entrega ao profissional que atendeu o cliente os mesmos campos completos vistos pelo admin', function (): void {
+    $notes = longClinicalNotes();
+
+    $record = makeTimelineRecord($this, $this->professional);
+    $record->forceFill([
+        'notes' => $notes,
+        'skin_observations' => ['pele hidratada'],
+        'applied_products' => ['Vitamina C 10%'],
+    ])->save();
+
+    Passport::actingAs($this->professional);
+
+    $entry = $this->getJson("/api/v1/clients/{$this->client->id}/timeline")->assertOk()->json('data.0');
+
+    expect($entry['notes'])->toBe($notes);
+    expect($entry['skin_observations'])->toBe(['pele hidratada']);
+    expect($entry['applied_products'])->toBe(['Vitamina C 10%']);
+});
+
 // ─── Adendos na linha do tempo ───────────────────────────────────────────────
 
 it('traz cada adendo da entrada da timeline com o contrato completo de campos', function (): void {
