@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -32,7 +33,7 @@ class ClinicalRecordService
 
     /**
      * Cria o prontuário de um atendimento (apenas com status in_progress
-     * ou completed).
+     * ou completed). Cada atendimento tem no máximo um prontuário.
      *
      * @param  array{notes: string, skin_observations?: array, applied_products?: array}  $data
      */
@@ -46,16 +47,28 @@ class ClinicalRecordService
             ]);
         }
 
-        return $this->records->create([
-            'clinic_id' => $actor->clinic_id,
-            'appointment_id' => $appointment->id,
-            'client_id' => $appointment->client_id,
-            'professional_id' => $appointment->professional_id,
-            'notes' => $data['notes'],
-            'skin_observations' => $data['skin_observations'] ?? null,
-            'applied_products' => $data['applied_products'] ?? null,
-            'status' => ClinicalRecord::STATUS_DRAFT,
-        ])->load(['photos', 'addenda']);
+        $this->ensureHasNoRecord($appointment);
+
+        try {
+            $record = $this->records->create([
+                'clinic_id' => $actor->clinic_id,
+                'appointment_id' => $appointment->id,
+                'client_id' => $appointment->client_id,
+                'professional_id' => $appointment->professional_id,
+                'notes' => $data['notes'],
+                'skin_observations' => $data['skin_observations'] ?? null,
+                'applied_products' => $data['applied_products'] ?? null,
+                'status' => ClinicalRecord::STATUS_DRAFT,
+            ]);
+        } catch (QueryException $e) {
+            if (ResourceConflictException::isDuplicateClinicalRecord($e)) {
+                $this->ensureHasNoRecord($appointment);
+            }
+
+            throw $e;
+        }
+
+        return $record->load(['photos', 'addenda']);
     }
 
     /**
@@ -162,11 +175,11 @@ class ClinicalRecordService
      *
      * @return LengthAwarePaginator<ClinicalRecord>
      */
-    public function timelineForClient(User $actor, User $client, int $perPage = 15): LengthAwarePaginator
+    public function timelineForClient(User $actor, User $client, int $perPage = 15, ?string $appointmentId = null): LengthAwarePaginator
     {
         $this->ensureCanAccessClient($actor, $client);
 
-        return $this->records->timeline($client->id, $perPage);
+        return $this->records->timeline($client->id, $perPage, $appointmentId);
     }
 
     /**
@@ -253,6 +266,19 @@ class ClinicalRecordService
         if (! $this->records->professionalHasAttended($actor->id, $client->id)) {
             throw new NotFoundHttpException('Cliente não encontrado.');
         }
+    }
+
+    private function ensureHasNoRecord(Appointment $appointment): void
+    {
+        $existing = $this->records->findByAppointment($appointment->id);
+
+        if ($existing === null) {
+            return;
+        }
+
+        throw new ResourceConflictException($existing->isFinalized()
+            ? 'Este atendimento já possui prontuário finalizado; adicione um adendo.'
+            : 'Este atendimento já possui prontuário em rascunho; edite o registro existente.');
     }
 
     private function ensureNotFinalized(ClinicalRecord $record): void
