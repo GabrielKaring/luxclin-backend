@@ -21,6 +21,7 @@ class ComparisonSessionResource extends JsonResource
             'id' => $record->id,
             'date' => ($record->appointment?->starts_at ?? $record->created_at)?->toISOString(),
             'procedure_name' => $record->appointment?->procedure?->name,
+            'professional_name' => $record->professional?->name,
             'before_photos' => ClinicalRecordPhotoResource::collection($this->resource['before']),
             'after_photos' => ClinicalRecordPhotoResource::collection($this->resource['after']),
         ];

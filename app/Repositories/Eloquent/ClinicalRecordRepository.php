@@ -11,6 +11,7 @@ use App\Models\ClinicalRecordAddendum;
 use App\Models\ClinicalRecordPhoto;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
@@ -68,7 +69,14 @@ class ClinicalRecordRepository implements ClinicalRecordRepositoryInterface
         return ClinicalRecordAddendum::create($data);
     }
 
-    public function timeline(string $clientId, int $perPage = 15): LengthAwarePaginator
+    public function findByAppointment(string $appointmentId): ?ClinicalRecord
+    {
+        return ClinicalRecord::query()
+            ->where('appointment_id', $appointmentId)
+            ->first();
+    }
+
+    public function timeline(string $clientId, int $perPage = 15, ?string $appointmentId = null): LengthAwarePaginator
     {
         // Ordena pela data exibida (starts_at do atendimento), com desempate
         // por created_at para registros do mesmo atendimento.
@@ -76,6 +84,10 @@ class ClinicalRecordRepository implements ClinicalRecordRepositoryInterface
             ->select('clinical_records.*')
             ->leftJoin('appointments', 'appointments.id', '=', 'clinical_records.appointment_id')
             ->where('clinical_records.client_id', $clientId)
+            ->when(
+                $appointmentId !== null,
+                fn (Builder $query) => $query->where('clinical_records.appointment_id', $appointmentId),
+            )
             ->with([
                 'photos' => fn (HasMany $query) => $query->orderBy('created_at')->orderBy('id'),
                 'addenda' => fn (HasMany $query) => $query->orderBy('created_at')->orderBy('id'),
@@ -96,6 +108,7 @@ class ClinicalRecordRepository implements ClinicalRecordRepositoryInterface
             ->whereIn('id', $ids)
             ->with([
                 'photos' => fn (HasMany $query) => $query->orderBy('created_at')->orderBy('id'),
+                'professional:id,name',
                 'appointment:id,starts_at,procedure_id',
                 'appointment.procedure:id,name',
             ])
