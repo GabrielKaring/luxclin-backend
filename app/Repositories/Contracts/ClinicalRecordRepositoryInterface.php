@@ -51,13 +51,19 @@ interface ClinicalRecordRepositoryInterface
 
     public function addAddendum(array $data): ClinicalRecordAddendum;
 
+    public function findByAppointment(string $appointmentId): ?ClinicalRecord;
+
     /**
      * Linha do tempo do paciente: prontuários ordenados do mais recente
      * para o mais antigo, com fotos e dados do atendimento carregados.
      *
+     * Com $appointmentId a linha do tempo fica restrita àquele atendimento;
+     * id de atendimento de outro paciente simplesmente não casa e devolve
+     * página vazia.
+     *
      * @return LengthAwarePaginator<ClinicalRecord>
      */
-    public function timeline(string $clientId, int $perPage = 15): LengthAwarePaginator;
+    public function timeline(string $clientId, int $perPage = 15, ?string $appointmentId = null): LengthAwarePaginator;
 
     /**
      * Prontuários do cliente entre os ids informados, com fotos e dados do

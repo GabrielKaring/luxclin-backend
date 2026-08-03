@@ -186,6 +186,49 @@ it('devolve as duas sessões sob data.session_a e data.session_b com o contrato 
         ->assertJsonPath('data.session_b.id', $this->recordB->id);
 });
 
+it('inclui professional_name nos dois lados da comparação', function (): void {
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson(compareUrl($this->client->id, $this->recordA->id, $this->recordB->id))
+        ->assertOk()
+        ->assertJsonStructure([
+            'data' => [
+                'session_a' => ['professional_name'],
+                'session_b' => ['professional_name'],
+            ],
+        ]);
+
+    expect($response->json('data.session_a.professional_name'))->toBe($this->professional->name);
+    expect($response->json('data.session_b.professional_name'))->toBe($this->professional->name);
+});
+
+it('identifica o profissional de cada lado ao comparar sessões de profissionais diferentes', function (): void {
+    $this->professional->update(['name' => 'Dra. Helena Prado']);
+    $this->otherProfessional->update(['name' => 'Dr. Ivo Salgado']);
+
+    $fromColleague = makeCompareSession($this, professional: $this->otherProfessional);
+
+    Passport::actingAs($this->admin);
+
+    $this->getJson(compareUrl($this->client->id, $this->recordA->id, $fromColleague->id))
+        ->assertOk()
+        ->assertJsonPath('data.session_a.professional_name', 'Dra. Helena Prado')
+        ->assertJsonPath('data.session_b.professional_name', 'Dr. Ivo Salgado');
+});
+
+it('documenta o comportamento com profissional removido: professional_name nulo', function (): void {
+    $fromColleague = makeCompareSession($this, professional: $this->otherProfessional);
+    $this->otherProfessional->delete();
+
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+    Passport::actingAs($this->admin);
+
+    $this->getJson(compareUrl($this->client->id, $this->recordA->id, $fromColleague->id))
+        ->assertOk()
+        ->assertJsonPath('data.session_a.professional_name', $this->professional->name)
+        ->assertJsonPath('data.session_b.professional_name', null);
+});
+
 it('expõe a data da sessão a partir do horário do atendimento', function (): void {
     Passport::actingAs($this->admin);
 

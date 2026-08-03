@@ -3,15 +3,20 @@
 declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
+use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\ClinicalRecord;
 use App\Models\Procedure;
 use App\Models\User;
+use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
+use App\Repositories\Eloquent\ClinicalRecordRepository;
+use App\Services\Clinical\ClinicalRecordService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Laravel\Passport\Passport;
 use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\PermissionRegistrar;
@@ -55,6 +60,38 @@ function makeAppointment(Clinic $clinic, User $professional, User $client, Proce
         'starts_at' => $startsAt,
         'ends_at' => $startsAt->addHour(),
     ]);
+}
+
+/**
+ * Prontuário do cliente do cenário em um atendimento próprio: cada atendimento
+ * admite no máximo um prontuário, então cada registro exige o seu.
+ */
+function makeRecordInOwnAppointment(object $ctx, array $attributes = []): ClinicalRecord
+{
+    $appointment = makeAppointment(
+        $ctx->clinic,
+        $ctx->professional,
+        $ctx->client,
+        $ctx->procedure,
+        AppointmentStatus::Completed,
+    );
+
+    return ClinicalRecord::factory()->create(array_merge([
+        'clinic_id' => $ctx->clinic->id,
+        'appointment_id' => $appointment->id,
+        'client_id' => $ctx->client->id,
+        'professional_id' => $ctx->professional->id,
+    ], $attributes));
+}
+
+/**
+ * @return list<ClinicalRecord>
+ */
+function makeRecordsInOwnAppointments(object $ctx, int $count): array
+{
+    return collect(range(1, $count))
+        ->map(fn (): ClinicalRecord => makeRecordInOwnAppointment($ctx))
+        ->all();
 }
 
 beforeEach(function (): void {
@@ -148,6 +185,177 @@ it('não acessa atendimento de outra clínica (404)', function (): void {
 
     $this->postJson("/api/v1/appointments/{$foreign->id}/records", ['notes' => 'x'])
         ->assertNotFound();
+});
+
+// ─── Um prontuário por atendimento ───────────────────────────────────────────
+
+it('recusa o segundo prontuário do atendimento com 409 RESOURCE_CONFLICT', function (): void {
+    ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+    ]);
+
+    Passport::actingAs($this->professional);
+
+    $this->postJson("/api/v1/appointments/{$this->appointment->id}/records", ['notes' => 'Segunda evolução.'])
+        ->assertStatus(409)
+        ->assertJsonPath('code', 'RESOURCE_CONFLICT');
+});
+
+it('não grava nada quando o atendimento já tem prontuário', function (): void {
+    ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+        'notes' => 'Evolução original.',
+    ]);
+
+    Passport::actingAs($this->professional);
+
+    $this->postJson("/api/v1/appointments/{$this->appointment->id}/records", ['notes' => 'Tentativa de duplicar.'])
+        ->assertStatus(409);
+
+    expect(ClinicalRecord::where('appointment_id', $this->appointment->id)->count())->toBe(1);
+    expect(ClinicalRecord::where('appointment_id', $this->appointment->id)->value('notes'))
+        ->toBe('Evolução original.');
+});
+
+it('orienta a editar o registro existente quando o prontuário do atendimento está em rascunho', function (): void {
+    ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+        'status' => ClinicalRecord::STATUS_DRAFT,
+    ]);
+
+    Passport::actingAs($this->professional);
+
+    $message = $this->postJson("/api/v1/appointments/{$this->appointment->id}/records", ['notes' => 'Outra evolução.'])
+        ->assertStatus(409)
+        ->json('message');
+
+    expect(Str::lower((string) $message))->toContain('edite');
+    expect(Str::lower((string) $message))->not->toContain('adendo');
+});
+
+it('orienta a adicionar adendo quando o prontuário do atendimento já foi finalizado', function (): void {
+    ClinicalRecord::factory()->finalized()->create([
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+    ]);
+
+    Passport::actingAs($this->professional);
+
+    $message = $this->postJson("/api/v1/appointments/{$this->appointment->id}/records", ['notes' => 'Outra evolução.'])
+        ->assertStatus(409)
+        ->json('message');
+
+    expect(Str::lower((string) $message))->toContain('adendo');
+});
+
+it('distingue pela mensagem o conflito com rascunho e o conflito com prontuário finalizado', function (): void {
+    $draftAppointment = makeAppointment($this->clinic, $this->professional, $this->client, $this->procedure, AppointmentStatus::InProgress);
+    ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $draftAppointment->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+    ]);
+
+    $finalizedAppointment = makeAppointment($this->clinic, $this->professional, $this->client, $this->procedure, AppointmentStatus::Completed);
+    ClinicalRecord::factory()->finalized()->create([
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $finalizedAppointment->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+    ]);
+
+    Passport::actingAs($this->professional);
+
+    $draftMessage = $this->postJson("/api/v1/appointments/{$draftAppointment->id}/records", ['notes' => 'x'])
+        ->assertStatus(409)
+        ->json('message');
+    $finalizedMessage = $this->postJson("/api/v1/appointments/{$finalizedAppointment->id}/records", ['notes' => 'x'])
+        ->assertStatus(409)
+        ->json('message');
+
+    expect($draftMessage)->toBeString()->not->toBe($finalizedMessage);
+});
+
+it('recusa o prontuário duplicado também quando quem tenta criar é o admin', function (): void {
+    Passport::actingAs($this->professional);
+
+    $this->postJson("/api/v1/appointments/{$this->appointment->id}/records", ['notes' => 'Evolução do profissional.'])
+        ->assertCreated();
+
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/appointments/{$this->appointment->id}/records", ['notes' => 'Evolução do admin.'])
+        ->assertStatus(409)
+        ->assertJsonPath('code', 'RESOURCE_CONFLICT');
+});
+
+it('prontuário excluído não impede um novo prontuário no mesmo atendimento', function (): void {
+    $removed = ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+    ]);
+    $removed->delete();
+
+    Passport::actingAs($this->professional);
+
+    $created = $this->postJson("/api/v1/appointments/{$this->appointment->id}/records", ['notes' => 'Evolução refeita.'])
+        ->assertCreated()
+        ->json('data.id');
+
+    expect($created)->not->toBe($removed->id);
+    expect(ClinicalRecord::where('appointment_id', $this->appointment->id)->count())->toBe(1);
+});
+
+it('apresenta o mesmo conflito quando a duplicidade só é detectada pelo banco', function (): void {
+    $existing = ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+    ]);
+
+    // Mensagem de referência: a duplicidade percebida antes do insert.
+    $expectedMessage = null;
+
+    try {
+        app(ClinicalRecordService::class)->createForAppointment(
+            $this->professional,
+            $this->appointment,
+            ['notes' => 'Duplicata percebida antes do insert.'],
+        );
+    } catch (ResourceConflictException $e) {
+        $expectedMessage = $e->getMessage();
+    }
+
+    expect($expectedMessage)->toBeString();
+
+    // Simula a corrida: na primeira consulta o registro concorrente ainda não
+    // está visível e a duplicidade só aparece quando o banco recusa o insert.
+    $repository = Mockery::mock(ClinicalRecordRepository::class)->makePartial();
+    $repository->shouldReceive('findByAppointment')->twice()->andReturn(null, $existing);
+    app()->instance(ClinicalRecordRepositoryInterface::class, $repository);
+
+    Passport::actingAs($this->professional);
+
+    $this->postJson("/api/v1/appointments/{$this->appointment->id}/records", ['notes' => 'Duplicata detectada pelo banco.'])
+        ->assertStatus(409)
+        ->assertJsonPath('code', 'RESOURCE_CONFLICT')
+        ->assertJsonPath('message', $expectedMessage);
 });
 
 // ─── Fotos (CA02) ────────────────────────────────────────────────────────────
@@ -298,15 +506,19 @@ it('adendo só é aceito em prontuário finalizado', function (): void {
 // ─── Linha do tempo (CA03, CA04) ─────────────────────────────────────────────
 
 it('retorna a linha do tempo do paciente ordenada da mais recente para a mais antiga', function (): void {
+    $oldAppointment = makeAppointment($this->clinic, $this->professional, $this->client, $this->procedure, AppointmentStatus::Completed);
+    $oldAppointment->update(['starts_at' => now()->subDays(3), 'ends_at' => now()->subDays(3)->addHour()]);
+
+    $recentAppointment = makeAppointment($this->clinic, $this->professional, $this->client, $this->procedure, AppointmentStatus::Completed);
+    $recentAppointment->update(['starts_at' => now()->subHour(), 'ends_at' => now()]);
+
     $old = ClinicalRecord::factory()->create([
-        'clinic_id' => $this->clinic->id, 'appointment_id' => $this->appointment->id,
+        'clinic_id' => $this->clinic->id, 'appointment_id' => $oldAppointment->id,
         'client_id' => $this->client->id, 'professional_id' => $this->professional->id,
-        'created_at' => now()->subDays(3),
     ]);
     $recent = ClinicalRecord::factory()->create([
-        'clinic_id' => $this->clinic->id, 'appointment_id' => $this->appointment->id,
+        'clinic_id' => $this->clinic->id, 'appointment_id' => $recentAppointment->id,
         'client_id' => $this->client->id, 'professional_id' => $this->professional->id,
-        'created_at' => now(),
     ]);
 
     Passport::actingAs($this->admin);
@@ -482,10 +694,7 @@ it('recepcionista não tem permissão de ver a timeline (403 FORBIDDEN)', functi
 });
 
 it('timeline pagina com 15 itens por padrão', function (): void {
-    ClinicalRecord::factory()->count(16)->create([
-        'clinic_id' => $this->clinic->id, 'appointment_id' => $this->appointment->id,
-        'client_id' => $this->client->id, 'professional_id' => $this->professional->id,
-    ]);
+    makeRecordsInOwnAppointments($this, 16);
 
     Passport::actingAs($this->admin);
 
@@ -497,10 +706,7 @@ it('timeline pagina com 15 itens por padrão', function (): void {
 });
 
 it('timeline respeita o per_page informado', function (): void {
-    ClinicalRecord::factory()->count(8)->create([
-        'clinic_id' => $this->clinic->id, 'appointment_id' => $this->appointment->id,
-        'client_id' => $this->client->id, 'professional_id' => $this->professional->id,
-    ]);
+    makeRecordsInOwnAppointments($this, 8);
 
     Passport::actingAs($this->admin);
 
@@ -511,10 +717,7 @@ it('timeline respeita o per_page informado', function (): void {
 });
 
 it('timeline limita o per_page ao teto de 20', function (): void {
-    ClinicalRecord::factory()->count(22)->create([
-        'clinic_id' => $this->clinic->id, 'appointment_id' => $this->appointment->id,
-        'client_id' => $this->client->id, 'professional_id' => $this->professional->id,
-    ]);
+    makeRecordsInOwnAppointments($this, 22);
 
     Passport::actingAs($this->admin);
 
@@ -524,17 +727,25 @@ it('timeline limita o per_page ao teto de 20', function (): void {
         ->assertJsonPath('meta.per_page', 20);
 });
 
-it('desempata registros do mesmo atendimento pelo created_at mais recente', function (): void {
-    $this->appointment->update(['starts_at' => now()->subDay(), 'ends_at' => now()->subDay()->addHour()]);
+it('desempata registros de atendimentos no mesmo horário pelo created_at mais recente', function (): void {
+    // Mesmo horário para profissionais diferentes: starts_at empata e a ordem
+    // só é determinística pelo critério de desempate.
+    $startsAt = now()->subDay()->startOfHour();
+
+    $firstAppointment = makeAppointment($this->clinic, $this->professional, $this->client, $this->procedure, AppointmentStatus::Completed);
+    $firstAppointment->update(['starts_at' => $startsAt, 'ends_at' => $startsAt->copy()->addHour()]);
+
+    $secondAppointment = makeAppointment($this->clinic, $this->otherProfessional, $this->client, $this->procedure, AppointmentStatus::Completed);
+    $secondAppointment->update(['starts_at' => $startsAt, 'ends_at' => $startsAt->copy()->addHour()]);
 
     $first = ClinicalRecord::factory()->create([
-        'clinic_id' => $this->clinic->id, 'appointment_id' => $this->appointment->id,
+        'clinic_id' => $this->clinic->id, 'appointment_id' => $firstAppointment->id,
         'client_id' => $this->client->id, 'professional_id' => $this->professional->id,
         'created_at' => now()->subHours(3),
     ]);
     $second = ClinicalRecord::factory()->create([
-        'clinic_id' => $this->clinic->id, 'appointment_id' => $this->appointment->id,
-        'client_id' => $this->client->id, 'professional_id' => $this->professional->id,
+        'clinic_id' => $this->clinic->id, 'appointment_id' => $secondAppointment->id,
+        'client_id' => $this->client->id, 'professional_id' => $this->otherProfessional->id,
         'created_at' => now(),
     ]);
 
