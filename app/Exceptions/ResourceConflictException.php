@@ -12,6 +12,12 @@ class ResourceConflictException extends Exception
     /** SQLSTATE do PostgreSQL para violação de constraint EXCLUDE. */
     private const EXCLUSION_VIOLATION = '23P01';
 
+    /** SQLSTATE do PostgreSQL para violação de unicidade. */
+    private const UNIQUE_VIOLATION = '23505';
+
+    /** Índice que garante um único prontuário por atendimento. */
+    private const CLINICAL_RECORD_UNIQUE_INDEX = 'clinical_records_appointment_id_unique';
+
     /**
      * Constraint de sobreposição → recurso conflitante e mensagem exibida.
      *
@@ -75,5 +81,14 @@ class ResourceConflictException extends Exception
         }
 
         return null;
+    }
+
+    public static function isDuplicateClinicalRecord(QueryException $e): bool
+    {
+        if ($e->getCode() !== self::UNIQUE_VIOLATION) {
+            return false;
+        }
+
+        return str_contains($e->errorInfo[2] ?? '', self::CLINICAL_RECORD_UNIQUE_INDEX);
     }
 }

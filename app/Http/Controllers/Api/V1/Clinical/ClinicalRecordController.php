@@ -28,6 +28,7 @@ class ClinicalRecordController extends Controller
 
     #[Endpoint('Criar prontuário', 'Registra a evolução clínica de um atendimento (in_progress ou completed)')]
     #[Response(['data' => []], status: 201)]
+    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT'], status: 409)]
     public function store(StoreClinicalRecordRequest $request, Appointment $appointment): JsonResponse
     {
         $record = $this->service->createForAppointment($request->user(), $appointment, $request->validated());
