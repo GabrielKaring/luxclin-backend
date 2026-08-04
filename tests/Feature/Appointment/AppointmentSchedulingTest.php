@@ -459,7 +459,8 @@ it('recusa a confirmação de agendamento que já saiu do estado pendente explic
         ->assertJsonPath('code', 'VALIDATION_ERROR')
         ->assertJsonValidationErrors('status', 'details');
 
-    expect($response->json('details.status.0'))->toContain('pendente');
+    expect($response->json('details.status.0'))
+        ->toBe('Apenas agendamentos pendentes podem ser confirmados.');
 
     $this->assertDatabaseHas('appointments', [
         'id' => $appointment->id,
@@ -690,16 +691,6 @@ it('inicia o atendimento movendo o status para in_progress', function (): void {
         ->assertJsonPath('data.status', 'in_progress');
 });
 
-it('retorna 422 ao iniciar atendimento de agendamento já cancelado', function (): void {
-    $appointment = bookExisting(['status' => AppointmentStatus::Cancelled]);
-
-    Passport::actingAs($this->receptionist);
-
-    $this->patchJson("/api/v1/appointments/{$appointment->id}/check-in")
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('status', 'details');
-});
-
 it('inicia o atendimento de agendamento já confirmado pelo cliente', function (): void {
     $appointment = bookExisting(['status' => AppointmentStatus::Confirmed]);
 
@@ -735,6 +726,7 @@ it('recusa o check-in de agendamento que já começou ou foi encerrado explicand
 })->with([
     'em atendimento' => AppointmentStatus::InProgress,
     'concluído' => AppointmentStatus::Completed,
+    'cancelado' => AppointmentStatus::Cancelled,
     'falta' => AppointmentStatus::NoShow,
 ]);
 
