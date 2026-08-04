@@ -105,8 +105,8 @@ class Appointment extends Model
     }
 
     /**
-     * RN01 (US-BE-008): o prontuário só pode ser aberto quando o atendimento
-     * está em andamento ou concluído.
+     * O prontuário só pode ser aberto quando o atendimento está em andamento ou
+     * concluído.
      */
     public function allowsClinicalRecord(): bool
     {
@@ -115,7 +115,7 @@ class Appointment extends Model
 
     public function isCancellable(): bool
     {
-        return $this->status->isOpen();
+        return $this->status->isCancellable();
     }
 
     public function isConfirmable(): bool
@@ -125,9 +125,7 @@ class Appointment extends Model
 
     public function isCheckInable(): bool
     {
-        // O check-in compartilha a mesma pré-condição do cancelamento: o
-        // agendamento precisa estar pendente ou confirmado.
-        return $this->isCancellable();
+        return $this->status->isCheckInable();
     }
 
     /**
