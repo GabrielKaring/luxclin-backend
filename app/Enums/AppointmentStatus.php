@@ -35,6 +35,18 @@ enum AppointmentStatus: string
     }
 
     /**
+     * A confirmação só faz sentido enquanto o agendamento aguarda resposta do
+     * cliente — depois disso o estado já avançou ou foi encerrado.
+     */
+    public function isConfirmable(): bool
+    {
+        return match ($this) {
+            self::Pending => true,
+            self::Confirmed, self::InProgress, self::Completed, self::Cancelled, self::NoShow => false,
+        };
+    }
+
+    /**
      * O prontuário só pode ser aberto depois que o atendimento começou.
      */
     public function allowsClinicalRecord(): bool
