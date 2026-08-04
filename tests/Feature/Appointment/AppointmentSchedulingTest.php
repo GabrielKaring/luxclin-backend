@@ -620,6 +620,57 @@ it('registra a mudança de status como texto legível no log de auditoria ao can
         ->and($activity->properties['old']['status'])->toBe('pending');
 });
 
+it('cancela agendamento já confirmado devolvendo o horário para a agenda', function (): void {
+    $startsAt = Carbon::now()->addDays(3);
+    $appointment = bookExisting([
+        'status' => AppointmentStatus::Confirmed,
+        'starts_at' => $startsAt,
+        'ends_at' => $startsAt->copy()->addHour(),
+    ]);
+
+    Passport::actingAs($this->receptionist);
+
+    $this->patchJson("/api/v1/appointments/{$appointment->id}/cancel", ['reason' => 'Cliente desistiu'])
+        ->assertOk()
+        ->assertJsonPath('data.status', 'cancelled');
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'status' => AppointmentStatus::Cancelled->value,
+        'cancellation_reason' => 'Cliente desistiu',
+    ]);
+});
+
+it('recusa o cancelamento de agendamento que já começou ou foi encerrado explicando o motivo', function (AppointmentStatus $status): void {
+    $startsAt = Carbon::now()->addDays(3);
+    $appointment = bookExisting([
+        'status' => $status,
+        'starts_at' => $startsAt,
+        'ends_at' => $startsAt->copy()->addHour(),
+    ]);
+
+    Passport::actingAs($this->receptionist);
+
+    $response = $this->patchJson("/api/v1/appointments/{$appointment->id}/cancel", ['reason' => 'Cliente remarcou'])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonValidationErrors('status', 'details');
+
+    expect($response->json('details.status.0'))
+        ->toBe('Apenas agendamentos pendentes ou confirmados podem ser cancelados.');
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'status' => $status->value,
+        'cancellation_reason' => null,
+    ]);
+})->with([
+    'em atendimento' => AppointmentStatus::InProgress,
+    'concluído' => AppointmentStatus::Completed,
+    'cancelado' => AppointmentStatus::Cancelled,
+    'falta' => AppointmentStatus::NoShow,
+]);
+
 it('retorna 404 ao cancelar agendamento inexistente', function (): void {
     Passport::actingAs($this->receptionist);
 
@@ -648,6 +699,44 @@ it('retorna 422 ao iniciar atendimento de agendamento já cancelado', function (
         ->assertUnprocessable()
         ->assertJsonValidationErrors('status', 'details');
 });
+
+it('inicia o atendimento de agendamento já confirmado pelo cliente', function (): void {
+    $appointment = bookExisting(['status' => AppointmentStatus::Confirmed]);
+
+    Passport::actingAs($this->receptionist);
+
+    $this->patchJson("/api/v1/appointments/{$appointment->id}/check-in")
+        ->assertOk()
+        ->assertJsonPath('data.status', 'in_progress');
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'status' => AppointmentStatus::InProgress->value,
+    ]);
+});
+
+it('recusa o check-in de agendamento que já começou ou foi encerrado explicando o motivo', function (AppointmentStatus $status): void {
+    $appointment = bookExisting(['status' => $status]);
+
+    Passport::actingAs($this->receptionist);
+
+    $response = $this->patchJson("/api/v1/appointments/{$appointment->id}/check-in")
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonValidationErrors('status', 'details');
+
+    expect($response->json('details.status.0'))
+        ->toBe('Apenas agendamentos pendentes ou confirmados podem iniciar atendimento.');
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'status' => $status->value,
+    ]);
+})->with([
+    'em atendimento' => AppointmentStatus::InProgress,
+    'concluído' => AppointmentStatus::Completed,
+    'falta' => AppointmentStatus::NoShow,
+]);
 
 // ─── Conflitos combinados (recursos compartilhados) ──────────────────────────
 

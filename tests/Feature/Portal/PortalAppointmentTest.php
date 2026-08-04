@@ -302,6 +302,61 @@ it('PATCH /api/v1/portal/appointments/{id}/cancel cancela agendamento com mais d
         ->assertJsonPath('data.status', 'cancelled');
 });
 
+it('PATCH /api/v1/portal/appointments/{id}/cancel cancela agendamento já confirmado pela clínica', function (): void {
+    $startsAt = Carbon::now()->addDays(3);
+
+    $appointment = Appointment::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+        'starts_at' => $startsAt,
+        'ends_at' => $startsAt->copy()->addHour(),
+        'status' => AppointmentStatus::Confirmed,
+    ]);
+
+    Passport::actingAs($this->client);
+
+    $this->patchJson("/api/v1/portal/appointments/{$appointment->id}/cancel")
+        ->assertOk()
+        ->assertJsonPath('data.status', 'cancelled');
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'status' => AppointmentStatus::Cancelled->value,
+    ]);
+});
+
+it('PATCH /api/v1/portal/appointments/{id}/cancel recusa pelo status, não pela antecedência, o atendimento em andamento', function (): void {
+    $startsAt = Carbon::now()->addHours(2);
+
+    $appointment = Appointment::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+        'starts_at' => $startsAt,
+        'ends_at' => $startsAt->copy()->addHour(),
+        'status' => AppointmentStatus::InProgress,
+    ]);
+
+    Passport::actingAs($this->client);
+
+    $response = $this->patchJson("/api/v1/portal/appointments/{$appointment->id}/cancel")
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('status', 'details')
+        ->assertJsonMissingPath('details.starts_at');
+
+    expect($response->json('details.status.0'))
+        ->toBe('Apenas agendamentos pendentes ou confirmados podem ser cancelados.');
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'status' => AppointmentStatus::InProgress->value,
+        'cancelled_at' => null,
+    ]);
+});
+
 it('PATCH /api/v1/portal/appointments/{id}/cancel retorna 422 com menos de 24h de antecedência', function (): void {
     $startsAt = Carbon::now()->addHours(12);
 
