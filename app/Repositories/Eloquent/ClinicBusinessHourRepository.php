@@ -7,9 +7,18 @@ namespace App\Repositories\Eloquent;
 use App\Enums\Weekday;
 use App\Models\ClinicBusinessHour;
 use App\Repositories\Contracts\ClinicBusinessHourRepositoryInterface;
+use Illuminate\Support\Collection;
 
 class ClinicBusinessHourRepository implements ClinicBusinessHourRepositoryInterface
 {
+    public function forClinic(string $clinicId): Collection
+    {
+        return ClinicBusinessHour::query()
+            ->where('clinic_id', $clinicId)
+            ->get()
+            ->keyBy(fn (ClinicBusinessHour $hour): int => $hour->weekday->value);
+    }
+
     public function seedForClinic(string $clinicId, string $openingTime, string $closingTime): void
     {
         $model = new ClinicBusinessHour;

@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 namespace App\Services\Appointment;
 
+use App\Enums\Weekday;
 use App\Models\Clinic;
+use App\Models\ClinicBusinessHour;
+use App\Repositories\Contracts\ClinicBusinessHourRepositoryInterface;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
 
 /**
  * Regras de horário do agendamento, compartilhadas entre a recepção e o portal
@@ -22,6 +27,10 @@ class AppointmentTimeRules
 {
     /** Antecedência mínima para criar um agendamento (horas). */
     private const MIN_ADVANCE_HOURS = 1;
+
+    public function __construct(
+        private readonly ClinicBusinessHourRepositoryInterface $businessHours,
+    ) {}
 
     /**
      * Interpreta o horário pedido no fuso da clínica e devolve o instante em
@@ -65,9 +74,9 @@ class AppointmentTimeRules
     }
 
     /**
-     * Recusa horário fora da janela de funcionamento. O atendimento precisa
-     * começar depois da abertura e terminar até o fechamento — o que também
-     * barra quem atravessa a virada do dia.
+     * Recusa dia não atendido e horário fora da janela daquele dia. O
+     * atendimento precisa começar depois da abertura e terminar até o
+     * fechamento — o que também barra quem atravessa a virada do dia.
      *
      * @throws ValidationException
      */
@@ -76,8 +85,17 @@ class AppointmentTimeRules
         $localStart = $startsAt->copy()->setTimezone($clinic->timezone);
         $localEnd = $endsAt->copy()->setTimezone($clinic->timezone);
 
-        $opening = $localStart->copy()->setTimeFromTimeString($clinic->opening_time);
-        $closing = $localStart->copy()->setTimeFromTimeString($clinic->closing_time);
+        $schedule = $this->businessHours->forClinic($clinic->id);
+        $day = $this->dayOf($schedule, $localStart);
+
+        if (! $day->is_open) {
+            throw ValidationException::withMessages([
+                'starts_at' => [$this->closedDayMessage($schedule, $localStart)],
+            ]);
+        }
+
+        $opening = $localStart->copy()->setTimeFromTimeString($this->window($day, 'opening_time'));
+        $closing = $localStart->copy()->setTimeFromTimeString($this->window($day, 'closing_time'));
 
         if ($localStart->lt($opening) || $localEnd->gt($closing)) {
             throw ValidationException::withMessages([
@@ -88,5 +106,69 @@ class AppointmentTimeRules
                 )],
             ]);
         }
+    }
+
+    /**
+     * Linha da grade correspondente ao dia local pedido.
+     *
+     * Grade incompleta é defeito de dados, não pedido inválido: recusar como
+     * fechado faria a clínica parecer que nunca atende, e aceitar faria o
+     * agendamento passar sem janela. Falhar alto é o que expõe o problema.
+     */
+    private function dayOf(Collection $schedule, Carbon $localDay): ClinicBusinessHour
+    {
+        return $schedule->get(Weekday::fromDate($localDay)->value)
+            ?? throw new RuntimeException(
+                "Clínica sem grade de funcionamento para o dia solicitado: {$localDay->toDateString()}."
+            );
+    }
+
+    /**
+     * Horário da janela de um dia aberto.
+     *
+     * Dia aberto sem janela é o mesmo defeito de dados que a grade ausente, e
+     * merece a mesma falha explícita: deixar o nulo seguir só produziria erro de
+     * parse de data mais adiante, sem dizer o que está errado.
+     */
+    private function window(ClinicBusinessHour $day, string $field): string
+    {
+        return $day->{$field} ?? throw new RuntimeException(
+            "Dia atendido sem {$field} definido na grade da clínica: {$day->clinic_id}."
+        );
+    }
+
+    /**
+     * Recusa do dia fechado, já apontando quando a clínica volta a atender —
+     * sem isso, quem marca só descobre o dia certo por tentativa e erro.
+     */
+    private function closedDayMessage(Collection $schedule, Carbon $localDay): string
+    {
+        $next = $this->nextOpenDate($schedule, $localDay);
+
+        if ($next === null) {
+            return 'A clínica não atende neste dia.';
+        }
+
+        return sprintf(
+            'A clínica não atende neste dia. A próxima data em que a clínica atende é %s.',
+            $next->format('d/m/Y'),
+        );
+    }
+
+    /**
+     * Varre no máximo os seis dias seguintes: o sétimo é o próprio dia da
+     * semana do pedido, que já se sabe fechado.
+     */
+    private function nextOpenDate(Collection $schedule, Carbon $localDay): ?Carbon
+    {
+        foreach (range(1, 6) as $daysAhead) {
+            $candidate = $localDay->copy()->addDays($daysAhead);
+
+            if ($schedule->get(Weekday::fromDate($candidate)->value)?->is_open === true) {
+                return $candidate;
+            }
+        }
+
+        return null;
     }
 }
