@@ -20,3 +20,39 @@ describe('AppointmentStatus — valores persistidos', function (): void {
         expect(AppointmentStatus::valuesFreeingAgenda())->toBe(['cancelled', 'no_show']);
     });
 });
+
+describe('AppointmentStatus — regras derivadas do estado', function (): void {
+    it('libera cancelamento e check-in apenas enquanto o atendimento não começou nem foi encerrado', function (AppointmentStatus $status, bool $allowed): void {
+        expect($status->isCancellable())->toBe($allowed)
+            ->and($status->isCheckInable())->toBe($allowed);
+    })->with([
+        'pendente' => [AppointmentStatus::Pending, true],
+        'confirmado' => [AppointmentStatus::Confirmed, true],
+        'em atendimento' => [AppointmentStatus::InProgress, false],
+        'concluído' => [AppointmentStatus::Completed, false],
+        'cancelado' => [AppointmentStatus::Cancelled, false],
+        'falta' => [AppointmentStatus::NoShow, false],
+    ]);
+
+    it('libera confirmação apenas enquanto o agendamento aguarda resposta do cliente', function (AppointmentStatus $status, bool $allowed): void {
+        expect($status->isConfirmable())->toBe($allowed);
+    })->with([
+        'pendente' => [AppointmentStatus::Pending, true],
+        'confirmado' => [AppointmentStatus::Confirmed, false],
+        'em atendimento' => [AppointmentStatus::InProgress, false],
+        'concluído' => [AppointmentStatus::Completed, false],
+        'cancelado' => [AppointmentStatus::Cancelled, false],
+        'falta' => [AppointmentStatus::NoShow, false],
+    ]);
+
+    it('mantém a edição liberada só nos estados em aberto', function (AppointmentStatus $status, bool $open): void {
+        expect($status->isOpen())->toBe($open);
+    })->with([
+        'pendente' => [AppointmentStatus::Pending, true],
+        'confirmado' => [AppointmentStatus::Confirmed, true],
+        'em atendimento' => [AppointmentStatus::InProgress, false],
+        'concluído' => [AppointmentStatus::Completed, false],
+        'cancelado' => [AppointmentStatus::Cancelled, false],
+        'falta' => [AppointmentStatus::NoShow, false],
+    ]);
+});

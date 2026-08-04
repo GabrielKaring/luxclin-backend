@@ -12,11 +12,11 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 
 describe('Appointment — helpers de status', function (): void {
-    it('isCancellable/isCheckInable liberam apenas pending e confirmed', function (AppointmentStatus $status, bool $editable): void {
+    it('isCancellable/isCheckInable liberam apenas pending e confirmed', function (AppointmentStatus $status, bool $allowed): void {
         $appointment = new Appointment(['status' => $status]);
 
-        expect($appointment->isCancellable())->toBe($editable)
-            ->and($appointment->isCheckInable())->toBe($editable);
+        expect($appointment->isCancellable())->toBe($allowed)
+            ->and($appointment->isCheckInable())->toBe($allowed);
     })->with([
         'pending' => [AppointmentStatus::Pending, true],
         'confirmed' => [AppointmentStatus::Confirmed, true],
