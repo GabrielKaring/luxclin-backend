@@ -118,6 +118,11 @@ class Appointment extends Model
         return $this->status->isOpen();
     }
 
+    public function isConfirmable(): bool
+    {
+        return $this->status->isConfirmable();
+    }
+
     public function isCheckInable(): bool
     {
         // O check-in compartilha a mesma pré-condição do cancelamento: o

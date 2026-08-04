@@ -281,6 +281,26 @@ it('devolve o agendamento confirmado para pendente quando o horário muda e desl
     ]);
 });
 
+it('devolve para pendente o agendamento confirmado pelo endpoint de confirmação quando o horário muda', function (): void {
+    $appointment = bookedAt(10);
+
+    Passport::actingAs($this->receptionist);
+
+    $this->patchJson("/api/v1/appointments/{$appointment->id}/confirm")
+        ->assertOk()
+        ->assertJsonPath('data.status', 'confirmed');
+
+    putAppointment($appointment, ['starts_at' => '2026-09-10T14:00:00'])
+        ->assertOk()
+        ->assertJsonPath('data.status', 'pending');
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'status' => AppointmentStatus::Pending->value,
+        'starts_at' => utcAt(14)->format('Y-m-d H:i:s'),
+    ]);
+});
+
 // ─── CA 02 — conflito de recursos e sugestões ────────────────────────────────
 
 it('devolve 409 conflict=professional com sugestões ao reagendar sobre outro compromisso do profissional', function (): void {

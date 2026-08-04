@@ -78,6 +78,15 @@ class AppointmentController extends Controller
         return response()->json(['data' => $slots]);
     }
 
+    #[Endpoint('Confirmar agendamento', 'Move o agendamento pendente para confirmed')]
+    #[Response(['data' => []], status: 200)]
+    public function confirm(Request $request, string $id): JsonResponse
+    {
+        $appointment = $this->scheduling->confirm($request->user(), $id);
+
+        return response()->json(['data' => new AppointmentResource($appointment)]);
+    }
+
     #[Endpoint('Cancelar agendamento', 'Cancela um agendamento com motivo obrigatório')]
     #[Response(['data' => []], status: 200)]
     public function cancel(CancelAppointmentRequest $request, string $id): JsonResponse

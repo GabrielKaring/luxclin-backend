@@ -12,6 +12,7 @@ use App\Models\Room;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Schema;
 use Laravel\Passport\Passport;
 use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\PermissionRegistrar;
@@ -420,6 +421,146 @@ it('lista slots livres e exclui horários já ocupados pelo profissional', funct
     expect($slots)->not->toContain($busy)
         ->and($slots)->toContain(localSlot(8, 0));
 });
+
+// ─── PATCH /api/v1/appointments/{id}/confirm ─────────────────────────────────
+
+it('confirma o agendamento pendente devolvendo o recurso com as relações e persistindo o novo status', function (): void {
+    $appointment = bookExisting();
+
+    Passport::actingAs($this->receptionist);
+
+    $response = $this->patchJson("/api/v1/appointments/{$appointment->id}/confirm")
+        ->assertOk()
+        ->assertJsonPath('data.id', $appointment->id)
+        ->assertJsonPath('data.status', 'confirmed')
+        ->assertJsonPath('data.client.id', $this->client->id)
+        ->assertJsonPath('data.professional.id', $this->professional->id)
+        ->assertJsonPath('data.procedure.id', $this->procedure->id)
+        ->assertJsonPath('data.room.id', $this->room->id);
+
+    // Confirmar não remarca: o horário reservado segue o mesmo.
+    expect($response->json('data.starts_at'))->toBe($appointment->starts_at->toISOString())
+        ->and($response->json('data.ends_at'))->toBe($appointment->ends_at->toISOString());
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'status' => AppointmentStatus::Confirmed->value,
+    ]);
+});
+
+it('recusa a confirmação de agendamento que já saiu do estado pendente explicando o motivo', function (AppointmentStatus $status): void {
+    $appointment = bookExisting(['status' => $status]);
+
+    Passport::actingAs($this->receptionist);
+
+    $response = $this->patchJson("/api/v1/appointments/{$appointment->id}/confirm")
+        ->assertUnprocessable()
+        ->assertJsonPath('error', true)
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonValidationErrors('status', 'details');
+
+    expect($response->json('details.status.0'))->toContain('pendente');
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'status' => $status->value,
+    ]);
+})->with([
+    'confirmado' => AppointmentStatus::Confirmed,
+    'em atendimento' => AppointmentStatus::InProgress,
+    'concluído' => AppointmentStatus::Completed,
+    'cancelado' => AppointmentStatus::Cancelled,
+    'falta' => AppointmentStatus::NoShow,
+]);
+
+it('não confirma agendamento de outra clínica nem devolve dados dele', function (): void {
+    $otherClinic = Clinic::factory()->create();
+    $foreignClient = User::factory()->create([
+        'clinic_id' => $otherClinic->id,
+        'name' => 'Paciente de Outra Clinica',
+    ]);
+    $foreign = Appointment::factory()->create([
+        'clinic_id' => $otherClinic->id,
+        'client_id' => $foreignClient->id,
+        'professional_id' => User::factory()->create(['clinic_id' => $otherClinic->id])->id,
+        'procedure_id' => Procedure::factory()->create(['clinic_id' => $otherClinic->id])->id,
+        'room_id' => Room::factory()->create(['clinic_id' => $otherClinic->id])->id,
+        'starts_at' => $this->slotStart,
+        'ends_at' => $this->slotStart->copy()->addMinutes(60),
+        'status' => AppointmentStatus::Pending,
+    ]);
+
+    Passport::actingAs($this->receptionist);
+
+    $this->patchJson("/api/v1/appointments/{$foreign->id}/confirm")
+        ->assertNotFound()
+        ->assertJsonPath('error', true)
+        ->assertJsonPath('code', 'NOT_FOUND')
+        ->assertJsonMissingPath('data')
+        ->assertDontSee('Paciente de Outra Clinica');
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $foreign->id,
+        'status' => AppointmentStatus::Pending->value,
+    ]);
+});
+
+it('registra a confirmação no log de auditoria com autor e horário sem guardar coluna no agendamento', function (): void {
+    $appointment = bookExisting();
+    $confirmedAt = Carbon::now()->addMinutes(5)->startOfSecond();
+    Carbon::setTestNow($confirmedAt);
+
+    Passport::actingAs($this->receptionist);
+
+    $response = $this->patchJson("/api/v1/appointments/{$appointment->id}/confirm")->assertOk();
+
+    $activity = Activity::query()
+        ->where('subject_id', $appointment->id)
+        ->latest('id')
+        ->first();
+
+    expect($activity)->not->toBeNull()
+        ->and($activity->subject_type)->toBe($appointment->getMorphClass())
+        ->and($activity->properties['old']['status'])->toBe('pending')
+        ->and($activity->properties['attributes']['status'])->toBe('confirmed')
+        ->and($activity->causer_id)->toBe($this->receptionist->id)
+        ->and($activity->created_at->toDateTimeString())->toBe($confirmedAt->toDateTimeString());
+
+    // O autor e o horário vivem só no log: o agendamento não ganha campo próprio.
+    expect(Schema::hasColumn('appointments', 'confirmed_at'))->toBeFalse()
+        ->and(Schema::hasColumn('appointments', 'confirmed_by'))->toBeFalse()
+        ->and(array_keys($response->json('data')))->not->toContain('confirmed_at')
+        ->and(array_keys($response->json('data')))->not->toContain('confirmed_by');
+});
+
+it('permite a confirmação aos papéis de gestão e de recepção', function (string $role): void {
+    $actor = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $actor->assignRole($role);
+    $appointment = bookExisting();
+
+    Passport::actingAs($actor);
+
+    $this->patchJson("/api/v1/appointments/{$appointment->id}/confirm")
+        ->assertOk()
+        ->assertJsonPath('data.status', 'confirmed');
+})->with(['admin', 'owner', 'receptionist']);
+
+it('devolve 403 na confirmação para papéis sem acesso à agenda', function (string $role): void {
+    $actor = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $actor->assignRole($role);
+    $appointment = bookExisting();
+
+    Passport::actingAs($actor);
+
+    $this->patchJson("/api/v1/appointments/{$appointment->id}/confirm")
+        ->assertForbidden()
+        ->assertJsonPath('code', 'FORBIDDEN');
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'status' => AppointmentStatus::Pending->value,
+    ]);
+})->with(['professional', 'client']);
 
 // ─── PATCH /api/v1/appointments/{id}/cancel ──────────────────────────────────
 
