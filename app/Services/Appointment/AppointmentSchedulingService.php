@@ -376,6 +376,27 @@ class AppointmentSchedulingService
     }
 
     /**
+     * Confirma o agendamento pendente, movendo-o para 'confirmed'.
+     *
+     * @throws ModelNotFoundException
+     * @throws ValidationException
+     */
+    public function confirm(User $actor, string $id): Appointment
+    {
+        $appointment = $this->appointments->findForClinic($actor->clinic_id, $id)
+            ?? throw new ModelNotFoundException;
+
+        if (! $appointment->isConfirmable()) {
+            throw ValidationException::withMessages([
+                'status' => ['Apenas agendamentos pendentes podem ser confirmados.'],
+            ]);
+        }
+
+        return $this->appointments->update($appointment, ['status' => AppointmentStatus::Confirmed])
+            ->load(['client', 'professional', 'procedure', 'room']);
+    }
+
+    /**
      * Inicia o atendimento, movendo o agendamento para 'in_progress' (habilita
      * o acesso ao prontuário).
      *

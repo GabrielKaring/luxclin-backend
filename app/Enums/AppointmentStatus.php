@@ -24,9 +24,45 @@ enum AppointmentStatus: string
 
     /**
      * O agendamento ainda está em aberto: não começou nem foi encerrado, então
-     * aceita edição, cancelamento e check-in.
+     * aceita edição. Cancelamento e check-in têm regra própria.
      */
     public function isOpen(): bool
+    {
+        return match ($this) {
+            self::Pending, self::Confirmed => true,
+            self::InProgress, self::Completed, self::Cancelled, self::NoShow => false,
+        };
+    }
+
+    /**
+     * A confirmação só faz sentido enquanto o agendamento aguarda resposta do
+     * cliente — depois disso o estado já avançou ou foi encerrado.
+     */
+    public function isConfirmable(): bool
+    {
+        return match ($this) {
+            self::Pending => true,
+            self::Confirmed, self::InProgress, self::Completed, self::Cancelled, self::NoShow => false,
+        };
+    }
+
+    /**
+     * Cancelar devolve o horário para a agenda, o que só faz sentido enquanto o
+     * atendimento não começou nem foi encerrado.
+     */
+    public function isCancellable(): bool
+    {
+        return match ($this) {
+            self::Pending, self::Confirmed => true,
+            self::InProgress, self::Completed, self::Cancelled, self::NoShow => false,
+        };
+    }
+
+    /**
+     * O check-in só faz sentido no agendamento ainda marcado, tenha o cliente
+     * confirmado presença ou não.
+     */
+    public function isCheckInable(): bool
     {
         return match ($this) {
             self::Pending, self::Confirmed => true,
