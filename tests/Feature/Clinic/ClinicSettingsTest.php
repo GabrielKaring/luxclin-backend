@@ -28,7 +28,7 @@ beforeEach(function (): void {
     $this->professional->assignRole('professional');
 });
 
-// ─── GET /api/v1/clinic/settings — happy (CA 05) ─────────────────────────────
+// ─── GET /api/v1/clinic/settings — feliz ─────────────────────────────────────
 
 describe('GET /api/v1/clinic/settings', function (): void {
     it('retorna 200 com a configuração da própria clínica para admin', function (): void {
@@ -100,7 +100,7 @@ describe('GET /api/v1/clinic/settings', function (): void {
     });
 });
 
-// ─── PUT /api/v1/clinic/settings — happy (CA 02) ─────────────────────────────
+// ─── PUT /api/v1/clinic/settings — feliz ─────────────────────────────────────
 
 describe('PUT /api/v1/clinic/settings — feliz', function (): void {
     it('admin altera abertura, fechamento e fuso → 200, persistido e refletido', function (): void {
@@ -167,9 +167,9 @@ describe('PUT /api/v1/clinic/settings — feliz', function (): void {
     });
 });
 
-// ─── PUT — validação 422 VALIDATION_ERROR (CA 03) ────────────────────────────
+// ─── PUT — validação 422 VALIDATION_ERROR ───────────────────────────────────
 
-describe('PUT /api/v1/clinic/settings — validação (CA 03)', function (): void {
+describe('PUT /api/v1/clinic/settings — validação', function (): void {
     it('rejeita timezone IANA inválido com 422 VALIDATION_ERROR', function (): void {
         Passport::actingAs($this->admin);
 
@@ -283,9 +283,9 @@ describe('PUT /api/v1/clinic/settings — gating de papel', function (): void {
     });
 });
 
-// ─── CA 05 — isolamento entre clínicas (tenant/segurança) ────────────────────
+// ─── Isolamento entre clínicas (tenant/segurança) ────────────────────────────
 
-describe('CA 05 — isolamento entre clínicas', function (): void {
+describe('Isolamento entre clínicas', function (): void {
     it('admin da clínica A só afeta a própria clínica; clínica B permanece intacta', function (): void {
         $clinicB = Clinic::factory()->create([
             'timezone' => 'America/Manaus',

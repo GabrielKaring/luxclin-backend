@@ -7,6 +7,7 @@ namespace App\Providers;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
+use App\Repositories\Contracts\ClinicBusinessHourRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
 use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
@@ -17,6 +18,7 @@ use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Repositories\Eloquent\AppointmentRepository;
 use App\Repositories\Eloquent\ClientRepository;
 use App\Repositories\Eloquent\ClinicalRecordRepository;
+use App\Repositories\Eloquent\ClinicBusinessHourRepository;
 use App\Repositories\Eloquent\ClinicRepository;
 use App\Repositories\Eloquent\CommissionRepository;
 use App\Repositories\Eloquent\DataSubjectRequestRepository;
@@ -40,6 +42,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(CommissionRepositoryInterface::class, CommissionRepository::class);
         $this->app->bind(ClientRepositoryInterface::class, ClientRepository::class);
         $this->app->bind(ClinicRepositoryInterface::class, ClinicRepository::class);
+        $this->app->bind(ClinicBusinessHourRepositoryInterface::class, ClinicBusinessHourRepository::class);
         $this->app->bind(DataSubjectRequestRepositoryInterface::class, DataSubjectRequestRepository::class);
     }
 
