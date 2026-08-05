@@ -34,4 +34,25 @@ enum Weekday: int
     {
         return self::from($date->dayOfWeek);
     }
+
+    /**
+     * Como o dia é dito quando se fala do que se repete toda semana, e não de
+     * uma data ("a clínica deixou de atender às quartas-feiras").
+     *
+     * A preposição vem junto do rótulo porque o gênero muda com o dia — "aos
+     * domingos", mas "às quartas-feiras" —, e montá-la fora exigiria que cada
+     * chamador soubesse disso.
+     */
+    public function recurringLabel(): string
+    {
+        return match ($this) {
+            self::Sunday => 'aos domingos',
+            self::Monday => 'às segundas-feiras',
+            self::Tuesday => 'às terças-feiras',
+            self::Wednesday => 'às quartas-feiras',
+            self::Thursday => 'às quintas-feiras',
+            self::Friday => 'às sextas-feiras',
+            self::Saturday => 'aos sábados',
+        };
+    }
 }

@@ -183,14 +183,12 @@ class AppointmentTimeRules
         );
     }
 
-    /**
-     * Varre no máximo os seis dias seguintes: o sétimo é o próprio dia da
-     * semana do pedido, que já se sabe fechado.
-     */
     private function nextOpenDate(Collection $schedule, Carbon $localDay): ?Carbon
     {
-        foreach (range(1, 6) as $daysAhead) {
-            $candidate = $localDay->copy()->addDays($daysAhead);
+        $from = $localDay->max(now()->setTimezone($localDay->getTimezone())->startOfDay());
+
+        foreach (range(0, 6) as $daysAhead) {
+            $candidate = $from->copy()->addDays($daysAhead);
 
             if ($schedule->get(Weekday::fromDate($candidate)->value)?->is_open === true) {
                 return $candidate;

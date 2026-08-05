@@ -14,7 +14,6 @@ use Tests\Support\WeeklyScheduleFixtures;
 
 uses(RefreshDatabase::class);
 
-
 beforeEach(function (): void {
     WeeklyScheduleFixtures::boot($this);
 

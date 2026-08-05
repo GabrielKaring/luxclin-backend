@@ -86,4 +86,14 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->overlapping($from, $to)
             ->get(['id', 'professional_id', 'room_id', 'equipment_id', 'starts_at', 'ends_at']);
     }
+
+    public function openStartingAfter(string $clinicId, Carbon $moment): Collection
+    {
+        return Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->whereIn('status', AppointmentStatus::valuesStillOpen())
+            ->where('starts_at', '>', $moment)
+            ->orderBy('starts_at')
+            ->get();
+    }
 }

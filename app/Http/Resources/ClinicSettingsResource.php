@@ -19,6 +19,26 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class ClinicSettingsResource extends JsonResource
 {
+    /**
+     * Quantos agendamentos o salvamento marcou para revisão, por dia.
+     *
+     * Só a resposta de quem salvou carrega isso: é o efeito daquele salvamento,
+     * e não uma propriedade da clínica que a consulta devesse devolver.
+     *
+     * @var list<array{weekday: int, count: int}>|null
+     */
+    private ?array $flaggedForReview = null;
+
+    /**
+     * @param  list<array{weekday: int, count: int}>  $flagged
+     */
+    public function withFlaggedForReview(array $flagged): self
+    {
+        $this->flaggedForReview = $flagged;
+
+        return $this;
+    }
+
     public function toArray(Request $request): array
     {
         return [
@@ -27,6 +47,7 @@ class ClinicSettingsResource extends JsonResource
             'opening_time' => substr((string) $this->opening_time, 0, 5),
             'closing_time' => substr((string) $this->closing_time, 0, 5),
             'business_hours' => ClinicBusinessHourResource::collection($this->businessHours),
+            ...$this->flaggedForReview === null ? [] : ['flagged_for_review' => $this->flaggedForReview],
         ];
     }
 }

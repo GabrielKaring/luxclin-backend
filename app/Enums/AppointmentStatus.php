@@ -107,6 +107,21 @@ enum AppointmentStatus: string
     }
 
     /**
+     * Valores ainda em aberto, para restringir consultas aos agendamentos que
+     * uma mudança de agenda ainda alcança — o que já começou ou terminou é
+     * histórico e não se mexe.
+     *
+     * @return list<string>
+     */
+    public static function valuesStillOpen(): array
+    {
+        return array_column(
+            array_filter(self::cases(), fn (self $status): bool => $status->isOpen()),
+            'value',
+        );
+    }
+
+    /**
      * Todos os valores aceitos, para regras de validação.
      *
      * @return list<string>

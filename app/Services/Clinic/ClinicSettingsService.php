@@ -9,6 +9,7 @@ use App\Models\Clinic;
 use App\Models\User;
 use App\Repositories\Contracts\ClinicBusinessHourRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
+use App\Services\Appointment\AppointmentReviewFlagging;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -18,6 +19,7 @@ class ClinicSettingsService
     public function __construct(
         private readonly ClinicRepositoryInterface $clinics,
         private readonly ClinicBusinessHourRepositoryInterface $businessHours,
+        private readonly AppointmentReviewFlagging $reviewFlagging,
     ) {}
 
     /**
@@ -39,29 +41,85 @@ class ClinicSettingsService
      * editada na tela antiga é propagada para os dias atendidos, para que
      * salvar ali continue mudando o funcionamento de verdade.
      *
+     * Fechar um dia deixa agendamentos órfãos na agenda, então a marcação deles
+     * acontece na mesma transação da gravação: grade nova sem os agendamentos
+     * marcados, ou o contrário, seria uma agenda que ninguém sabe que ficou
+     * inválida.
+     *
      * @param  array<string, mixed>  $data
      *
      * @throws ModelNotFoundException
      */
-    public function update(User $actor, array $data): Clinic
+    public function update(User $actor, array $data): ClinicSettingsUpdate
     {
         $clinic = $this->clinic($actor);
         $schedule = $data['business_hours'] ?? null;
 
         unset($data['business_hours']);
 
-        return DB::transaction(function () use ($clinic, $data, $schedule): Clinic {
+        return DB::transaction(function () use ($clinic, $data, $schedule): ClinicSettingsUpdate {
+            $flagged = [];
+
             if ($schedule !== null) {
-                $this->businessHours->syncForClinic($clinic->id, array_map(
-                    fn (array $day): array => $this->dayToRow($day),
-                    $schedule,
-                ));
+                $days = array_map(fn (array $day): array => $this->dayToRow($day), $schedule);
+
+                $closing = $this->weekdaysBeingClosed($clinic->id, $days);
+
+                $this->businessHours->syncForClinic($clinic->id, $days);
+
+                $flagged = $this->reviewFlagging->flagClosedWeekdays($clinic, $closing);
             } elseif (isset($data['opening_time'], $data['closing_time'])) {
                 $this->businessHours->applyWindowForClinic($clinic->id, $data['opening_time'], $data['closing_time']);
             }
 
-            return $this->withSchedule($this->clinics->update($clinic, $data));
+            return new ClinicSettingsUpdate(
+                $this->withSchedule($this->clinics->update($clinic, $data)),
+                $this->flaggedPayload($flagged),
+            );
         });
+    }
+
+    /**
+     * Dias que passam de atendidos a não atendidos neste salvamento.
+     *
+     * Só a transição marca agendamentos: em um dia que já estava fechado, quem
+     * precisava ser marcado foi marcado quando ele fechou. Marcar de novo a cada
+     * salvamento rebaixaria justamente o agendamento que a recepção acabou de
+     * realinhar e confirmar.
+     *
+     * @param  list<array{weekday: int, is_open: bool, opening_time: string|null, closing_time: string|null}>  $days
+     * @return list<Weekday>
+     */
+    private function weekdaysBeingClosed(string $clinicId, array $days): array
+    {
+        $current = $this->businessHours->forClinic($clinicId);
+
+        $closing = [];
+
+        foreach ($days as $day) {
+            if (! $day['is_open'] && $current->get($day['weekday'])?->is_open === true) {
+                $closing[] = Weekday::from($day['weekday']);
+            }
+        }
+
+        return $closing;
+    }
+
+    /**
+     * Contagem por dia como o front a consome: um objeto por dia marcado, em
+     * ordem de dia. Dia sem nada a revisar fica de fora, para a tela não ter de
+     * filtrar zeros antes de avisar a recepção.
+     *
+     * @param  array<int, int>  $counts
+     * @return list<array{weekday: int, count: int}>
+     */
+    private function flaggedPayload(array $counts): array
+    {
+        return array_map(
+            fn (int $weekday, int $count): array => ['weekday' => $weekday, 'count' => $count],
+            array_keys($counts),
+            array_values($counts),
+        );
     }
 
     /**

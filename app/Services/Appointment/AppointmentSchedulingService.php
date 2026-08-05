@@ -131,6 +131,7 @@ class AppointmentSchedulingService
             'price' => $plan->procedure->price,
             'notes' => $data['notes'] ?? null,
             'status' => $rescheduled ? AppointmentStatus::Pending : $appointment->status,
+            'review_reason' => $rescheduled ? null : $appointment->review_reason,
         ]));
     }
 
@@ -400,8 +401,10 @@ class AppointmentSchedulingService
             ]);
         }
 
-        return $this->appointments->update($appointment, ['status' => AppointmentStatus::Confirmed])
-            ->load(['client', 'professional', 'procedure', 'room']);
+        return $this->appointments->update($appointment, [
+            'status' => AppointmentStatus::Confirmed,
+            'review_reason' => null,
+        ])->load(['client', 'professional', 'procedure', 'room']);
     }
 
     /**

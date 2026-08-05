@@ -40,14 +40,15 @@ class ClinicSettingsController extends Controller
         ]);
     }
 
-    #[Endpoint('Atualizar configuração', 'Atualiza a grade semanal, ou a janela padrão, e opcionalmente o fuso da clínica')]
-    #[Response(['data' => ['id' => 'uuid', 'timezone' => 'America/Sao_Paulo', 'opening_time' => '09:00', 'closing_time' => '19:00', 'business_hours' => self::BUSINESS_HOURS_EXAMPLE]], status: 200)]
+    #[Endpoint('Atualizar configuração', 'Atualiza a grade semanal, ou a janela padrão, e opcionalmente o fuso da clínica. Fechar um dia marca para revisão os agendamentos futuros em aberto daquele dia da semana, e `flagged_for_review` diz quantos foram, por dia.')]
+    #[Response(['data' => ['id' => 'uuid', 'timezone' => 'America/Sao_Paulo', 'opening_time' => '09:00', 'closing_time' => '19:00', 'business_hours' => self::BUSINESS_HOURS_EXAMPLE, 'flagged_for_review' => [['weekday' => 0, 'count' => 3]]]], status: 200)]
     public function update(UpdateClinicSettingsRequest $request): JsonResponse
     {
-        $clinic = $this->service->update($request->user(), $request->validated());
+        $result = $this->service->update($request->user(), $request->validated());
 
         return response()->json([
-            'data' => new ClinicSettingsResource($clinic),
+            'data' => (new ClinicSettingsResource($result->clinic))
+                ->withFlaggedForReview($result->flaggedForReview),
         ]);
     }
 }
