@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace App\Repositories\Eloquent;
 
 use App\Enums\Weekday;
+use App\Exceptions\ClinicScheduleException;
 use App\Models\ClinicBusinessHour;
 use App\Repositories\Contracts\ClinicBusinessHourRepositoryInterface;
 use Illuminate\Support\Collection;
-use RuntimeException;
 
 class ClinicBusinessHourRepository implements ClinicBusinessHourRepositoryInterface
 {
@@ -52,9 +52,7 @@ class ClinicBusinessHourRepository implements ClinicBusinessHourRepositoryInterf
                 ]);
 
             if ($updated === 0) {
-                throw new RuntimeException(
-                    "Clínica sem a linha do dia {$day['weekday']} na grade semanal: {$clinicId}."
-                );
+                throw ClinicScheduleException::missingDayRow($clinicId, $day['weekday']);
             }
         }
     }

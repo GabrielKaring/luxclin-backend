@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Clinic;
 
 use App\Enums\Weekday;
+use App\Exceptions\ClinicScheduleException;
 use App\Models\Clinic;
 use App\Models\ClinicBusinessHour;
 use App\Models\User;
@@ -13,7 +14,6 @@ use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Services\Appointment\AppointmentReviewFlagging;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
-use RuntimeException;
 
 class ClinicSettingsService
 {
@@ -139,14 +139,14 @@ class ClinicSettingsService
      * contrato promete os sete dias, e devolver menos faria a tela desenhar uma
      * semana com buracos como se fosse a configuração real.
      *
-     * @throws RuntimeException
+     * @throws ClinicScheduleException
      */
     private function withSchedule(Clinic $clinic): Clinic
     {
         $schedule = $this->businessHours->forClinic($clinic->id)->sortKeys()->values();
 
         if ($schedule->count() !== count(Weekday::cases())) {
-            throw new RuntimeException("Grade semanal incompleta na clínica: {$clinic->id}.");
+            throw ClinicScheduleException::incompleteWeek($clinic->id);
         }
 
         return $clinic->setRelation('businessHours', $schedule);

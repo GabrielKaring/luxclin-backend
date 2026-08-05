@@ -5,13 +5,13 @@ declare(strict_types=1);
 namespace App\Services\Appointment;
 
 use App\Enums\Weekday;
+use App\Exceptions\ClinicScheduleException;
 use App\Models\Clinic;
 use App\Models\ClinicBusinessHour;
 use App\Repositories\Contracts\ClinicBusinessHourRepositoryInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
-use RuntimeException;
 
 /**
  * Regras de horário do agendamento, compartilhadas entre a recepção e o portal
@@ -135,9 +135,7 @@ class AppointmentTimeRules
     private function dayOf(Collection $schedule, Carbon $localDay): ClinicBusinessHour
     {
         return $schedule->get(Weekday::fromDate($localDay)->value)
-            ?? throw new RuntimeException(
-                "Clínica sem grade de funcionamento para o dia solicitado: {$localDay->toDateString()}."
-            );
+            ?? throw ClinicScheduleException::missingDayForDate($localDay->toDateString());
     }
 
     /**
@@ -160,9 +158,7 @@ class AppointmentTimeRules
      */
     private function time(ClinicBusinessHour $day, ?string $value, string $field): string
     {
-        return $value ?? throw new RuntimeException(
-            "Dia atendido sem {$field} definido na grade da clínica: {$day->clinic_id}."
-        );
+        return $value ?? throw ClinicScheduleException::missingWindow($day->clinic_id, $field);
     }
 
     /**

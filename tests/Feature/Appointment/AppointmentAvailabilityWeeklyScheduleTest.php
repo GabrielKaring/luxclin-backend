@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
 use App\Enums\Weekday;
+use App\Exceptions\ClinicScheduleException;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Services\Appointment\AppointmentTimeRules;
@@ -390,7 +391,7 @@ it('falha nomeando o defeito quando a grade não tem a linha do dia consultado',
     $this->withoutExceptionHandling();
 
     expect(fn (): TestResponse => availabilityGridResponse('2026-08-08'))
-        ->toThrow(RuntimeException::class, 'Clínica sem grade de funcionamento para o dia solicitado: 2026-08-08.');
+        ->toThrow(ClinicScheduleException::class, 'Clínica sem grade de funcionamento para o dia solicitado: 2026-08-08.');
 });
 
 // ─── Sugestões do conflito ───────────────────────────────────────────────────

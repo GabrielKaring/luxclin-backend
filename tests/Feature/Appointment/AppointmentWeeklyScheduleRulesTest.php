@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\Weekday;
+use App\Exceptions\ClinicScheduleException;
 use App\Models\Clinic;
 use App\Services\Appointment\AppointmentTimeRules;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -259,5 +260,5 @@ it('falha explicitamente quando um dia atendido está sem janela na grade', func
     $startsAt = Carbon::parse('2026-08-10 12:00:00', 'UTC');
 
     expect(fn () => $rules->assertWithinBusinessHours($clinic, $startsAt, $startsAt->copy()->addHour()))
-        ->toThrow(RuntimeException::class, 'opening_time');
+        ->toThrow(ClinicScheduleException::class, 'opening_time');
 });

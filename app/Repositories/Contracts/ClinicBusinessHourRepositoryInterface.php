@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Repositories\Contracts;
 
+use App\Exceptions\ClinicScheduleException;
 use App\Models\ClinicBusinessHour;
 use Illuminate\Support\Collection;
 
@@ -39,7 +40,7 @@ interface ClinicBusinessHourRepositoryInterface
      *
      * @param  list<array{weekday: int, is_open: bool, opening_time: string|null, closing_time: string|null}>  $days
      *
-     * @throws \RuntimeException
+     * @throws ClinicScheduleException
      */
     public function syncForClinic(string $clinicId, array $days): void;
 

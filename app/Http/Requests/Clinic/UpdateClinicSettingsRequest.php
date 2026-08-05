@@ -11,14 +11,21 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateClinicSettingsRequest extends FormRequest
 {
+
+    private const EXAMPLE_OPENING = '08:00';
+
+    private const EXAMPLE_CLOSING = '18:00';
+
+    private const EXAMPLE_SATURDAY_CLOSING = '12:00';
+
     public const BUSINESS_HOURS_EXAMPLE = [
         ['weekday' => 0, 'is_open' => false, 'opening_time' => null, 'closing_time' => null],
-        ['weekday' => 1, 'is_open' => true, 'opening_time' => '08:00', 'closing_time' => '18:00'],
-        ['weekday' => 2, 'is_open' => true, 'opening_time' => '08:00', 'closing_time' => '18:00'],
-        ['weekday' => 3, 'is_open' => true, 'opening_time' => '08:00', 'closing_time' => '18:00'],
-        ['weekday' => 4, 'is_open' => true, 'opening_time' => '08:00', 'closing_time' => '18:00'],
-        ['weekday' => 5, 'is_open' => true, 'opening_time' => '08:00', 'closing_time' => '18:00'],
-        ['weekday' => 6, 'is_open' => true, 'opening_time' => '08:00', 'closing_time' => '12:00'],
+        ['weekday' => 1, 'is_open' => true, 'opening_time' => self::EXAMPLE_OPENING, 'closing_time' => self::EXAMPLE_CLOSING],
+        ['weekday' => 2, 'is_open' => true, 'opening_time' => self::EXAMPLE_OPENING, 'closing_time' => self::EXAMPLE_CLOSING],
+        ['weekday' => 3, 'is_open' => true, 'opening_time' => self::EXAMPLE_OPENING, 'closing_time' => self::EXAMPLE_CLOSING],
+        ['weekday' => 4, 'is_open' => true, 'opening_time' => self::EXAMPLE_OPENING, 'closing_time' => self::EXAMPLE_CLOSING],
+        ['weekday' => 5, 'is_open' => true, 'opening_time' => self::EXAMPLE_OPENING, 'closing_time' => self::EXAMPLE_CLOSING],
+        ['weekday' => 6, 'is_open' => true, 'opening_time' => self::EXAMPLE_OPENING, 'closing_time' => self::EXAMPLE_SATURDAY_CLOSING],
     ];
 
     public function authorize(): bool
@@ -58,11 +65,11 @@ class UpdateClinicSettingsRequest extends FormRequest
             ],
             'opening_time' => [
                 'description' => 'Horário de abertura no formato H:i, em intervalos de 30 minutos.',
-                'example' => '08:00',
+                'example' => self::EXAMPLE_OPENING,
             ],
             'closing_time' => [
                 'description' => 'Horário de fechamento no formato H:i, posterior à abertura.',
-                'example' => '18:00',
+                'example' => self::EXAMPLE_CLOSING,
             ],
             'business_hours' => [
                 'description' => 'Grade semanal completa: exatamente sete objetos, um por dia da semana (0 é domingo). Ao menos um dia precisa ser atendido.',
@@ -78,11 +85,11 @@ class UpdateClinicSettingsRequest extends FormRequest
             ],
             'business_hours.*.opening_time' => [
                 'description' => 'Abertura do dia no formato H:i, em intervalos de 30 minutos. Nulo em dia não atendido.',
-                'example' => '08:00',
+                'example' => self::EXAMPLE_OPENING,
             ],
             'business_hours.*.closing_time' => [
                 'description' => 'Fechamento do dia no formato H:i, posterior à abertura. Nulo em dia não atendido.',
-                'example' => '18:00',
+                'example' => self::EXAMPLE_CLOSING,
             ],
         ];
     }
