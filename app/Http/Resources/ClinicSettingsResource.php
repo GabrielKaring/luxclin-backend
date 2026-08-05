@@ -47,7 +47,7 @@ class ClinicSettingsResource extends JsonResource
             'opening_time' => substr((string) $this->opening_time, 0, 5),
             'closing_time' => substr((string) $this->closing_time, 0, 5),
             'business_hours' => ClinicBusinessHourResource::collection($this->businessHours),
-            ...$this->flaggedForReview === null ? [] : ['flagged_for_review' => $this->flaggedForReview],
+            ...($this->flaggedForReview === null ? [] : ['flagged_for_review' => $this->flaggedForReview]),
         ];
     }
 }

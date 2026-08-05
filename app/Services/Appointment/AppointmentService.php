@@ -142,8 +142,8 @@ class AppointmentService
     }
 
     /**
-     * Resolve a clínica para ler a janela de funcionamento (fuso, abertura e
-     * fechamento).
+     * Resolve a clínica, que dá o fuso em que o horário pedido é interpretado —
+     * a janela de cada dia vem da grade semanal, não mais da clínica.
      *
      * @throws ModelNotFoundException
      */

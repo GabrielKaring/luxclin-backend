@@ -143,9 +143,9 @@ function closedDayMessageFor(Clinic $clinic, string $localDateTime): string
 
 const MONDAY_REASON = 'A clínica deixou de atender às segundas-feiras. Combine um novo horário com o cliente.';
 
-// ─── CA 09 — quem é marcado ao fechar um dia ─────────────────────────────────
+// ─── quem é marcado ao fechar um dia ─────────────────────────────────
 
-describe('CA 09 — marcação ao fechar um dia', function (): void {
+describe('marcação ao fechar um dia', function (): void {
     it('rebaixa a pendente e grava o motivo no agendamento futuro que estava confirmado', function (): void {
         $appointment = reviewAppointmentAt('2026-08-10 09:00', AppointmentStatus::Confirmed);
 
@@ -235,9 +235,9 @@ describe('CA 09 — marcação ao fechar um dia', function (): void {
     });
 });
 
-// ─── CA 09 — o dia da semana é o da clínica, não o do UTC ────────────────────
+// ─── o dia da semana é o da clínica, não o do UTC ────────────────────
 
-describe('CA 09 — dia da semana lido no fuso da clínica', function (): void {
+describe('dia da semana lido no fuso da clínica', function (): void {
     it('marca as 22h de sexta ao fechar a sexta, ainda que o instante seja sábado em UTC', function (): void {
         WeeklyScheduleFixtures::open($this->clinic, Weekday::Friday, '08:00', '23:00');
 
@@ -273,9 +273,9 @@ describe('CA 09 — dia da semana lido no fuso da clínica', function (): void {
     });
 });
 
-// ─── CA 09 — só a transição de aberto para fechado marca ─────────────────────
+// ─── só a transição de aberto para fechado marca ─────────────────────
 
-describe('CA 09 — salvar de novo o dia já fechado', function (): void {
+describe('salvar de novo o dia já fechado', function (): void {
     it('não remarca quem a recepção acabou de confirmar', function (): void {
         $appointment = reviewAppointmentAt('2026-08-10 09:00', AppointmentStatus::Confirmed);
 
@@ -320,9 +320,9 @@ describe('CA 09 — salvar de novo o dia já fechado', function (): void {
     });
 });
 
-// ─── CA 10 — contrato do flagged_for_review ──────────────────────────────────
+// ─── contrato do flagged_for_review ──────────────────────────────────
 
-describe('CA 10 — flagged_for_review na resposta do PUT', function (): void {
+describe('flagged_for_review na resposta do PUT', function (): void {
     it('lista um objeto por dia marcado, em ordem de dia e sem os dias sem marcação', function (): void {
         // Segunda com um agendamento, sábado com dois, domingo fechado sem nenhum.
         reviewAppointmentAt('2026-08-10 09:00');
@@ -379,9 +379,9 @@ describe('CA 10 — flagged_for_review na resposta do PUT', function (): void {
     });
 });
 
-// ─── CA 11 — o que limpa o motivo ────────────────────────────────────────────
+// ─── o que limpa o motivo ────────────────────────────────────────────
 
-describe('CA 11 — realinhamento encerra o aviso', function (): void {
+describe('realinhamento encerra o aviso', function (): void {
     it('reagendar para outro dia limpa o motivo', function (): void {
         $appointment = reviewAppointmentAt('2026-08-10 09:00', AppointmentStatus::Confirmed);
 
@@ -433,9 +433,9 @@ describe('CA 11 — realinhamento encerra o aviso', function (): void {
     });
 });
 
-// ─── CA 12 — reabrir o dia não desfaz a marcação ─────────────────────────────
+// ─── reabrir o dia não desfaz a marcação ─────────────────────────────
 
-describe('CA 12 — reabrir o dia', function (): void {
+describe('reabrir o dia', function (): void {
     it('mantém o motivo e o estado pendente de quem já tinha sido marcado', function (): void {
         $appointment = reviewAppointmentAt('2026-08-10 09:00', AppointmentStatus::Confirmed);
 

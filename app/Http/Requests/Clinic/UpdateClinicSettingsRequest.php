@@ -11,6 +11,16 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateClinicSettingsRequest extends FormRequest
 {
+    public const BUSINESS_HOURS_EXAMPLE = [
+        ['weekday' => 0, 'is_open' => false, 'opening_time' => null, 'closing_time' => null],
+        ['weekday' => 1, 'is_open' => true, 'opening_time' => '08:00', 'closing_time' => '18:00'],
+        ['weekday' => 2, 'is_open' => true, 'opening_time' => '08:00', 'closing_time' => '18:00'],
+        ['weekday' => 3, 'is_open' => true, 'opening_time' => '08:00', 'closing_time' => '18:00'],
+        ['weekday' => 4, 'is_open' => true, 'opening_time' => '08:00', 'closing_time' => '18:00'],
+        ['weekday' => 5, 'is_open' => true, 'opening_time' => '08:00', 'closing_time' => '18:00'],
+        ['weekday' => 6, 'is_open' => true, 'opening_time' => '08:00', 'closing_time' => '12:00'],
+    ];
+
     public function authorize(): bool
     {
         return true;
@@ -56,15 +66,7 @@ class UpdateClinicSettingsRequest extends FormRequest
             ],
             'business_hours' => [
                 'description' => 'Grade semanal completa: exatamente sete objetos, um por dia da semana (0 é domingo). Ao menos um dia precisa ser atendido.',
-                'example' => [
-                    ['weekday' => 0, 'is_open' => false, 'opening_time' => null, 'closing_time' => null],
-                    ['weekday' => 1, 'is_open' => true, 'opening_time' => '08:00', 'closing_time' => '18:00'],
-                    ['weekday' => 2, 'is_open' => true, 'opening_time' => '08:00', 'closing_time' => '18:00'],
-                    ['weekday' => 3, 'is_open' => true, 'opening_time' => '08:00', 'closing_time' => '18:00'],
-                    ['weekday' => 4, 'is_open' => true, 'opening_time' => '08:00', 'closing_time' => '18:00'],
-                    ['weekday' => 5, 'is_open' => true, 'opening_time' => '08:00', 'closing_time' => '18:00'],
-                    ['weekday' => 6, 'is_open' => true, 'opening_time' => '08:00', 'closing_time' => '12:00'],
-                ],
+                'example' => self::BUSINESS_HOURS_EXAMPLE,
             ],
             'business_hours.*.weekday' => [
                 'description' => 'Dia da semana, de 0 (domingo) a 6 (sábado), sem repetir.',

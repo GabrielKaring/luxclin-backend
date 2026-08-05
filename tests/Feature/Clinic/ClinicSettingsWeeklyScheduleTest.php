@@ -86,7 +86,7 @@ describe('GET /api/v1/clinic/settings — grade semanal', function (): void {
         }
     });
 
-    it('mantém os campos legados ao lado da grade (CA 14)', function (): void {
+    it('mantém os campos legados ao lado da grade', function (): void {
         Passport::actingAs($this->admin);
 
         $this->getJson('/api/v1/clinic/settings')
@@ -239,7 +239,7 @@ describe('PUT /api/v1/clinic/settings — grade semanal', function (): void {
     });
 });
 
-// ─── PUT — validação por dia (CA 08) ─────────────────────────────────────────
+// ─── PUT — validação por dia ─────────────────────────────────────────
 
 describe('PUT /api/v1/clinic/settings — validação da grade', function (): void {
     it('acusa fechamento igual à abertura na chave do dia, não na raiz', function (): void {
@@ -410,7 +410,7 @@ describe('PUT /api/v1/clinic/settings — validação da grade', function (): vo
     });
 });
 
-// ─── PUT legado — a tela antiga continua mudando o funcionamento (CA 14) ─────
+// ─── PUT legado — a tela antiga continua mudando o funcionamento ─────
 
 describe('PUT legado propaga para a grade', function (): void {
     it('leva a janela editada na tela antiga para os dias atendidos, preservando o is_open', function (): void {
