@@ -183,12 +183,18 @@ class AppointmentTimeRules
         );
     }
 
+    /**
+     * Primeira data atendida depois do dia recusado.
+     *
+     * A varredura começa no dia seguinte porque o dia recusado é, por
+     * definição, fechado — e todo horário que chega aqui é futuro, garantido
+     * pela antecedência mínima na criação e pela recusa de agendamento passado
+     * na edição.
+     */
     private function nextOpenDate(Collection $schedule, Carbon $localDay): ?Carbon
     {
-        $from = $localDay->max(now()->setTimezone($localDay->getTimezone())->startOfDay());
-
-        foreach (range(0, 6) as $daysAhead) {
-            $candidate = $from->copy()->addDays($daysAhead);
+        foreach (range(1, 6) as $daysAhead) {
+            $candidate = $localDay->copy()->addDays($daysAhead);
 
             if ($schedule->get(Weekday::fromDate($candidate)->value)?->is_open === true) {
                 return $candidate;

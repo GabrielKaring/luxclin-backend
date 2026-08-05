@@ -25,8 +25,8 @@ class AppointmentReviewFlagging
     ) {}
 
     /**
-     * @param  list<Weekday> 
-     * @return array<int, int> 
+     * @param  list<Weekday>
+     * @return array<int, int>
      */
     public function flagClosedWeekdays(Clinic $clinic, array $weekdays): array
     {

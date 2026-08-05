@@ -453,31 +453,40 @@ describe('CA 12 — reabrir o dia', function (): void {
     });
 });
 
-// ─── Recusa de dia fechado nunca aponta data passada ─────────────────────────
+// ─── Recusa de dia fechado aponta a próxima data atendida ────────────────────
 
-describe('próxima data atendida com piso em hoje', function (): void {
-    it('aponta hoje quando o dia recusado já passou e hoje é atendido', function (): void {
-        WeeklyScheduleFixtures::close($this->clinic, Weekday::Monday);
+describe('próxima data atendida a partir do dia recusado', function (): void {
+    it('salta os dias fechados seguidos e aponta o primeiro atendido depois do dia recusado', function (): void {
+        WeeklyScheduleFixtures::close($this->clinic, Weekday::Monday, Weekday::Tuesday, Weekday::Wednesday);
 
-        // Segunda 2026-08-03 é anterior à referência (quarta 2026-08-05). Sem o
-        // piso, a varredura partiria dela e ofereceria a terça 04/08, já passada.
-        expect(closedDayMessageFor($this->clinic, '2026-08-03 09:00'))
-            ->toBe('A clínica não atende neste dia. A próxima data em que a clínica atende é 05/08/2026.')
-            ->not->toContain('04/08/2026');
+        // Segunda 2026-08-10 é o dia pedido; terça e quarta também estão
+        // fechadas, então a primeira data atendida é a quinta 13/08.
+        expect(closedDayMessageFor($this->clinic, '2026-08-10 09:00'))
+            ->toBe('A clínica não atende neste dia. A próxima data em que a clínica atende é 13/08/2026.')
+            ->not->toContain('10/08/2026');
     });
 
-    it('aponta o próximo dia atendido a partir de hoje quando hoje também está fechado', function (): void {
-        WeeklyScheduleFixtures::close($this->clinic, Weekday::Monday, Weekday::Wednesday);
+    it('atravessa a virada da semana quando só o mesmo dia da semana seguinte volta a atender', function (): void {
+        WeeklyScheduleFixtures::close(
+            $this->clinic,
+            Weekday::Tuesday,
+            Weekday::Wednesday,
+            Weekday::Thursday,
+            Weekday::Friday,
+            Weekday::Saturday,
+            Weekday::Sunday,
+        );
 
-        // Quinta 2026-08-06 é o primeiro dia atendido a partir de hoje.
-        expect(closedDayMessageFor($this->clinic, '2026-08-03 09:00'))
-            ->toBe('A clínica não atende neste dia. A próxima data em que a clínica atende é 06/08/2026.');
+        // Só a segunda-feira segue aberta: pedir a terça 2026-08-11 leva à
+        // segunda 17/08, seis dias adiante — a borda da varredura.
+        expect(closedDayMessageFor($this->clinic, '2026-08-11 09:00'))
+            ->toBe('A clínica não atende neste dia. A próxima data em que a clínica atende é 17/08/2026.');
     });
 
     it('não promete data nenhuma quando a clínica deixou de atender em todos os dias', function (): void {
         WeeklyScheduleFixtures::close($this->clinic, ...Weekday::cases());
 
-        expect(closedDayMessageFor($this->clinic, '2026-08-03 09:00'))
+        expect(closedDayMessageFor($this->clinic, '2026-08-10 09:00'))
             ->toBe('A clínica não atende neste dia.');
     });
 
