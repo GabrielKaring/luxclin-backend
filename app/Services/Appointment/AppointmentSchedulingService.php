@@ -131,6 +131,7 @@ class AppointmentSchedulingService
             'price' => $plan->procedure->price,
             'notes' => $data['notes'] ?? null,
             'status' => $rescheduled ? AppointmentStatus::Pending : $appointment->status,
+            'review_reason' => $rescheduled ? null : $appointment->review_reason,
         ]));
     }
 
@@ -274,8 +275,8 @@ class AppointmentSchedulingService
     }
 
     /**
-     * Resolve a clínica do ator para ler a janela de funcionamento (fuso,
-     * abertura e fechamento).
+     * Resolve a clínica do ator, que dá o fuso em que o dia da agenda é lido —
+     * a janela de cada dia vem da grade semanal, não mais da clínica.
      *
      * @throws ModelNotFoundException
      */
@@ -311,7 +312,8 @@ class AppointmentSchedulingService
     /**
      * Varre o dia na granularidade da grade e devolve os horários em que o
      * profissional, o equipamento e ao menos uma das salas informadas estão
-     * livres, respeitando a janela de funcionamento e a antecedência mínima.
+     * livres, respeitando a janela daquele dia na grade semanal e a antecedência
+     * mínima. Dia não atendido não tem slot algum: a varredura nem começa.
      *
      * @param  list<string>  $roomIds  salas candidatas — uma única quando a
      *                                 disponibilidade é restrita à sala escolhida
@@ -322,6 +324,14 @@ class AppointmentSchedulingService
      */
     private function freeSlotsForDay(Clinic $clinic, string $professionalId, Procedure $procedure, Carbon $day, array $roomIds, ?string $ignoreId = null): array
     {
+        $window = $this->timeRules->businessWindowFor($clinic, $day);
+
+        if ($window === null) {
+            return [];
+        }
+
+        [$opening, $closing] = $window;
+
         $busy = $this->appointments->activeBetween(
             $clinic->id,
             $day->copy()->utc(),
@@ -329,9 +339,8 @@ class AppointmentSchedulingService
         )->reject(fn (Appointment $a): bool => $a->id === $ignoreId);
 
         $slots = [];
-        $cursor = $day->copy()->setTimeFromTimeString($clinic->opening_time);
-        $lastStart = $day->copy()->setTimeFromTimeString($clinic->closing_time)
-            ->subMinutes($procedure->duration_minutes);
+        $cursor = $opening->copy();
+        $lastStart = $closing->copy()->subMinutes($procedure->duration_minutes);
         $minStart = $this->timeRules->minimumStart();
 
         while ($cursor->lte($lastStart)) {
@@ -392,8 +401,10 @@ class AppointmentSchedulingService
             ]);
         }
 
-        return $this->appointments->update($appointment, ['status' => AppointmentStatus::Confirmed])
-            ->load(['client', 'professional', 'procedure', 'room']);
+        return $this->appointments->update($appointment, [
+            'status' => AppointmentStatus::Confirmed,
+            'review_reason' => null,
+        ])->load(['client', 'professional', 'procedure', 'room']);
     }
 
     /**

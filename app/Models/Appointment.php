@@ -34,6 +34,7 @@ class Appointment extends Model
         'status',
         'price',
         'notes',
+        'review_reason',
         'cancelled_at',
         'cancellation_reason',
         'late_cancellation',
@@ -54,7 +55,7 @@ class Appointment extends Model
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()
-            ->logOnly(['status', 'starts_at', 'ends_at', 'professional_id', 'cancelled_at'])
+            ->logOnly(['status', 'starts_at', 'ends_at', 'professional_id', 'cancelled_at', 'review_reason'])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs();
     }

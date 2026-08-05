@@ -18,11 +18,11 @@ function hhmm(string $time): string
     return substr($time, 0, 5);
 }
 
-describe('Clinic — janela de funcionamento (CP1)', function (): void {
-    describe('defaults no nível do banco (CA 01)', function (): void {
+describe('Clínica — janela única de funcionamento', function (): void {
+    describe('defaults no nível do banco', function (): void {
         it('clínica pré-existente inserida sem os campos herda os defaults da migration', function (): void {
             // Inserção direta, ignorando os defaults do model/factory, para simular
-            // uma clínica criada antes da migration da LUX-149 — os defaults precisam
+            // uma clínica criada antes da migration da janela — os defaults precisam
             // vir do banco, não do código de aplicação.
             $id = (string) Str::uuid();
 

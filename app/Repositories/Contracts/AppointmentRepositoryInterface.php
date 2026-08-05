@@ -63,4 +63,15 @@ interface AppointmentRepositoryInterface
      * @return Collection<int, Appointment>
      */
     public function activeBetween(string $clinicId, Carbon $from, Carbon $to): Collection;
+
+    /**
+     * Agendamentos ainda em aberto que começam depois do instante informado —
+     * os únicos que uma mudança na grade de funcionamento ainda alcança.
+     *
+     * O corte é pelo instante, não pelo dia: o que já começou hoje de manhã é
+     * histórico mesmo que a data seja a de hoje.
+     *
+     * @return Collection<int, Appointment>
+     */
+    public function openStartingAfter(string $clinicId, Carbon $moment): Collection;
 }
