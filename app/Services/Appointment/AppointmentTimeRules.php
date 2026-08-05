@@ -94,8 +94,7 @@ class AppointmentTimeRules
             ]);
         }
 
-        $opening = $localStart->copy()->setTimeFromTimeString($this->window($day, 'opening_time'));
-        $closing = $localStart->copy()->setTimeFromTimeString($this->window($day, 'closing_time'));
+        [$opening, $closing] = $this->windowOf($day, $localStart);
 
         if ($localStart->lt($opening) || $localEnd->gt($closing)) {
             throw ValidationException::withMessages([
@@ -106,6 +105,24 @@ class AppointmentTimeRules
                 )],
             ]);
         }
+    }
+
+    /**
+     * Abertura e fechamento do dia, ou null quando a clínica não atende.
+     *
+     * Existe para a grade de slots usar a mesma resolução da validação. A data
+     * é normalizada para o fuso da clínica aqui dentro: receber o instante em
+     * UTC e resolver o dia por ele devolveria a janela do dia vizinho.
+     *
+     * @return array{Carbon, Carbon}|null
+     */
+    public function businessWindowFor(Clinic $clinic, Carbon $date): ?array
+    {
+        $localDay = $date->copy()->setTimezone($clinic->timezone);
+
+        $day = $this->dayOf($this->businessHours->forClinic($clinic->id), $localDay);
+
+        return $day->is_open ? $this->windowOf($day, $localDay) : null;
     }
 
     /**
@@ -124,15 +141,26 @@ class AppointmentTimeRules
     }
 
     /**
-     * Horário da janela de um dia aberto.
+     * Abertura e fechamento de um dia aberto, posicionados na data local.
      *
+     * @return array{Carbon, Carbon}
+     */
+    private function windowOf(ClinicBusinessHour $day, Carbon $localDay): array
+    {
+        return [
+            $localDay->copy()->setTimeFromTimeString($this->time($day, $day->opening_time, 'opening_time')),
+            $localDay->copy()->setTimeFromTimeString($this->time($day, $day->closing_time, 'closing_time')),
+        ];
+    }
+
+    /**
      * Dia aberto sem janela é o mesmo defeito de dados que a grade ausente, e
      * merece a mesma falha explícita: deixar o nulo seguir só produziria erro de
      * parse de data mais adiante, sem dizer o que está errado.
      */
-    private function window(ClinicBusinessHour $day, string $field): string
+    private function time(ClinicBusinessHour $day, ?string $value, string $field): string
     {
-        return $day->{$field} ?? throw new RuntimeException(
+        return $value ?? throw new RuntimeException(
             "Dia atendido sem {$field} definido na grade da clínica: {$day->clinic_id}."
         );
     }
