@@ -6,7 +6,6 @@ namespace App\Exceptions;
 
 use RuntimeException;
 
-/
 class ClinicScheduleException extends RuntimeException
 {
     public static function missingDayForDate(string $date): self

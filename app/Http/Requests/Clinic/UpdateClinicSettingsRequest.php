@@ -11,7 +11,6 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateClinicSettingsRequest extends FormRequest
 {
-
     private const EXAMPLE_OPENING = '08:00';
 
     private const EXAMPLE_CLOSING = '18:00';
