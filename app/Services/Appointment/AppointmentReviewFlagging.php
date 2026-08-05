@@ -9,14 +9,21 @@ use App\Enums\Weekday;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
+use Illuminate\Support\Carbon;
 
 /**
- * Marcação dos agendamentos que precisam ser realinhados com o cliente depois
- * de a clínica deixar de atender em um dia da semana.
+ * Marcação dos agendamentos que a mudança do funcionamento deixou órfãos —
+ * aqueles que cabiam na grade anterior e não cabem na nova.
+ *
+ * Fechar o dia é o caso extremo disso, mas encurtar a janela produz o mesmo
+ * estrago: o agendamento das 14h de sábado continua de pé depois de o sábado
+ * passar a fechar ao meio-dia, e o cliente aparece na porta de uma clínica
+ * fechada.
  *
  * O aviso é gravado no próprio agendamento, e não deduzido da grade na leitura:
  * reabrir o dia depois não desfaz a conversa que a recepção já pode ter tido
- * com o cliente.
+ * com o cliente. E como só é marcado quem *deixou* de caber, salvar a mesma
+ * configuração duas vezes não rebaixa de novo quem acabou de ser realinhado.
  */
 class AppointmentReviewFlagging
 {
@@ -25,27 +32,28 @@ class AppointmentReviewFlagging
     ) {}
 
     /**
-     * @param  list<Weekday>
-     * @return array<int, int>
+     * @param  array<int, array{is_open: bool, opening_time: string|null, closing_time: string|null}>  $before  grade antes da gravação, por dia da semana
+     * @param  array<int, array{is_open: bool, opening_time: string|null, closing_time: string|null}>  $after  grade depois da gravação, por dia da semana
+     * @return array<int, int> quantos foram marcados, por dia da semana
      */
-    public function flagClosedWeekdays(Clinic $clinic, array $weekdays): array
+    public function flagOutsideSchedule(Clinic $clinic, array $before, array $after): array
     {
-        if ($weekdays === []) {
-            return [];
-        }
-
         $counts = [];
 
         foreach ($this->appointments->openStartingAfter($clinic->id, now()) as $appointment) {
-            $weekday = $this->weekdayOf($clinic, $appointment);
+            [$start, $end] = $this->localInterval($clinic, $appointment);
 
-            if (! in_array($weekday, $weekdays, true)) {
+            $weekday = Weekday::fromDate($start);
+
+            if (! $this->fits($before[$weekday->value] ?? null, $start, $end)
+                || $this->fits($after[$weekday->value] ?? null, $start, $end)
+            ) {
                 continue;
             }
 
             $this->appointments->update($appointment, [
                 'status' => AppointmentStatus::Pending,
-                'review_reason' => $this->reason($weekday),
+                'review_reason' => $this->reason($weekday, $after[$weekday->value]['is_open'] ?? false),
             ]);
 
             $counts[$weekday->value] = ($counts[$weekday->value] ?? 0) + 1;
@@ -57,26 +65,55 @@ class AppointmentReviewFlagging
     }
 
     /**
-     * Dia da semana em que o agendamento acontece para quem está na clínica.
+     * Intervalo do agendamento no fuso de quem está na clínica.
      *
      * O instante é persistido em UTC, e ler o dia por ele marcaria o
      * agendamento errado nas bordas: 22h de sexta em São Paulo é sábado em UTC.
+     *
+     * @return array{Carbon, Carbon}
      */
-    private function weekdayOf(Clinic $clinic, Appointment $appointment): Weekday
+    private function localInterval(Clinic $clinic, Appointment $appointment): array
     {
-        return Weekday::fromDate($appointment->starts_at->copy()->setTimezone($clinic->timezone));
+        return [
+            $appointment->starts_at->copy()->setTimezone($clinic->timezone),
+            $appointment->ends_at->copy()->setTimezone($clinic->timezone),
+        ];
+    }
+
+    /**
+     * Se o agendamento cabe inteiro na janela daquele dia.
+     *
+     * Mesma comparação que a criação faz, para que os dois lados concordem sobre
+     * o que é um horário válido: começa não antes da abertura e termina não
+     * depois do fechamento.
+     *
+     * @param  array{is_open: bool, opening_time: string|null, closing_time: string|null}|null  $day
+     */
+    private function fits(?array $day, Carbon $start, Carbon $end): bool
+    {
+        if ($day === null || ! $day['is_open'] || $day['opening_time'] === null || $day['closing_time'] === null) {
+            return false;
+        }
+
+        return $start->gte($start->copy()->setTimeFromTimeString($day['opening_time']))
+            && $end->lte($start->copy()->setTimeFromTimeString($day['closing_time']));
     }
 
     /**
      * Texto que a recepção lê ao ligar para o cliente: diz o que mudou e o que
      * precisa ser feito, porque é ele que aparece na tela de quem atende o
-     * telefone.
+     * telefone. Dia que fechou e janela que encurtou são conversas diferentes.
      */
-    private function reason(Weekday $weekday): string
+    private function reason(Weekday $weekday, bool $stillOpen): string
     {
-        return sprintf(
-            'A clínica deixou de atender %s. Combine um novo horário com o cliente.',
-            $weekday->recurringLabel(),
-        );
+        return $stillOpen
+            ? sprintf(
+                'A clínica encurtou o atendimento %s e este horário ficou de fora. Combine um novo horário com o cliente.',
+                $weekday->recurringLabel(),
+            )
+            : sprintf(
+                'A clínica deixou de atender %s. Combine um novo horário com o cliente.',
+                $weekday->recurringLabel(),
+            );
     }
 }

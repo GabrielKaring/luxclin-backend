@@ -16,6 +16,7 @@ class ClinicBusinessHourRepository implements ClinicBusinessHourRepositoryInterf
     {
         return ClinicBusinessHour::query()
             ->where('clinic_id', $clinicId)
+            ->orderBy('weekday')
             ->get()
             ->keyBy(fn (ClinicBusinessHour $hour): int => $hour->weekday->value);
     }

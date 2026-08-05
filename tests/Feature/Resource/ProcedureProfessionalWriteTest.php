@@ -367,7 +367,7 @@ it('GET /procedures traz os profissionais vinculados de cada procedimento', func
         ->and($response->json('data.0.professionals.0.id'))->toBe($this->professional->id);
 });
 
-// ─── Integração com o lookup da LUX-145 ──────────────────────────────────────
+// ─── Integração com o lookup de profissionais do procedimento ────────────────
 
 it('profissional vinculado pelo CRUD aparece no lookup GET /procedures/{id}/professionals', function (): void {
     Passport::actingAs($this->admin);

@@ -20,10 +20,11 @@ use Tests\TestCase;
 uses(RefreshDatabase::class);
 
 /**
- * Fechar um dia da grade deixa na agenda agendamentos que a clínica não pode
- * mais atender. Eles voltam a pendente com o motivo gravado, a resposta do PUT
- * diz quantos foram por dia, e só o realinhamento com o cliente — remarcar ou
- * confirmar — encerra o aviso.
+ * Mudar o funcionamento deixa na agenda agendamentos que a clínica não pode
+ * mais atender: tanto fechar o dia quanto encurtar a janela daquele dia. Quem
+ * cabia na grade anterior e não cabe na nova volta a pendente com o motivo
+ * gravado, a resposta do PUT diz quantos foram por dia, e só o realinhamento
+ * com o cliente — remarcar ou confirmar — encerra o aviso.
  *
  * Referência de tempo: quarta-feira 2026-08-05, 12:00 UTC (09:00 em São Paulo).
  * Na semana, 2026-08-03 é segunda passada, 2026-08-07 sexta, 2026-08-08 sábado,
@@ -41,17 +42,29 @@ beforeEach(function (): void {
 });
 
 /**
- * Grade completa dos sete dias em 08:00–18:00, com os dias informados fechados.
+ * Grade completa dos sete dias, com os dias informados fechados e os demais
+ * abertos em 08:00–18:00, salvo quem receber janela própria em `$windows`.
+ *
+ * A janela por dia existe porque encurtar sem querer o dia de um agendamento é
+ * mudança de funcionamento como outra qualquer: um caso que só quer fechar um
+ * dia precisa dizer, no payload, que os outros ficaram como estavam.
  *
  * @param  list<Weekday>  $closed
+ * @param  array<int, array{0: string, 1: string}>  $windows  janela por dia da semana
  * @return list<array<string, mixed>>
  */
-function reviewGrid(array $closed = []): array
+function reviewGrid(array $closed = [], array $windows = []): array
 {
     return array_map(
-        fn (Weekday $day): array => in_array($day, $closed, true)
-            ? ['weekday' => $day->value, 'is_open' => false, 'opening_time' => null, 'closing_time' => null]
-            : ['weekday' => $day->value, 'is_open' => true, 'opening_time' => '08:00', 'closing_time' => '18:00'],
+        function (Weekday $day) use ($closed, $windows): array {
+            if (in_array($day, $closed, true)) {
+                return ['weekday' => $day->value, 'is_open' => false, 'opening_time' => null, 'closing_time' => null];
+            }
+
+            [$opening, $closing] = $windows[$day->value] ?? ['08:00', '18:00'];
+
+            return ['weekday' => $day->value, 'is_open' => true, 'opening_time' => $opening, 'closing_time' => $closing];
+        },
         Weekday::cases(),
     );
 }
@@ -60,15 +73,16 @@ function reviewGrid(array $closed = []): array
  * Salva a grade como admin, fechando os dias informados.
  *
  * @param  list<Weekday>  $closed
+ * @param  array<int, array{0: string, 1: string}>  $windows
  */
-function putReviewSchedule(array $closed = []): TestResponse
+function putReviewSchedule(array $closed = [], array $windows = []): TestResponse
 {
     /** @var TestCase $test */
     $test = test();
 
     Passport::actingAs($test->admin);
 
-    return $test->putJson('/api/v1/clinic/settings', ['business_hours' => reviewGrid($closed)]);
+    return $test->putJson('/api/v1/clinic/settings', ['business_hours' => reviewGrid($closed, $windows)]);
 }
 
 /**
@@ -142,6 +156,8 @@ function closedDayMessageFor(Clinic $clinic, string $localDateTime): string
 }
 
 const MONDAY_REASON = 'A clínica deixou de atender às segundas-feiras. Combine um novo horário com o cliente.';
+
+const SATURDAY_SHORTENED_REASON = 'A clínica encurtou o atendimento aos sábados e este horário ficou de fora. Combine um novo horário com o cliente.';
 
 // ─── quem é marcado ao fechar um dia ─────────────────────────────────
 
@@ -262,7 +278,9 @@ describe('dia da semana lido no fuso da clínica', function (): void {
 
         $friday = reviewAppointmentAt('2026-08-07 22:00', AppointmentStatus::Confirmed);
 
-        putReviewSchedule([Weekday::Saturday])
+        // A sexta é salva com a janela que já tinha: o salvamento fecha o
+        // sábado e nada mais.
+        putReviewSchedule([Weekday::Saturday], [Weekday::Friday->value => ['08:00', '23:00']])
             ->assertOk()
             ->assertJsonPath('data.flagged_for_review', []);
 
@@ -298,7 +316,7 @@ describe('salvar de novo o dia já fechado', function (): void {
             ->and($row->review_reason)->toBeNull();
     });
 
-    it('não remarca quando a grade é salva sem nenhuma mudança de dia', function (): void {
+    it('não remarca quando o encurtamento não deixa ninguém de fora', function (): void {
         $appointment = reviewAppointmentAt('2026-08-10 09:00', AppointmentStatus::Confirmed);
 
         // Nenhum dia fecha: mudar só a janela não pede revisão de ninguém.
@@ -310,6 +328,181 @@ describe('salvar de novo o dia já fechado', function (): void {
                 reviewGrid(),
             ),
         ])
+            ->assertOk()
+            ->assertJsonPath('data.flagged_for_review', []);
+
+        $row = reviewRow($appointment);
+
+        expect($row->status)->toBe(AppointmentStatus::Confirmed->value)
+            ->and($row->review_reason)->toBeNull();
+    });
+});
+
+// ─── encurtar a janela do dia ────────────────────────────────────────
+
+describe('marcação ao encurtar a janela de um dia', function (): void {
+    it('rebaixa a pendente e grava o motivo do encurtamento em quem ficou de fora', function (): void {
+        // Sábado 2026-08-08: a janela vai de 08:00–18:00 para 08:00–12:00.
+        $outside = reviewAppointmentAt('2026-08-08 14:00', AppointmentStatus::Confirmed);
+        reviewAppointmentAt('2026-08-08 09:00', AppointmentStatus::Confirmed);
+
+        putReviewSchedule([], [Weekday::Saturday->value => ['08:00', '12:00']])
+            ->assertOk()
+            ->assertJsonPath('data.flagged_for_review', [['weekday' => 6, 'count' => 1]]);
+
+        $row = reviewRow($outside);
+
+        expect($row->status)->toBe(AppointmentStatus::Pending->value)
+            ->and($row->review_reason)->toBe(SATURDAY_SHORTENED_REASON);
+    });
+
+    it('não toca em quem continua cabendo na janela encurtada', function (): void {
+        reviewAppointmentAt('2026-08-08 14:00', AppointmentStatus::Confirmed);
+        $inside = reviewAppointmentAt('2026-08-08 09:00', AppointmentStatus::Confirmed);
+
+        putReviewSchedule([], [Weekday::Saturday->value => ['08:00', '12:00']])->assertOk();
+
+        $row = reviewRow($inside);
+
+        expect($row->status)->toBe(AppointmentStatus::Confirmed->value)
+            ->and($row->review_reason)->toBeNull();
+    });
+
+    it('não remarca quem a recepção confirmou quando a mesma grade encurtada é salva de novo', function (): void {
+        $appointment = reviewAppointmentAt('2026-08-08 14:00', AppointmentStatus::Confirmed);
+
+        putReviewSchedule([], [Weekday::Saturday->value => ['08:00', '12:00']])
+            ->assertOk()
+            ->assertJsonPath('data.flagged_for_review', [['weekday' => 6, 'count' => 1]]);
+
+        // A recepção liga, o cliente aceita o horário assim mesmo e a
+        // confirmação encerra o aviso.
+        Passport::actingAs($this->receptionist);
+        $this->patchJson("/api/v1/appointments/{$appointment->id}/confirm")->assertOk();
+
+        putReviewSchedule([], [Weekday::Saturday->value => ['08:00', '12:00']])
+            ->assertOk()
+            ->assertJsonPath('data.flagged_for_review', []);
+
+        $row = reviewRow($appointment);
+
+        expect($row->status)->toBe(AppointmentStatus::Confirmed->value)
+            ->and($row->review_reason)->toBeNull();
+    });
+
+    it('não remarca quem foi realinhado para dentro da janela nova', function (): void {
+        $appointment = reviewAppointmentAt('2026-08-08 14:00', AppointmentStatus::Confirmed);
+
+        putReviewSchedule([], [Weekday::Saturday->value => ['08:00', '12:00']])->assertOk();
+
+        // A recepção remarca para as 09h, que cabe na janela nova.
+        putReviewAppointment($appointment->fresh(), ['starts_at' => '2026-08-08T09:00:00'])->assertOk();
+
+        // O salvamento seguinte mexe em outro dia, então a varredura roda de
+        // novo — e precisa deixar de fora quem já cabe.
+        putReviewSchedule([Weekday::Sunday], [Weekday::Saturday->value => ['08:00', '12:00']])
+            ->assertOk()
+            ->assertJsonPath('data.flagged_for_review', []);
+
+        $row = reviewRow($appointment);
+
+        expect($row->status)->toBe(AppointmentStatus::Pending->value)
+            ->and($row->review_reason)->toBeNull();
+    });
+});
+
+// ─── bordas da janela nova ───────────────────────────────────────────
+
+describe('bordas da janela encurtada', function (): void {
+    it('não marca quem começa na abertura nem quem termina no fechamento', function (string $localDateTime): void {
+        // Janela nova do sábado: 08:30–12:00, com agendamentos de uma hora.
+        $appointment = reviewAppointmentAt($localDateTime, AppointmentStatus::Confirmed);
+
+        putReviewSchedule([], [Weekday::Saturday->value => ['08:30', '12:00']])
+            ->assertOk()
+            ->assertJsonPath('data.flagged_for_review', []);
+
+        $row = reviewRow($appointment);
+
+        expect($row->status)->toBe(AppointmentStatus::Confirmed->value)
+            ->and($row->review_reason)->toBeNull();
+    })->with([
+        'começa exatamente na abertura' => '2026-08-08 08:30',
+        'termina exatamente no fechamento' => '2026-08-08 11:00',
+    ]);
+
+    it('marca quem passa um minuto de qualquer das bordas', function (string $localDateTime): void {
+        $appointment = reviewAppointmentAt($localDateTime, AppointmentStatus::Confirmed);
+
+        putReviewSchedule([], [Weekday::Saturday->value => ['08:30', '12:00']])
+            ->assertOk()
+            ->assertJsonPath('data.flagged_for_review', [['weekday' => 6, 'count' => 1]]);
+
+        $row = reviewRow($appointment);
+
+        expect($row->status)->toBe(AppointmentStatus::Pending->value)
+            ->and($row->review_reason)->toBe(SATURDAY_SHORTENED_REASON);
+    })->with([
+        'começa um minuto antes da abertura' => '2026-08-08 08:29',
+        'termina um minuto depois do fechamento' => '2026-08-08 11:01',
+    ]);
+});
+
+// ─── encurtar pela janela legada ─────────────────────────────────────
+
+describe('encurtamento pela janela única da tela antiga', function (): void {
+    it('marca quem ficou fora da janela propagada aos dias atendidos', function (): void {
+        $outside = reviewAppointmentAt('2026-08-08 14:00', AppointmentStatus::Confirmed);
+        $inside = reviewAppointmentAt('2026-08-08 09:00', AppointmentStatus::Confirmed);
+
+        Passport::actingAs($this->admin);
+
+        $this->putJson('/api/v1/clinic/settings', [
+            'opening_time' => '08:00',
+            'closing_time' => '12:00',
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.flagged_for_review', [['weekday' => 6, 'count' => 1]]);
+
+        expect(reviewRow($outside)->status)->toBe(AppointmentStatus::Pending->value)
+            ->and(reviewRow($outside)->review_reason)->toBe(SATURDAY_SHORTENED_REASON)
+            ->and(reviewRow($inside)->status)->toBe(AppointmentStatus::Confirmed->value)
+            ->and(reviewRow($inside)->review_reason)->toBeNull();
+    });
+});
+
+// ─── salvamento que não muda o funcionamento ─────────────────────────
+
+describe('salvamento que não muda o funcionamento', function (): void {
+    it('não marca ninguém quando o PUT muda só o fuso da clínica', function (): void {
+        // Termina exatamente no fechamento: se o fuso novo fosse aplicado à
+        // leitura da agenda, o mesmo instante cairia depois das 18:00.
+        $appointment = reviewAppointmentAt('2026-08-08 17:00', AppointmentStatus::Confirmed);
+
+        Passport::actingAs($this->admin);
+
+        $this->putJson('/api/v1/clinic/settings', [
+            'timezone' => 'America/Noronha',
+            'business_hours' => reviewGrid(),
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.timezone', 'America/Noronha')
+            ->assertJsonPath('data.flagged_for_review', []);
+
+        $row = reviewRow($appointment);
+
+        expect($row->status)->toBe(AppointmentStatus::Confirmed->value)
+            ->and($row->review_reason)->toBeNull();
+    });
+
+    it('não marca ninguém quando a mesma grade chega com os dias fora de ordem', function (): void {
+        $appointment = reviewAppointmentAt('2026-08-08 14:00', AppointmentStatus::Confirmed);
+
+        Passport::actingAs($this->admin);
+
+        // Do sábado para o domingo: a ordem em que os dias chegam não é
+        // mudança de funcionamento.
+        $this->putJson('/api/v1/clinic/settings', ['business_hours' => array_reverse(reviewGrid())])
             ->assertOk()
             ->assertJsonPath('data.flagged_for_review', []);
 

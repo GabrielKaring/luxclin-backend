@@ -6,6 +6,7 @@ namespace App\Services\Clinic;
 
 use App\Enums\Weekday;
 use App\Models\Clinic;
+use App\Models\ClinicBusinessHour;
 use App\Models\User;
 use App\Repositories\Contracts\ClinicBusinessHourRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
@@ -41,7 +42,8 @@ class ClinicSettingsService
      * editada na tela antiga é propagada para os dias atendidos, para que
      * salvar ali continue mudando o funcionamento de verdade.
      *
-     * Fechar um dia deixa agendamentos órfãos na agenda, então a marcação deles
+     * Mudar o funcionamento deixa agendamentos órfãos na agenda — o dia que
+     * fechou, mas também a janela que encurtou —, então a marcação deles
      * acontece na mesma transação da gravação: grade nova sem os agendamentos
      * marcados, ou o contrário, seria uma agenda que ninguém sabe que ficou
      * inválida.
@@ -58,19 +60,24 @@ class ClinicSettingsService
         unset($data['business_hours']);
 
         return DB::transaction(function () use ($clinic, $data, $schedule): ClinicSettingsUpdate {
-            $flagged = [];
+            $before = $this->scheduleShape($clinic->id);
 
             if ($schedule !== null) {
-                $days = array_map(fn (array $day): array => $this->dayToRow($day), $schedule);
-
-                $closing = $this->weekdaysBeingClosed($clinic->id, $days);
-
-                $this->businessHours->syncForClinic($clinic->id, $days);
-
-                $flagged = $this->reviewFlagging->flagClosedWeekdays($clinic, $closing);
+                $this->businessHours->syncForClinic(
+                    $clinic->id,
+                    array_map(fn (array $day): array => $this->dayToRow($day), $schedule),
+                );
             } elseif (isset($data['opening_time'], $data['closing_time'])) {
                 $this->businessHours->applyWindowForClinic($clinic->id, $data['opening_time'], $data['closing_time']);
             }
+
+            $after = $this->scheduleShape($clinic->id);
+
+            // Salvamento que não mexeu no funcionamento não tem agendamento a
+            // rever, e varrer a agenda para descobrir isso seria pura conta.
+            $flagged = $before === $after
+                ? []
+                : $this->reviewFlagging->flagOutsideSchedule($clinic, $before, $after);
 
             return new ClinicSettingsUpdate(
                 $this->withSchedule($this->clinics->update($clinic, $data)),
@@ -80,29 +87,24 @@ class ClinicSettingsService
     }
 
     /**
-     * Dias que passam de atendidos a não atendidos neste salvamento.
+     * A grade como a comparação de antes e depois a consome: por dia da semana,
+     * só o que decide se um horário cabe.
      *
-     * Só a transição marca agendamentos: em um dia que já estava fechado, quem
-     * precisava ser marcado foi marcado quando ele fechou. Marcar de novo a cada
-     * salvamento rebaixaria justamente o agendamento que a recepção acabou de
-     * realinhar e confirmar.
+     * Ler o depois do banco, em vez de assumir o payload, faz o caminho da grade
+     * e o da janela legada serem medidos pela mesma régua — os dois mudam o
+     * funcionamento, e os dois podem deixar agendamento para trás.
      *
-     * @param  list<array{weekday: int, is_open: bool, opening_time: string|null, closing_time: string|null}>  $days
-     * @return list<Weekday>
+     * @return array<int, array{is_open: bool, opening_time: string|null, closing_time: string|null}>
      */
-    private function weekdaysBeingClosed(string $clinicId, array $days): array
+    private function scheduleShape(string $clinicId): array
     {
-        $current = $this->businessHours->forClinic($clinicId);
-
-        $closing = [];
-
-        foreach ($days as $day) {
-            if (! $day['is_open'] && $current->get($day['weekday'])?->is_open === true) {
-                $closing[] = Weekday::from($day['weekday']);
-            }
-        }
-
-        return $closing;
+        return $this->businessHours->forClinic($clinicId)
+            ->map(fn (ClinicBusinessHour $day): array => [
+                'is_open' => $day->is_open,
+                'opening_time' => $day->opening_time,
+                'closing_time' => $day->closing_time,
+            ])
+            ->all();
     }
 
     /**
