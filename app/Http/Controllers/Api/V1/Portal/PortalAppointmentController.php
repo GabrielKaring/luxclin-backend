@@ -6,6 +6,8 @@ namespace App\Http\Controllers\Api\V1\Portal;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Portal\PortalStoreAppointmentRequest;
+use App\Http\Resources\ClientAppointmentResource;
+use App\Models\Appointment;
 use App\Services\Appointment\AppointmentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -26,7 +28,11 @@ class PortalAppointmentController extends Controller
     {
         $appointments = $this->appointmentService->listForClient($request->user()->id);
 
-        return response()->json(['data' => $appointments]);
+        return response()->json([
+            'data' => $appointments->through(
+                fn (Appointment $appointment): ClientAppointmentResource => new ClientAppointmentResource($appointment),
+            ),
+        ]);
     }
 
     #[Endpoint('Agendar procedimento', 'Cria um agendamento online (apenas procedimentos available_online)')]
@@ -40,7 +46,9 @@ class PortalAppointmentController extends Controller
             ]),
         );
 
-        return response()->json(['data' => $appointment->load(['procedure', 'professional'])], 201);
+        return response()->json([
+            'data' => new ClientAppointmentResource($appointment->load(['procedure', 'professional'])),
+        ], 201);
     }
 
     #[Endpoint('Cancelar agendamento', 'Cancela um agendamento com validação de 24h de antecedência')]
@@ -49,6 +57,6 @@ class PortalAppointmentController extends Controller
     {
         $appointment = $this->appointmentService->cancelForClient($request->user()->id, $id);
 
-        return response()->json(['data' => $appointment]);
+        return response()->json(['data' => new ClientAppointmentResource($appointment)]);
     }
 }

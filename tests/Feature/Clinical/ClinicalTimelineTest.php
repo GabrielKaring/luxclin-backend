@@ -634,7 +634,7 @@ it('rejeita appointment_id que não é uuid', function (string $malformed): void
     $this->getJson("/api/v1/clients/{$this->client->id}/timeline?appointment_id=".urlencode($malformed))
         ->assertUnprocessable()
         ->assertJsonPath('code', 'VALIDATION_ERROR')
-        ->assertJsonPath('details.appointment_id.0', fn ($message) => is_string($message));
+        ->assertJsonPath('details.appointment_id', ['O campo appointment id deve ser um UUID válido.']);
 })->with([
     'texto solto' => 'nao-e-uuid',
     'inteiro' => '42',

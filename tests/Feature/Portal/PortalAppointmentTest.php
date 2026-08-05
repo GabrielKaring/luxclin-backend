@@ -5,13 +5,17 @@ declare(strict_types=1);
 use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use App\Models\Clinic;
+use App\Models\Equipment;
 use App\Models\Procedure;
+use App\Models\Room;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Support\PortalFixtures;
+use Tests\TestCase;
 
 uses(RefreshDatabase::class);
 
@@ -51,7 +55,8 @@ it('GET /api/v1/portal/appointments serializa o status como string crua', functi
 
     Passport::actingAs($this->client);
 
-    // O portal devolve o paginator cru: os itens ficam em data.data.
+    // O portal serializa cada item, mas mantém o envelope de paginação: os
+    // itens ficam em data.data.
     $response = $this->getJson('/api/v1/portal/appointments')
         ->assertOk()
         ->assertJsonPath('data.data.0.status', 'no_show');
@@ -418,4 +423,157 @@ it('PATCH /api/v1/portal/appointments/{id}/cancel retorna 422 para agendamento j
     $this->patchJson("/api/v1/portal/appointments/{$appointment->id}/cancel")
         ->assertUnprocessable()
         ->assertJsonValidationErrors('status', 'details');
+});
+
+// ─── Recorte do agendamento entregue ao paciente ─────────────────────────────
+
+/**
+ * Colunas internas do agendamento que o paciente nunca pode receber: elas
+ * pertencem à operação da clínica, não a quem marcou o horário.
+ */
+const PORTAL_INTERNAL_FIELDS = [
+    'clinic_id',
+    'client_id',
+    'professional_id',
+    'procedure_id',
+    'room_id',
+    'equipment_id',
+    'notes',
+    'review_reason',
+    'cancelled_at',
+    'created_at',
+    'updated_at',
+];
+
+/**
+ * Agendamento do cliente autenticado com todas as colunas internas preenchidas,
+ * para que um vazamento apareça como valor de verdade e não como nulo.
+ */
+function portalAppointmentWithInternalData(AppointmentStatus $status = AppointmentStatus::Pending): Appointment
+{
+    /** @var TestCase $test */
+    $test = test();
+
+    $startsAt = Carbon::now()->addDays(3);
+
+    return Appointment::factory()->create([
+        'clinic_id' => $test->clinic->id,
+        'client_id' => $test->client->id,
+        'professional_id' => $test->professional->id,
+        'procedure_id' => $test->procedure->id,
+        'room_id' => Room::factory()->create(['clinic_id' => $test->clinic->id])->id,
+        'equipment_id' => Equipment::factory()->create(['clinic_id' => $test->clinic->id])->id,
+        'starts_at' => $startsAt,
+        'ends_at' => $startsAt->copy()->addHour(),
+        'status' => $status,
+        'notes' => 'Anotação interna da recepção.',
+        'review_reason' => 'Motivo interno de revisão.',
+    ]);
+}
+
+/** Aponta a coluna interna que escapou, em vez de só acusar contagem de chaves. */
+function assertNoInternalFields(TestResponse $response, string $prefix): void
+{
+    foreach (PORTAL_INTERNAL_FIELDS as $field) {
+        $response->assertJsonMissingPath("{$prefix}.{$field}");
+    }
+}
+
+it('GET /api/v1/portal/appointments entrega só os campos do contrato do paciente', function (): void {
+    $appointment = portalAppointmentWithInternalData();
+
+    Passport::actingAs($this->client);
+
+    $response = $this->getJson('/api/v1/portal/appointments')->assertOk();
+
+    assertNoInternalFields($response, 'data.data.0');
+
+    expect(array_keys($response->json('data.data.0')))
+        ->toEqualCanonicalizing(['id', 'status', 'starts_at', 'ends_at', 'price', 'procedure', 'professional'])
+        ->and($response->json('data.data.0.id'))->toBe($appointment->id)
+        ->and($response->json('data.data.0.starts_at'))->toBe($appointment->starts_at->toISOString())
+        ->and($response->json('data.data.0.ends_at'))->toBe($appointment->ends_at->toISOString());
+});
+
+it('GET /api/v1/portal/appointments recorta também o procedimento e o profissional embutidos', function (): void {
+    portalAppointmentWithInternalData();
+
+    Passport::actingAs($this->client);
+
+    $response = $this->getJson('/api/v1/portal/appointments')->assertOk();
+
+    // A consulta carrega duration_minutes junto do procedimento; o recorte não
+    // pode deixar essa carona chegar ao paciente.
+    expect(array_keys($response->json('data.data.0.procedure')))
+        ->toEqualCanonicalizing(['id', 'name'])
+        ->and($response->json('data.data.0.procedure.name'))->toBe($this->procedure->name)
+        ->and(array_keys($response->json('data.data.0.professional')))
+        ->toEqualCanonicalizing(['id', 'name'])
+        ->and($response->json('data.data.0.professional.name'))->toBe($this->professional->name);
+});
+
+it('GET /api/v1/portal/appointments mantém o envelope de paginação sob data', function (): void {
+    Appointment::factory()->count(2)->create([
+        'clinic_id' => $this->clinic->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+    ]);
+
+    Passport::actingAs($this->client);
+
+    $response = $this->getJson('/api/v1/portal/appointments')
+        ->assertOk()
+        ->assertJsonPath('data.current_page', 1)
+        ->assertJsonPath('data.total', 2);
+
+    expect($response->json('data.data'))->toBeArray()->toHaveCount(2);
+});
+
+it('POST /api/v1/portal/appointments entrega só os campos do contrato do paciente', function (): void {
+    Passport::actingAs($this->client);
+
+    $response = $this->postJson('/api/v1/portal/appointments', [
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+        'starts_at' => Carbon::now()->addDays(2)->toIso8601String(),
+    ])->assertCreated();
+
+    assertNoInternalFields($response, 'data');
+
+    expect(array_keys($response->json('data')))
+        ->toEqualCanonicalizing(['id', 'status', 'starts_at', 'ends_at', 'price', 'procedure', 'professional'])
+        ->and($response->json('data.procedure.id'))->toBe($this->procedure->id)
+        ->and($response->json('data.professional.id'))->toBe($this->professional->id);
+});
+
+it('PATCH /api/v1/portal/appointments/{id}/cancel entrega só os campos do contrato do paciente', function (): void {
+    $appointment = portalAppointmentWithInternalData(AppointmentStatus::Confirmed);
+
+    Passport::actingAs($this->client);
+
+    $response = $this->patchJson("/api/v1/portal/appointments/{$appointment->id}/cancel")
+        ->assertOk()
+        ->assertJsonPath('data.id', $appointment->id)
+        ->assertJsonPath('data.status', 'cancelled');
+
+    // O cancelamento grava cancelled_at e mantém o motivo interno na linha; nada
+    // disso pode aparecer na resposta.
+    assertNoInternalFields($response, 'data');
+
+    expect($response->json('data.price'))->not->toBeNull();
+});
+
+it('PATCH /api/v1/portal/appointments/{id}/cancel omite a relação não carregada em vez de devolver objeto vazio', function (): void {
+    $appointment = portalAppointmentWithInternalData(AppointmentStatus::Confirmed);
+
+    Passport::actingAs($this->client);
+
+    $response = $this->patchJson("/api/v1/portal/appointments/{$appointment->id}/cancel")
+        ->assertOk()
+        ->assertJsonMissingPath('data.procedure')
+        ->assertJsonMissingPath('data.professional');
+
+    expect(array_keys($response->json('data')))
+        ->toEqualCanonicalizing(['id', 'status', 'starts_at', 'ends_at', 'price']);
 });

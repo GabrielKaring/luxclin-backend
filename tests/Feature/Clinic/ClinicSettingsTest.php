@@ -28,7 +28,7 @@ beforeEach(function (): void {
     $this->professional->assignRole('professional');
 });
 
-// ─── GET /api/v1/clinic/settings — happy (CA 05) ─────────────────────────────
+// ─── GET /api/v1/clinic/settings — feliz ─────────────────────────────────────
 
 describe('GET /api/v1/clinic/settings', function (): void {
     it('retorna 200 com a configuração da própria clínica para admin', function (): void {
@@ -100,7 +100,7 @@ describe('GET /api/v1/clinic/settings', function (): void {
     });
 });
 
-// ─── PUT /api/v1/clinic/settings — happy (CA 02) ─────────────────────────────
+// ─── PUT /api/v1/clinic/settings — feliz ─────────────────────────────────────
 
 describe('PUT /api/v1/clinic/settings — feliz', function (): void {
     it('admin altera abertura, fechamento e fuso → 200, persistido e refletido', function (): void {
@@ -167,9 +167,9 @@ describe('PUT /api/v1/clinic/settings — feliz', function (): void {
     });
 });
 
-// ─── PUT — validação 422 VALIDATION_ERROR (CA 03) ────────────────────────────
+// ─── PUT — validação 422 VALIDATION_ERROR ───────────────────────────────────
 
-describe('PUT /api/v1/clinic/settings — validação (CA 03)', function (): void {
+describe('PUT /api/v1/clinic/settings — validação', function (): void {
     it('rejeita timezone IANA inválido com 422 VALIDATION_ERROR', function (): void {
         Passport::actingAs($this->admin);
 
@@ -181,7 +181,7 @@ describe('PUT /api/v1/clinic/settings — validação (CA 03)', function (): voi
             ->assertUnprocessable()
             ->assertJsonPath('error', true)
             ->assertJsonPath('code', 'VALIDATION_ERROR')
-            ->assertJsonPath('details.timezone.0', fn ($m) => is_string($m));
+            ->assertJsonPath('details.timezone', ['O campo fuso horário deve ser um fuso horário válido.']);
     });
 
     it('rejeita opening_time igual ao closing_time', function (): void {
@@ -193,7 +193,7 @@ describe('PUT /api/v1/clinic/settings — validação (CA 03)', function (): voi
         ])
             ->assertUnprocessable()
             ->assertJsonPath('code', 'VALIDATION_ERROR')
-            ->assertJsonPath('details.closing_time.0', fn ($m) => is_string($m));
+            ->assertJsonPath('details.closing_time', ['O horário de fechamento deve ser posterior ao de abertura.']);
     });
 
     it('rejeita opening_time posterior ao closing_time', function (): void {
@@ -205,7 +205,7 @@ describe('PUT /api/v1/clinic/settings — validação (CA 03)', function (): voi
         ])
             ->assertUnprocessable()
             ->assertJsonPath('code', 'VALIDATION_ERROR')
-            ->assertJsonPath('details.closing_time.0', fn ($m) => is_string($m));
+            ->assertJsonPath('details.closing_time', ['O horário de fechamento deve ser posterior ao de abertura.']);
     });
 
     it('rejeita minuto fora da granularidade de 30 min (08:15)', function (): void {
@@ -217,7 +217,7 @@ describe('PUT /api/v1/clinic/settings — validação (CA 03)', function (): voi
         ])
             ->assertUnprocessable()
             ->assertJsonPath('code', 'VALIDATION_ERROR')
-            ->assertJsonPath('details.opening_time.0', fn ($m) => is_string($m));
+            ->assertJsonPath('details.opening_time', ['O horário deve estar em intervalos de 30 minutos (ex.: 08:00 ou 08:30).']);
     });
 
     it('rejeita ausência dos horários obrigatórios', function (): void {
@@ -226,8 +226,8 @@ describe('PUT /api/v1/clinic/settings — validação (CA 03)', function (): voi
         $this->putJson('/api/v1/clinic/settings', [])
             ->assertUnprocessable()
             ->assertJsonPath('code', 'VALIDATION_ERROR')
-            ->assertJsonPath('details.opening_time.0', fn ($m) => is_string($m))
-            ->assertJsonPath('details.closing_time.0', fn ($m) => is_string($m));
+            ->assertJsonPath('details.opening_time', ['O campo horário de abertura é obrigatório quando grade de funcionamento não é enviado.'])
+            ->assertJsonPath('details.closing_time', ['O campo horário de fechamento é obrigatório quando grade de funcionamento não é enviado.']);
     });
 
     it('rejeita formato de horário inválido (não H:i)', function (): void {
@@ -283,9 +283,9 @@ describe('PUT /api/v1/clinic/settings — gating de papel', function (): void {
     });
 });
 
-// ─── CA 05 — isolamento entre clínicas (tenant/segurança) ────────────────────
+// ─── Isolamento entre clínicas (tenant/segurança) ────────────────────────────
 
-describe('CA 05 — isolamento entre clínicas', function (): void {
+describe('Isolamento entre clínicas', function (): void {
     it('admin da clínica A só afeta a própria clínica; clínica B permanece intacta', function (): void {
         $clinicB = Clinic::factory()->create([
             'timezone' => 'America/Manaus',

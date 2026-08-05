@@ -59,14 +59,14 @@ Controllers são finos: validam entrada via `FormRequest`, delegam para o `Servi
 **Acesso ao banco é exclusivo dos Repositories** (`app/Repositories/`). Services nunca chamam Eloquent diretamente — eles dependem de interfaces (`Repositories/Contracts/`) injetadas via `AppServiceProvider`. Cada Repository concreto fica em `Repositories/Eloquent/` e deve usar a trait `HasTenantScope` no model correspondente para garantir isolamento de tenant. A estrutura de binding `Interface → Implementação` já está preparada em `AppServiceProvider::register()`.
 
 ### Estados e tipos de domínio: enums
-Todo conjunto fechado de valores de domínio (status, tipo, modalidade) é um **backed enum de string** em `app/Enums/`, com o `value` igual à string persistida no banco — nunca `const` string solta no model nem literal cru espalhado pelo código. O model faz o cast em `casts()` (`'status' => AppointmentStatus::class`), e Services, Repositories, Requests, Resources e Controllers trabalham com o enum, não com a string.
+Todo conjunto fechado de valores de domínio (status, tipo, modalidade) é um **backed enum de string** em `app/Enums/`, com o `value` igual à string persistida no banco — nunca `const` string solta no model nem literal cru espalhado pelo código. A exceção é o conjunto cujo valor persistido e de contrato já é numérico por alinhamento com uma semântica externa: aí o enum é int-backed, como o `Weekday`, cujos valores seguem o `Carbon::dayOfWeek` (domingo é 0) e trafegam assim no payload. O model faz o cast em `casts()` (`'status' => AppointmentStatus::class`), e Services, Repositories, Requests, Resources e Controllers trabalham com o enum, não com a string.
 
 Ramificação por estado usa `match` sobre o enum **sem braço `default`** que engula o desconhecido: é isso que faz o PHP cobrar o case faltante (`UnhandledMatchError`) quando alguém adiciona um valor novo. Regras derivadas do estado (ex.: "quais status ainda são editáveis") vivem como método do próprio enum, não como array espalhado.
 
 Vale para **todo código novo**. O que ainda usa `const` string (`ClinicalRecord`, `DataSubjectRequest`, `ClinicalRecordPhoto`, `commission_type`) está sendo migrado gradualmente pela LUX-158 — ao encostar num desses, prefira migrar o conjunto inteiro a acrescentar mais uma const.
 
 ### Roles e permissões
-Quatro papéis definidos em `RolesAndPermissionsSeeder`: `admin`, `professional`, `receptionist`, `client`. O seeder é executado automaticamente antes de cada suite de testes (`TestCase::setUp`). Rotas admin usam `middleware('role:admin')`; permissões granulares usam `middleware('permission:<nome>')`.
+Cinco papéis definidos em `RolesAndPermissionsSeeder`: `owner`, `admin`, `professional`, `receptionist`, `client` — `owner` e `admin` recebem o conjunto completo de permissões, e as rotas administrativas usam `role:admin|owner`. O seeder é executado automaticamente antes de cada suite de testes (`TestCase::setUp`). Rotas admin usam `middleware('role:admin')`; permissões granulares usam `middleware('permission:<nome>')`.
 
 ### Respostas da API
 Todas as respostas são JSON (middleware `ForceJsonResponse`). Formato de sucesso: `{"data": ...}`. Formato de erro padronizado via handlers em `bootstrap/app.php`:
