@@ -197,7 +197,7 @@ it('POST /api/v1/clients retorna 422 (não 500) para e-mail de cliente excluído
         'gender' => 'female',
     ])
         ->assertStatus(422)
-        ->assertJsonPath('details.email.0', fn ($m) => is_string($m));
+        ->assertJsonPath('details.email', ['Este e-mail já está em uso.']);
 });
 
 it('POST /api/v1/clients retorna 422 para CPF inválido', function (): void {
@@ -209,7 +209,7 @@ it('POST /api/v1/clients retorna 422 para CPF inválido', function (): void {
         'birth_date' => '1990-05-20',
         'phone' => '48999990000',
         'gender' => 'female',
-    ])->assertStatus(422)->assertJsonPath('details.cpf.0', fn ($m) => is_string($m));
+    ])->assertStatus(422)->assertJsonPath('details.cpf', ['O cpf informado não é um CPF válido.']);
 });
 
 it('POST /api/v1/clients retorna 422 para menor sem responsável', function (): void {

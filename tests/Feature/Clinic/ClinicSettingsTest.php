@@ -181,7 +181,7 @@ describe('PUT /api/v1/clinic/settings — validação', function (): void {
             ->assertUnprocessable()
             ->assertJsonPath('error', true)
             ->assertJsonPath('code', 'VALIDATION_ERROR')
-            ->assertJsonPath('details.timezone.0', fn ($m) => is_string($m));
+            ->assertJsonPath('details.timezone', ['O campo fuso horário deve ser um fuso horário válido.']);
     });
 
     it('rejeita opening_time igual ao closing_time', function (): void {
@@ -193,7 +193,7 @@ describe('PUT /api/v1/clinic/settings — validação', function (): void {
         ])
             ->assertUnprocessable()
             ->assertJsonPath('code', 'VALIDATION_ERROR')
-            ->assertJsonPath('details.closing_time.0', fn ($m) => is_string($m));
+            ->assertJsonPath('details.closing_time', ['O horário de fechamento deve ser posterior ao de abertura.']);
     });
 
     it('rejeita opening_time posterior ao closing_time', function (): void {
@@ -205,7 +205,7 @@ describe('PUT /api/v1/clinic/settings — validação', function (): void {
         ])
             ->assertUnprocessable()
             ->assertJsonPath('code', 'VALIDATION_ERROR')
-            ->assertJsonPath('details.closing_time.0', fn ($m) => is_string($m));
+            ->assertJsonPath('details.closing_time', ['O horário de fechamento deve ser posterior ao de abertura.']);
     });
 
     it('rejeita minuto fora da granularidade de 30 min (08:15)', function (): void {
@@ -217,7 +217,7 @@ describe('PUT /api/v1/clinic/settings — validação', function (): void {
         ])
             ->assertUnprocessable()
             ->assertJsonPath('code', 'VALIDATION_ERROR')
-            ->assertJsonPath('details.opening_time.0', fn ($m) => is_string($m));
+            ->assertJsonPath('details.opening_time', ['O horário deve estar em intervalos de 30 minutos (ex.: 08:00 ou 08:30).']);
     });
 
     it('rejeita ausência dos horários obrigatórios', function (): void {
@@ -226,8 +226,8 @@ describe('PUT /api/v1/clinic/settings — validação', function (): void {
         $this->putJson('/api/v1/clinic/settings', [])
             ->assertUnprocessable()
             ->assertJsonPath('code', 'VALIDATION_ERROR')
-            ->assertJsonPath('details.opening_time.0', fn ($m) => is_string($m))
-            ->assertJsonPath('details.closing_time.0', fn ($m) => is_string($m));
+            ->assertJsonPath('details.opening_time', ['O campo horário de abertura é obrigatório quando grade de funcionamento não é enviado.'])
+            ->assertJsonPath('details.closing_time', ['O campo horário de fechamento é obrigatório quando grade de funcionamento não é enviado.']);
     });
 
     it('rejeita formato de horário inválido (não H:i)', function (): void {
