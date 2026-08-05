@@ -4,9 +4,19 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Models\Clinic;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
+/**
+ * Configuração de funcionamento da clínica.
+ *
+ * `opening_time` e `closing_time` são a janela padrão da clínica — a que semeia
+ * a grade de uma clínica nova e a que a tela de configuração ainda edita. Quem
+ * decide se um dia é atendido, e em qual janela, é o `business_hours`.
+ *
+ * @mixin Clinic
+ */
 class ClinicSettingsResource extends JsonResource
 {
     public function toArray(Request $request): array
@@ -16,6 +26,7 @@ class ClinicSettingsResource extends JsonResource
             'timezone' => $this->timezone,
             'opening_time' => substr((string) $this->opening_time, 0, 5),
             'closing_time' => substr((string) $this->closing_time, 0, 5),
+            'business_hours' => ClinicBusinessHourResource::collection($this->businessHours),
         ];
     }
 }
