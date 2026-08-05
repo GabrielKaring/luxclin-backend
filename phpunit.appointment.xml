@@ -15,6 +15,7 @@
             <directory>tests/Unit/Http/Requests/Appointment</directory>
             <file>tests/Feature/Portal/PortalAppointmentTest.php</file>
             <file>tests/Unit/Models/AppointmentTest.php</file>
+            <file>tests/Feature/Clinic/ClinicScheduleReviewFlaggingTest.php</file>
         </testsuite>
     </testsuites>
     <source>
