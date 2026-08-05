@@ -39,10 +39,10 @@ O `.env.example` já traz valores funcionais para desenvolvimento. As variáveis
 | `APP_KEY` | Sim | `sail artisan key:generate` (passo 5) | A aplicação não sobe |
 | `PASSPORT_PROXY_CLIENT_ID` | Sim | Um UUID que você escolhe — `uuidgen` serve. A coluna `oauth_clients.id` é `uuid` | Login retorna erro; o `PassportSeeder` é pulado com aviso |
 | `PASSPORT_PROXY_CLIENT_SECRET` | Sim | String aleatória — `openssl rand -hex 32` | Idem |
-| `APP_FRONTEND_URL` | Sim em qualquer ambiente que não seja localhost | URL onde o frontend está servido | **Cai no default `http://localhost:3000`** e os links de convite de acesso apontam para o host errado. Ver a nota abaixo |
+| `APP_FRONTEND_URL` | Sim em qualquer ambiente que não seja localhost | URL onde o frontend está servido. Vem como `http://localhost:3000` no `.env.example` | Os links de convite de acesso apontam para o host errado. Ver a nota abaixo |
 | `DB_PASSWORD` | Já preenchida | Vem como `password` no `.env.example` | — |
 
-> ⚠️ **`APP_FRONTEND_URL` não está no `.env.example`.** Ela é lida por `config/app.php` (`app.frontend_url`) e usada pelo `InviteUserNotification` para montar o link de definição de senha. Sem ela o convite aponta para `localhost:3000` — o que funciona em dev e quebra silenciosamente em qualquer outro ambiente, porque o e-mail é entregue normalmente e só o link está errado. **Acrescente a variável ao `.env.example`** ao validar este guia.
+> ⚠️ **`APP_FRONTEND_URL` erra em silêncio.** Ela é lida por `config/app.php` (`app.frontend_url`) e usada pelo `InviteUserNotification` para montar o link de definição de senha. O valor default serve para desenvolvimento, mas em qualquer outro ambiente o esquecimento **não gera erro nenhum**: o e-mail é entregue normalmente e só o link está errado — quem recebe o convite descobre, não quem fez o deploy. Confira essa variável em toda subida de ambiente novo.
 
 ### Variáveis relevantes só em produção
 
@@ -83,16 +83,17 @@ Depois disso o `sail` está disponível em `./vendor/bin/sail`. Os comandos segu
 cp .env.example .env
 ```
 
-Preencha as credenciais do Passport com valores gerados agora:
+O `.env.example` traz `PASSPORT_PROXY_CLIENT_ID` e `PASSPORT_PROXY_CLIENT_SECRET` **vazias** — preencha as duas linhas com valores gerados agora:
 
 ```bash
-echo "PASSPORT_PROXY_CLIENT_ID=$(uuidgen)" >> .env
-echo "PASSPORT_PROXY_CLIENT_SECRET=$(openssl rand -hex 32)" >> .env
-echo "APP_FRONTEND_URL=http://localhost:3000" >> .env
+uuidgen              # → PASSPORT_PROXY_CLIENT_ID
+openssl rand -hex 32 # → PASSPORT_PROXY_CLIENT_SECRET
 ```
 
-> Se as chaves já existirem no `.env` copiado, **edite as linhas** em vez de acrescentar duplicatas — o Laravel usa a última ocorrência, o que funciona mas confunde na revisão.
->
+Edite as linhas existentes no `.env` em vez de acrescentar duplicatas: o Laravel usa a última ocorrência, o que funciona mas confunde na revisão.
+
+Se o frontend não estiver em `http://localhost:3000`, ajuste também o `APP_FRONTEND_URL`.
+
 > O `client_secret` fica em texto puro só no `.env`; o banco guarda apenas o hash bcrypt.
 
 ---
