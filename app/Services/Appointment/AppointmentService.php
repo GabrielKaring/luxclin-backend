@@ -75,6 +75,12 @@ class AppointmentService
                 'procedure_id' => ['Procedimento não encontrado ou inativo.'],
             ]);
 
+        if (! $procedure->available_online) {
+            throw ValidationException::withMessages([
+                'procedure_id' => ['Este procedimento não está disponível para agendamento online.'],
+            ]);
+        }
+
         if (! $this->procedures->hasActiveProfessional($procedure, $data['professional_id'])) {
             throw ValidationException::withMessages([
                 'professional_id' => ['O profissional selecionado não realiza este procedimento.'],
