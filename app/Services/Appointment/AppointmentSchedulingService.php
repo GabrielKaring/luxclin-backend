@@ -149,7 +149,8 @@ class AppointmentSchedulingService
      *     room_id: string,
      *     starts_at: string
      * } $data
-     * @param  Carbon|null  $currentStartsAt  horário que o agendamento já ocupa
+     * @param  Carbon|null  $currentStartsAt  horário que o agendamento já ocupa,
+     *                                        e o que distingue edição de criação
      *                                        — reenviá-lo intacto dispensa a
      *                                        antecedência mínima, senão corrigir
      *                                        uma observação na última hora seria
@@ -175,7 +176,13 @@ class AppointmentSchedulingService
 
         $startsAt = $this->timeRules->parse($clinic, $data['starts_at']);
 
-        if ($currentStartsAt === null || $startsAt->ne($currentStartsAt)) {
+        // Na criação a antecedência vale sempre — inclusive para recusar horário
+        // passado. Na edição ela só protege o horário futuro: reenviar o horário
+        // intacto dispensa a regra, e apontar o registro para um horário que já
+        // passou é o caso de uso de quem corrige o que de fato aconteceu.
+        $editing = $currentStartsAt !== null;
+
+        if (! $editing || ($startsAt->ne($currentStartsAt) && $startsAt->isFuture())) {
             $this->timeRules->assertMinimumAdvance($startsAt);
         }
 
@@ -408,6 +415,27 @@ class AppointmentSchedulingService
     }
 
     /**
+     * @throws ModelNotFoundException
+     * @throws ValidationException
+     */
+    public function markNoShow(User $actor, string $id): Appointment
+    {
+        $appointment = $this->appointments->findForClinic($actor->clinic_id, $id)
+            ?? throw new ModelNotFoundException;
+
+        if (! $appointment->isMissable()) {
+            throw ValidationException::withMessages([
+                'status' => ['Apenas agendamentos pendentes ou confirmados podem ser marcados como falta.'],
+            ]);
+        }
+
+        $this->assertStarted($appointment);
+
+        return $this->appointments->update($appointment, ['status' => AppointmentStatus::NoShow])
+            ->load(['client', 'professional', 'procedure', 'room']);
+    }
+
+    /**
      * Inicia o atendimento, movendo o agendamento para 'in_progress' (habilita
      * o acesso ao prontuário).
      *
@@ -430,9 +458,32 @@ class AppointmentSchedulingService
     }
 
     /**
+     * Recusa a falta antes da hora. Faltar é constatação, não previsão: enquanto
+     * o atendimento não começou o cliente ainda pode chegar, e quem avisou que
+     * não vem deve ser cancelado — fluxo que já existe e registra o motivo.
+     *
+     * O corte é o início, não o término: a ausência já é fato aos dez minutos
+     * de atraso, e esperar a reserva inteira passar só atrasaria o registro.
+     *
+     * @throws ValidationException
+     */
+    private function assertStarted(Appointment $appointment): void
+    {
+        if (! $appointment->starts_at->isPast()) {
+            throw ValidationException::withMessages([
+                'status' => ['Só é possível marcar falta depois do horário de início do atendimento.'],
+            ]);
+        }
+    }
+
+    /**
      * Recusa a edição de agendamento que não está mais em estado editável,
-     * dizendo qual é o motivo — o front precisa distinguir "já passou" de
-     * "cancelado" para orientar quem está na recepção.
+     * dizendo qual é o motivo — o front precisa distinguir "cancelado" de
+     * "em atendimento" para orientar quem está na recepção.
+     *
+     * Ter passado não bloqueia: corrigir o registro do que já aconteceu é
+     * justamente o que a recepção precisa fazer com o agendamento que ficou
+     * para trás. O estado é que decide, e o encerrado continua intocável.
      *
      * @throws ValidationException
      */
@@ -448,12 +499,6 @@ class AppointmentSchedulingService
                     'Status em aberto não bloqueia a edição.'
                 ),
             }]]);
-        }
-
-        if ($appointment->starts_at->isPast()) {
-            throw ValidationException::withMessages([
-                'status' => ['Agendamento que já ocorreu não pode ser editado.'],
-            ]);
         }
     }
 

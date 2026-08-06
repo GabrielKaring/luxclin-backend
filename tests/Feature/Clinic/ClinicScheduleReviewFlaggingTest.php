@@ -137,9 +137,8 @@ function putReviewAppointment(Appointment $appointment, array $overrides = []): 
  * Mensagem com que o motor de datas recusa o horário pedido em um dia não
  * atendido.
  *
- * A recusa é exercitada direto no `AppointmentTimeRules` porque o caminho HTTP
- * não alcança um dia já passado: a edição do agendamento passado é barrada
- * antes, e a criação exige antecedência mínima.
+ * A recusa é exercitada direto no `AppointmentTimeRules` para varrer muitas
+ * datas sem montar um agendamento e uma requisição para cada uma.
  */
 function closedDayMessageFor(Clinic $clinic, string $localDateTime): string
 {
@@ -683,16 +682,18 @@ describe('próxima data atendida a partir do dia recusado', function (): void {
             ->toBe('A clínica não atende neste dia.');
     });
 
-    it('barra a edição do agendamento passado antes de conferir a janela', function (): void {
+    it('confere a janela na edição do agendamento passado, que o estado não barra mais', function (): void {
         $past = reviewAppointmentAt('2026-08-03 09:00');
 
         WeeklyScheduleFixtures::close($this->clinic, Weekday::Monday);
 
+        // A segunda deixou de ser atendida, então a correção retroativa esbarra
+        // na grade — e não mais numa recusa por o agendamento ter passado.
         putReviewAppointment($past)
             ->assertUnprocessable()
             ->assertJsonPath('code', 'VALIDATION_ERROR')
-            ->assertJsonPath('details.status', ['Agendamento que já ocorreu não pode ser editado.'])
-            ->assertJsonMissingPath('details.starts_at');
+            ->assertJsonValidationErrors('starts_at', 'details')
+            ->assertJsonMissingPath('details.status');
     });
 
     it('continua apontando a data futura correta quando o dia recusado ainda não chegou', function (): void {

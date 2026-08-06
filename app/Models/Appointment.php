@@ -129,6 +129,11 @@ class Appointment extends Model
         return $this->status->isCheckInable();
     }
 
+    public function isMissable(): bool
+    {
+        return $this->status->isMissable();
+    }
+
     /**
      * Restringe a query aos agendamentos que se sobrepõem ao intervalo
      * semiaberto [start, end): colidem quando starts_at < end e ends_at > start.
