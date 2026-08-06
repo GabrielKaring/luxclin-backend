@@ -408,6 +408,27 @@ class AppointmentSchedulingService
     }
 
     /**
+     * @throws ModelNotFoundException
+     * @throws ValidationException
+     */
+    public function markNoShow(User $actor, string $id): Appointment
+    {
+        $appointment = $this->appointments->findForClinic($actor->clinic_id, $id)
+            ?? throw new ModelNotFoundException;
+
+        if (! $appointment->isMissable()) {
+            throw ValidationException::withMessages([
+                'status' => ['Apenas agendamentos pendentes ou confirmados podem ser marcados como falta.'],
+            ]);
+        }
+
+        $this->assertStarted($appointment);
+
+        return $this->appointments->update($appointment, ['status' => AppointmentStatus::NoShow])
+            ->load(['client', 'professional', 'procedure', 'room']);
+    }
+
+    /**
      * Inicia o atendimento, movendo o agendamento para 'in_progress' (habilita
      * o acesso ao prontuário).
      *
@@ -427,6 +448,25 @@ class AppointmentSchedulingService
 
         return $this->appointments->update($appointment, ['status' => AppointmentStatus::InProgress])
             ->load(['client', 'professional', 'procedure', 'room']);
+    }
+
+    /**
+     * Recusa a falta antes da hora. Faltar é constatação, não previsão: enquanto
+     * o atendimento não começou o cliente ainda pode chegar, e quem avisou que
+     * não vem deve ser cancelado — fluxo que já existe e registra o motivo.
+     *
+     * O corte é o início, não o término: a ausência já é fato aos dez minutos
+     * de atraso, e esperar a reserva inteira passar só atrasaria o registro.
+     *
+     * @throws ValidationException
+     */
+    private function assertStarted(Appointment $appointment): void
+    {
+        if (! $appointment->starts_at->isPast()) {
+            throw ValidationException::withMessages([
+                'status' => ['Só é possível marcar falta depois do horário de início do atendimento.'],
+            ]);
+        }
     }
 
     /**

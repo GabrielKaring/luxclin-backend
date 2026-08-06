@@ -730,6 +730,221 @@ it('recusa o check-in de agendamento que já começou ou foi encerrado explicand
     'falta' => AppointmentStatus::NoShow,
 ]);
 
+function bookPastAppointment(array $overrides = []): Appointment
+{
+    $appointment = bookExisting($overrides);
+
+    test()->travelTo($appointment->starts_at->copy()->addMinutes(10));
+
+    return $appointment;
+}
+
+it('marca falta no agendamento pendente que já começou devolvendo o recurso e persistindo o status', function (): void {
+    $appointment = bookPastAppointment();
+
+    Passport::actingAs($this->receptionist);
+
+    $response = $this->patchJson("/api/v1/appointments/{$appointment->id}/no-show")
+        ->assertOk()
+        ->assertJsonPath('data.id', $appointment->id)
+        ->assertJsonPath('data.status', 'no_show')
+        ->assertJsonPath('data.client.id', $this->client->id)
+        ->assertJsonPath('data.professional.id', $this->professional->id)
+        ->assertJsonPath('data.procedure.id', $this->procedure->id)
+        ->assertJsonPath('data.room.id', $this->room->id);
+
+    // Marcar falta não remarca: o horário reservado continua registrado.
+    expect($response->json('data.starts_at'))->toBe($appointment->starts_at->toISOString());
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'status' => AppointmentStatus::NoShow->value,
+    ]);
+});
+
+it('marca falta no agendamento que o cliente havia confirmado', function (): void {
+    $appointment = bookPastAppointment(['status' => AppointmentStatus::Confirmed]);
+
+    Passport::actingAs($this->receptionist);
+
+    $this->patchJson("/api/v1/appointments/{$appointment->id}/no-show")
+        ->assertOk()
+        ->assertJsonPath('data.status', 'no_show');
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'status' => AppointmentStatus::NoShow->value,
+    ]);
+});
+
+it('recusa a falta em agendamento já encerrado ou em andamento explicando o motivo', function (AppointmentStatus $status): void {
+    $appointment = bookPastAppointment(['status' => $status]);
+
+    Passport::actingAs($this->receptionist);
+
+    $response = $this->patchJson("/api/v1/appointments/{$appointment->id}/no-show")
+        ->assertUnprocessable()
+        ->assertJsonPath('error', true)
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonValidationErrors('status', 'details');
+
+    expect($response->json('details.status.0'))
+        ->toBe('Apenas agendamentos pendentes ou confirmados podem ser marcados como falta.');
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'status' => $status->value,
+    ]);
+})->with([
+    'em atendimento' => AppointmentStatus::InProgress,
+    'concluído' => AppointmentStatus::Completed,
+    'cancelado' => AppointmentStatus::Cancelled,
+    'falta' => AppointmentStatus::NoShow,
+]);
+
+it('recusa a falta antes do início do atendimento com mensagem distinta da de estado inválido', function (): void {
+    $appointment = bookExisting();
+
+    Passport::actingAs($this->receptionist);
+
+    $response = $this->patchJson("/api/v1/appointments/{$appointment->id}/no-show")
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonValidationErrors('status', 'details');
+
+    expect($response->json('details.status.0'))
+        ->toBe('Só é possível marcar falta depois do horário de início do atendimento.');
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'status' => AppointmentStatus::Pending->value,
+    ]);
+});
+
+it('recusa a falta no minuto anterior ao início e aceita a partir dele', function (): void {
+    $appointment = bookExisting();
+
+    Passport::actingAs($this->receptionist);
+
+    test()->travelTo($appointment->starts_at->copy()->subMinute());
+
+    $this->patchJson("/api/v1/appointments/{$appointment->id}/no-show")
+        ->assertUnprocessable();
+
+    test()->travelTo($appointment->starts_at->copy()->addSecond());
+
+    $this->patchJson("/api/v1/appointments/{$appointment->id}/no-show")
+        ->assertOk()
+        ->assertJsonPath('data.status', 'no_show');
+});
+
+it('não marca falta em agendamento de outra clínica nem devolve dados dele', function (): void {
+    $otherClinic = Clinic::factory()->create();
+    $foreignClient = User::factory()->create([
+        'clinic_id' => $otherClinic->id,
+        'name' => 'Paciente de Outra Clinica',
+    ]);
+    $foreign = Appointment::factory()->create([
+        'clinic_id' => $otherClinic->id,
+        'client_id' => $foreignClient->id,
+        'professional_id' => User::factory()->create(['clinic_id' => $otherClinic->id])->id,
+        'procedure_id' => Procedure::factory()->create(['clinic_id' => $otherClinic->id])->id,
+        'room_id' => Room::factory()->create(['clinic_id' => $otherClinic->id])->id,
+        'starts_at' => $this->slotStart,
+        'ends_at' => $this->slotStart->copy()->addMinutes(60),
+        'status' => AppointmentStatus::Pending,
+    ]);
+
+    test()->travelTo($this->slotStart->copy()->addMinutes(10));
+
+    Passport::actingAs($this->receptionist);
+
+    $this->patchJson("/api/v1/appointments/{$foreign->id}/no-show")
+        ->assertNotFound()
+        ->assertJsonPath('error', true)
+        ->assertJsonPath('code', 'NOT_FOUND')
+        ->assertJsonMissingPath('data')
+        ->assertDontSee('Paciente de Outra Clinica');
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $foreign->id,
+        'status' => AppointmentStatus::Pending->value,
+    ]);
+});
+
+it('retorna 403 ao marcar falta com papel client', function (): void {
+    $appointment = bookPastAppointment();
+
+    $this->client->assignRole('client');
+    Passport::actingAs($this->client);
+
+    $this->patchJson("/api/v1/appointments/{$appointment->id}/no-show")
+        ->assertForbidden();
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'status' => AppointmentStatus::Pending->value,
+    ]);
+});
+
+it('libera o restante da janela do faltoso para encaixar outro cliente nos mesmos recursos', function (): void {
+    // Procedimento longo: é nele que a liberação tem efeito prático. Constatada
+    // a falta logo após o início, sobram horas da janela reservada, e o encaixe
+    // ainda respeita a antecedência mínima — o que num procedimento de uma hora
+    // nunca aconteceria.
+    $longProcedure = Procedure::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'duration_minutes' => 180,
+        'equipment_id' => null,
+    ]);
+    enableProfessionals($longProcedure, $this->professional);
+
+    $appointment = bookExisting([
+        'procedure_id' => $longProcedure->id,
+        'ends_at' => $this->slotStart->copy()->addMinutes(180),
+    ]);
+
+    $walkIn = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $encaixe = $this->slotStart->copy()->addMinutes(90);
+
+    Passport::actingAs($this->receptionist);
+
+    // Enquanto o faltoso ocupa a agenda, o encaixe esbarra nos mesmos recursos.
+    $this->postJson('/api/v1/appointments', [
+        'client_id' => $walkIn->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $longProcedure->id,
+        'room_id' => $this->room->id,
+        'starts_at' => $encaixe->toIso8601String(),
+    ])->assertStatus(409);
+
+    test()->travelTo($appointment->starts_at->copy()->addMinutes(10));
+
+    $this->patchJson("/api/v1/appointments/{$appointment->id}/no-show")->assertOk();
+
+    $this->postJson('/api/v1/appointments', [
+        'client_id' => $walkIn->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $longProcedure->id,
+        'room_id' => $this->room->id,
+        'starts_at' => $encaixe->toIso8601String(),
+    ])->assertCreated();
+});
+
+it('mantém o agendamento marcado como falta na listagem da agenda', function (): void {
+    $appointment = bookPastAppointment();
+
+    Passport::actingAs($this->receptionist);
+
+    $this->patchJson("/api/v1/appointments/{$appointment->id}/no-show")->assertOk();
+
+    $this->getJson('/api/v1/appointments?date='.$appointment->starts_at->format('Y-m-d'))
+        ->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.id', $appointment->id)
+        ->assertJsonPath('data.0.status', 'no_show');
+});
+
 // ─── Conflitos combinados (recursos compartilhados) ──────────────────────────
 
 it('retorna conflict=professional quando profissional, sala e equipamento conflitam juntos', function (): void {
