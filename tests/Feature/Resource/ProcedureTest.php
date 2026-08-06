@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\DTOs\Resource\ProcedureData;
+use App\Enums\CommissionType;
 use App\Models\Clinic;
 use App\Models\Equipment;
 use App\Models\Procedure;
@@ -343,7 +344,7 @@ it('faz rollback do procedimento quando o vínculo de equipamento falha', functi
         name: 'Procedimento Atômico',
         durationMinutes: 60,
         price: 150.0,
-        commissionType: 'percentage',
+        commissionType: CommissionType::Percentage,
         commissionValue: 20.0,
         description: null,
         roomRequired: false,

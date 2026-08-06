@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
+use App\Enums\CommissionStatus;
+use App\Enums\CommissionType;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\ClinicalRecord;
@@ -113,12 +115,12 @@ it('finalizar o prontuário conclui o atendimento e gera exatamente uma comissã
     expect($commission->appointment_id)->toBe($appointment->id)
         ->and($commission->professional_id)->toBe($this->professional->id)
         ->and($commission->procedure_id)->toBe($procedure->id)
-        ->and($commission->commission_type)->toBe('percentage')
+        ->and($commission->commission_type)->toBe(CommissionType::Percentage)
         ->and((float) $commission->commission_value)->toBe(10.00)
         ->and((float) $commission->price)->toBe(200.00)
         ->and((float) $commission->amount)->toBe(20.00)
         ->and($commission->period)->toBe($appointment->starts_at->format('Y-m'))
-        ->and($commission->status)->toBe('open');
+        ->and($commission->status)->toBe(CommissionStatus::Open);
 });
 
 it('congela o tipo e o valor de comissão fixos do procedimento no momento do atendimento', function (): void {
@@ -138,7 +140,7 @@ it('congela o tipo e o valor de comissão fixos do procedimento no momento do at
 
     $commission = Commission::firstOrFail();
 
-    expect($commission->commission_type)->toBe('fixed')
+    expect($commission->commission_type)->toBe(CommissionType::Fixed)
         ->and((float) $commission->commission_value)->toBe(45.50)
         ->and((float) $commission->amount)->toBe(45.50);
 });
@@ -166,7 +168,7 @@ it('alterar o procedimento depois não altera a comissão já gerada', function 
 
     $commission = Commission::firstOrFail();
 
-    expect($commission->commission_type)->toBe('percentage')
+    expect($commission->commission_type)->toBe(CommissionType::Percentage)
         ->and((float) $commission->commission_value)->toBe(10.00)
         ->and((float) $commission->price)->toBe(200.00)
         ->and((float) $commission->amount)->toBe(20.00);

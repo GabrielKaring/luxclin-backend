@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Repositories\Eloquent;
 
+use App\Enums\CommissionStatus;
 use App\Models\Commission;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -45,7 +46,7 @@ class CommissionRepository implements CommissionRepositoryInterface
         return Commission::withoutGlobalScopes()
             ->where('clinic_id', $clinicId)
             ->where('period', $period)
-            ->where('status', 'paid')
+            ->where('status', CommissionStatus::Paid)
             ->exists();
     }
 
@@ -54,7 +55,7 @@ class CommissionRepository implements CommissionRepositoryInterface
         return Commission::withoutGlobalScopes()
             ->where('clinic_id', $clinicId)
             ->where('period', $period)
-            ->where('status', 'open')
+            ->where('status', CommissionStatus::Open)
             ->get();
     }
 
@@ -63,7 +64,7 @@ class CommissionRepository implements CommissionRepositoryInterface
         DB::transaction(function () use ($commissions): void {
             Commission::withoutGlobalScopes()
                 ->whereIn('id', $commissions->pluck('id'))
-                ->update(['status' => 'paid', 'paid_at' => now()]);
+                ->update(['status' => CommissionStatus::Paid, 'paid_at' => now()]);
         });
     }
 

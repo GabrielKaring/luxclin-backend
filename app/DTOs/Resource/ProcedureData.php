@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\DTOs\Resource;
 
+use App\Enums\CommissionType;
 use Illuminate\Foundation\Http\FormRequest;
 
 readonly class ProcedureData
@@ -16,7 +17,7 @@ readonly class ProcedureData
         public string $name,
         public int $durationMinutes,
         public float $price,
-        public string $commissionType,
+        public CommissionType $commissionType,
         public float $commissionValue,
         public ?string $description,
         public bool $roomRequired,
@@ -31,7 +32,7 @@ readonly class ProcedureData
             name: $request->input('name'),
             durationMinutes: (int) $request->input('duration_minutes'),
             price: (float) $request->input('price'),
-            commissionType: $request->input('commission_type'),
+            commissionType: CommissionType::from($request->input('commission_type')),
             commissionValue: (float) $request->input('commission_value'),
             description: $request->input('description'),
             roomRequired: (bool) $request->input('room_required', false),

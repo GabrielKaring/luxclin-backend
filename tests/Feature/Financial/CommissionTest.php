@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
+use App\Enums\CommissionStatus;
+use App\Enums\CommissionType;
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Clinic;
@@ -60,8 +62,8 @@ it('gera comissão percentual ao concluir agendamento', function (): void {
     $commission = $this->service->generateForAppointment($appointment);
 
     expect($commission->amount)->toEqual('20.00')
-        ->and($commission->commission_type)->toBe('percentage')
-        ->and($commission->status)->toBe('open')
+        ->and($commission->commission_type)->toBe(CommissionType::Percentage)
+        ->and($commission->status)->toBe(CommissionStatus::Open)
         ->and($commission->period)->toBe(now()->format('Y-m'));
 });
 

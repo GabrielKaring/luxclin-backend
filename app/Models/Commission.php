@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\CommissionStatus;
+use App\Enums\CommissionType;
 use App\Models\Concerns\HasTenantScope;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -33,6 +35,8 @@ class Commission extends Model
     protected function casts(): array
     {
         return [
+            'commission_type' => CommissionType::class,
+            'status' => CommissionStatus::class,
             'commission_value' => 'decimal:2',
             'price' => 'decimal:2',
             'amount' => 'decimal:2',
@@ -70,6 +74,6 @@ class Commission extends Model
 
     public function isPaid(): bool
     {
-        return $this->status === 'paid';
+        return $this->status === CommissionStatus::Paid;
     }
 }

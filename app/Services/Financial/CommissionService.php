@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Financial;
 
+use App\Enums\CommissionStatus;
+use App\Enums\CommissionType;
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Commission;
@@ -64,17 +66,13 @@ class CommissionService
             'price' => $appointment->price,
             'amount' => $amount,
             'period' => Carbon::parse($appointment->starts_at)->format('Y-m'),
-            'status' => 'open',
+            'status' => CommissionStatus::Open,
         ]);
     }
 
-    public function calculate(string $type, float $commissionValue, float $price): float
+    public function calculate(CommissionType $type, float $commissionValue, float $price): float
     {
-        if ($type === 'percentage') {
-            return round($price * ($commissionValue / 100), 2);
-        }
-
-        return round($commissionValue, 2);
+        return $type->applyTo($commissionValue, $price);
     }
 
     public function closePeriod(string $clinicId, string $period): array

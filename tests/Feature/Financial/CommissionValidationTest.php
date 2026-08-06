@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\CommissionStatus;
 use App\Models\Clinic;
 use App\Models\Commission;
 use App\Models\User;
@@ -169,7 +170,7 @@ it('devolve 422 no fechamento quando o mês do period está fora da faixa de 01 
         'clinic_id' => $this->clinic->id,
         'professional_id' => $this->professional->id,
         'period' => $period,
-        'status' => 'open',
+        'status' => CommissionStatus::Open,
     ]);
 
     Passport::actingAs($this->admin);
@@ -185,14 +186,14 @@ it('não marca como paga a comissão de um período recusado pela validação de
         'clinic_id' => $this->clinic->id,
         'professional_id' => $this->professional->id,
         'period' => '2026-13',
-        'status' => 'open',
+        'status' => CommissionStatus::Open,
     ]);
 
     Passport::actingAs($this->admin);
 
     $this->postJson($this->closeUrl, ['period' => '2026-13'])->assertUnprocessable();
 
-    expect($commission->fresh()->status)->toBe('open');
+    expect($commission->fresh()->status)->toBe(CommissionStatus::Open);
 });
 
 it('devolve 422 no fechamento quando o period está fora do formato YYYY-MM', function (mixed $period): void {
@@ -223,7 +224,7 @@ it('fecha o período normalmente para um period bem formado', function (): void 
         'professional_id' => $this->professional->id,
         'amount' => 50.00,
         'period' => '2026-05',
-        'status' => 'open',
+        'status' => CommissionStatus::Open,
     ]);
 
     Passport::actingAs($this->admin);
@@ -242,12 +243,12 @@ it('marca a comissão do período como paga após o fechamento com period bem fo
         'clinic_id' => $this->clinic->id,
         'professional_id' => $this->professional->id,
         'period' => '2026-05',
-        'status' => 'open',
+        'status' => CommissionStatus::Open,
     ]);
 
     Passport::actingAs($this->admin);
 
     $this->postJson($this->closeUrl, ['period' => '2026-05'])->assertOk();
 
-    expect($commission->fresh()->status)->toBe('paid');
+    expect($commission->fresh()->status)->toBe(CommissionStatus::Paid);
 });
