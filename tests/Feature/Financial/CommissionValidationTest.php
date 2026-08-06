@@ -12,7 +12,7 @@ use Spatie\Permission\PermissionRegistrar;
 
 /*
 |--------------------------------------------------------------------------
-| Validação de entrada do módulo financeiro (LUX-164, CA 07)
+| Validação de entrada do módulo financeiro
 |--------------------------------------------------------------------------
 |
 | Os filtros do extrato e o período do fechamento são validados quanto ao

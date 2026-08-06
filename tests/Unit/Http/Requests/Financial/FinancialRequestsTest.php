@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Requests\Financial\CloseCommissionRequest;
 use App\Http\Requests\Financial\IndexCommissionRequest;
+use App\Http\Requests\Financial\SummaryCommissionRequest;
 use App\Rules\ValidPeriod;
 use Illuminate\Support\Facades\Validator;
 
@@ -85,6 +86,56 @@ describe('Requests do módulo Financeiro', function (): void {
         expect(Validator::make($payload, $request->rules())->passes())->toBeTrue();
     });
 
+    it('SummaryCommissionRequest valida o período como filtro opcional', function (): void {
+        $rules = (new SummaryCommissionRequest)->rules();
+
+        expect(array_keys($rules))->toBe(['period'])
+            ->and($rules['period'][0])->toBe('nullable')
+            ->and($rules['period'][1])->toBeInstanceOf(ValidPeriod::class);
+    });
+
+    it('SummaryCommissionRequest não restringe a autorização, delegada ao middleware de permissão', function (): void {
+        expect((new SummaryCommissionRequest)->authorize())->toBeTrue();
+    });
+
+    it('SummaryCommissionRequest documenta exatamente o filtro que valida', function (): void {
+        $request = new SummaryCommissionRequest;
+
+        expect(array_keys($request->queryParameters()))
+            ->toEqualCanonicalizing(array_keys($request->rules()));
+    });
+
+    it('SummaryCommissionRequest descreve e exemplifica o período documentado', function (): void {
+        $meta = (new SummaryCommissionRequest)->queryParameters()['period'];
+
+        expect($meta)->toHaveKeys(['description', 'example'])
+            ->and($meta['description'])->not->toBeEmpty()
+            ->and($meta['example'])->not->toBeEmpty();
+    });
+
+    it('o exemplo documentado do SummaryCommissionRequest passa nas próprias regras', function (): void {
+        $request = new SummaryCommissionRequest;
+
+        $payload = array_map(
+            static fn (array $meta): mixed => $meta['example'],
+            $request->queryParameters(),
+        );
+
+        expect(Validator::make($payload, $request->rules())->passes())->toBeTrue();
+    });
+
+    it('SummaryCommissionRequest aceita a ausência de período, para cair no mês corrente', function (): void {
+        $request = new SummaryCommissionRequest;
+
+        expect(Validator::make([], $request->rules())->passes())->toBeTrue();
+    });
+
+    it('SummaryCommissionRequest recusa período fora do formato YYYY-MM', function (string $period): void {
+        $request = new SummaryCommissionRequest;
+
+        expect(Validator::make(['period' => $period], $request->rules())->passes())->toBeFalse();
+    })->with(['2026-13', '2026-00', '2026-1', '05/2026', 'abc']);
+
     it('o exemplo de período documentado é um mês de competência real', function (string $class, string $method): void {
         $example = (new $class)->{$method}()['period']['example'];
 
@@ -92,5 +143,6 @@ describe('Requests do módulo Financeiro', function (): void {
     })->with([
         'extrato' => [IndexCommissionRequest::class, 'queryParameters'],
         'fechamento' => [CloseCommissionRequest::class, 'bodyParameters'],
+        'resumo' => [SummaryCommissionRequest::class, 'queryParameters'],
     ]);
 });

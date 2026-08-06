@@ -128,8 +128,14 @@ class CommissionService
         ];
     }
 
-    public function getSummary(string $clinicId, string $period): array
+    /**
+     * Resumo do período. Assim como o extrato, período ausente é o mês
+     * corrente — o default é do domínio, não da borda HTTP.
+     */
+    public function getSummary(string $clinicId, ?string $period = null): array
     {
+        $period ??= now()->format('Y-m');
+
         $commissions = $this->commissions->getDataForSummary($clinicId, $period);
 
         $grossRevenue = round((float) $commissions->sum('price'), 2);

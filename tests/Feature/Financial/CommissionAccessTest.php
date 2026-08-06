@@ -13,7 +13,7 @@ use Spatie\Permission\PermissionRegistrar;
 
 /*
 |--------------------------------------------------------------------------
-| Acesso ao extrato de comissões (LUX-164)
+| Acesso ao extrato de comissões
 |--------------------------------------------------------------------------
 |
 | GET /api/v1/commissions é aberto a quem tem financial.view-own-commissions
@@ -77,7 +77,7 @@ beforeEach(function (): void {
     ]);
 });
 
-// ─── CA 03 — o profissional passou a ter acesso ao próprio extrato ───────────
+// ─── O profissional tem acesso ao próprio extrato ────────────────────────────
 
 it('devolve 200 na listagem de comissões para o papel professional', function (): void {
     Passport::actingAs($this->professional);
@@ -85,7 +85,7 @@ it('devolve 200 na listagem de comissões para o papel professional', function (
     $this->getJson('/api/v1/commissions')->assertOk();
 });
 
-// ─── CA 04 — o profissional só enxerga as próprias comissões ────────────────
+// ─── O profissional só enxerga as próprias comissões ─────────────────────────
 
 it('devolve ao profissional apenas as próprias comissões quando nenhum filtro é enviado', function (): void {
     Passport::actingAs($this->professional);
@@ -121,7 +121,7 @@ it('devolve lista vazia, e não erro, para o profissional sem nenhuma comissão'
     expect(listedCommissionIds($response))->toBe([]);
 });
 
-// ─── CA 08 — gestão financeira continua fechada ao profissional ─────────────
+// ─── A gestão financeira continua fechada ao profissional ────────────────────
 
 it('devolve 403 com código FORBIDDEN ao profissional que acessa o resumo financeiro', function (): void {
     Passport::actingAs($this->professional);
@@ -149,7 +149,7 @@ it('devolve 403 na listagem de comissões para papel sem a permissão', function
         ->assertJson(['error' => true, 'code' => 'FORBIDDEN']);
 })->with(['receptionist', 'client']);
 
-// ─── CA 09 — isolamento entre clínicas ──────────────────────────────────────
+// ─── Isolamento entre clínicas ───────────────────────────────────────────────
 
 it('não devolve comissão de outra clínica na listagem sem filtro', function (): void {
     Passport::actingAs($this->admin);

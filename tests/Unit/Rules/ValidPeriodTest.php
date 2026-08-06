@@ -6,7 +6,7 @@ use App\Rules\ValidPeriod;
 
 /*
 |--------------------------------------------------------------------------
-| ValidPeriod (LUX-164)
+| ValidPeriod
 |--------------------------------------------------------------------------
 |
 | Período de competência YYYY-MM. O mês precisa ser um mês de verdade (01 a
