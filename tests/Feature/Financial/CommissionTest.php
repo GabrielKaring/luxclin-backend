@@ -208,11 +208,33 @@ it('GET /api/v1/commissions retorna lista para admin', function (): void {
         ->assertJsonStructure(['data']);
 });
 
-it('GET /api/v1/commissions retorna 403 para não-admin', function (): void {
+it('GET /api/v1/commissions retorna 200 e apenas as próprias comissões para professional', function (): void {
+    $ownCommission = Commission::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'professional_id' => $this->professional->id,
+    ]);
+
+    $colleague = User::factory()->create(['clinic_id' => $this->clinic->id]);
+    $colleague->assignRole('professional');
+
+    Commission::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'professional_id' => $colleague->id,
+    ]);
+
     Passport::actingAs($this->professional);
 
+    $response = $this->getJson('/api/v1/commissions')->assertOk();
+
+    expect(collect($response->json('data.data'))->pluck('id')->all())->toBe([$ownCommission->id]);
+});
+
+it('GET /api/v1/commissions retorna 403 para papel sem financial.view-own-commissions', function (): void {
+    Passport::actingAs($this->client);
+
     $this->getJson('/api/v1/commissions')
-        ->assertForbidden();
+        ->assertForbidden()
+        ->assertJson(['error' => true, 'code' => 'FORBIDDEN']);
 });
 
 it('GET /api/v1/financial/summary retorna resumo para admin', function (): void {

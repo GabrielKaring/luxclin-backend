@@ -7,6 +7,7 @@ namespace App\Services\Financial;
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Commission;
+use App\Models\User;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
 use DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -19,8 +20,18 @@ class CommissionService
         private readonly CommissionRepositoryInterface $commissions,
     ) {}
 
-    public function list(?string $professionalId = null, ?string $period = null): LengthAwarePaginator
+    /**
+     * Extrato de comissões. Quem não tem a visão de gestão
+     * (financial.view-reports, restrita a owner/admin) enxerga apenas as
+     * próprias comissões: o professional_id recebido é ignorado, e não
+     * recusado, para que a tela do profissional não precise conhecer a regra.
+     */
+    public function list(User $actor, ?string $professionalId = null, ?string $period = null): LengthAwarePaginator
     {
+        if (! $this->hasFullAccess($actor)) {
+            $professionalId = $actor->id;
+        }
+
         return $this->commissions->paginate($professionalId, $period);
     }
 
@@ -100,5 +111,15 @@ class CommissionService
             'total_commissions' => $totalCommissions,
             'net_profit' => round($grossRevenue - $totalCommissions, 2),
         ];
+    }
+
+    /**
+     * Só quem enxerga o financeiro da clínica inteira pode filtrar por outro
+     * profissional. A permissão é a mesma que guarda o resumo e o fechamento,
+     * então a lista de papéis vive apenas no RolesAndPermissionsSeeder.
+     */
+    private function hasFullAccess(User $actor): bool
+    {
+        return $actor->can('financial.view-reports');
     }
 }
