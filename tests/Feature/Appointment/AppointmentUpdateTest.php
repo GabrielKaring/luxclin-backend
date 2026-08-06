@@ -218,7 +218,7 @@ it('recusa a edição de agendamento em estado não editável explicando o motiv
     'falta' => [AppointmentStatus::NoShow, 'Agendamento marcado como falta não pode ser editado.'],
 ]);
 
-it('recusa a edição de agendamento pendente que já ocorreu', function (): void {
+it('edita o agendamento pendente que já ocorreu, remarcando-o para um horário futuro', function (): void {
     // Ontem às 10:00 local — pendente, mas no passado.
     $startsAt = utcAt(10, date: '2026-09-08');
     $appointment = bookedAt(10, overrides: [
@@ -226,17 +226,13 @@ it('recusa a edição de agendamento pendente que já ocorreu', function (): voi
         'ends_at' => $startsAt->copy()->addHour(),
     ]);
 
-    $response = putAppointment($appointment, [
-        'starts_at' => '2026-09-10T15:00:00',
-    ])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('status', 'details');
-
-    expect($response->json('details.status.0'))->toBe('Agendamento que já ocorreu não pode ser editado.');
+    putAppointment($appointment, [
+        'starts_at' => clinicIso(15),
+    ])->assertOk();
 
     $this->assertDatabaseHas('appointments', [
         'id' => $appointment->id,
-        'starts_at' => $startsAt->format('Y-m-d H:i:s'),
+        'starts_at' => utcAt(15)->format('Y-m-d H:i:s'),
     ]);
 });
 
@@ -483,23 +479,88 @@ it('recusa remarcar para outro horário sem 1h de antecedência mesmo já estand
     ]);
 });
 
-it('continua recusando a edição de agendamento no passado mesmo com o horário reenviado intacto', function (): void {
+it('corrige a observação do agendamento no passado com o horário reenviado intacto', function (): void {
     $startsAt = utcAt(10, date: '2026-09-08');
     $appointment = bookedAt(10, overrides: [
         'starts_at' => $startsAt,
         'ends_at' => $startsAt->copy()->addHour(),
     ]);
 
-    $response = putAppointment($appointment, ['notes' => 'Ajuste retroativo.'])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('status', 'details');
-
-    expect($response->json('details.status.0'))
-        ->toBe('Agendamento que já ocorreu não pode ser editado.');
+    putAppointment($appointment, [
+        'starts_at' => clinicIso(10, date: '2026-09-08'),
+        'notes' => 'Ajuste retroativo.',
+    ])->assertOk();
 
     $this->assertDatabaseHas('appointments', [
         'id' => $appointment->id,
-        'notes' => null,
+        'notes' => 'Ajuste retroativo.',
+        'starts_at' => $startsAt->format('Y-m-d H:i:s'),
+    ]);
+});
+
+it('aceita apontar o agendamento passado para outro horário também passado', function (): void {
+    $startsAt = utcAt(10, date: '2026-09-08');
+    $appointment = bookedAt(10, overrides: [
+        'starts_at' => $startsAt,
+        'ends_at' => $startsAt->copy()->addHour(),
+    ]);
+
+    // O atendimento começou uma hora mais tarde do que fora marcado, e a
+    // recepção corrige o registro depois do fato. A antecedência mínima não se
+    // aplica: ela protege o horário futuro, não o histórico.
+    putAppointment($appointment, [
+        'starts_at' => clinicIso(11, date: '2026-09-08'),
+    ])->assertOk();
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'starts_at' => utcAt(11, date: '2026-09-08')->format('Y-m-d H:i:s'),
+    ]);
+});
+
+it('mantém a janela de funcionamento valendo na correção retroativa', function (): void {
+    $startsAt = utcAt(10, date: '2026-09-08');
+    $appointment = bookedAt(10, overrides: [
+        'starts_at' => $startsAt,
+        'ends_at' => $startsAt->copy()->addHour(),
+    ]);
+
+    // 05:00 local é antes da abertura: passado não significa sem regra.
+    $response = putAppointment($appointment, [
+        'starts_at' => clinicIso(5, date: '2026-09-08'),
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors('starts_at', 'details');
+
+    expect($response->json('details.starts_at.0'))->not->toBeNull();
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'starts_at' => $startsAt->format('Y-m-d H:i:s'),
+    ]);
+});
+
+it('mantém o conflito de recursos valendo na correção retroativa', function (): void {
+    $startsAt = utcAt(10, date: '2026-09-08');
+    $appointment = bookedAt(10, overrides: [
+        'starts_at' => $startsAt,
+        'ends_at' => $startsAt->copy()->addHour(),
+    ]);
+
+    // Outro agendamento ocupa o profissional às 14:00 local de ontem.
+    $occupied = utcAt(14, date: '2026-09-08');
+    bookedAt(14, overrides: [
+        'client_id' => User::factory()->create(['clinic_id' => $this->clinic->id])->id,
+        'starts_at' => $occupied,
+        'ends_at' => $occupied->copy()->addHour(),
+    ]);
+
+    putAppointment($appointment, [
+        'starts_at' => clinicIso(14, date: '2026-09-08'),
+    ])->assertStatus(409);
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'starts_at' => $startsAt->format('Y-m-d H:i:s'),
     ]);
 });
 

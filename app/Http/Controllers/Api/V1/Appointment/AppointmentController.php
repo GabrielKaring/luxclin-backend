@@ -96,6 +96,15 @@ class AppointmentController extends Controller
         return response()->json(['data' => new AppointmentResource($appointment)]);
     }
 
+    #[Endpoint('Marcar falta', 'Move o agendamento que já começou para no_show. O intervalo deixa de bloquear a agenda, e o que dele ainda respeita a antecedência mínima volta a aceitar reserva')]
+    #[Response(['data' => []], status: 200)]
+    public function noShow(Request $request, string $id): JsonResponse
+    {
+        $appointment = $this->scheduling->markNoShow($request->user(), $id);
+
+        return response()->json(['data' => new AppointmentResource($appointment)]);
+    }
+
     #[Endpoint('Iniciar atendimento', 'Move o agendamento para in_progress (check-in)')]
     #[Response(['data' => []], status: 200)]
     public function checkIn(Request $request, string $id): JsonResponse
