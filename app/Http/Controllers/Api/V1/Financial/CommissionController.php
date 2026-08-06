@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api\V1\Financial;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Financial\CloseCommissionRequest;
+use App\Http\Requests\Financial\IndexCommissionRequest;
 use App\Models\User;
 use App\Services\Financial\CommissionService;
 use Illuminate\Http\JsonResponse;
@@ -23,15 +24,15 @@ class CommissionController extends Controller
 
     #[Endpoint('Listar comissões', 'Lista comissões com filtro por profissional e período. O profissional recebe sempre apenas as próprias comissões')]
     #[Response(['data' => []], status: 200)]
-    public function index(Request $request): JsonResponse
+    public function index(IndexCommissionRequest $request): JsonResponse
     {
         /** @var User $actor */
         $actor = $request->user();
 
         $commissions = $this->commissionService->list(
             actor: $actor,
-            professionalId: $request->query('professional_id'),
-            period: $request->query('period'),
+            professionalId: $request->validated('professional_id'),
+            period: $request->validated('period'),
         );
 
         return response()->json(['data' => $commissions]);
