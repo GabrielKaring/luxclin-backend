@@ -149,7 +149,8 @@ class AppointmentSchedulingService
      *     room_id: string,
      *     starts_at: string
      * } $data
-     * @param  Carbon|null  $currentStartsAt  horário que o agendamento já ocupa
+     * @param  Carbon|null  $currentStartsAt  horário que o agendamento já ocupa,
+     *                                        e o que distingue edição de criação
      *                                        — reenviá-lo intacto dispensa a
      *                                        antecedência mínima, senão corrigir
      *                                        uma observação na última hora seria
@@ -175,7 +176,13 @@ class AppointmentSchedulingService
 
         $startsAt = $this->timeRules->parse($clinic, $data['starts_at']);
 
-        if ($currentStartsAt === null || $startsAt->ne($currentStartsAt)) {
+        // Na criação a antecedência vale sempre — inclusive para recusar horário
+        // passado. Na edição ela só protege o horário futuro: reenviar o horário
+        // intacto dispensa a regra, e apontar o registro para um horário que já
+        // passou é o caso de uso de quem corrige o que de fato aconteceu.
+        $editing = $currentStartsAt !== null;
+
+        if (! $editing || ($startsAt->ne($currentStartsAt) && $startsAt->isFuture())) {
             $this->timeRules->assertMinimumAdvance($startsAt);
         }
 
@@ -471,8 +478,12 @@ class AppointmentSchedulingService
 
     /**
      * Recusa a edição de agendamento que não está mais em estado editável,
-     * dizendo qual é o motivo — o front precisa distinguir "já passou" de
-     * "cancelado" para orientar quem está na recepção.
+     * dizendo qual é o motivo — o front precisa distinguir "cancelado" de
+     * "em atendimento" para orientar quem está na recepção.
+     *
+     * Ter passado não bloqueia: corrigir o registro do que já aconteceu é
+     * justamente o que a recepção precisa fazer com o agendamento que ficou
+     * para trás. O estado é que decide, e o encerrado continua intocável.
      *
      * @throws ValidationException
      */
@@ -488,12 +499,6 @@ class AppointmentSchedulingService
                     'Status em aberto não bloqueia a edição.'
                 ),
             }]]);
-        }
-
-        if ($appointment->starts_at->isPast()) {
-            throw ValidationException::withMessages([
-                'status' => ['Agendamento que já ocorreu não pode ser editado.'],
-            ]);
         }
     }
 
