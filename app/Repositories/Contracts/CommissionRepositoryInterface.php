@@ -12,6 +12,11 @@ interface CommissionRepositoryInterface
 {
     public function paginate(?string $professionalId = null, ?string $period = null): LengthAwarePaginator;
 
+    /**
+     * @return array{commissions_count: int, total_amount: float, open_count: int, last_paid_at: ?string}
+     */
+    public function aggregate(?string $professionalId = null, ?string $period = null): array;
+
     public function findByAppointmentId(string $appointmentId): ?Commission;
 
     public function create(array $data): Commission;

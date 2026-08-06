@@ -228,7 +228,7 @@ it('GET /api/v1/commissions retorna 200 e apenas as próprias comissões para pr
 
     $response = $this->getJson('/api/v1/commissions')->assertOk();
 
-    expect(collect($response->json('data.data'))->pluck('id')->all())->toBe([$ownCommission->id]);
+    expect(collect($response->json('data'))->pluck('id')->all())->toBe([$ownCommission->id]);
 });
 
 it('GET /api/v1/commissions retorna 403 para papel sem financial.view-own-commissions', function (): void {

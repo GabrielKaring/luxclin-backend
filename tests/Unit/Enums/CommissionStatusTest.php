@@ -12,13 +12,11 @@ describe('CommissionStatus — valores persistidos', function (): void {
     it('recusa valor fora do conjunto fechado', function (string $raw): void {
         expect(CommissionStatus::tryFrom($raw))->toBeNull();
     })->with(['OPEN', 'closed', 'pending', '']);
-});
 
-describe('CommissionStatus — regras derivadas do estado', function (): void {
-    it('considera aberta apenas a comissão que ainda entra no fechamento do período', function (CommissionStatus $status, bool $isOpen): void {
-        expect($status->isOpen())->toBe($isOpen);
+    it('reconstrói o case a partir da string gravada na coluna', function (string $raw, CommissionStatus $expected): void {
+        expect(CommissionStatus::from($raw))->toBe($expected);
     })->with([
-        'aberta' => [CommissionStatus::Open, true],
-        'paga' => [CommissionStatus::Paid, false],
+        'aberta' => ['open', CommissionStatus::Open],
+        'paga' => ['paid', CommissionStatus::Paid],
     ]);
 });

@@ -223,8 +223,8 @@ it('entrega tipo e status como string no extrato de comissões', function (Commi
 
     $this->getJson($this->indexUrl)
         ->assertOk()
-        ->assertJsonPath('data.data.0.commission_type', $type->value)
-        ->assertJsonPath('data.data.0.status', $status->value);
+        ->assertJsonPath('data.0.commission_type', $type->value)
+        ->assertJsonPath('data.0.status', $status->value);
 })->with([
     'percentual aberta' => [CommissionType::Percentage, CommissionStatus::Open],
     'fixa paga' => [CommissionType::Fixed, CommissionStatus::Paid],

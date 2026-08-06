@@ -39,7 +39,7 @@ function commissionAccessMember(string $clinicId, string $role): User
 /** Ids das comissões devolvidas na página, ordenados para comparação estável. */
 function listedCommissionIds(TestResponse $response): array
 {
-    return collect($response->json('data.data'))
+    return collect($response->json('data'))
         ->pluck('id')
         ->sort()
         ->values()
@@ -206,7 +206,7 @@ it('força o professional_id para o próprio id quando o ator não tem a visão 
 
     $result = app(CommissionService::class)->list($this->professional, $this->colleague->id);
 
-    expect($result->pluck('id')->all())->toBe([$this->ownCommission->id]);
+    expect($result->commissions->pluck('id')->all())->toBe([$this->ownCommission->id]);
 });
 
 it('respeita o professional_id informado quando o ator tem a visão de gestão', function (): void {
@@ -215,5 +215,5 @@ it('respeita o professional_id informado quando o ator tem a visão de gestão',
 
     $result = app(CommissionService::class)->list($this->admin, $this->colleague->id);
 
-    expect($result->pluck('id')->all())->toBe([$this->colleagueCommission->id]);
+    expect($result->commissions->pluck('id')->all())->toBe([$this->colleagueCommission->id]);
 });

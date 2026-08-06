@@ -14,16 +14,4 @@ enum CommissionStatus: string
     case Open = 'open';
 
     case Paid = 'paid';
-
-    /**
-     * A comissão ainda entra no fechamento do período — é o que o
-     * `closePeriod()` recolhe e o que sustenta o `period_status` do extrato.
-     */
-    public function isOpen(): bool
-    {
-        return match ($this) {
-            self::Open => true,
-            self::Paid => false,
-        };
-    }
 }

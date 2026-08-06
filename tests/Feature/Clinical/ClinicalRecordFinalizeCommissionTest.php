@@ -306,10 +306,12 @@ it('a comissão gerada pertence à clínica do atendimento e não vaza para outr
     Passport::actingAs($otherAdmin);
     app(PermissionRegistrar::class)->setPermissionsTeamId($otherClinic->id);
 
-    expect(app(CommissionService::class)->list($otherAdmin)->total())->toBe(0);
+    $period = $appointment->starts_at->format('Y-m');
+
+    expect(app(CommissionService::class)->list($otherAdmin, period: $period)->commissions->total())->toBe(0);
 
     Passport::actingAs($this->admin);
     app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
 
-    expect(app(CommissionService::class)->list($this->admin)->total())->toBe(1);
+    expect(app(CommissionService::class)->list($this->admin, period: $period)->commissions->total())->toBe(1);
 });

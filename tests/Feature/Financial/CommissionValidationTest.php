@@ -122,7 +122,7 @@ it('devolve 200 com lista vazia para um professional_id válido que não existe'
 
     $response = $this->getJson($this->indexUrl.'?professional_id='.UNKNOWN_UUID)->assertOk();
 
-    expect($response->json('data.data'))->toBe([]);
+    expect($response->json('data'))->toBe([]);
 });
 
 it('devolve 200 com lista vazia, e não 422, para um professional_id de outra clínica', function (): void {
@@ -135,7 +135,7 @@ it('devolve 200 com lista vazia, e não 422, para um professional_id de outra cl
 
     $response = $this->getJson($this->indexUrl.'?professional_id='.$this->otherProfessional->id)->assertOk();
 
-    expect($response->json('data.data'))->toBe([]);
+    expect($response->json('data'))->toBe([]);
 });
 
 it('aplica o filtro de period aceito à listagem', function (): void {
@@ -155,7 +155,7 @@ it('aplica o filtro de period aceito à listagem', function (): void {
 
     $response = $this->getJson($this->indexUrl.'?period=2026-05')->assertOk();
 
-    expect(collect($response->json('data.data'))->pluck('id')->all())->toBe([$inPeriod->id]);
+    expect(collect($response->json('data'))->pluck('id')->all())->toBe([$inPeriod->id]);
 });
 
 // ─── POST /commissions/close — period ───────────────────────────────────────

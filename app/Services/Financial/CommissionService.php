@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Financial;
 
+use App\DTOs\Financial\CommissionListData;
 use App\Enums\CommissionStatus;
 use App\Enums\CommissionType;
 use App\Exceptions\ResourceConflictException;
@@ -12,7 +13,6 @@ use App\Models\Commission;
 use App\Models\User;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
 use DomainException;
-use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 
@@ -27,14 +27,46 @@ class CommissionService
      * (financial.view-reports, restrita a owner/admin) enxerga apenas as
      * próprias comissões: o professional_id recebido é ignorado, e não
      * recusado, para que a tela do profissional não precise conhecer a regra.
+     *
+     * Sem período informado, o extrato é o do mês corrente — como no resumo —
+     * para que os totais sempre descrevam um mês concreto.
      */
-    public function list(User $actor, ?string $professionalId = null, ?string $period = null): LengthAwarePaginator
+    public function list(User $actor, ?string $professionalId = null, ?string $period = null): CommissionListData
     {
         if (! $this->hasFullAccess($actor)) {
             $professionalId = $actor->id;
         }
 
-        return $this->commissions->paginate($professionalId, $period);
+        $period ??= now()->format('Y-m');
+
+        return new CommissionListData(
+            commissions: $this->commissions->paginate($professionalId, $period),
+            totals: $this->totalsFor($professionalId, $period),
+        );
+    }
+
+    /**
+     * Totais do conjunto filtrado inteiro. O período só está fechado quando
+     * existe comissão e nenhuma delas continua aberta — período vazio segue
+     * aberto, sem data de pagamento, porque ainda pode receber lançamentos.
+     *
+     * @return array{period: string, total_amount: float, commissions_count: int, period_status: string, paid_at: ?string}
+     */
+    private function totalsFor(?string $professionalId, string $period): array
+    {
+        $aggregates = $this->commissions->aggregate($professionalId, $period);
+
+        $isClosed = $aggregates['commissions_count'] > 0 && $aggregates['open_count'] === 0;
+
+        return [
+            'period' => $period,
+            'total_amount' => $aggregates['total_amount'],
+            'commissions_count' => $aggregates['commissions_count'],
+            'period_status' => ($isClosed ? CommissionStatus::Paid : CommissionStatus::Open)->value,
+            'paid_at' => $isClosed && $aggregates['last_paid_at'] !== null
+                ? Carbon::parse($aggregates['last_paid_at'])->toISOString()
+                : null,
+        ];
     }
 
     public function generateForAppointment(Appointment $appointment): Commission
