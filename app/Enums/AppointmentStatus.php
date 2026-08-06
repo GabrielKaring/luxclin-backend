@@ -71,6 +71,19 @@ enum AppointmentStatus: string
     }
 
     /**
+     * A falta só faz sentido no agendamento que continuava de pé à espera do
+     * cliente. O que já começou tem check-in, e o que foi encerrado — concluído,
+     * cancelado ou já marcado como falta — não volta atrás.
+     */
+    public function isMissable(): bool
+    {
+        return match ($this) {
+            self::Pending, self::Confirmed => true,
+            self::InProgress, self::Completed, self::Cancelled, self::NoShow => false,
+        };
+    }
+
+    /**
      * O prontuário só pode ser aberto depois que o atendimento começou.
      */
     public function allowsClinicalRecord(): bool

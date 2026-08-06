@@ -45,6 +45,17 @@ describe('AppointmentStatus — regras derivadas do estado', function (): void {
         'falta' => [AppointmentStatus::NoShow, false],
     ]);
 
+    it('libera a marcação de falta apenas no agendamento que continuava à espera do cliente', function (AppointmentStatus $status, bool $allowed): void {
+        expect($status->isMissable())->toBe($allowed);
+    })->with([
+        'pendente' => [AppointmentStatus::Pending, true],
+        'confirmado' => [AppointmentStatus::Confirmed, true],
+        'em atendimento' => [AppointmentStatus::InProgress, false],
+        'concluído' => [AppointmentStatus::Completed, false],
+        'cancelado' => [AppointmentStatus::Cancelled, false],
+        'falta' => [AppointmentStatus::NoShow, false],
+    ]);
+
     it('mantém a edição liberada só nos estados em aberto', function (AppointmentStatus $status, bool $open): void {
         expect($status->isOpen())->toBe($open);
     })->with([

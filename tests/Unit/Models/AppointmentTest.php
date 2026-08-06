@@ -26,6 +26,19 @@ describe('Appointment — helpers de status', function (): void {
         'no_show' => [AppointmentStatus::NoShow, false],
     ]);
 
+    it('isMissable libera apenas pending e confirmed', function (AppointmentStatus $status, bool $allowed): void {
+        $appointment = new Appointment(['status' => $status]);
+
+        expect($appointment->isMissable())->toBe($allowed);
+    })->with([
+        'pending' => [AppointmentStatus::Pending, true],
+        'confirmed' => [AppointmentStatus::Confirmed, true],
+        'in_progress' => [AppointmentStatus::InProgress, false],
+        'completed' => [AppointmentStatus::Completed, false],
+        'cancelled' => [AppointmentStatus::Cancelled, false],
+        'no_show' => [AppointmentStatus::NoShow, false],
+    ]);
+
     it('isCompleted só é verdadeiro no status completed', function (): void {
         expect((new Appointment(['status' => AppointmentStatus::Completed]))->isCompleted())->toBeTrue()
             ->and((new Appointment(['status' => AppointmentStatus::Pending]))->isCompleted())->toBeFalse();
