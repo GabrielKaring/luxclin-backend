@@ -74,13 +74,15 @@ enum AppointmentStatus: string
      * A falta só faz sentido no agendamento que continuava de pé à espera do
      * cliente. O que já começou tem check-in, e o que foi encerrado — concluído,
      * cancelado ou já marcado como falta — não volta atrás.
+     *
+     * É exatamente o conjunto em aberto, então a regra é derivada em vez de
+     * repetida: se um estado novo passar a contar como em aberto, a falta o
+     * acompanha. No dia em que as duas divergirem, este método volta a ter
+     * `match` próprio.
      */
     public function isMissable(): bool
     {
-        return match ($this) {
-            self::Pending, self::Confirmed => true,
-            self::InProgress, self::Completed, self::Cancelled, self::NoShow => false,
-        };
+        return $this->isOpen();
     }
 
     /**
