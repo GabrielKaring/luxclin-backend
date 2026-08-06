@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="vendor/autoload.php"
+         colors="true"
+>
+    <!--
+        Recorte do módulo financeiro: erro aqui é dinheiro errado no bolso do
+        profissional e período fechado sem volta, por isso ele é medido
+        isoladamente e com um piso de cobertura mais alto que o da suite
+        completa.
+    -->
+    <testsuites>
+        <testsuite name="Financial">
+            <directory>tests/Feature/Financial</directory>
+            <directory>tests/Unit/Services/Financial</directory>
+            <directory>tests/Unit/Http/Requests/Financial</directory>
+            <file>tests/Unit/Rules/ValidPeriodTest.php</file>
+            <file>tests/Unit/Enums/CommissionTypeTest.php</file>
+            <file>tests/Unit/Enums/CommissionStatusTest.php</file>
+            <file>tests/Feature/Clinical/ClinicalRecordFinalizeCommissionTest.php</file>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>app/Services/Financial</directory>
+            <directory>app/Http/Controllers/Api/V1/Financial</directory>
+            <directory>app/Http/Requests/Financial</directory>
+            <directory>app/DTOs/Financial</directory>
+            <file>app/Models/Commission.php</file>
+            <file>app/Repositories/Eloquent/CommissionRepository.php</file>
+            <file>app/Http/Resources/CommissionResource.php</file>
+            <file>app/Enums/CommissionType.php</file>
+            <file>app/Enums/CommissionStatus.php</file>
+            <file>app/Rules/ValidPeriod.php</file>
+        </include>
+    </source>
+    <php>
+        <env name="APP_ENV" value="testing"/>
+        <env name="APP_MAINTENANCE_DRIVER" value="file"/>
+        <env name="BCRYPT_ROUNDS" value="4"/>
+        <env name="BROADCAST_CONNECTION" value="null"/>
+        <env name="CACHE_STORE" value="array"/>
+        <env name="DB_DATABASE" value="testing"/>
+        <env name="DB_URL" value=""/>
+        <env name="PASSPORT_PROXY_CLIENT_ID" value="1"/>
+        <env name="PASSPORT_PROXY_CLIENT_SECRET" value="secret"/>
+        <env name="MAIL_MAILER" value="array"/>
+        <env name="QUEUE_CONNECTION" value="sync"/>
+        <env name="SESSION_DRIVER" value="array"/>
+        <env name="PULSE_ENABLED" value="false"/>
+        <env name="TELESCOPE_ENABLED" value="false"/>
+        <env name="NIGHTWATCH_ENABLED" value="false"/>
+    </php>
+</phpunit>
