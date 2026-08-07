@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace App\Services\Financial;
 
+use App\DTOs\Financial\CommissionListData;
+use App\Enums\CommissionStatus;
+use App\Enums\CommissionType;
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Commission;
+use App\Models\User;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
 use DomainException;
-use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 
@@ -19,9 +22,51 @@ class CommissionService
         private readonly CommissionRepositoryInterface $commissions,
     ) {}
 
-    public function list(?string $professionalId = null, ?string $period = null): LengthAwarePaginator
+    /**
+     * Extrato de comissões. Quem não tem a visão de gestão
+     * (financial.view-reports, restrita a owner/admin) enxerga apenas as
+     * próprias comissões: o professional_id recebido é ignorado, e não
+     * recusado, para que a tela do profissional não precise conhecer a regra.
+     *
+     * Sem período informado, o extrato é o do mês corrente — como no resumo —
+     * para que os totais sempre descrevam um mês concreto.
+     */
+    public function list(User $actor, ?string $professionalId = null, ?string $period = null): CommissionListData
     {
-        return $this->commissions->paginate($professionalId, $period);
+        if (! $this->hasFullAccess($actor)) {
+            $professionalId = $actor->id;
+        }
+
+        $period ??= now()->format('Y-m');
+
+        return new CommissionListData(
+            commissions: $this->commissions->paginate($professionalId, $period),
+            totals: $this->totalsFor($professionalId, $period),
+        );
+    }
+
+    /**
+     * Totais do conjunto filtrado inteiro. O período só está fechado quando
+     * existe comissão e nenhuma delas continua aberta — período vazio segue
+     * aberto, sem data de pagamento, porque ainda pode receber lançamentos.
+     *
+     * @return array{period: string, total_amount: float, commissions_count: int, period_status: string, paid_at: ?string}
+     */
+    private function totalsFor(?string $professionalId, string $period): array
+    {
+        $aggregates = $this->commissions->aggregate($professionalId, $period);
+
+        $isClosed = $aggregates['commissions_count'] > 0 && $aggregates['open_count'] === 0;
+
+        return [
+            'period' => $period,
+            'total_amount' => $aggregates['total_amount'],
+            'commissions_count' => $aggregates['commissions_count'],
+            'period_status' => ($isClosed ? CommissionStatus::Paid : CommissionStatus::Open)->value,
+            'paid_at' => $isClosed && $aggregates['last_paid_at'] !== null
+                ? Carbon::parse($aggregates['last_paid_at'])->toISOString()
+                : null,
+        ];
     }
 
     public function generateForAppointment(Appointment $appointment): Commission
@@ -53,17 +98,13 @@ class CommissionService
             'price' => $appointment->price,
             'amount' => $amount,
             'period' => Carbon::parse($appointment->starts_at)->format('Y-m'),
-            'status' => 'open',
+            'status' => CommissionStatus::Open,
         ]);
     }
 
-    public function calculate(string $type, float $commissionValue, float $price): float
+    public function calculate(CommissionType $type, float $commissionValue, float $price): float
     {
-        if ($type === 'percentage') {
-            return round($price * ($commissionValue / 100), 2);
-        }
-
-        return round($commissionValue, 2);
+        return $type->applyTo($commissionValue, $price);
     }
 
     public function closePeriod(string $clinicId, string $period): array
@@ -87,8 +128,14 @@ class CommissionService
         ];
     }
 
-    public function getSummary(string $clinicId, string $period): array
+    /**
+     * Resumo do período. Assim como o extrato, período ausente é o mês
+     * corrente — o default é do domínio, não da borda HTTP.
+     */
+    public function getSummary(string $clinicId, ?string $period = null): array
     {
+        $period ??= now()->format('Y-m');
+
         $commissions = $this->commissions->getDataForSummary($clinicId, $period);
 
         $grossRevenue = round((float) $commissions->sum('price'), 2);
@@ -100,5 +147,15 @@ class CommissionService
             'total_commissions' => $totalCommissions,
             'net_profit' => round($grossRevenue - $totalCommissions, 2),
         ];
+    }
+
+    /**
+     * Só quem enxerga o financeiro da clínica inteira pode filtrar por outro
+     * profissional. A permissão é a mesma que guarda o resumo e o fechamento,
+     * então a lista de papéis vive apenas no RolesAndPermissionsSeeder.
+     */
+    private function hasFullAccess(User $actor): bool
+    {
+        return $actor->can('financial.view-reports');
     }
 }
