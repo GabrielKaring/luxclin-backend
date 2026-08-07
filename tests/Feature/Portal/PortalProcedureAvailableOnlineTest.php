@@ -17,7 +17,7 @@ use Tests\TestCase;
 uses(RefreshDatabase::class);
 
 /**
- * LUX-159: `available_online` é o interruptor da clínica para dizer o que o
+ * `available_online` é o interruptor da clínica para dizer o que o
  * paciente pode marcar sozinho. O portal precisa recusar o procedimento
  * desligado; a recepção, que agenda em nome da clínica, não é afetada.
  */
@@ -76,7 +76,7 @@ function postPortalWithProcedure(string $procedureId): TestResponse
     ]);
 }
 
-// ─── CA 01 — portal recusa procedimento fora do agendamento online ───────────
+// ─── Recusa no portal de procedimento fora do agendamento online ─────────────
 
 it('recusa no portal o agendamento de procedimento com available_online = false', function (): void {
     $offline = procedureAvailableOnline(false);
@@ -111,7 +111,7 @@ it('recusa no portal o procedimento offline antes de cobrar o vínculo do profis
     expect($response->json('details.procedure_id'))->toBe([OFFLINE_PROCEDURE_MESSAGE]);
 });
 
-// ─── CA 02 / CA 04 — o caminho feliz do portal segue intacto ─────────────────
+// ─── O caminho feliz do portal segue intacto ─────────────────────────────────
 
 it('cria pelo portal o agendamento de procedimento com available_online = true', function (): void {
     $online = procedureAvailableOnline(true);
@@ -172,7 +172,7 @@ it('recusa no portal por tenant, não pelo interruptor online, procedimento offl
     $this->assertDatabaseCount('appointments', 0);
 });
 
-// ─── CA 03 — a recepção não é afetada pelo interruptor do portal ─────────────
+// ─── A recepção não é afetada pelo interruptor do portal ─────────────────────
 
 it('permite à recepção agendar procedimento com available_online = false', function (array $roles): void {
     $offline = procedureAvailableOnline(false);
