@@ -56,6 +56,32 @@ whenever the behavior depends on the current date, and cover month-boundary arit
 
 Write only tests — **never** production code.
 
+### No Jira trace in the code (MANDATORY)
+
+The dispatch prompt hands you the task's acceptance criteria so **you** know what to cover. They are input
+to your reasoning — they are **not** to be reproduced in the files you write. Never emit, in test code:
+
+- issue keys (`LUX-159`, `(LUX-164)`) in headers, test names, comments or commit-ready text;
+- criterion labels — `CA 01`, `CA0x`, `RN 01`, `US-BE-008` — whether in a `// ─── CA 01 — … ───` separator,
+  in a `describe`/`it` name, or in a docblock.
+
+Reason: the code outlives the ticket. A criterion gets renumbered, absorbed into another card or dropped in
+a refinement, and the comment becomes a lie that no test can catch. Worse, `// CA 03` explains nothing to
+whoever opens the file two sprints from now — it outsources the meaning to a system they may not have open.
+
+Say **what the behavior is**, not which line of the card asked for it:
+
+```php
+// ❌ // ─── CA 01 — portal recusa procedimento fora do agendamento online ───
+// ✅ // ─── Recusa no portal de procedimento indisponível online ────────────
+
+// ❌ it('CA 04 — recepção agenda procedimento offline', ...)
+// ✅ it('permite à recepção agendar procedimento com available_online = false', ...)
+```
+
+The mapping test ↔ criterion belongs in the verdict you return to the Main Agent, which is where it is
+actually consumed — not in the repository.
+
 For **`final`** mode: no new authoring is usually needed — run **all** the feature tests as a regression check.
 
 ## Step 1 — Run the suite
