@@ -204,3 +204,70 @@ it('permite à recepção agendar procedimento com available_online = false', fu
     'admin' => [['admin']],
     'owner' => [['owner']],
 ]);
+
+// ─── O interruptor vindo do fluxo real de cadastro da clínica ────────────────
+//
+// Os cenários acima nascem da factory, cujo default é `true`. O contrato de
+// cadastro tem o default oposto (`false`): procedimento novo só entra no portal
+// depois que a clínica liga o interruptor. Sem os casos abaixo, uma inversão
+// desse default passaria despercebida — a factory mascararia a regressão.
+
+/** Admin da clínica do teste, para exercitar o cadastro de procedimentos. */
+function portalClinicAdmin(): User
+{
+    /** @var TestCase $test */
+    $test = test();
+
+    app(PermissionRegistrar::class)->setPermissionsTeamId($test->clinic->id);
+
+    $admin = User::factory()->create(['clinic_id' => $test->clinic->id, 'is_active' => true]);
+    $admin->assignRole('admin');
+
+    return $admin;
+}
+
+/** Cadastra um procedimento pela API administrativa, com o profissional já vinculado. */
+function createProcedureViaApi(array $extra = []): TestResponse
+{
+    /** @var TestCase $test */
+    $test = test();
+
+    Passport::actingAs(portalClinicAdmin());
+
+    return $test->postJson('/api/v1/procedures', [
+        'name' => 'Procedimento Cadastrado pela Clínica',
+        'duration_minutes' => 60,
+        'price' => 150.00,
+        'commission_type' => 'percentage',
+        'commission_value' => 20,
+        'professional_ids' => [$test->professional->id],
+        ...$extra,
+    ]);
+}
+
+it('cadastra procedimento com o interruptor online desligado quando a clínica não informa available_online', function (): void {
+    createProcedureViaApi()
+        ->assertCreated()
+        ->assertJsonPath('data.available_online', false);
+});
+
+it('recusa no portal o procedimento recém-cadastrado cujo available_online a clínica não ligou', function (): void {
+    $created = createProcedureViaApi()->assertCreated();
+
+    $response = postPortalWithProcedure($created->json('data.id'))->assertUnprocessable();
+
+    expect($response->json('details.procedure_id'))->toBe([OFFLINE_PROCEDURE_MESSAGE]);
+
+    $this->assertDatabaseCount('appointments', 0);
+});
+
+it('aceita no portal o procedimento cadastrado já com available_online = true', function (): void {
+    $created = createProcedureViaApi(['available_online' => true])->assertCreated();
+
+    postPortalWithProcedure($created->json('data.id'))->assertCreated();
+
+    $this->assertDatabaseHas('appointments', [
+        'client_id' => $this->client->id,
+        'procedure_id' => $created->json('data.id'),
+    ]);
+});
