@@ -69,7 +69,7 @@ function availabilitySlots(string $date): array
     ]))->assertOk()->json('data');
 }
 
-// ─── CA 01 — janela default (America/Sao_Paulo, 08:00–18:00) é LOCAL ──────────
+// ─── Janela default (America/Sao_Paulo, 08:00–18:00) é LOCAL ──────────────────
 
 it('gera a grade de 08:00 a 18:00 no horário LOCAL da clínica default (-03:00)', function (): void {
     // Congela bem antes do dia consultado: a antecedência não recorta a grade.
@@ -132,7 +132,7 @@ it('respeita opening_time e closing_time customizados da clínica (07:00–12:00
     expect($slots)->toHaveCount(9);
 });
 
-// ─── CA 04 — antecedência mínima respeita a janela/fuso (tempo congelado) ─────
+// ─── Antecedência mínima respeita a janela/fuso (tempo congelado) ─────────────
 
 it('a antecedência de 1h recorta os slots no fuso local da clínica', function (): void {
     // "Agora" = 13:00 UTC = 10:00 local. Antecedência de 1h → 11:00 local.
@@ -153,7 +153,7 @@ it('a antecedência de 1h recorta os slots no fuso local da clínica', function 
     }
 });
 
-// ─── CA 04 — sugestões do 409 respeitam a janela/fuso (tempo congelado) ───────
+// ─── Sugestões do 409 respeitam a janela/fuso (tempo congelado) ───────────────
 
 it('as sugestões do 409 caem na janela local da clínica', function (): void {
     // "Agora" = 09:00 UTC = 06:00 local: a janela inteira está no futuro.
