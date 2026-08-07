@@ -387,7 +387,7 @@ it('GET /api/v1/clients/{id}/appointments rejeita status inválido', function ()
         ->assertJsonPath('code', 'VALIDATION_ERROR');
 });
 
-// ─── RN04 – Mascaramento de dados sensíveis ──────────────────────────────────
+// ─── Mascaramento de dados sensíveis ─────────────────────────────────────────
 
 it('mascara CPF e oculta data de nascimento para profissional', function (): void {
     $client = makeClient($this->clinic->id, ['cpf' => '52998224725', 'birth_date' => '1990-05-20']);

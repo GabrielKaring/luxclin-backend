@@ -136,7 +136,7 @@ function procedureWithPortableEquipment(): Procedure
     return $procedure;
 }
 
-// ─── CA 01 + CA 03 — caminho feliz e recálculo da troca de procedimento ──────
+// ─── Caminho feliz e recálculo da troca de procedimento ──────────────────────
 
 it('troca procedimento, sala e observações recalculando término, preço e equipamento sem mexer no paciente', function (): void {
     $appointment = bookedAt(10);
@@ -200,7 +200,7 @@ it('não conflita consigo mesmo ao reenviar os mesmos recursos e horário mudand
         ->assertJsonPath('data.notes', 'Confirmado por telefone.');
 });
 
-// ─── CA 04 — estados que não podem ser editados ──────────────────────────────
+// ─── Estados que não podem ser editados ──────────────────────────────────────
 
 it('recusa a edição de agendamento em estado não editável explicando o motivo', function (AppointmentStatus $status, string $reason): void {
     $appointment = bookedAt(10, overrides: ['status' => $status]);
@@ -236,7 +236,7 @@ it('edita o agendamento pendente que já ocorreu, remarcando-o para um horário 
     ]);
 });
 
-// ─── CA 05 — isolamento entre clínicas ───────────────────────────────────────
+// ─── Isolamento entre clínicas ───────────────────────────────────────────────
 
 it('devolve 404 ao editar agendamento de outra clínica', function (): void {
     $otherClinic = Clinic::factory()->create();
@@ -297,7 +297,7 @@ it('devolve para pendente o agendamento confirmado pelo endpoint de confirmaçã
     ]);
 });
 
-// ─── CA 02 — conflito de recursos e sugestões ────────────────────────────────
+// ─── Conflito de recursos e sugestões ────────────────────────────────────────
 
 it('devolve 409 conflict=professional com sugestões ao reagendar sobre outro compromisso do profissional', function (): void {
     $appointment = bookedAt(10);
