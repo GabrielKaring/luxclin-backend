@@ -12,6 +12,7 @@ use App\Models\ClinicalRecordAddendum;
 use App\Models\ClinicalRecordPhoto;
 use App\Models\User;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
+use App\Services\Financial\CommissionService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\QueryException;
@@ -29,6 +30,7 @@ class ClinicalRecordService
     public function __construct(
         private readonly ClinicalRecordRepositoryInterface $records,
         private readonly PhotoStorageService $photos,
+        private readonly CommissionService $commissions,
     ) {}
 
     /**
@@ -122,7 +124,8 @@ class ClinicalRecordService
     }
 
     /**
-     * Finaliza o prontuário: torna-o imutável e conclui o atendimento.
+     * Finaliza o prontuário: torna-o imutável, conclui o atendimento e gera a
+     * comissão do profissional.
      */
     public function finalize(User $actor, string $recordId): ClinicalRecord
     {
@@ -136,7 +139,13 @@ class ClinicalRecordService
                 'finalized_at' => now(),
             ]);
 
-            $record->appointment?->update(['status' => AppointmentStatus::Completed]);
+            $appointment = $record->appointment;
+
+            if ($appointment) {
+                $appointment->update(['status' => AppointmentStatus::Completed]);
+
+                $this->commissions->generateForAppointment($appointment);
+            }
 
             return $record->fresh(['photos', 'addenda']);
         });

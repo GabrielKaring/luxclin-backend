@@ -47,7 +47,7 @@ Route::prefix('v1')->group(function () {
             Route::put('/users/{user}', [UserController::class, 'update']);
         });
 
-        // Módulo Financeiro (proteção role:admin|owner aplicada dentro do arquivo)
+        // Módulo Financeiro (proteção permission:financial.* aplicada dentro do arquivo)
         require base_path('routes/api/financial.php');
 
         // Módulo de Recursos Físicos (proteção role:admin|owner aplicada dentro do arquivo)

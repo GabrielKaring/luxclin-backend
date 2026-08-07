@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
+use App\Enums\CommissionStatus;
+use App\Enums\CommissionType;
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Clinic;
@@ -60,8 +62,8 @@ it('gera comissão percentual ao concluir agendamento', function (): void {
     $commission = $this->service->generateForAppointment($appointment);
 
     expect($commission->amount)->toEqual('20.00')
-        ->and($commission->commission_type)->toBe('percentage')
-        ->and($commission->status)->toBe('open')
+        ->and($commission->commission_type)->toBe(CommissionType::Percentage)
+        ->and($commission->status)->toBe(CommissionStatus::Open)
         ->and($commission->period)->toBe(now()->format('Y-m'));
 });
 
@@ -208,11 +210,33 @@ it('GET /api/v1/commissions retorna lista para admin', function (): void {
         ->assertJsonStructure(['data']);
 });
 
-it('GET /api/v1/commissions retorna 403 para não-admin', function (): void {
+it('GET /api/v1/commissions retorna 200 e apenas as próprias comissões para professional', function (): void {
+    $ownCommission = Commission::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'professional_id' => $this->professional->id,
+    ]);
+
+    $colleague = User::factory()->create(['clinic_id' => $this->clinic->id]);
+    $colleague->assignRole('professional');
+
+    Commission::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'professional_id' => $colleague->id,
+    ]);
+
     Passport::actingAs($this->professional);
 
+    $response = $this->getJson('/api/v1/commissions')->assertOk();
+
+    expect(collect($response->json('data'))->pluck('id')->all())->toBe([$ownCommission->id]);
+});
+
+it('GET /api/v1/commissions retorna 403 para papel sem financial.view-own-commissions', function (): void {
+    Passport::actingAs($this->client);
+
     $this->getJson('/api/v1/commissions')
-        ->assertForbidden();
+        ->assertForbidden()
+        ->assertJson(['error' => true, 'code' => 'FORBIDDEN']);
 });
 
 it('GET /api/v1/financial/summary retorna resumo para admin', function (): void {
