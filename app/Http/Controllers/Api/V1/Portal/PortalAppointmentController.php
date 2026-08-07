@@ -35,8 +35,14 @@ class PortalAppointmentController extends Controller
         ]);
     }
 
-    #[Endpoint('Agendar procedimento', 'Cria um agendamento online (apenas procedimentos available_online)')]
+    #[Endpoint('Agendar procedimento', 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id.')]
     #[Response(['data' => []], status: 201)]
+    #[Response([
+        'error' => true,
+        'code' => 'VALIDATION_ERROR',
+        'message' => 'Os dados fornecidos são inválidos.',
+        'details' => ['procedure_id' => ['Este procedimento não está disponível para agendamento online.']],
+    ], status: 422)]
     public function store(PortalStoreAppointmentRequest $request): JsonResponse
     {
         $appointment = $this->appointmentService->create(
