@@ -14,6 +14,7 @@ use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
 use App\Repositories\Contracts\EquipmentRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\RoomRepositoryInterface;
+use App\Repositories\Contracts\TokenRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Repositories\Eloquent\AppointmentRepository;
 use App\Repositories\Eloquent\ClientRepository;
@@ -25,6 +26,7 @@ use App\Repositories\Eloquent\DataSubjectRequestRepository;
 use App\Repositories\Eloquent\EquipmentRepository;
 use App\Repositories\Eloquent\ProcedureRepository;
 use App\Repositories\Eloquent\RoomRepository;
+use App\Repositories\Eloquent\TokenRepository;
 use App\Repositories\Eloquent\UserRepository;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Passport\Passport;
@@ -44,6 +46,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(ClinicRepositoryInterface::class, ClinicRepository::class);
         $this->app->bind(ClinicBusinessHourRepositoryInterface::class, ClinicBusinessHourRepository::class);
         $this->app->bind(DataSubjectRequestRepositoryInterface::class, DataSubjectRequestRepository::class);
+        $this->app->bind(TokenRepositoryInterface::class, TokenRepository::class);
     }
 
     public function boot(): void
