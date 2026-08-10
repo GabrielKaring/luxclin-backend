@@ -55,11 +55,11 @@ class AuthController extends Controller
         return response()->json(['data' => $tokens]);
     }
 
-    #[Endpoint('Logout', 'Revoga o token atual do usuário autenticado')]
+    #[Endpoint('Logout', 'Encerra a sessão atual, revogando o access token e o refresh token')]
     #[Response(['data' => ['message' => 'Sessão encerrada com sucesso.']], status: 200)]
     public function logout(Request $request): JsonResponse
     {
-        $request->user()->token()->revoke();
+        $this->authService->logout($request->user()->token());
 
         return response()->json([
             'data' => ['message' => 'Sessão encerrada com sucesso.'],
