@@ -21,9 +21,7 @@ interface CommissionRepositoryInterface
 
     public function create(array $data): Commission;
 
-    public function isPeriodClosed(string $clinicId, string $period): bool;
-
-    public function getOpenForPeriod(string $clinicId, string $period): Collection;
+    public function lockOpenForPeriod(string $clinicId, string $period): Collection;
 
     public function closeCommissions(Collection $commissions): void;
 

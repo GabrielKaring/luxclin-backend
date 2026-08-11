@@ -5,7 +5,6 @@ declare(strict_types=1);
 use App\Enums\AppointmentStatus;
 use App\Enums\CommissionStatus;
 use App\Enums\CommissionType;
-use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Commission;
@@ -173,29 +172,57 @@ it('fecha período com sucesso e retorna resumo', function (): void {
     )->toBe(1);
 });
 
-it('retorna 409 ao tentar fechar período já fechado', function (): void {
-    $period = now()->format('Y-m');
+it('conta no segundo fechamento apenas as comissões que ainda estavam abertas', function (): void {
+    $period = '2026-05';
+
+    $this->travelTo('2026-05-10 12:00:00');
+
+    $jaPaga = Commission::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'professional_id' => $this->professional->id,
+        'amount' => 50.00,
+        'period' => $period,
+        'status' => CommissionStatus::Open,
+    ]);
+
+    $this->service->closePeriod($this->clinic->id, $period);
+
+    $pagaEm = $jaPaga->fresh()->paid_at;
+
+    $outroProfissional = User::factory()->create(['clinic_id' => $this->clinic->id]);
+    $outroProfissional->assignRole('professional');
+
+    $this->travelTo('2026-06-02 09:00:00');
 
     Commission::factory()->create([
         'clinic_id' => $this->clinic->id,
         'professional_id' => $this->professional->id,
-        'procedure_id' => Procedure::factory()->create(['clinic_id' => $this->clinic->id])->id,
-        'appointment_id' => Appointment::factory()->create([
-            'clinic_id' => $this->clinic->id,
-            'professional_id' => $this->professional->id,
-            'client_id' => $this->client->id,
-            'procedure_id' => Procedure::factory()->create(['clinic_id' => $this->clinic->id])->id,
-        ])->id,
+        'amount' => 30.00,
         'period' => $period,
-        'status' => 'paid',
-        'paid_at' => now(),
+        'status' => CommissionStatus::Open,
     ]);
 
-    expect(fn () => $this->service->closePeriod($this->clinic->id, $period))
-        ->toThrow(ResourceConflictException::class, 'Period already closed');
+    Commission::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'professional_id' => $outroProfissional->id,
+        'amount' => 45.00,
+        'period' => $period,
+        'status' => CommissionStatus::Open,
+    ]);
+
+    $result = $this->service->closePeriod($this->clinic->id, $period);
+
+    expect($result['total_commissions'])->toBe(2)
+        ->and($result['total_amount'])->toBe(75.0)
+        ->and($result['professionals_count'])->toBe(2);
+
+    $reledaJaPaga = $jaPaga->fresh();
+
+    expect($reledaJaPaga->status)->toBe(CommissionStatus::Paid)
+        ->and($reledaJaPaga->paid_at->equalTo($pagaEm))->toBeTrue();
 });
 
-it('retorna 422 ao fechar período sem atendimentos completed', function (): void {
+it('recusa o fechamento de período sem nenhuma comissão em aberto', function (): void {
     expect(fn () => $this->service->closePeriod($this->clinic->id, '2020-01'))
         ->toThrow(ValidationException::class);
 });
@@ -247,7 +274,7 @@ it('GET /api/v1/financial/summary retorna resumo para admin', function (): void 
         ->assertJsonStructure(['data' => ['period', 'gross_revenue', 'total_commissions', 'net_profit']]);
 });
 
-it('POST /api/v1/commissions/close retorna 409 para período já fechado', function (): void {
+it('POST /api/v1/commissions/close fecha o que entrou depois em período já fechado antes', function (): void {
     Passport::actingAs($this->admin);
 
     $period = '2025-01';
@@ -259,26 +286,47 @@ it('POST /api/v1/commissions/close retorna 409 para período já fechado', funct
         'procedure_id' => $procedure->id,
     ]);
 
-    Commission::factory()->create([
+    $jaPaga = Commission::factory()->create([
         'clinic_id' => $this->clinic->id,
         'appointment_id' => $appt->id,
         'professional_id' => $this->professional->id,
         'procedure_id' => $procedure->id,
+        'amount' => 70.00,
         'period' => $period,
-        'status' => 'paid',
-        'paid_at' => now(),
+        'status' => CommissionStatus::Paid,
+        'paid_at' => '2025-02-05 10:00:00',
     ]);
 
-    $this->postJson($this->closeUrl, ['period' => $period])
-        ->assertStatus(409)
-        ->assertJson(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'Period already closed']);
+    Commission::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $procedure->id,
+        'amount' => 120.00,
+        'period' => $period,
+        'status' => CommissionStatus::Open,
+    ]);
+
+    $response = $this->postJson($this->closeUrl, ['period' => $period])->assertOk();
+
+    expect($response->json('data.total_commissions'))->toBe(1)
+        ->and((float) $response->json('data.total_amount'))->toBe(120.0)
+        ->and($response->json('data.professionals_count'))->toBe(1);
+
+    $reledaJaPaga = $jaPaga->fresh();
+
+    expect($reledaJaPaga->status)->toBe(CommissionStatus::Paid)
+        ->and($reledaJaPaga->paid_at->toDateTimeString())->toBe('2025-02-05 10:00:00');
 });
 
-it('POST /api/v1/commissions/close retorna 422 para período sem atendimentos', function (): void {
+it('POST /api/v1/commissions/close retorna 422 quando não há comissão em aberto no período', function (): void {
     Passport::actingAs($this->admin);
 
+    // A mesma recusa cobre período vazio e período todo pago, então a frase
+    // não pode voltar a falar de atendimento concluído: eles podem existir.
     $this->postJson($this->closeUrl, ['period' => '2020-01'])
-        ->assertStatus(422);
+        ->assertStatus(422)
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonPath('details.period', ['Não há comissão em aberto neste período.']);
 });
 
 it('POST /api/v1/commissions/close retorna 403 para professional', function (): void {

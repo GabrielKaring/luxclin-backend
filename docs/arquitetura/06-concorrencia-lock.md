@@ -70,7 +70,8 @@ A LUX-108 consolida a cobertura do módulo (≥ 90%) sobre esse mecanismo:
 ## Onde mais o padrão se aplica
 
 Qualquer "ler‑decidir‑escrever" sobre recurso disputado: fechamento mensal de comissões
-(LUX-110 — idempotência do fechamento, segundo fechamento retorna 409), contadores e geração de
-sequências. A pergunta a se fazer diante de um fluxo novo: *se duas requisições idênticas
+(o fechamento é incremental — fecha apenas as comissões ainda em aberto do período, e o lock na
+leitura é o que impede dois fechamentos simultâneos de pagarem o mesmo conjunto duas vezes),
+contadores e geração de sequências. A pergunta a se fazer diante de um fluxo novo: *se duas requisições idênticas
 chegarem no mesmo milissegundo, o resultado ainda é correto?* Se a resposta depender de sorte,
 falta transação com lock.

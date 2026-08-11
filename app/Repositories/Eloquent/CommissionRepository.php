@@ -10,7 +10,6 @@ use App\Repositories\Contracts\CommissionRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Alguns métodos usam withoutGlobalScopes() porque rodam em contextos sem
@@ -69,31 +68,22 @@ class CommissionRepository implements CommissionRepositoryInterface
         return Commission::create($data);
     }
 
-    public function isPeriodClosed(string $clinicId, string $period): bool
-    {
-        return Commission::withoutGlobalScopes()
-            ->where('clinic_id', $clinicId)
-            ->where('period', $period)
-            ->where('status', CommissionStatus::Paid)
-            ->exists();
-    }
-
-    public function getOpenForPeriod(string $clinicId, string $period): Collection
+    public function lockOpenForPeriod(string $clinicId, string $period): Collection
     {
         return Commission::withoutGlobalScopes()
             ->where('clinic_id', $clinicId)
             ->where('period', $period)
             ->where('status', CommissionStatus::Open)
+            ->lockForUpdate()
             ->get();
     }
 
     public function closeCommissions(Collection $commissions): void
     {
-        DB::transaction(function () use ($commissions): void {
-            Commission::withoutGlobalScopes()
-                ->whereIn('id', $commissions->pluck('id'))
-                ->update(['status' => CommissionStatus::Paid, 'paid_at' => now()]);
-        });
+        Commission::withoutGlobalScopes()
+            ->whereIn('id', $commissions->pluck('id'))
+            ->where('status', CommissionStatus::Open)
+            ->update(['status' => CommissionStatus::Paid, 'paid_at' => now()]);
     }
 
     public function getDataForSummary(string $clinicId, string $period): Collection

@@ -45,6 +45,7 @@ class UpdateClinicSettingsRequest extends FormRequest
     {
         return [
             'timezone' => ['sometimes', 'required', 'timezone'],
+            'uses_commission' => ['sometimes', 'boolean'],
             'opening_time' => ['required_without:business_hours', 'required_with:closing_time', 'date_format:H:i', new HalfHourTime],
             'closing_time' => ['required_without:business_hours', 'required_with:opening_time', 'date_format:H:i', new HalfHourTime, new ClosingAfterOpening],
             'business_hours' => ['sometimes', 'array', 'size:7', new AtLeastOneOpenWeekday],
@@ -61,6 +62,10 @@ class UpdateClinicSettingsRequest extends FormRequest
             'timezone' => [
                 'description' => 'Fuso horário IANA da clínica (ex.: America/Sao_Paulo). Opcional.',
                 'example' => 'America/Sao_Paulo',
+            ],
+            'uses_commission' => [
+                'description' => 'Se a clínica remunera o profissional por comissão. Desligada, o atendimento concluído não gera comissão.',
+                'example' => true,
             ],
             'opening_time' => [
                 'description' => 'Horário de abertura no formato H:i, em intervalos de 30 minutos.',

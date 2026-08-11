@@ -7,19 +7,23 @@ namespace App\Services\Financial;
 use App\DTOs\Financial\CommissionListData;
 use App\Enums\CommissionStatus;
 use App\Enums\CommissionType;
-use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Commission;
 use App\Models\User;
+use App\Repositories\Contracts\AppointmentRepositoryInterface;
+use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
 use DomainException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class CommissionService
 {
     public function __construct(
         private readonly CommissionRepositoryInterface $commissions,
+        private readonly ClinicRepositoryInterface $clinics,
+        private readonly AppointmentRepositoryInterface $appointments,
     ) {}
 
     /**
@@ -41,7 +45,7 @@ class CommissionService
 
         return new CommissionListData(
             commissions: $this->commissions->paginate($professionalId, $period),
-            totals: $this->totalsFor($professionalId, $period),
+            totals: $this->totalsFor($actor->clinic_id, $professionalId, $period),
         );
     }
 
@@ -50,9 +54,12 @@ class CommissionService
      * existe comissão e nenhuma delas continua aberta — período vazio segue
      * aberto, sem data de pagamento, porque ainda pode receber lançamentos.
      *
-     * @return array{period: string, total_amount: float, commissions_count: int, period_status: string, paid_at: ?string}
+     * Sem o uses_commission nos totais, o cliente não distingue clínica sem
+     * comissão de mês sem atendimento.
+     *
+     * @return array{period: string, total_amount: float, commissions_count: int, period_status: string, paid_at: ?string, uses_commission: bool}
      */
-    private function totalsFor(?string $professionalId, string $period): array
+    private function totalsFor(string $clinicId, ?string $professionalId, string $period): array
     {
         $aggregates = $this->commissions->aggregate($professionalId, $period);
 
@@ -66,7 +73,13 @@ class CommissionService
             'paid_at' => $isClosed && $aggregates['last_paid_at'] !== null
                 ? Carbon::parse($aggregates['last_paid_at'])->toISOString()
                 : null,
+            'uses_commission' => $this->usesCommission($clinicId),
         ];
+    }
+
+    private function usesCommission(string $clinicId): bool
+    {
+        return (bool) $this->clinics->find($clinicId)?->uses_commission;
     }
 
     public function generateForAppointment(Appointment $appointment): Commission
@@ -109,23 +122,25 @@ class CommissionService
 
     public function closePeriod(string $clinicId, string $period): array
     {
-        if ($this->commissions->isPeriodClosed($clinicId, $period)) {
-            throw new ResourceConflictException('Period already closed');
+        if (! $this->usesCommission($clinicId)) {
+            throw ValidationException::withMessages(['period' => 'Esta clínica não trabalha com comissão.']);
         }
 
-        $openCommissions = $this->commissions->getOpenForPeriod($clinicId, $period);
+        return DB::transaction(function () use ($clinicId, $period): array {
+            $openCommissions = $this->commissions->lockOpenForPeriod($clinicId, $period);
 
-        if ($openCommissions->isEmpty()) {
-            throw ValidationException::withMessages(['period' => 'No completed appointments in this period']);
-        }
+            if ($openCommissions->isEmpty()) {
+                throw ValidationException::withMessages(['period' => 'Não há comissão em aberto neste período.']);
+            }
 
-        $this->commissions->closeCommissions($openCommissions);
+            $this->commissions->closeCommissions($openCommissions);
 
-        return [
-            'total_commissions' => $openCommissions->count(),
-            'total_amount' => round((float) $openCommissions->sum('amount'), 2),
-            'professionals_count' => $openCommissions->pluck('professional_id')->unique()->count(),
-        ];
+            return [
+                'total_commissions' => $openCommissions->count(),
+                'total_amount' => round((float) $openCommissions->sum('amount'), 2),
+                'professionals_count' => $openCommissions->pluck('professional_id')->unique()->count(),
+            ];
+        });
     }
 
     /**
@@ -136,16 +151,22 @@ class CommissionService
     {
         $period ??= now()->format('Y-m');
 
-        $commissions = $this->commissions->getDataForSummary($clinicId, $period);
+        // O '!' zera o que o formato não informa; sem ele o dia viria do dia de
+        // hoje e um dia 31 transbordaria para o mês seguinte.
+        $monthStart = Carbon::createFromFormat('!Y-m', $period);
 
-        $grossRevenue = round((float) $commissions->sum('price'), 2);
-        $totalCommissions = round((float) $commissions->sum('amount'), 2);
+        $grossRevenue = round(
+            $this->appointments->sumCompletedPriceBetween($clinicId, $monthStart, $monthStart->copy()->addMonth()),
+            2,
+        );
+        $totalCommissions = round((float) $this->commissions->getDataForSummary($clinicId, $period)->sum('amount'), 2);
 
         return [
             'period' => $period,
             'gross_revenue' => $grossRevenue,
             'total_commissions' => $totalCommissions,
             'net_profit' => round($grossRevenue - $totalCommissions, 2),
+            'uses_commission' => $this->usesCommission($clinicId),
         ];
     }
 

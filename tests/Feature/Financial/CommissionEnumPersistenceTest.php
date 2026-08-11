@@ -5,7 +5,6 @@ declare(strict_types=1);
 use App\Enums\AppointmentStatus;
 use App\Enums\CommissionStatus;
 use App\Enums\CommissionType;
-use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Commission;
@@ -195,8 +194,10 @@ it('não recolhe no fechamento comissão aberta de outra clínica no mesmo perí
     expect($daOutraClinica->fresh()->status)->toBe(CommissionStatus::Open);
 });
 
-it('recusa o segundo fechamento do período porque já existe comissão paga', function (): void {
-    Commission::factory()->create([
+it('não reescreve na coluna a comissão já paga ao fechar o período de novo', function (): void {
+    $this->travelTo('2026-05-31 18:00:00');
+
+    $doPrimeiroFechamento = Commission::factory()->create([
         'clinic_id' => $this->clinic->id,
         'professional_id' => $this->professional->id,
         'period' => '2026-05',
@@ -205,8 +206,25 @@ it('recusa o segundo fechamento do período porque já existe comissão paga', f
 
     $this->service->closePeriod($this->clinic->id, '2026-05');
 
-    expect(fn () => $this->service->closePeriod($this->clinic->id, '2026-05'))
-        ->toThrow(ResourceConflictException::class);
+    $primeiraLinha = DB::table('commissions')->where('id', $doPrimeiroFechamento->id)->first();
+
+    $this->travelTo('2026-06-10 09:00:00');
+
+    $atrasada = Commission::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'professional_id' => $this->professional->id,
+        'period' => '2026-05',
+        'status' => CommissionStatus::Open,
+    ]);
+
+    $this->service->closePeriod($this->clinic->id, '2026-05');
+
+    $primeiraLinhaRelida = DB::table('commissions')->where('id', $doPrimeiroFechamento->id)->first();
+
+    expect($primeiraLinhaRelida->status)->toBe(CommissionStatus::Paid->value)
+        ->and($primeiraLinhaRelida->paid_at)->toBe($primeiraLinha->paid_at)
+        ->and(DB::table('commissions')->where('id', $atrasada->id)->value('status'))
+        ->toBe(CommissionStatus::Paid->value);
 });
 
 // ─── Contrato JSON do extrato ───────────────────────────────────────────────
@@ -230,18 +248,20 @@ it('entrega tipo e status como string no extrato de comissões', function (Commi
     'fixa paga' => [CommissionType::Fixed, CommissionStatus::Paid],
 ]);
 
-it('devolve 409 no endpoint de fechamento quando o período já foi fechado', function (): void {
+it('devolve 422 no endpoint de fechamento quando todas as comissões do período já estão pagas', function (): void {
     Commission::factory()->create([
         'clinic_id' => $this->clinic->id,
         'professional_id' => $this->professional->id,
         'period' => '2026-05',
         'status' => CommissionStatus::Paid,
+        'paid_at' => now(),
     ]);
 
     Passport::actingAs($this->admin);
 
     $this->postJson($this->closeUrl, ['period' => '2026-05'])
-        ->assertConflict()
+        ->assertUnprocessable()
         ->assertJsonPath('error', true)
-        ->assertJsonPath('code', 'RESOURCE_CONFLICT');
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonPath('details.period', ['Não há comissão em aberto neste período.']);
 });

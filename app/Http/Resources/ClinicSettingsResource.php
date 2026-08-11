@@ -46,6 +46,7 @@ class ClinicSettingsResource extends JsonResource
             'timezone' => $this->timezone,
             'opening_time' => substr((string) $this->opening_time, 0, 5),
             'closing_time' => substr((string) $this->closing_time, 0, 5),
+            'uses_commission' => $this->uses_commission,
             'business_hours' => ClinicBusinessHourResource::collection($this->businessHours),
             ...($this->flaggedForReview === null ? [] : ['flagged_for_review' => $this->flaggedForReview]),
         ];

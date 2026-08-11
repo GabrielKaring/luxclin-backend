@@ -39,7 +39,8 @@ describe('GET /api/v1/clinic/settings', function (): void {
             ->assertJsonPath('data.id', $this->clinic->id)
             ->assertJsonPath('data.timezone', 'America/Sao_Paulo')
             ->assertJsonPath('data.opening_time', '08:00')
-            ->assertJsonPath('data.closing_time', '18:00');
+            ->assertJsonPath('data.closing_time', '18:00')
+            ->assertJsonPath('data.uses_commission', true);
     });
 
     it('retorna 200 também para owner', function (): void {
@@ -280,6 +281,118 @@ describe('PUT /api/v1/clinic/settings — gating de papel', function (): void {
             'opening_time' => '09:00',
             'closing_time' => '19:00',
         ])->assertUnauthorized();
+    });
+});
+
+// ─── Remuneração por comissão ────────────────────────────────────────────────
+
+describe('Uso de comissão da clínica', function (): void {
+    it('nasce ligada e o admin desliga e religa pelo PUT, com o valor persistido e relido', function (): void {
+        expect($this->clinic->fresh()->uses_commission)->toBeTrue();
+
+        Passport::actingAs($this->admin);
+
+        $this->putJson('/api/v1/clinic/settings', [
+            'opening_time' => '08:00',
+            'closing_time' => '18:00',
+            'uses_commission' => false,
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.uses_commission', false);
+
+        $this->assertDatabaseHas('clinics', [
+            'id' => $this->clinic->id,
+            'uses_commission' => false,
+        ]);
+
+        $this->getJson('/api/v1/clinic/settings')
+            ->assertOk()
+            ->assertJsonPath('data.uses_commission', false);
+
+        $this->putJson('/api/v1/clinic/settings', [
+            'opening_time' => '08:00',
+            'closing_time' => '18:00',
+            'uses_commission' => true,
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.uses_commission', true);
+
+        $this->assertDatabaseHas('clinics', [
+            'id' => $this->clinic->id,
+            'uses_commission' => true,
+        ]);
+    });
+
+    it('owner desligando a comissão recebe o valor já normalizado como boolean', function (): void {
+        Passport::actingAs($this->owner);
+
+        // `0` é aceito pela regra boolean; o que o contrato promete devolver,
+        // em qualquer caso, é `false`.
+        $this->putJson('/api/v1/clinic/settings', [
+            'opening_time' => '08:00',
+            'closing_time' => '18:00',
+            'uses_commission' => 0,
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.uses_commission', false);
+    });
+
+    it('PUT sem a flag preserva a decisão atual da clínica', function (): void {
+        $this->clinic->update(['uses_commission' => false]);
+
+        Passport::actingAs($this->admin);
+
+        $this->putJson('/api/v1/clinic/settings', [
+            'opening_time' => '09:00',
+            'closing_time' => '17:00',
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.uses_commission', false)
+            ->assertJsonPath('data.opening_time', '09:00');
+
+        $this->assertDatabaseHas('clinics', [
+            'id' => $this->clinic->id,
+            'uses_commission' => false,
+        ]);
+    });
+
+    it('rejeita valor não booleano com 422 e não altera a clínica', function (): void {
+        Passport::actingAs($this->admin);
+
+        $response = $this->putJson('/api/v1/clinic/settings', [
+            'opening_time' => '08:00',
+            'closing_time' => '18:00',
+            'uses_commission' => 'talvez',
+        ])
+            ->assertUnprocessable()
+            ->assertJsonPath('error', true)
+            ->assertJsonPath('code', 'VALIDATION_ERROR');
+
+        expect($response->json('details.uses_commission'))->toBeArray()->not->toBeEmpty();
+
+        $this->assertDatabaseHas('clinics', [
+            'id' => $this->clinic->id,
+            'uses_commission' => true,
+        ]);
+    });
+
+    it('receptionist e professional não conseguem desligar a comissão', function (): void {
+        foreach ([$this->receptionist, $this->professional] as $actor) {
+            Passport::actingAs($actor);
+
+            $this->putJson('/api/v1/clinic/settings', [
+                'opening_time' => '08:00',
+                'closing_time' => '18:00',
+                'uses_commission' => false,
+            ])
+                ->assertForbidden()
+                ->assertJsonPath('code', 'FORBIDDEN');
+        }
+
+        $this->assertDatabaseHas('clinics', [
+            'id' => $this->clinic->id,
+            'uses_commission' => true,
+        ]);
     });
 });
 
