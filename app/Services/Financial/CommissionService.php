@@ -10,6 +10,7 @@ use App\Enums\CommissionType;
 use App\Models\Appointment;
 use App\Models\Commission;
 use App\Models\User;
+use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
 use DomainException;
@@ -22,6 +23,7 @@ class CommissionService
     public function __construct(
         private readonly CommissionRepositoryInterface $commissions,
         private readonly ClinicRepositoryInterface $clinics,
+        private readonly AppointmentRepositoryInterface $appointments,
     ) {}
 
     /**
@@ -149,10 +151,15 @@ class CommissionService
     {
         $period ??= now()->format('Y-m');
 
-        $commissions = $this->commissions->getDataForSummary($clinicId, $period);
+        // O '!' zera o que o formato não informa; sem ele o dia viria do dia de
+        // hoje e um dia 31 transbordaria para o mês seguinte.
+        $monthStart = Carbon::createFromFormat('!Y-m', $period);
 
-        $grossRevenue = round((float) $commissions->sum('price'), 2);
-        $totalCommissions = round((float) $commissions->sum('amount'), 2);
+        $grossRevenue = round(
+            $this->appointments->sumCompletedPriceBetween($clinicId, $monthStart, $monthStart->copy()->addMonth()),
+            2,
+        );
+        $totalCommissions = round((float) $this->commissions->getDataForSummary($clinicId, $period)->sum('amount'), 2);
 
         return [
             'period' => $period,

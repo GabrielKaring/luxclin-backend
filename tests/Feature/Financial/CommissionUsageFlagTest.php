@@ -2,10 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Enums\AppointmentStatus;
 use App\Enums\CommissionStatus;
+use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Commission;
+use App\Models\Procedure;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
@@ -38,10 +42,40 @@ function flagMember(string $clinicId, string $role): User
     return $user;
 }
 
+/** Atendimento concluído — a origem do faturamento do resumo. */
+function flagCompletedAppointment(string $clinicId, string $professionalId, string $startsAt, float $price): Appointment
+{
+    $inicio = CarbonImmutable::parse($startsAt);
+
+    return Appointment::factory()->create([
+        'clinic_id' => $clinicId,
+        'professional_id' => $professionalId,
+        'procedure_id' => Procedure::factory()->create(['clinic_id' => $clinicId]),
+        'status' => AppointmentStatus::Completed,
+        'price' => $price,
+        'starts_at' => $inicio,
+        'ends_at' => $inicio->addHour(),
+    ]);
+}
+
+/**
+ * Comissão em aberto e o atendimento concluído que a originou: com a flag
+ * ligada os dois nascem juntos, e o resumo lê um valor de cada lado.
+ */
 function flagCommission(string $clinicId, string $professionalId, string $period, float $price, float $amount): Commission
 {
+    static $used = [];
+
+    $key = $period.'|'.$professionalId;
+    $used[$key] = ($used[$key] ?? -1) + 1;
+
+    $startsAt = CarbonImmutable::createFromFormat('!Y-m', $period)->addHours($used[$key]);
+
+    $appointment = flagCompletedAppointment($clinicId, $professionalId, $startsAt->toDateTimeString(), $price);
+
     return Commission::factory()->create([
         'clinic_id' => $clinicId,
+        'appointment_id' => $appointment->id,
         'professional_id' => $professionalId,
         'period' => $period,
         'price' => $price,
@@ -122,15 +156,19 @@ it('marca no resumo a clínica que trabalha com comissão, com ou sem lançament
 
     Passport::actingAs(flagMember($clinic->id, 'owner'));
 
-    $this->getJson(FLAG_SUMMARY_URL.'?period=2026-05')
+    $comFaturamento = $this->getJson(FLAG_SUMMARY_URL.'?period=2026-05')
         ->assertOk()
         ->assertJsonStructure(['data' => ['period', 'gross_revenue', 'total_commissions', 'net_profit', 'uses_commission']])
         ->assertJsonPath('data.uses_commission', true);
 
-    $this->getJson(FLAG_SUMMARY_URL.'?period=2026-06')
+    expect((float) $comFaturamento->json('data.gross_revenue'))->toBe(500.0);
+
+    $semLancamento = $this->getJson(FLAG_SUMMARY_URL.'?period=2026-06')
         ->assertOk()
-        ->assertJsonPath('data.uses_commission', true)
-        ->assertJsonPath('data.total_commissions', 0);
+        ->assertJsonPath('data.uses_commission', true);
+
+    expect((float) $semLancamento->json('data.gross_revenue'))->toBe(0.0)
+        ->and((float) $semLancamento->json('data.total_commissions'))->toBe(0.0);
 });
 
 it('distingue no resumo zerado a clínica sem comissão da clínica que só não teve lançamento no período', function (): void {
@@ -189,16 +227,23 @@ it('fecha o período da clínica que trabalha com comissão', function (): void 
     expect($aberta->fresh()->status)->toBe(CommissionStatus::Paid);
 });
 
-it('mantém o faturamento no resumo da clínica que não trabalha com comissão', function (): void {
+it('mostra o faturamento dos atendimentos na clínica que não trabalha com comissão', function (): void {
     $clinic = Clinic::factory()->create(['uses_commission' => false]);
     $professional = flagMember($clinic->id, 'professional');
 
-    flagCommission($clinic->id, $professional->id, '2026-05', 400.00, 40.00);
+    // A clínica que remunera por salário fixo não gera comissão nenhuma: o
+    // faturamento do resumo só pode vir dos atendimentos concluídos.
+    flagCompletedAppointment($clinic->id, $professional->id, '2026-05-04 09:00:00', 250.00);
+    flagCompletedAppointment($clinic->id, $professional->id, '2026-05-04 11:00:00', 150.00);
+    flagCompletedAppointment($clinic->id, $professional->id, '2026-06-04 09:00:00', 9000.00);
 
     Passport::actingAs(flagMember($clinic->id, 'admin'));
 
     $response = $this->getJson(FLAG_SUMMARY_URL.'?period=2026-05')->assertOk();
 
-    expect($response->json('data.uses_commission'))->toBeFalse()
-        ->and((float) $response->json('data.gross_revenue'))->toBe(400.0);
+    expect(Commission::count())->toBe(0)
+        ->and($response->json('data.uses_commission'))->toBeFalse()
+        ->and((float) $response->json('data.gross_revenue'))->toBe(400.0)
+        ->and((float) $response->json('data.total_commissions'))->toBe(0.0)
+        ->and((float) $response->json('data.net_profit'))->toBe(400.0);
 });

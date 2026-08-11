@@ -2,10 +2,15 @@
 
 declare(strict_types=1);
 
+use App\Enums\AppointmentStatus;
 use App\Enums\CommissionStatus;
+use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Commission;
+use App\Models\Procedure;
 use App\Models\User;
+use App\Services\Financial\CommissionService;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Testing\TestResponse;
@@ -18,10 +23,12 @@ use Spatie\Permission\PermissionRegistrar;
 |--------------------------------------------------------------------------
 |
 | Devolve faturamento bruto, comissões e lucro líquido de um mês de
-| competência da clínica do usuário. O período é opcional: ausente, o resumo
-| é o do mês corrente; presente, precisa estar no formato YYYY-MM — fora dele
-| a resposta é 422 com o envelope padrão, nunca um resumo zerado. A rota
-| exige financial.view-reports, e essa recusa vem antes da validação.
+| competência da clínica do usuário. O faturamento é o dos atendimentos
+| concluídos no mês; a comissão, o repasse lançado para o mesmo mês. O período
+| é opcional: ausente, o resumo é o do mês corrente; presente, precisa estar no
+| formato YYYY-MM — fora dele a resposta é 422 com o envelope padrão, nunca um
+| resumo zerado. A rota exige financial.view-reports, e essa recusa vem antes
+| da validação.
 |
 */
 
@@ -39,17 +46,51 @@ function summaryMember(string $clinicId, string $role): User
     return $user;
 }
 
-/** Comissão de valores conhecidos, para que os totais do resumo sejam exatos. */
+/**
+ * Horário livre dentro do mês do período: a tabela appointments tem constraint
+ * de exclusão que proíbe sobreposição para o mesmo profissional.
+ */
+function summarySlot(string $period, string $professionalId): CarbonImmutable
+{
+    static $used = [];
+
+    $key = $period.'|'.$professionalId;
+    $used[$key] = ($used[$key] ?? -1) + 1;
+
+    return CarbonImmutable::createFromFormat('!Y-m', $period)->addHours($used[$key]);
+}
+
+/**
+ * Atendimento concluído no mês e a comissão que ele gera — em produção uma
+ * comissão só nasce assim. Faturamento e repasse têm valores conhecidos, para
+ * que os totais do resumo sejam exatos.
+ */
 function summaryCommission(string $clinicId, string $professionalId, string $period, float $price, float $amount, CommissionStatus $status = CommissionStatus::Open): Commission
 {
+    $appointment = summaryCompletedAppointment($clinicId, $professionalId, summarySlot($period, $professionalId), $price);
+
     return Commission::factory()->create([
         'clinic_id' => $clinicId,
+        'appointment_id' => $appointment->id,
         'professional_id' => $professionalId,
         'period' => $period,
         'price' => $price,
         'amount' => $amount,
         'status' => $status,
         'paid_at' => $status === CommissionStatus::Paid ? now() : null,
+    ]);
+}
+
+function summaryCompletedAppointment(string $clinicId, string $professionalId, CarbonImmutable $startsAt, float $price, ?CarbonImmutable $endsAt = null): Appointment
+{
+    return Appointment::factory()->create([
+        'clinic_id' => $clinicId,
+        'professional_id' => $professionalId,
+        'procedure_id' => Procedure::factory()->create(['clinic_id' => $clinicId]),
+        'status' => AppointmentStatus::Completed,
+        'price' => $price,
+        'starts_at' => $startsAt,
+        'ends_at' => $endsAt ?? $startsAt->addHour(),
     ]);
 }
 
@@ -225,6 +266,129 @@ it('aceita os meses de borda do ano', function (string $period): void {
         ->assertJsonPath('data.period', $period);
 })->with(['2026-01', '2026-12']);
 
+// ─── Faturamento: atendimentos concluídos do mês ────────────────────────────
+
+it('fatura apenas o atendimento concluído, ignorando o que não foi atendido', function (): void {
+    $inicio = CarbonImmutable::parse('2026-04-06 08:00:00');
+
+    summaryCompletedAppointment($this->clinic->id, $this->professional->id, $inicio, 300.00);
+
+    $naoFaturam = [
+        [AppointmentStatus::Pending, 1000.00],
+        [AppointmentStatus::Confirmed, 2000.00],
+        [AppointmentStatus::InProgress, 4000.00],
+        [AppointmentStatus::Cancelled, 8000.00],
+        [AppointmentStatus::NoShow, 16000.00],
+    ];
+
+    $hora = 1;
+
+    foreach ($naoFaturam as [$status, $price]) {
+        $startsAt = $inicio->addHours($hora++);
+
+        Appointment::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'professional_id' => $this->professional->id,
+            'procedure_id' => Procedure::factory()->create(['clinic_id' => $this->clinic->id]),
+            'status' => $status,
+            'price' => $price,
+            'starts_at' => $startsAt,
+            'ends_at' => $startsAt->addHour(),
+            'cancelled_at' => $status === AppointmentStatus::Cancelled ? $startsAt : null,
+        ]);
+    }
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson(SUMMARY_URL.'?period=2026-04')->assertOk();
+
+    expect(summaryTotals($response))->toBe([
+        'period' => '2026-04',
+        'gross_revenue' => 300.0,
+        'total_commissions' => 0.0,
+        'net_profit' => 300.0,
+    ]);
+});
+
+it('resume o mês curto pedido mesmo quando hoje é um dia que ele não tem', function (): void {
+    Carbon::setTestNow('2026-03-31 12:00:00');
+
+    summaryCompletedAppointment($this->clinic->id, $this->professional->id, CarbonImmutable::parse('2026-02-01 00:00:00'), 100.00);
+    summaryCompletedAppointment($this->clinic->id, $this->professional->id, CarbonImmutable::parse('2026-02-28 23:00:00'), 50.00);
+    summaryCompletedAppointment($this->clinic->id, $this->professional->id, CarbonImmutable::parse('2026-03-01 00:00:00'), 900.00);
+
+    Passport::actingAs($this->admin);
+
+    $fevereiro = $this->getJson(SUMMARY_URL.'?period=2026-02')->assertOk();
+
+    expect(summaryTotals($fevereiro)['gross_revenue'])->toBe(150.0);
+
+    $marco = $this->getJson(SUMMARY_URL.'?period=2026-03')->assertOk();
+
+    expect(summaryTotals($marco)['gross_revenue'])->toBe(900.0);
+});
+
+it('fatura o atendimento do último instante do mês e não o da virada', function (): void {
+    summaryCompletedAppointment(
+        $this->clinic->id,
+        $this->professional->id,
+        CarbonImmutable::parse('2026-02-28 23:59:59'),
+        70.00,
+        CarbonImmutable::parse('2026-03-01 00:00:00'),
+    );
+    summaryCompletedAppointment($this->clinic->id, $this->professional->id, CarbonImmutable::parse('2026-03-01 00:00:00'), 500.00);
+
+    Passport::actingAs($this->admin);
+
+    $fevereiro = $this->getJson(SUMMARY_URL.'?period=2026-02')->assertOk();
+
+    expect(summaryTotals($fevereiro)['gross_revenue'])->toBe(70.0);
+
+    $marco = $this->getJson(SUMMARY_URL.'?period=2026-03')->assertOk();
+
+    expect(summaryTotals($marco)['gross_revenue'])->toBe(500.0);
+});
+
+it('fatura o mesmo valor que a soma das comissões na clínica que trabalha com comissão', function (): void {
+    $procedure = Procedure::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'commission_type' => 'percentage',
+        'commission_value' => 15.00,
+    ]);
+
+    $precos = [120.00, 350.00, 80.00];
+    $hora = 8;
+
+    foreach ($precos as $price) {
+        $startsAt = CarbonImmutable::parse('2026-09-10 00:00:00')->addHours($hora++);
+
+        $appointment = Appointment::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'professional_id' => $this->professional->id,
+            'procedure_id' => $procedure->id,
+            'status' => AppointmentStatus::Completed,
+            'price' => $price,
+            'starts_at' => $startsAt,
+            'ends_at' => $startsAt->addHour(),
+        ]);
+
+        app(CommissionService::class)->generateForAppointment($appointment);
+    }
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson(SUMMARY_URL.'?period=2026-09')->assertOk();
+
+    $somaDasComissoes = (float) Commission::query()->where('period', '2026-09')->sum('price');
+
+    expect(summaryTotals($response))->toBe([
+        'period' => '2026-09',
+        'gross_revenue' => 550.0,
+        'total_commissions' => 82.5,
+        'net_profit' => 467.5,
+    ])->and($somaDasComissoes)->toBe(550.0);
+});
+
 // ─── Período inválido: 422, nunca resumo zerado ─────────────────────────────
 
 it('devolve 422 com o envelope padrão quando o período está fora do formato YYYY-MM', function (string $period): void {
@@ -238,7 +402,7 @@ it('devolve 422 com o envelope padrão quando o período está fora do formato Y
 })->with(['2026-13', '2026-00', '2026-1', '05/2026', 'abc', '2026-05-01', '2026']);
 
 it('não devolve resumo algum quando o período é recusado pela validação', function (): void {
-    summaryCommission($this->clinic->id, $this->professional->id, '2026-13', 400.00, 40.00);
+    summaryCommission($this->clinic->id, $this->professional->id, '2026-12', 400.00, 40.00);
 
     Passport::actingAs($this->admin);
 

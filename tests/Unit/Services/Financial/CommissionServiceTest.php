@@ -2,15 +2,49 @@
 
 declare(strict_types=1);
 
+use App\Enums\AppointmentStatus;
 use App\Enums\CommissionType;
+use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Commission;
+use App\Models\Procedure;
 use App\Models\User;
 use App\Services\Financial\CommissionService;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 
 uses(RefreshDatabase::class);
+
+function serviceCompletedAppointment(string $clinicId, string $professionalId, string $startsAt, float $price): Appointment
+{
+    $inicio = CarbonImmutable::parse($startsAt);
+
+    return Appointment::factory()->create([
+        'clinic_id' => $clinicId,
+        'professional_id' => $professionalId,
+        'procedure_id' => Procedure::factory()->create(['clinic_id' => $clinicId]),
+        'status' => AppointmentStatus::Completed,
+        'price' => $price,
+        'starts_at' => $inicio,
+        'ends_at' => $inicio->addHour(),
+    ]);
+}
+
+/** Comissão sempre acompanhada do atendimento concluído que a gerou. */
+function serviceCommission(string $clinicId, string $professionalId, string $startsAt, float $price, float $amount): Commission
+{
+    $appointment = serviceCompletedAppointment($clinicId, $professionalId, $startsAt, $price);
+
+    return Commission::factory()->create([
+        'clinic_id' => $clinicId,
+        'appointment_id' => $appointment->id,
+        'professional_id' => $professionalId,
+        'period' => CarbonImmutable::parse($startsAt)->format('Y-m'),
+        'price' => $price,
+        'amount' => $amount,
+    ]);
+}
 
 describe('CommissionService::calculate', function (): void {
     beforeEach(function (): void {
@@ -89,21 +123,8 @@ describe('CommissionService::getSummary', function (): void {
     });
 
     it('resume apenas o período informado', function (): void {
-        Commission::factory()->create([
-            'clinic_id' => $this->clinic->id,
-            'professional_id' => $this->professional->id,
-            'period' => '2026-03',
-            'price' => 800.00,
-            'amount' => 120.00,
-        ]);
-
-        Commission::factory()->create([
-            'clinic_id' => $this->clinic->id,
-            'professional_id' => $this->professional->id,
-            'period' => '2026-04',
-            'price' => 999.00,
-            'amount' => 99.00,
-        ]);
+        serviceCommission($this->clinic->id, $this->professional->id, '2026-03-10 09:00:00', 800.00, 120.00);
+        serviceCommission($this->clinic->id, $this->professional->id, '2026-04-10 09:00:00', 999.00, 99.00);
 
         expect($this->service->getSummary($this->clinic->id, '2026-03'))->toBe([
             'period' => '2026-03',
@@ -127,14 +148,36 @@ describe('CommissionService::getSummary', function (): void {
     it('não soma comissão de outra clínica', function (): void {
         $otherClinic = Clinic::factory()->create();
 
-        Commission::factory()->create([
-            'clinic_id' => $otherClinic->id,
-            'professional_id' => User::factory()->create(['clinic_id' => $otherClinic->id])->id,
-            'period' => '2026-03',
-            'price' => 5000.00,
-            'amount' => 500.00,
-        ]);
+        serviceCommission(
+            $otherClinic->id,
+            User::factory()->create(['clinic_id' => $otherClinic->id])->id,
+            '2026-03-10 09:00:00',
+            5000.00,
+            500.00,
+        );
 
-        expect($this->service->getSummary($this->clinic->id, '2026-03')['gross_revenue'])->toBe(0.0);
+        expect($this->service->getSummary($this->clinic->id, '2026-03'))->toBe([
+            'period' => '2026-03',
+            'gross_revenue' => 0.0,
+            'total_commissions' => 0.0,
+            'net_profit' => 0.0,
+            'uses_commission' => true,
+        ]);
+    });
+
+    it('fatura o atendimento concluído do mês na clínica que não gera comissão', function (): void {
+        $clinicWithoutCommission = Clinic::factory()->create(['uses_commission' => false]);
+        $professional = User::factory()->create(['clinic_id' => $clinicWithoutCommission->id]);
+
+        serviceCompletedAppointment($clinicWithoutCommission->id, $professional->id, '2026-03-10 09:00:00', 640.00);
+
+        expect(Commission::count())->toBe(0)
+            ->and($this->service->getSummary($clinicWithoutCommission->id, '2026-03'))->toBe([
+                'period' => '2026-03',
+                'gross_revenue' => 640.0,
+                'total_commissions' => 0.0,
+                'net_profit' => 640.0,
+                'uses_commission' => false,
+            ]);
     });
 });
