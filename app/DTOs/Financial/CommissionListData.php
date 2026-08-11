@@ -14,7 +14,7 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 readonly class CommissionListData
 {
     /**
-     * @param  array{period: string, total_amount: float, commissions_count: int, period_status: string, paid_at: ?string}  $totals
+     * @param  array{period: string, total_amount: float, commissions_count: int, period_status: string, paid_at: ?string, uses_commission: bool}  $totals
      */
     public function __construct(
         public LengthAwarePaginator $commissions,

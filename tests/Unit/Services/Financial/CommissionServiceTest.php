@@ -110,6 +110,7 @@ describe('CommissionService::getSummary', function (): void {
             'gross_revenue' => 800.0,
             'total_commissions' => 120.0,
             'net_profit' => 680.0,
+            'uses_commission' => true,
         ]);
     });
 
@@ -119,6 +120,7 @@ describe('CommissionService::getSummary', function (): void {
             'gross_revenue' => 0.0,
             'total_commissions' => 0.0,
             'net_profit' => 0.0,
+            'uses_commission' => true,
         ]);
     });
 

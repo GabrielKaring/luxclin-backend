@@ -25,7 +25,7 @@ class CommissionController extends Controller
     ) {}
 
     #[Endpoint('Listar comissões', 'Lista comissões com filtro por profissional e período (mês corrente por padrão). O profissional recebe sempre apenas as próprias comissões')]
-    #[Response(['data' => [], 'meta' => ['period' => 'YYYY-MM', 'total_amount' => 0.0, 'commissions_count' => 0, 'period_status' => 'open', 'paid_at' => null]], status: 200)]
+    #[Response(['data' => [], 'meta' => ['period' => 'YYYY-MM', 'total_amount' => 0.0, 'commissions_count' => 0, 'period_status' => 'open', 'paid_at' => null, 'uses_commission' => true]], status: 200)]
     public function index(IndexCommissionRequest $request): AnonymousResourceCollection
     {
         /** @var User $actor */
@@ -42,7 +42,7 @@ class CommissionController extends Controller
     }
 
     #[Endpoint('Resumo financeiro', 'Retorna faturamento bruto, comissões e lucro líquido do período')]
-    #[Response(['data' => ['period' => 'YYYY-MM', 'gross_revenue' => 0.0, 'total_commissions' => 0.0, 'net_profit' => 0.0]], status: 200)]
+    #[Response(['data' => ['period' => 'YYYY-MM', 'gross_revenue' => 0.0, 'total_commissions' => 0.0, 'net_profit' => 0.0, 'uses_commission' => true]], status: 200)]
     public function summary(SummaryCommissionRequest $request): JsonResponse
     {
         $summary = $this->commissionService->getSummary(

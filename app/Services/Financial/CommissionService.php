@@ -11,6 +11,7 @@ use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Commission;
 use App\Models\User;
+use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
 use DomainException;
 use Illuminate\Support\Carbon;
@@ -20,6 +21,7 @@ class CommissionService
 {
     public function __construct(
         private readonly CommissionRepositoryInterface $commissions,
+        private readonly ClinicRepositoryInterface $clinics,
     ) {}
 
     /**
@@ -41,7 +43,7 @@ class CommissionService
 
         return new CommissionListData(
             commissions: $this->commissions->paginate($professionalId, $period),
-            totals: $this->totalsFor($professionalId, $period),
+            totals: $this->totalsFor($actor->clinic_id, $professionalId, $period),
         );
     }
 
@@ -50,9 +52,12 @@ class CommissionService
      * existe comissão e nenhuma delas continua aberta — período vazio segue
      * aberto, sem data de pagamento, porque ainda pode receber lançamentos.
      *
-     * @return array{period: string, total_amount: float, commissions_count: int, period_status: string, paid_at: ?string}
+     * Sem o uses_commission nos totais, o cliente não distingue clínica sem
+     * comissão de mês sem atendimento.
+     *
+     * @return array{period: string, total_amount: float, commissions_count: int, period_status: string, paid_at: ?string, uses_commission: bool}
      */
-    private function totalsFor(?string $professionalId, string $period): array
+    private function totalsFor(string $clinicId, ?string $professionalId, string $period): array
     {
         $aggregates = $this->commissions->aggregate($professionalId, $period);
 
@@ -66,7 +71,13 @@ class CommissionService
             'paid_at' => $isClosed && $aggregates['last_paid_at'] !== null
                 ? Carbon::parse($aggregates['last_paid_at'])->toISOString()
                 : null,
+            'uses_commission' => $this->usesCommission($clinicId),
         ];
+    }
+
+    private function usesCommission(string $clinicId): bool
+    {
+        return (bool) $this->clinics->find($clinicId)?->uses_commission;
     }
 
     public function generateForAppointment(Appointment $appointment): Commission
@@ -146,6 +157,7 @@ class CommissionService
             'gross_revenue' => $grossRevenue,
             'total_commissions' => $totalCommissions,
             'net_profit' => round($grossRevenue - $totalCommissions, 2),
+            'uses_commission' => $this->usesCommission($clinicId),
         ];
     }
 
