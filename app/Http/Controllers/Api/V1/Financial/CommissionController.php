@@ -53,8 +53,14 @@ class CommissionController extends Controller
         return response()->json(['data' => $summary]);
     }
 
-    #[Endpoint('Fechar período', 'Marca comissões do período como pagas (operação irreversível)')]
+    #[Endpoint('Fechar período', 'Marca como pagas apenas as comissões ainda em aberto do período, de forma irreversível; as já pagas não são alteradas, então um período pode ser fechado mais de uma vez conforme recebe novos lançamentos. Recusa com 422 quando a clínica não trabalha com comissão ou quando o período não tem nenhuma comissão em aberto.')]
     #[Response(['data' => ['total_commissions' => 0, 'total_amount' => 0.0, 'professionals_count' => 0]], status: 200)]
+    #[Response([
+        'error' => true,
+        'code' => 'VALIDATION_ERROR',
+        'message' => 'Os dados fornecidos são inválidos.',
+        'details' => ['period' => ['Esta clínica não trabalha com comissão.']],
+    ], status: 422)]
     public function close(CloseCommissionRequest $request): JsonResponse
     {
         $result = $this->commissionService->closePeriod(

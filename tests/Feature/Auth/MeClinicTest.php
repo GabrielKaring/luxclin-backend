@@ -8,7 +8,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
 
-
 uses(RefreshDatabase::class);
 
 const ME_URL = '/api/v1/me';

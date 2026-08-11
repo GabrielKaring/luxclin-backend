@@ -69,15 +69,6 @@ class CommissionRepository implements CommissionRepositoryInterface
         return Commission::create($data);
     }
 
-    public function isPeriodClosed(string $clinicId, string $period): bool
-    {
-        return Commission::withoutGlobalScopes()
-            ->where('clinic_id', $clinicId)
-            ->where('period', $period)
-            ->where('status', CommissionStatus::Paid)
-            ->exists();
-    }
-
     public function getOpenForPeriod(string $clinicId, string $period): Collection
     {
         return Commission::withoutGlobalScopes()

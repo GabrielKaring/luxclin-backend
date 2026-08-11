@@ -26,6 +26,7 @@ uses(RefreshDatabase::class);
 
 const FLAG_EXTRACT_URL = '/api/v1/commissions';
 const FLAG_SUMMARY_URL = '/api/v1/financial/summary';
+const FLAG_CLOSE_URL = '/api/v1/commissions/close';
 
 function flagMember(string $clinicId, string $role): User
 {
@@ -149,6 +150,43 @@ it('distingue no resumo zerado a clínica sem comissão da clínica que só não
     $this->getJson(FLAG_SUMMARY_URL.'?period=2026-05')
         ->assertOk()
         ->assertJsonPath('data.uses_commission', true);
+});
+
+// ─── Fechamento de período ──────────────────────────────────────────────────
+
+it('recusa o fechamento de período na clínica que não trabalha com comissão, mesmo havendo comissão em aberto', function (): void {
+    $clinic = Clinic::factory()->create(['uses_commission' => false]);
+    $professional = flagMember($clinic->id, 'professional');
+
+    $aberta = flagCommission($clinic->id, $professional->id, '2026-05', 500.00, 50.00);
+
+    Passport::actingAs(flagMember($clinic->id, 'admin'));
+
+    $this->postJson(FLAG_CLOSE_URL, ['period' => '2026-05'])
+        ->assertUnprocessable()
+        ->assertJsonPath('error', true)
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonPath('details.period', ['Esta clínica não trabalha com comissão.']);
+
+    $relida = $aberta->fresh();
+
+    expect($relida->status)->toBe(CommissionStatus::Open)
+        ->and($relida->paid_at)->toBeNull();
+});
+
+it('fecha o período da clínica que trabalha com comissão', function (): void {
+    $clinic = Clinic::factory()->create(['uses_commission' => true]);
+    $professional = flagMember($clinic->id, 'professional');
+
+    $aberta = flagCommission($clinic->id, $professional->id, '2026-05', 500.00, 50.00);
+
+    Passport::actingAs(flagMember($clinic->id, 'admin'));
+
+    $this->postJson(FLAG_CLOSE_URL, ['period' => '2026-05'])
+        ->assertOk()
+        ->assertJsonPath('data.total_commissions', 1);
+
+    expect($aberta->fresh()->status)->toBe(CommissionStatus::Paid);
 });
 
 it('mantém o faturamento no resumo da clínica que não trabalha com comissão', function (): void {

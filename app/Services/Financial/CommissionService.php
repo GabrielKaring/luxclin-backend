@@ -7,7 +7,6 @@ namespace App\Services\Financial;
 use App\DTOs\Financial\CommissionListData;
 use App\Enums\CommissionStatus;
 use App\Enums\CommissionType;
-use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Commission;
 use App\Models\User;
@@ -120,8 +119,8 @@ class CommissionService
 
     public function closePeriod(string $clinicId, string $period): array
     {
-        if ($this->commissions->isPeriodClosed($clinicId, $period)) {
-            throw new ResourceConflictException('Period already closed');
+        if (! $this->usesCommission($clinicId)) {
+            throw ValidationException::withMessages(['period' => 'Esta clínica não trabalha com comissão.']);
         }
 
         $openCommissions = $this->commissions->getOpenForPeriod($clinicId, $period);
