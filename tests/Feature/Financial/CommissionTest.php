@@ -222,7 +222,7 @@ it('conta no segundo fechamento apenas as comissões que ainda estavam abertas',
         ->and($reledaJaPaga->paid_at->equalTo($pagaEm))->toBeTrue();
 });
 
-it('retorna 422 ao fechar período sem atendimentos completed', function (): void {
+it('recusa o fechamento de período sem nenhuma comissão em aberto', function (): void {
     expect(fn () => $this->service->closePeriod($this->clinic->id, '2020-01'))
         ->toThrow(ValidationException::class);
 });
@@ -318,7 +318,7 @@ it('POST /api/v1/commissions/close fecha o que entrou depois em período já fec
         ->and($reledaJaPaga->paid_at->toDateTimeString())->toBe('2025-02-05 10:00:00');
 });
 
-it('POST /api/v1/commissions/close retorna 422 para período sem atendimentos', function (): void {
+it('POST /api/v1/commissions/close retorna 422 quando não há comissão em aberto no período', function (): void {
     Passport::actingAs($this->admin);
 
     // A mesma recusa cobre período vazio e período todo pago, então a frase

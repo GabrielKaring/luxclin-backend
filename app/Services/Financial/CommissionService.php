@@ -14,6 +14,7 @@ use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
 use DomainException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class CommissionService
@@ -123,19 +124,21 @@ class CommissionService
             throw ValidationException::withMessages(['period' => 'Esta clínica não trabalha com comissão.']);
         }
 
-        $openCommissions = $this->commissions->getOpenForPeriod($clinicId, $period);
+        return DB::transaction(function () use ($clinicId, $period): array {
+            $openCommissions = $this->commissions->lockOpenForPeriod($clinicId, $period);
 
-        if ($openCommissions->isEmpty()) {
-            throw ValidationException::withMessages(['period' => 'Não há comissão em aberto neste período.']);
-        }
+            if ($openCommissions->isEmpty()) {
+                throw ValidationException::withMessages(['period' => 'Não há comissão em aberto neste período.']);
+            }
 
-        $this->commissions->closeCommissions($openCommissions);
+            $this->commissions->closeCommissions($openCommissions);
 
-        return [
-            'total_commissions' => $openCommissions->count(),
-            'total_amount' => round((float) $openCommissions->sum('amount'), 2),
-            'professionals_count' => $openCommissions->pluck('professional_id')->unique()->count(),
-        ];
+            return [
+                'total_commissions' => $openCommissions->count(),
+                'total_amount' => round((float) $openCommissions->sum('amount'), 2),
+                'professionals_count' => $openCommissions->pluck('professional_id')->unique()->count(),
+            ];
+        });
     }
 
     /**
