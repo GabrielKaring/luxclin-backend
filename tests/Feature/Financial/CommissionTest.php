@@ -321,8 +321,12 @@ it('POST /api/v1/commissions/close fecha o que entrou depois em período já fec
 it('POST /api/v1/commissions/close retorna 422 para período sem atendimentos', function (): void {
     Passport::actingAs($this->admin);
 
+    // A mesma recusa cobre período vazio e período todo pago, então a frase
+    // não pode voltar a falar de atendimento concluído: eles podem existir.
     $this->postJson($this->closeUrl, ['period' => '2020-01'])
-        ->assertStatus(422);
+        ->assertStatus(422)
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonPath('details.period', ['Não há comissão em aberto neste período.']);
 });
 
 it('POST /api/v1/commissions/close retorna 403 para professional', function (): void {

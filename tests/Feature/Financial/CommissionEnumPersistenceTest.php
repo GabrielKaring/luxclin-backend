@@ -263,5 +263,5 @@ it('devolve 422 no endpoint de fechamento quando todas as comissões do período
         ->assertUnprocessable()
         ->assertJsonPath('error', true)
         ->assertJsonPath('code', 'VALIDATION_ERROR')
-        ->assertJsonPath('details.period', ['No completed appointments in this period']);
+        ->assertJsonPath('details.period', ['Não há comissão em aberto neste período.']);
 });

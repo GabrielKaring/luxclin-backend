@@ -126,7 +126,7 @@ class CommissionService
         $openCommissions = $this->commissions->getOpenForPeriod($clinicId, $period);
 
         if ($openCommissions->isEmpty()) {
-            throw ValidationException::withMessages(['period' => 'No completed appointments in this period']);
+            throw ValidationException::withMessages(['period' => 'Não há comissão em aberto neste período.']);
         }
 
         $this->commissions->closeCommissions($openCommissions);
