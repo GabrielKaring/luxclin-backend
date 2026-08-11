@@ -27,6 +27,7 @@ class Clinic extends Model
         'timezone',
         'opening_time',
         'closing_time',
+        'uses_commission',
         'is_active',
     ];
 
@@ -34,6 +35,7 @@ class Clinic extends Model
     {
         return [
             'is_active' => 'boolean',
+            'uses_commission' => 'boolean',
         ];
     }
 
