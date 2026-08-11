@@ -87,6 +87,16 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->get(['id', 'professional_id', 'room_id', 'equipment_id', 'starts_at', 'ends_at']);
     }
 
+    public function sumCompletedPriceBetween(string $clinicId, Carbon $from, Carbon $until): float
+    {
+        return (float) Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->where('status', AppointmentStatus::Completed)
+            ->where('starts_at', '>=', $from)
+            ->where('starts_at', '<', $until)
+            ->sum('price');
+    }
+
     public function openStartingAfter(string $clinicId, Carbon $moment): Collection
     {
         return Appointment::query()

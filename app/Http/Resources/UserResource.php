@@ -19,6 +19,7 @@ class UserResource extends JsonResource
             'clinic' => $this->whenLoaded('clinic', fn () => [
                 'id' => $this->clinic->id,
                 'name' => $this->clinic->name,
+                'uses_commission' => $this->clinic->uses_commission,
             ]),
             'roles' => $this->getRoleNames(),
             'permissions' => $this->getAllPermissions()->pluck('name'),

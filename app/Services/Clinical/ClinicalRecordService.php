@@ -13,6 +13,7 @@ use App\Models\ClinicalRecordPhoto;
 use App\Models\User;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use App\Services\Financial\CommissionService;
+use DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\QueryException;
@@ -124,8 +125,8 @@ class ClinicalRecordService
     }
 
     /**
-     * Finaliza o prontuário: torna-o imutável, conclui o atendimento e gera a
-     * comissão do profissional.
+     * Finaliza o prontuário: torna-o imutável, conclui o atendimento e, quando a
+     * clínica remunera por comissão, gera a comissão do profissional.
      */
     public function finalize(User $actor, string $recordId): ClinicalRecord
     {
@@ -144,7 +145,13 @@ class ClinicalRecordService
             if ($appointment) {
                 $appointment->update(['status' => AppointmentStatus::Completed]);
 
-                $this->commissions->generateForAppointment($appointment);
+                $clinic = $appointment->clinic ?? throw new DomainException(
+                    "Clínica do agendamento {$appointment->id} não encontrada."
+                );
+
+                if ($clinic->uses_commission) {
+                    $this->commissions->generateForAppointment($appointment);
+                }
             }
 
             return $record->fresh(['photos', 'addenda']);

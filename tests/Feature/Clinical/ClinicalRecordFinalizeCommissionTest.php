@@ -23,10 +23,13 @@ use Spatie\Permission\PermissionRegistrar;
 | Finalização do prontuário → geração da comissão
 |--------------------------------------------------------------------------
 |
-| Finalizar o prontuário conclui o atendimento E credita a comissão do
-| profissional, na MESMA transação, com price/commission_type/commission_value
-| congelados no momento do atendimento. Finalizar duas vezes o mesmo
-| atendimento não duplica a comissão.
+| Numa clínica que remunera por comissão, finalizar o prontuário conclui o
+| atendimento E credita a comissão do profissional, na MESMA transação, com
+| price/commission_type/commission_value congelados no momento do atendimento.
+| Finalizar duas vezes o mesmo atendimento não duplica a comissão.
+|
+| Numa clínica que não remunera por comissão, a finalização conclui o
+| atendimento do mesmo jeito e nenhuma comissão nasce.
 |
 */
 
@@ -80,7 +83,9 @@ function commissionFlowRecord(object $ctx, Appointment $appointment): ClinicalRe
 }
 
 beforeEach(function (): void {
-    $this->clinic = Clinic::factory()->create();
+    // Os casos deste arquivo, salvo onde dito o contrário, descrevem a clínica
+    // que remunera por comissão.
+    $this->clinic = Clinic::factory()->create(['uses_commission' => true]);
     app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
 
     $this->admin = commissionFlowMember($this->clinic->id, 'admin');
@@ -278,6 +283,94 @@ it('finaliza sem gerar comissão quando o prontuário não tem atendimento vincu
 
     expect($record->fresh()->isFinalized())->toBeTrue();
     expect(Commission::count())->toBe(0);
+});
+
+// ─── Clínica que não remunera por comissão ───────────────────────────────────
+
+it('clínica sem remuneração por comissão conclui o atendimento sem creditar comissão', function (): void {
+    $this->clinic->update(['uses_commission' => false]);
+
+    $procedure = Procedure::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'commission_type' => 'percentage',
+        'commission_value' => 10.00,
+    ]);
+
+    $appointment = commissionFlowAppointment($this, $procedure, 200.00);
+    $record = commissionFlowRecord($this, $appointment);
+
+    Passport::actingAs($this->professional);
+
+    $this->postJson("/api/v1/records/{$record->id}/finalize")
+        ->assertOk()
+        ->assertJsonPath('data.status', ClinicalRecord::STATUS_FINALIZED);
+
+    expect($record->fresh()->isFinalized())->toBeTrue()
+        ->and($record->fresh()->finalized_at)->not->toBeNull()
+        ->and($appointment->fresh()->status)->toBe(AppointmentStatus::Completed);
+
+    $this->assertDatabaseCount('commissions', 0);
+});
+
+it('desligar a comissão só vale para as finalizações seguintes', function (): void {
+    $procedure = Procedure::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'commission_type' => 'percentage',
+        'commission_value' => 10.00,
+    ]);
+
+    $before = commissionFlowAppointment($this, $procedure, 200.00);
+    $beforeRecord = commissionFlowRecord($this, $before);
+
+    Passport::actingAs($this->professional);
+    $this->postJson("/api/v1/records/{$beforeRecord->id}/finalize")->assertOk();
+
+    $this->clinic->update(['uses_commission' => false]);
+
+    $after = commissionFlowAppointment($this, $procedure, 200.00);
+    $afterRecord = commissionFlowRecord($this, $after);
+
+    $this->postJson("/api/v1/records/{$afterRecord->id}/finalize")->assertOk();
+
+    // A comissão do atendimento anterior é um crédito já concedido; desligar a
+    // política adiante não pode revogá-lo.
+    expect(Commission::count())->toBe(1);
+
+    $this->assertDatabaseHas('commissions', ['appointment_id' => $before->id]);
+    $this->assertDatabaseMissing('commissions', ['appointment_id' => $after->id]);
+});
+
+// ─── Caminho estranho — clínica do atendimento indisponível ──────────────────
+
+it('clínica do atendimento removida aborta a finalização e desfaz tudo', function (): void {
+    $procedure = Procedure::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'commission_type' => 'percentage',
+        'commission_value' => 10.00,
+    ]);
+
+    $appointment = commissionFlowAppointment($this, $procedure, 200.00);
+    $record = commissionFlowRecord($this, $appointment);
+
+    // Sem a clínica ninguém sabe se o atendimento remunera; concluir o
+    // atendimento assim deixaria o profissional sem o repasse em silêncio.
+    $this->clinic->delete();
+
+    expect(fn () => app(ClinicalRecordService::class)->finalize($this->professional, $record->id))
+        ->toThrow(DomainException::class);
+
+    $this->assertDatabaseHas('clinical_records', [
+        'id' => $record->id,
+        'status' => ClinicalRecord::STATUS_DRAFT,
+        'finalized_at' => null,
+    ]);
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'status' => AppointmentStatus::InProgress->value,
+    ]);
+
+    $this->assertDatabaseCount('commissions', 0);
 });
 
 // ─── Isolamento entre clínicas ───────────────────────────────────────────────
