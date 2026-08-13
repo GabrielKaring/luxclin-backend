@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\V1\Clinical\AppliedProductController;
 use App\Http\Controllers\Api\V1\Clinical\ClinicalRecordController;
 use App\Http\Controllers\Api\V1\Clinical\ClinicalRecordPhotoController;
 use App\Http\Controllers\Api\V1\Clinical\CompareController;
@@ -33,4 +34,7 @@ Route::get('/clients/{client}/timeline', [TimelineController::class, 'show'])
     ->middleware('permission:medical-records.view');
 
 Route::get('/clients/{client}/compare', CompareController::class)
+    ->middleware('permission:medical-records.view');
+
+Route::get('/clinical/applied-products', AppliedProductController::class)
     ->middleware('permission:medical-records.view');

@@ -76,7 +76,17 @@ interface ClinicalRecordRepositoryInterface
     public function findManyForClient(string $clientId, array $ids): Collection;
 
     /**
-     * Indica se o profissional já atendeu o cliente (base para a regra de
+     * Nomes de produto já registrados em prontuários da clínica ativa, sem
+     * repetição e do mais usado ao menos usado, com desempate alfabético.
+     *
+     * Variantes que diferem só por caixa ou por espaços nas pontas contam como
+     * um produto só, e a grafia devolvida é a mais usada entre elas.
+     *
+     * @return list<array{name: string, uses: int}>
+     */
+    public function appliedProductVocabulary(int $limit): array;
+
+    /**
      * acesso: profissional só vê pacientes que atendeu).
      */
     public function professionalHasAttended(string $professionalId, string $clientId): bool;

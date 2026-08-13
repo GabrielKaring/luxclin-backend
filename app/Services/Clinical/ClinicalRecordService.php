@@ -28,6 +28,8 @@ class ClinicalRecordService
     /** Papéis com acesso irrestrito aos prontuários da clínica. */
     private const FULL_ACCESS_ROLES = ['admin', 'owner'];
 
+    private const APPLIED_PRODUCT_VOCABULARY_LIMIT = 50;
+
     public function __construct(
         private readonly ClinicalRecordRepositoryInterface $records,
         private readonly PhotoStorageService $photos,
@@ -196,6 +198,20 @@ class ClinicalRecordService
         $this->ensureCanAccessClient($actor, $client);
 
         return $this->records->timeline($client->id, $perPage, $appointmentId);
+    }
+
+    /**
+     * Vocabulário de produtos aplicados da clínica, do mais usado ao menos.
+     *
+     * É a única leitura do módulo que não passa por ensureCanAccessClient():
+     * o retorno agrega a clínica inteira, mas sem vínculo com paciente, data
+     * ou autor — trafega vocabulário, não histórico.
+     *
+     * @return list<array{name: string, uses: int}>
+     */
+    public function appliedProductVocabulary(): array
+    {
+        return $this->records->appliedProductVocabulary(self::APPLIED_PRODUCT_VOCABULARY_LIMIT);
     }
 
     /**
