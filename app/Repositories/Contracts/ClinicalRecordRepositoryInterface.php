@@ -87,7 +87,11 @@ interface ClinicalRecordRepositoryInterface
     public function appliedProductVocabulary(int $limit): array;
 
     /**
+     * Indica se o profissional já atendeu o cliente (base para a regra de
      * acesso: profissional só vê pacientes que atendeu).
+     *
+     * "Atendeu" é atendimento efetivo: agendamento apenas pendente,
+     * confirmado, cancelado ou no-show não concede acesso ao histórico.
      */
     public function professionalHasAttended(string $professionalId, string $clientId): bool;
 }

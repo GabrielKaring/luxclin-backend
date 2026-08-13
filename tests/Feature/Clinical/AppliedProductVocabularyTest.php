@@ -11,9 +11,9 @@ use Spatie\Permission\PermissionRegistrar;
 
 uses(RefreshDatabase::class);
 
-const VOCABULARY_ENDPOINT = '/api/v1/clinical/applied-products';
+const PRODUCT_VOCABULARY_URL = '/api/v1/clinical/applied-products';
 
-function makeVocabularyMember(string $clinicId, string $role): User
+function makeProductVocabularyMember(string $clinicId, string $role): User
 {
     app(PermissionRegistrar::class)->setPermissionsTeamId($clinicId);
 
@@ -32,7 +32,7 @@ function makeVocabularyMember(string $clinicId, string $role): User
  *
  * @param  array<int, string>|null  $products
  */
-function makeRecordWithProducts(Clinic $clinic, ?array $products): ClinicalRecord
+function makeProductVocabularyRecord(Clinic $clinic, ?array $products): ClinicalRecord
 {
     return ClinicalRecord::factory()->create([
         'clinic_id' => $clinic->id,
@@ -42,19 +42,19 @@ function makeRecordWithProducts(Clinic $clinic, ?array $products): ClinicalRecor
 
 beforeEach(function (): void {
     $this->clinic = Clinic::factory()->create();
-    $this->admin = makeVocabularyMember($this->clinic->id, 'admin');
+    $this->admin = makeProductVocabularyMember($this->clinic->id, 'admin');
 });
 
 it('lista os produtos da clínica sem repetição, com a contagem de usos, do mais usado ao menos usado e com desempate alfabético', function (): void {
-    makeRecordWithProducts($this->clinic, ['Ácido hialurônico', 'Vitamina C']);
-    makeRecordWithProducts($this->clinic, ['Ácido hialurônico']);
-    makeRecordWithProducts($this->clinic, ['Ácido hialurônico', 'Toxina botulínica']);
-    makeRecordWithProducts($this->clinic, ['Vitamina C']);
-    makeRecordWithProducts($this->clinic, ['Enzimas']);
+    makeProductVocabularyRecord($this->clinic, ['Ácido hialurônico', 'Vitamina C']);
+    makeProductVocabularyRecord($this->clinic, ['Ácido hialurônico']);
+    makeProductVocabularyRecord($this->clinic, ['Ácido hialurônico', 'Toxina botulínica']);
+    makeProductVocabularyRecord($this->clinic, ['Vitamina C']);
+    makeProductVocabularyRecord($this->clinic, ['Enzimas']);
 
     Passport::actingAs($this->admin);
 
-    $data = $this->getJson(VOCABULARY_ENDPOINT)->assertOk()->json('data');
+    $data = $this->getJson(PRODUCT_VOCABULARY_URL)->assertOk()->json('data');
 
     expect($data)->toBe([
         ['name' => 'Ácido hialurônico', 'uses' => 3],
@@ -72,13 +72,13 @@ it('lista os produtos da clínica sem repetição, com a contagem de usos, do ma
 });
 
 it('trata variantes de caixa e de espaços nas pontas como um único produto e devolve a grafia mais usada', function (): void {
-    makeRecordWithProducts($this->clinic, ['botox', 'botox']);
-    makeRecordWithProducts($this->clinic, ['Botox', 'Botox', 'Botox']);
-    makeRecordWithProducts($this->clinic, ['  BOTOX  ']);
+    makeProductVocabularyRecord($this->clinic, ['botox', 'botox']);
+    makeProductVocabularyRecord($this->clinic, ['Botox', 'Botox', 'Botox']);
+    makeProductVocabularyRecord($this->clinic, ['  BOTOX  ']);
 
     Passport::actingAs($this->admin);
 
-    $data = $this->getJson(VOCABULARY_ENDPOINT)->assertOk()->json('data');
+    $data = $this->getJson(PRODUCT_VOCABULARY_URL)->assertOk()->json('data');
 
     expect($data)->toBe([
         ['name' => 'Botox', 'uses' => 6],
@@ -87,82 +87,82 @@ it('trata variantes de caixa e de espaços nas pontas como um único produto e d
 
 it('não vaza produto registrado em prontuário de outra clínica', function (): void {
     $otherClinic = Clinic::factory()->create();
-    $otherMember = makeVocabularyMember($otherClinic->id, 'admin');
+    $otherMember = makeProductVocabularyMember($otherClinic->id, 'admin');
 
-    makeRecordWithProducts($this->clinic, ['Peeling de diamante', 'Peeling de diamante']);
-    makeRecordWithProducts($otherClinic, ['Microagulhamento']);
+    makeProductVocabularyRecord($this->clinic, ['Peeling de diamante', 'Peeling de diamante']);
+    makeProductVocabularyRecord($otherClinic, ['Microagulhamento']);
 
     Passport::actingAs($this->admin);
 
-    expect($this->getJson(VOCABULARY_ENDPOINT)->assertOk()->json('data'))->toBe([
+    expect($this->getJson(PRODUCT_VOCABULARY_URL)->assertOk()->json('data'))->toBe([
         ['name' => 'Peeling de diamante', 'uses' => 2],
     ]);
 
     Passport::actingAs($otherMember);
 
-    expect($this->getJson(VOCABULARY_ENDPOINT)->assertOk()->json('data'))->toBe([
+    expect($this->getJson(PRODUCT_VOCABULARY_URL)->assertOk()->json('data'))->toBe([
         ['name' => 'Microagulhamento', 'uses' => 1],
     ]);
 });
 
 it('devolve lista vazia com status 200 quando a clínica não tem produto registrado', function (): void {
     $otherClinic = Clinic::factory()->create();
-    makeRecordWithProducts($otherClinic, ['Microagulhamento']);
+    makeProductVocabularyRecord($otherClinic, ['Microagulhamento']);
 
-    makeRecordWithProducts($this->clinic, []);
-    makeRecordWithProducts($this->clinic, null);
+    makeProductVocabularyRecord($this->clinic, []);
+    makeProductVocabularyRecord($this->clinic, null);
 
     Passport::actingAs($this->admin);
 
-    $this->getJson(VOCABULARY_ENDPOINT)
+    $this->getJson(PRODUCT_VOCABULARY_URL)
         ->assertOk()
         ->assertExactJson(['data' => []]);
 });
 
 it('desconta os produtos do prontuário removido', function (): void {
-    makeRecordWithProducts($this->clinic, ['Peeling de diamante']);
-    $removed = makeRecordWithProducts($this->clinic, ['Peeling de diamante', 'Microagulhamento']);
+    makeProductVocabularyRecord($this->clinic, ['Peeling de diamante']);
+    $removed = makeProductVocabularyRecord($this->clinic, ['Peeling de diamante', 'Microagulhamento']);
 
     $removed->delete();
 
     Passport::actingAs($this->admin);
 
-    expect($this->getJson(VOCABULARY_ENDPOINT)->assertOk()->json('data'))->toBe([
+    expect($this->getJson(PRODUCT_VOCABULARY_URL)->assertOk()->json('data'))->toBe([
         ['name' => 'Peeling de diamante', 'uses' => 1],
     ]);
 });
 
 it('ignora produto gravado como string vazia ou só com espaços', function (): void {
-    makeRecordWithProducts($this->clinic, ['', '   ', 'Vitamina C']);
-    makeRecordWithProducts($this->clinic, ['', ' ']);
+    makeProductVocabularyRecord($this->clinic, ['', '   ', 'Vitamina C']);
+    makeProductVocabularyRecord($this->clinic, ['', ' ']);
 
     Passport::actingAs($this->admin);
 
-    expect($this->getJson(VOCABULARY_ENDPOINT)->assertOk()->json('data'))->toBe([
+    expect($this->getJson(PRODUCT_VOCABULARY_URL)->assertOk()->json('data'))->toBe([
         ['name' => 'Vitamina C', 'uses' => 1],
     ]);
 });
 
 it('ignora produto gravado só com tabulação ou quebra de linha', function (): void {
-    makeRecordWithProducts($this->clinic, ["\t", "\n", "\t \n", "\r", 'Vitamina C']);
+    makeProductVocabularyRecord($this->clinic, ["\t", "\n", "\t \n", "\r", 'Vitamina C']);
 
     Passport::actingAs($this->admin);
 
-    expect($this->getJson(VOCABULARY_ENDPOINT)->assertOk()->json('data'))->toBe([
+    expect($this->getJson(PRODUCT_VOCABULARY_URL)->assertOk()->json('data'))->toBe([
         ['name' => 'Vitamina C', 'uses' => 1],
     ]);
 });
 
 it('conta como um só produto o nome cercado de tabulação ou quebra de linha', function (): void {
-    makeRecordWithProducts($this->clinic, ["\tBotox", "Botox\n", 'Botox']);
-    makeRecordWithProducts($this->clinic, ["\r\nBotox \t", ' Vitamina C']);
-    makeRecordWithProducts($this->clinic, ["\tVitamina C\n"]);
+    makeProductVocabularyRecord($this->clinic, ["\tBotox", "Botox\n", 'Botox']);
+    makeProductVocabularyRecord($this->clinic, ["\r\nBotox \t", ' Vitamina C']);
+    makeProductVocabularyRecord($this->clinic, ["\tVitamina C\n"]);
 
     Passport::actingAs($this->admin);
 
     // A grafia devolvida sai sem os invisíveis das pontas, e as variantes
     // somam num único item em vez de ocupar linhas separadas do ranking.
-    expect($this->getJson(VOCABULARY_ENDPOINT)->assertOk()->json('data'))->toBe([
+    expect($this->getJson(PRODUCT_VOCABULARY_URL)->assertOk()->json('data'))->toBe([
         ['name' => 'Botox', 'uses' => 4],
         ['name' => 'Vitamina C', 'uses' => 2],
     ]);
@@ -175,12 +175,12 @@ it('limita a lista aos 50 produtos mais usados', function (): void {
         $manyProducts[] = sprintf('Produto %03d', $i);
     }
 
-    makeRecordWithProducts($this->clinic, $manyProducts);
-    makeRecordWithProducts($this->clinic, ['Zinco coloidal', 'Zinco coloidal']);
+    makeProductVocabularyRecord($this->clinic, $manyProducts);
+    makeProductVocabularyRecord($this->clinic, ['Zinco coloidal', 'Zinco coloidal']);
 
     Passport::actingAs($this->admin);
 
-    $data = $this->getJson(VOCABULARY_ENDPOINT)->assertOk()->json('data');
+    $data = $this->getJson(PRODUCT_VOCABULARY_URL)->assertOk()->json('data');
     $names = array_column($data, 'name');
 
     expect($data)->toHaveCount(50);
@@ -194,28 +194,28 @@ it('limita a lista aos 50 produtos mais usados', function (): void {
 });
 
 it('libera a leitura ao profissional e recusa a quem não tem permissão de ver prontuário', function (): void {
-    $professional = makeVocabularyMember($this->clinic->id, 'professional');
-    $receptionist = makeVocabularyMember($this->clinic->id, 'receptionist');
+    $professional = makeProductVocabularyMember($this->clinic->id, 'professional');
+    $receptionist = makeProductVocabularyMember($this->clinic->id, 'receptionist');
 
-    makeRecordWithProducts($this->clinic, ['Vitamina C']);
+    makeProductVocabularyRecord($this->clinic, ['Vitamina C']);
 
     Passport::actingAs($professional);
 
-    expect($this->getJson(VOCABULARY_ENDPOINT)->assertOk()->json('data'))->toBe([
+    expect($this->getJson(PRODUCT_VOCABULARY_URL)->assertOk()->json('data'))->toBe([
         ['name' => 'Vitamina C', 'uses' => 1],
     ]);
 
     Passport::actingAs($receptionist);
 
-    $this->getJson(VOCABULARY_ENDPOINT)
+    $this->getJson(PRODUCT_VOCABULARY_URL)
         ->assertForbidden()
         ->assertJsonPath('code', 'FORBIDDEN');
 });
 
 it('recusa a leitura sem autenticação', function (): void {
-    makeRecordWithProducts($this->clinic, ['Vitamina C']);
+    makeProductVocabularyRecord($this->clinic, ['Vitamina C']);
 
-    $this->getJson(VOCABULARY_ENDPOINT)
+    $this->getJson(PRODUCT_VOCABULARY_URL)
         ->assertUnauthorized()
         ->assertJsonPath('code', 'UNAUTHENTICATED');
 });
