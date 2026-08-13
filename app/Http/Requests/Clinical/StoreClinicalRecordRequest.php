@@ -20,7 +20,7 @@ class StoreClinicalRecordRequest extends FormRequest
             'skin_observations' => ['nullable', 'array'],
             'skin_observations.*' => ['string', 'max:255'],
             'applied_products' => ['nullable', 'array'],
-            'applied_products.*' => ['string', 'max:255'],
+            'applied_products.*' => ['filled', 'string', 'max:255'],
         ];
     }
 
