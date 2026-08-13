@@ -18,7 +18,7 @@ class StoreClinicalRecordRequest extends FormRequest
         return [
             'notes' => ['required', 'string', 'max:10000'],
             'skin_observations' => ['nullable', 'array'],
-            'skin_observations.*' => ['string', 'max:255'],
+            'skin_observations.*' => ['filled', 'string', 'max:255'],
             'applied_products' => ['nullable', 'array'],
             'applied_products.*' => ['filled', 'string', 'max:255'],
         ];
