@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -25,40 +26,69 @@ function invitationHash(string $token): string
     return hash('sha256', $token);
 }
 
-it('encontra o convite pelo hash e descreve a quem pertence', function (): void {
-    $this->invitations->store(
-        $this->user->id,
+function invitationRows(string $userId): Collection
+{
+    return DB::table('invitation_tokens')->where('user_id', $userId)->get();
+}
+
+function storeInvitation(object $test, string $token, ?Carbon $expiresAt = null): void
+{
+    $test->invitations->store(
+        $test->user->id,
         InvitationContext::CLINIC_ONBOARDING,
-        invitationHash('token-em-claro'),
-        now()->addHours(24),
+        invitationHash($token),
+        $expiresAt ?? now()->addHours(24),
     );
+}
 
-    $invitation = $this->invitations->findByHash(invitationHash('token-em-claro'), InvitationContext::CLINIC_ONBOARDING);
+it('guarda o convite com o contexto e o prazo informados', function (): void {
+    storeInvitation($this, 'token-em-claro');
 
-    expect($invitation->userId)->toBe($this->user->id)
-        ->and($invitation->context)->toBe(InvitationContext::CLINIC_ONBOARDING)
-        ->and($invitation->expiresAt->toDateTimeString())->toBe('2026-08-18 10:00:00')
-        ->and($invitation->usedAt)->toBeNull();
+    $row = invitationRows($this->user->id)->sole();
+
+    expect($row->context)->toBe('clinic_onboarding')
+        ->and($row->expires_at)->toBe('2026-08-18 10:00:00')
+        ->and($row->used_at)->toBeNull();
 });
 
 it('não guarda o token em claro, apenas o hash', function (): void {
-    $this->invitations->store(
-        $this->user->id,
-        InvitationContext::CLINIC_ONBOARDING,
-        invitationHash('token-em-claro'),
-        now()->addHours(24),
-    );
+    storeInvitation($this, 'token-em-claro');
 
-    expect(DB::table('invitation_tokens')->where('token_hash', 'token-em-claro')->exists())->toBeFalse()
-        ->and(DB::table('invitation_tokens')->count())->toBe(1);
+    $row = invitationRows($this->user->id)->sole();
+
+    expect($row->token_hash)->toBe(invitationHash('token-em-claro'))
+        ->and($row->token_hash)->not->toBe('token-em-claro');
 });
 
-it('não encontra convite de hash desconhecido', function (): void {
-    expect($this->invitations->findByHash(invitationHash('nunca-emitido'), InvitationContext::CLINIC_ONBOARDING))
-        ->toBeNull();
+it('descarta os convites pendentes, deixando espaço para um novo', function (): void {
+    storeInvitation($this, 'antigo');
+
+    $this->invitations->discardPending($this->user->id, InvitationContext::CLINIC_ONBOARDING);
+    storeInvitation($this, 'novo');
+
+    expect(invitationRows($this->user->id)->pluck('token_hash')->all())
+        ->toBe([invitationHash('novo')]);
 });
 
-it('não entrega convite gravado em outro contexto', function (): void {
+it('preserva o convite já consumido ao descartar os pendentes', function (): void {
+    storeInvitation($this, 'usado');
+    DB::table('invitation_tokens')->update(['used_at' => now()]);
+
+    $this->invitations->discardPending($this->user->id, InvitationContext::CLINIC_ONBOARDING);
+
+    expect(invitationRows($this->user->id))->toHaveCount(1);
+});
+
+it('não descarta convite pendente de outro usuário', function (): void {
+    $outro = User::factory()->create(['clinic_id' => Clinic::factory()->create()->id]);
+    $this->invitations->store($outro->id, InvitationContext::CLINIC_ONBOARDING, invitationHash('do-outro'), now()->addHours(24));
+
+    $this->invitations->discardPending($this->user->id, InvitationContext::CLINIC_ONBOARDING);
+
+    expect(invitationRows($outro->id))->toHaveCount(1);
+});
+
+it('não alcança convite gravado em outro contexto', function (): void {
     // O contexto é filtrado na consulta, não conferido depois. Como só existe um caso no enum
     // hoje, a linha de outro contexto é gravada direto para que a garantia seja exercitada.
     DB::table('invitation_tokens')->insert([
@@ -71,68 +101,27 @@ it('não entrega convite gravado em outro contexto', function (): void {
         'updated_at' => now(),
     ]);
 
-    expect($this->invitations->findByHash(invitationHash('token-de-outro-fluxo'), InvitationContext::CLINIC_ONBOARDING))
-        ->toBeNull();
-});
-
-it('marca o convite como consumido', function (): void {
-    $this->invitations->store($this->user->id, InvitationContext::CLINIC_ONBOARDING, invitationHash('t'), now()->addHours(24));
-
-    $invitation = $this->invitations->findByHash(invitationHash('t'), InvitationContext::CLINIC_ONBOARDING);
-    $this->invitations->markUsed($invitation->id, now());
-
-    expect($this->invitations->findByHash(invitationHash('t'), InvitationContext::CLINIC_ONBOARDING)->usedAt)
-        ->not->toBeNull();
-});
-
-it('descarta os convites pendentes ao reemitir, deixando só o novo válido', function (): void {
-    $this->invitations->store($this->user->id, InvitationContext::CLINIC_ONBOARDING, invitationHash('antigo'), now()->addHours(24));
-
-    $this->invitations->discardPending($this->user->id, InvitationContext::CLINIC_ONBOARDING);
-    $this->invitations->store($this->user->id, InvitationContext::CLINIC_ONBOARDING, invitationHash('novo'), now()->addHours(24));
-
-    expect($this->invitations->findByHash(invitationHash('antigo'), InvitationContext::CLINIC_ONBOARDING))->toBeNull()
-        ->and($this->invitations->findByHash(invitationHash('novo'), InvitationContext::CLINIC_ONBOARDING))->not->toBeNull();
-});
-
-it('preserva o convite já consumido ao descartar os pendentes', function (): void {
-    $this->invitations->store($this->user->id, InvitationContext::CLINIC_ONBOARDING, invitationHash('usado'), now()->addHours(24));
-    $usado = $this->invitations->findByHash(invitationHash('usado'), InvitationContext::CLINIC_ONBOARDING);
-    $this->invitations->markUsed($usado->id, now());
-
     $this->invitations->discardPending($this->user->id, InvitationContext::CLINIC_ONBOARDING);
 
-    expect($this->invitations->findByHash(invitationHash('usado'), InvitationContext::CLINIC_ONBOARDING))->not->toBeNull();
+    expect(invitationRows($this->user->id)->pluck('context')->all())->toBe(['outro_contexto']);
 });
 
-it('não descarta convite pendente de outro usuário', function (): void {
+it('reconhece que o usuário já consumiu um convite', function (): void {
+    storeInvitation($this, 'usado');
+
+    expect($this->invitations->hasUsed($this->user->id, InvitationContext::CLINIC_ONBOARDING))->toBeFalse();
+
+    DB::table('invitation_tokens')->update(['used_at' => now()]);
+
+    expect($this->invitations->hasUsed($this->user->id, InvitationContext::CLINIC_ONBOARDING))->toBeTrue();
+});
+
+it('não confunde convite consumido de outro usuário com o próprio', function (): void {
     $outro = User::factory()->create(['clinic_id' => Clinic::factory()->create()->id]);
     $this->invitations->store($outro->id, InvitationContext::CLINIC_ONBOARDING, invitationHash('do-outro'), now()->addHours(24));
+    DB::table('invitation_tokens')->where('user_id', $outro->id)->update(['used_at' => now()]);
 
-    $this->invitations->discardPending($this->user->id, InvitationContext::CLINIC_ONBOARDING);
-
-    expect($this->invitations->findByHash(invitationHash('do-outro'), InvitationContext::CLINIC_ONBOARDING))->not->toBeNull();
-});
-
-it('reconhece convite pendente dentro da validade', function (): void {
-    $this->invitations->store($this->user->id, InvitationContext::CLINIC_ONBOARDING, invitationHash('t'), now()->addHours(24));
-
-    expect($this->invitations->hasPending($this->user->id, InvitationContext::CLINIC_ONBOARDING, now()))->toBeTrue();
-});
-
-it('não reconhece como pendente o convite vencido', function (): void {
-    $this->invitations->store($this->user->id, InvitationContext::CLINIC_ONBOARDING, invitationHash('t'), now()->addHours(24));
-
-    expect($this->invitations->hasPending($this->user->id, InvitationContext::CLINIC_ONBOARDING, now()->addHours(25)))
-        ->toBeFalse();
-});
-
-it('não reconhece como pendente o convite já consumido', function (): void {
-    $this->invitations->store($this->user->id, InvitationContext::CLINIC_ONBOARDING, invitationHash('t'), now()->addHours(24));
-    $invitation = $this->invitations->findByHash(invitationHash('t'), InvitationContext::CLINIC_ONBOARDING);
-    $this->invitations->markUsed($invitation->id, now());
-
-    expect($this->invitations->hasPending($this->user->id, InvitationContext::CLINIC_ONBOARDING, now()))->toBeFalse();
+    expect($this->invitations->hasUsed($this->user->id, InvitationContext::CLINIC_ONBOARDING))->toBeFalse();
 });
 
 it('deriva a validade do convite de onboarding da configuração', function (): void {

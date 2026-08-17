@@ -2,13 +2,13 @@
 
 ## O problema
 
-Até a LUX-197 não existia caminho de código que criasse uma clínica. Ela nascia pelo
+Até o provisionamento existir, não havia caminho de código que criasse uma clínica. Ela nascia pelo
 `TestUsersSeeder` ou por `INSERT` manual — não havia endpoint, comando nem serviço. Um SaaS que não
 sabe criar o próprio tenant não tem como receber cliente.
 
 A decisão de produto é onboarding **depois da compra**: o cliente fecha o negócio e recebe um e-mail
 com link para completar o cadastro. O provisionamento cria o tenant e emite o convite; a conclusão
-pelo link é outro assunto (documento futuro, LUX-198).
+pelo link é outro assunto, e ganha documento próprio quando for entregue.
 
 ## O gatilho é adaptador, o serviço é o que fica
 
@@ -79,7 +79,9 @@ Laravel indexa por ele; aqui a tabela é indexada por hash, então o parâmetro 
 
 Ele recusa quando o owner **já usou** o convite. É uma aproximação: usado significa que o link virou
 sessão, não que o cadastro terminou. Enquanto o onboarding não tiver estado próprio, esse é o único
-sinal disponível — e ele é mais restritivo do que deveria (ver LUX-198, CA 08).
+sinal disponível, e ele é mais restritivo do que deveria — quem abandona antes de definir a senha
+fica sem senha e sem link. O card do onboarding registra que o guard deve passar a olhar a conclusão
+assim que ela existir.
 
 ## Por que o comando imprime a URL
 

@@ -119,8 +119,11 @@ it('deixa o owner sem senha utilizável, incapaz de logar antes do cadastro', fu
 it('convida o owner com token de onboarding válido pelo prazo configurado', function (): void {
     $result = provisionClinic($this);
 
-    expect($this->invitations->hasPending($result->owner->id, InvitationContext::CLINIC_ONBOARDING, now()))->toBeTrue()
-        ->and($this->invitations->hasPending($result->owner->id, InvitationContext::CLINIC_ONBOARDING, now()->addHours(25)))->toBeFalse();
+    $convite = DB::table('invitation_tokens')->where('user_id', $result->owner->id)->sole();
+
+    expect($convite->context)->toBe(InvitationContext::CLINIC_ONBOARDING->value)
+        ->and($convite->expires_at)->toBe(now()->addHours(24)->toDateTimeString())
+        ->and($convite->used_at)->toBeNull();
 
     Notification::assertSentTo($result->owner, ClinicOnboardingNotification::class);
 });
@@ -150,8 +153,7 @@ it('reemite o convite invalidando o link anterior', function (): void {
 it('recusa reemitir para owner que já usou o convite', function (): void {
     $result = provisionClinic($this);
 
-    $pendente = DB::table('invitation_tokens')->where('user_id', $result->owner->id)->first();
-    $this->invitations->markUsed($pendente->id, now());
+    DB::table('invitation_tokens')->where('user_id', $result->owner->id)->update(['used_at' => now()]);
 
     expect(fn () => $this->provisioning->resendInvitation($result->clinic->document))
         ->toThrow(ClinicProvisioningException::class, 'já usou o convite');
