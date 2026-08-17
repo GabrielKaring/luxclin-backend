@@ -23,7 +23,7 @@ return new class extends Migration
         Schema::create('oauth_refresh_token_rotations', function (Blueprint $table): void {
             $table->char('refresh_token_id', 80)->primary();
             $table->uuid('family_id')->index();
-            $table->char('access_token_id', 80);
+            $table->char('access_token_id', 80)->index();
             $table->timestamp('rotated_at')->index();
         });
     }
