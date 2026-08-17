@@ -16,6 +16,13 @@ interface ClinicRepositoryInterface
      */
     public function exists(string $id): bool;
 
+    public function findByDocument(string $document): ?Clinic;
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public function create(array $data): Clinic;
+
     /**
      * @param  array<string, mixed>  $data
      */
