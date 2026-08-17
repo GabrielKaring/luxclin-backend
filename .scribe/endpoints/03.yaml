@@ -28,7 +28,7 @@ endpoints:
       name:
         custom: []
         name: name
-        description: 'Nome completo do cliente/paciente. O campo value não pode ter mais de 255 caracteres.'
+        description: 'Nome completo do cliente/paciente. validation.max.'
         required: true
         example: 'Maria Souza'
         type: string
@@ -39,7 +39,7 @@ endpoints:
       email:
         custom: []
         name: email
-        description: 'E-mail único do cliente para acesso ao portal. O campo value deve ser um e-mail válido. O campo value não pode ter mais de 255 caracteres.'
+        description: 'E-mail único do cliente para acesso ao portal. validation.email validation.max.'
         required: true
         example: maria.souza@email.com
         type: string
@@ -50,7 +50,7 @@ endpoints:
       password:
         custom: []
         name: password
-        description: 'Senha com mínimo de 8 caracteres. O campo value deve ter ao menos 8 caracteres.'
+        description: 'Senha com mínimo de 8 caracteres. validation.min.'
         required: true
         example: senha@2026
         type: string
@@ -61,7 +61,7 @@ endpoints:
       cpf:
         custom: []
         name: cpf
-        description: 'CPF do cliente (formato 000.000.000-00). Se já houver cadastro com este CPF na clínica, a conta será vinculada. O campo value não pode ter mais de 14 caracteres.'
+        description: 'CPF do cliente (formato 000.000.000-00). Se já houver cadastro com este CPF na clínica, a conta será vinculada. validation.max.'
         required: true
         example: 123.456.789-00
         type: string
@@ -72,7 +72,7 @@ endpoints:
       phone:
         custom: []
         name: phone
-        description: 'Telefone/WhatsApp do cliente (opcional). O campo value não pode ter mais de 20 caracteres.'
+        description: 'Telefone/WhatsApp do cliente (opcional). validation.max.'
         required: false
         example: '(48) 99999-9999'
         type: string
@@ -83,7 +83,7 @@ endpoints:
       clinic_id:
         custom: []
         name: clinic_id
-        description: 'UUID da clínica à qual o cliente pertence. O campo value deve ser um UUID válido.'
+        description: 'UUID da clínica à qual o cliente pertence. validation.uuid The <code>id</code> of an existing record in the clinics table.'
         required: true
         example: 01900000-0000-7000-8000-000000000001
         type: string
@@ -167,7 +167,7 @@ endpoints:
       subgroup: ''
       subgroupDescription: ''
       title: 'Agendar procedimento'
-      description: 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id.'
+      description: 'Cria um agendamento online (apenas procedimentos available_online)'
       authenticated: true
       deprecated: false
     headers:
@@ -182,7 +182,7 @@ endpoints:
       professional_id:
         custom: []
         name: professional_id
-        description: 'UUID do profissional que realizará o procedimento. O campo value deve ser um UUID válido.'
+        description: 'UUID do profissional que realizará o procedimento. validation.uuid The <code>id</code> of an existing record in the users table.'
         required: true
         example: 01900000-0000-7000-8000-000000000002
         type: string
@@ -193,7 +193,7 @@ endpoints:
       procedure_id:
         custom: []
         name: procedure_id
-        description: 'UUID do procedimento desejado (deve ter available_online = true). O campo value deve ser um UUID válido.'
+        description: 'UUID do procedimento desejado (deve ter available_online = true). validation.uuid The <code>id</code> of an existing record in the procedures table.'
         required: true
         example: 01900000-0000-7000-8000-000000000003
         type: string
@@ -204,7 +204,7 @@ endpoints:
       starts_at:
         custom: []
         name: starts_at
-        description: 'Início do agendamento (ISO 8601, mínimo 1h de antecedência). Sem offset, vale o fuso da clínica; deve caber no horário de funcionamento. O campo value deve ser uma data válida.'
+        description: 'Data e hora de início do agendamento (ISO 8601, deve ser futura). validation.date validation.after.'
         required: true
         example: '2026-05-15T14:00:00'
         type: string
@@ -215,7 +215,7 @@ endpoints:
       notes:
         custom: []
         name: notes
-        description: 'Observações adicionais do cliente (opcional, máx. 1000 caracteres). O campo value não pode ter mais de 1000 caracteres.'
+        description: 'Observações adicionais do cliente (opcional, máx. 1000 caracteres). validation.max.'
         required: false
         example: 'Tenho alergia a produtos com parabenos.'
         type: string
@@ -234,12 +234,6 @@ endpoints:
         custom: []
         status: 201
         content: '{"data":[]}'
-        headers: []
-        description: ''
-      -
-        custom: []
-        status: 422
-        content: '{"error":true,"code":"VALIDATION_ERROR","message":"Os dados fornecidos s\u00e3o inv\u00e1lidos.","details":{"procedure_id":["Este procedimento n\u00e3o est\u00e1 dispon\u00edvel para agendamento online."]}}'
         headers: []
         description: ''
     responseFields: []

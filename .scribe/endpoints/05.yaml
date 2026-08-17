@@ -13,7 +13,7 @@ endpoints:
       subgroup: ''
       subgroupDescription: ''
       title: 'Listar comissões'
-      description: 'Lista comissões com filtro por profissional e período (mês corrente por padrão). O profissional recebe sempre apenas as próprias comissões'
+      description: 'Lista comissões com filtro por profissional e período'
       authenticated: true
       deprecated: false
     headers:
@@ -22,32 +22,8 @@ endpoints:
       Accept: application/json
     urlParameters: []
     cleanUrlParameters: []
-    queryParameters:
-      period:
-        custom: []
-        name: period
-        description: 'Filtra as comissões pelo período de competência (YYYY-MM).'
-        required: false
-        example: 2026-05
-        type: string
-        enumValues: []
-        exampleWasSpecified: false
-        nullable: true
-        deprecated: false
-      professional_id:
-        custom: []
-        name: professional_id
-        description: 'Filtra por profissional. Ignorado para o papel professional, que recebe sempre apenas as próprias comissões. O campo value deve ser um UUID válido.'
-        required: false
-        example: 01900000-0000-7000-8000-000000000002
-        type: string
-        enumValues: []
-        exampleWasSpecified: false
-        nullable: true
-        deprecated: false
-    cleanQueryParameters:
-      period: 2026-05
-      professional_id: 01900000-0000-7000-8000-000000000002
+    queryParameters: []
+    cleanQueryParameters: []
     bodyParameters: []
     cleanBodyParameters: []
     fileParameters: []
@@ -55,7 +31,7 @@ endpoints:
       -
         custom: []
         status: 200
-        content: '{"data":[],"meta":{"period":"YYYY-MM","total_amount":0,"commissions_count":0,"period_status":"open","paid_at":null,"uses_commission":true}}'
+        content: '{"data":[]}'
         headers: []
         description: ''
     responseFields: []
@@ -87,20 +63,8 @@ endpoints:
       Accept: application/json
     urlParameters: []
     cleanUrlParameters: []
-    queryParameters:
-      period:
-        custom: []
-        name: period
-        description: 'Período de competência do resumo (YYYY-MM). Assume o mês corrente quando ausente.'
-        required: false
-        example: 2026-05
-        type: string
-        enumValues: []
-        exampleWasSpecified: false
-        nullable: true
-        deprecated: false
-    cleanQueryParameters:
-      period: 2026-05
+    queryParameters: []
+    cleanQueryParameters: []
     bodyParameters: []
     cleanBodyParameters: []
     fileParameters: []
@@ -108,7 +72,7 @@ endpoints:
       -
         custom: []
         status: 200
-        content: '{"data":{"period":"YYYY-MM","gross_revenue":0,"total_commissions":0,"net_profit":0,"uses_commission":true}}'
+        content: '{"data":{"period":"YYYY-MM","gross_revenue":0,"total_commissions":0,"net_profit":0}}'
         headers: []
         description: ''
     responseFields: []
@@ -131,7 +95,7 @@ endpoints:
       subgroup: ''
       subgroupDescription: ''
       title: 'Fechar período'
-      description: 'Marca como pagas apenas as comissões ainda em aberto do período, de forma irreversível; as já pagas não são alteradas, então um período pode ser fechado mais de uma vez conforme recebe novos lançamentos. Recusa com 422 quando a clínica não trabalha com comissão ou quando o período não tem nenhuma comissão em aberto.'
+      description: 'Marca comissões do período como pagas (operação irreversível)'
       authenticated: true
       deprecated: false
     headers:
@@ -146,28 +110,22 @@ endpoints:
       period:
         custom: []
         name: period
-        description: 'Período no formato YYYY-MM a ser fechado.'
+        description: 'Must match the regex /^\d{4}-\d{2}$/.'
         required: true
-        example: 2026-05
+        example: 6425-59
         type: string
         enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
     cleanBodyParameters:
-      period: 2026-05
+      period: 6425-59
     fileParameters: []
     responses:
       -
         custom: []
         status: 200
         content: '{"data":{"total_commissions":0,"total_amount":0,"professionals_count":0}}'
-        headers: []
-        description: ''
-      -
-        custom: []
-        status: 422
-        content: '{"error":true,"code":"VALIDATION_ERROR","message":"Os dados fornecidos s\u00e3o inv\u00e1lidos.","details":{"period":["Esta cl\u00ednica n\u00e3o trabalha com comiss\u00e3o."]}}'
         headers: []
         description: ''
     responseFields: []
