@@ -25,5 +25,6 @@ Route::get('/commissions', [CommissionController::class, 'index'])
 Route::middleware('permission:financial.view-reports')->group(function (): void {
     Route::get('/financial/summary', [CommissionController::class, 'summary']);
     Route::get('/financial/revenue-daily', [FinancialReportController::class, 'revenueDaily']);
+    Route::get('/financial/revenue-by-procedure', [FinancialReportController::class, 'revenueByProcedure']);
     Route::post('/commissions/close', [CommissionController::class, 'close']);
 });

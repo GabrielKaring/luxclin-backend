@@ -86,4 +86,11 @@ interface AppointmentRepositoryInterface
      * @return array<string, float> Y-m-d => faturamento
      */
     public function sumCompletedPriceByDayBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): array;
+
+    /**
+     * Mesma janela, somada por procedimento e já ordenada pelo faturamento.
+     *
+     * @return list<array{procedure_id: string, name: string, revenue: float, appointments_count: int}>
+     */
+    public function sumCompletedPriceByProcedureBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): array;
 }

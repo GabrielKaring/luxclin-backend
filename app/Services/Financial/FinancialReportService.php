@@ -38,4 +38,22 @@ class FinancialReportService
             $month->days(),
         );
     }
+
+    /**
+     * Faturamento por procedimento no período, do maior para o menor. Agrupar
+     * a cauda em "outros" é decisão de apresentação: aqui vai a lista inteira.
+     *
+     * @return list<array{procedure_id: string, name: string, revenue: float, appointments_count: int}>
+     */
+    public function getRevenueByProcedure(string $clinicId, ?string $period = null, ?string $professionalId = null): array
+    {
+        $month = MonthPeriod::fromValue($period);
+
+        return $this->appointments->sumCompletedPriceByProcedureBetween(
+            $clinicId,
+            $month->start,
+            $month->end(),
+            $professionalId,
+        );
+    }
 }
