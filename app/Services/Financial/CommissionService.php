@@ -147,7 +147,7 @@ class CommissionService
      * Resumo do período. Assim como o extrato, período ausente é o mês
      * corrente — o default é do domínio, não da borda HTTP.
      */
-    public function getSummary(string $clinicId, ?string $period = null): array
+    public function getSummary(string $clinicId, ?string $period = null, ?string $professionalId = null): array
     {
         $period ??= now()->format('Y-m');
 
@@ -156,16 +156,23 @@ class CommissionService
         $monthStart = Carbon::createFromFormat('!Y-m', $period);
 
         $grossRevenue = round(
-            $this->appointments->sumCompletedPriceBetween($clinicId, $monthStart, $monthStart->copy()->addMonth()),
+            $this->appointments->sumCompletedPriceBetween(
+                $clinicId,
+                $monthStart,
+                $monthStart->copy()->addMonth(),
+                $professionalId,
+            ),
             2,
         );
-        $totalCommissions = $this->commissions->sumAmountForPeriod($clinicId, $period);
+        $commissions = $this->commissions->sumAmountsForPeriod($clinicId, $period, $professionalId);
 
         return [
             'period' => $period,
             'gross_revenue' => $grossRevenue,
-            'total_commissions' => $totalCommissions,
-            'net_profit' => round($grossRevenue - $totalCommissions, 2),
+            'total_commissions' => $commissions['total'],
+            'paid_commissions' => $commissions['paid'],
+            'open_commissions' => $commissions['open'],
+            'net_profit' => round($grossRevenue - $commissions['total'], 2),
             'uses_commission' => $this->usesCommission($clinicId),
         ];
     }

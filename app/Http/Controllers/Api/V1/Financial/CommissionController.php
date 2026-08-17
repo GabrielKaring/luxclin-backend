@@ -41,13 +41,14 @@ class CommissionController extends Controller
             ->additional(['meta' => $extract->totals]);
     }
 
-    #[Endpoint('Resumo financeiro', 'Retorna faturamento bruto, comissões e lucro líquido do período')]
-    #[Response(['data' => ['period' => 'YYYY-MM', 'gross_revenue' => 0.0, 'total_commissions' => 0.0, 'net_profit' => 0.0, 'uses_commission' => true]], status: 200)]
+    #[Endpoint('Resumo financeiro', 'Retorna faturamento bruto, comissões (total, pagas e em aberto) e lucro líquido do período. Com professional_id, o resumo inteiro descreve apenas aquele profissional')]
+    #[Response(['data' => ['period' => 'YYYY-MM', 'gross_revenue' => 0.0, 'total_commissions' => 0.0, 'paid_commissions' => 0.0, 'open_commissions' => 0.0, 'net_profit' => 0.0, 'uses_commission' => true]], status: 200)]
     public function summary(SummaryCommissionRequest $request): JsonResponse
     {
         $summary = $this->commissionService->getSummary(
             clinicId: $request->user()->clinic_id,
             period: $request->validated('period'),
+            professionalId: $request->validated('professional_id'),
         );
 
         return response()->json(['data' => $summary]);

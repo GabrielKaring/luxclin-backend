@@ -107,6 +107,18 @@ function summaryTotals(TestResponse $response): array
     ];
 }
 
+/** Quebra das comissões do período: o total e as duas situações, como float. */
+function summaryCommissionTotals(TestResponse $response): array
+{
+    $data = $response->json('data');
+
+    return [
+        'total_commissions' => (float) $data['total_commissions'],
+        'paid_commissions' => (float) $data['paid_commissions'],
+        'open_commissions' => (float) $data['open_commissions'],
+    ];
+}
+
 beforeEach(function (): void {
     $this->clinic = Clinic::factory()->create();
     $this->otherClinic = Clinic::factory()->create();
@@ -115,6 +127,8 @@ beforeEach(function (): void {
     $this->owner = summaryMember($this->clinic->id, 'owner');
     $this->professional = summaryMember($this->clinic->id, 'professional');
     $this->receptionist = summaryMember($this->clinic->id, 'receptionist');
+
+    $this->colleague = summaryMember($this->clinic->id, 'professional');
 
     $this->otherProfessional = summaryMember($this->otherClinic->id, 'professional');
 
@@ -537,4 +551,292 @@ it('devolve resumo zerado à clínica sem comissões enquanto outra clínica fat
     $response = $this->getJson(SUMMARY_URL.'?period=2026-07')->assertOk();
 
     expect(summaryTotals($response)['gross_revenue'])->toBe(0.0);
+});
+
+// ─── Comissões pagas e em aberto como valores distintos ─────────────────────
+
+it('separa as comissões pagas das em aberto, e a soma das duas é o total do período', function (): void {
+    summaryCommission($this->clinic->id, $this->professional->id, '2026-07', 500.00, 50.00, CommissionStatus::Paid);
+    summaryCommission($this->clinic->id, $this->professional->id, '2026-07', 300.00, 30.00, CommissionStatus::Paid);
+    summaryCommission($this->clinic->id, $this->professional->id, '2026-07', 200.00, 20.00);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson(SUMMARY_URL.'?period=2026-07')->assertOk();
+
+    $totais = summaryCommissionTotals($response);
+
+    expect($totais)->toBe([
+        'total_commissions' => 100.0,
+        'paid_commissions' => 80.0,
+        'open_commissions' => 20.0,
+    ])->and($totais['paid_commissions'] + $totais['open_commissions'])->toBe($totais['total_commissions']);
+});
+
+it('devolve tudo em aberto quando o período ainda não foi fechado', function (): void {
+    summaryCommission($this->clinic->id, $this->professional->id, '2026-07', 500.00, 50.00);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson(SUMMARY_URL.'?period=2026-07')->assertOk();
+
+    expect(summaryCommissionTotals($response))->toBe([
+        'total_commissions' => 50.0,
+        'paid_commissions' => 0.0,
+        'open_commissions' => 50.0,
+    ]);
+});
+
+it('devolve tudo como pago quando todas as comissões do período já foram quitadas', function (): void {
+    summaryCommission($this->clinic->id, $this->professional->id, '2026-07', 500.00, 50.00, CommissionStatus::Paid);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson(SUMMARY_URL.'?period=2026-07')->assertOk();
+
+    expect(summaryCommissionTotals($response))->toBe([
+        'total_commissions' => 50.0,
+        'paid_commissions' => 50.0,
+        'open_commissions' => 0.0,
+    ]);
+});
+
+it('devolve pagas e em aberto zeradas no período sem nenhuma comissão', function (): void {
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson(SUMMARY_URL.'?period=2020-01')
+        ->assertOk()
+        ->assertJsonStructure(['data' => ['period', 'gross_revenue', 'total_commissions', 'paid_commissions', 'open_commissions', 'net_profit', 'uses_commission']]);
+
+    expect(summaryCommissionTotals($response))->toBe([
+        'total_commissions' => 0.0,
+        'paid_commissions' => 0.0,
+        'open_commissions' => 0.0,
+    ]);
+});
+
+/**
+ * 0,10 + 0,20 é o par que a aritmética de ponto flutuante devolve como
+ * 0.30000000000000004: cada fatia precisa chegar em centavos exatos, e a soma
+ * delas continuar batendo com o total.
+ */
+it('devolve as duas fatias em centavos exatos quando a soma escorrega no ponto flutuante', function (): void {
+    summaryCommission($this->clinic->id, $this->professional->id, '2026-08', 1.00, 0.10, CommissionStatus::Paid);
+    summaryCommission($this->clinic->id, $this->professional->id, '2026-08', 2.00, 0.20, CommissionStatus::Paid);
+    summaryCommission($this->clinic->id, $this->professional->id, '2026-08', 3.00, 0.30);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson(SUMMARY_URL.'?period=2026-08')->assertOk();
+
+    expect(summaryCommissionTotals($response))->toBe([
+        'total_commissions' => 0.6,
+        'paid_commissions' => 0.3,
+        'open_commissions' => 0.3,
+    ]);
+});
+
+it('não soma nas fatias pagas e em aberto a comissão de outra clínica', function (): void {
+    summaryCommission($this->clinic->id, $this->professional->id, '2026-07', 100.00, 10.00);
+    summaryCommission($this->otherClinic->id, $this->otherProfessional->id, '2026-07', 5000.00, 500.00, CommissionStatus::Paid);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson(SUMMARY_URL.'?period=2026-07')->assertOk();
+
+    expect(summaryCommissionTotals($response))->toBe([
+        'total_commissions' => 10.0,
+        'paid_commissions' => 0.0,
+        'open_commissions' => 10.0,
+    ]);
+});
+
+// ─── Filtro por profissional ────────────────────────────────────────────────
+
+it('recorta faturamento, comissões e lucro líquido pelo profissional selecionado', function (): void {
+    summaryCommission($this->clinic->id, $this->professional->id, '2026-07', 500.00, 50.00);
+    summaryCommission($this->clinic->id, $this->colleague->id, '2026-07', 900.00, 90.00);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson(SUMMARY_URL.'?period=2026-07&professional_id='.$this->professional->id)->assertOk();
+
+    expect(summaryTotals($response))->toBe([
+        'period' => '2026-07',
+        'gross_revenue' => 500.0,
+        'total_commissions' => 50.0,
+        'net_profit' => 450.0,
+    ]);
+});
+
+it('descreve a clínica inteira quando nenhum profissional é selecionado', function (): void {
+    summaryCommission($this->clinic->id, $this->professional->id, '2026-07', 500.00, 50.00);
+    summaryCommission($this->clinic->id, $this->colleague->id, '2026-07', 900.00, 90.00);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson(SUMMARY_URL.'?period=2026-07')->assertOk();
+
+    expect(summaryTotals($response))->toBe([
+        'period' => '2026-07',
+        'gross_revenue' => 1400.0,
+        'total_commissions' => 140.0,
+        'net_profit' => 1260.0,
+    ]);
+});
+
+it('trata o profissional vazio como ausente e descreve a clínica inteira', function (): void {
+    summaryCommission($this->clinic->id, $this->professional->id, '2026-07', 500.00, 50.00);
+    summaryCommission($this->clinic->id, $this->colleague->id, '2026-07', 900.00, 90.00);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson(SUMMARY_URL.'?period=2026-07&professional_id=')->assertOk();
+
+    expect(summaryTotals($response)['gross_revenue'])->toBe(1400.0);
+});
+
+it('recorta também as comissões pagas e em aberto pelo profissional selecionado', function (): void {
+    summaryCommission($this->clinic->id, $this->professional->id, '2026-07', 500.00, 50.00, CommissionStatus::Paid);
+    summaryCommission($this->clinic->id, $this->professional->id, '2026-07', 200.00, 20.00);
+    summaryCommission($this->clinic->id, $this->colleague->id, '2026-07', 900.00, 90.00, CommissionStatus::Paid);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson(SUMMARY_URL.'?period=2026-07&professional_id='.$this->professional->id)->assertOk();
+
+    expect(summaryCommissionTotals($response))->toBe([
+        'total_commissions' => 70.0,
+        'paid_commissions' => 50.0,
+        'open_commissions' => 20.0,
+    ]);
+});
+
+it('recorta o faturamento do profissional mesmo no atendimento que não gerou comissão', function (): void {
+    summaryCompletedAppointment($this->clinic->id, $this->professional->id, CarbonImmutable::parse('2026-07-06 08:00:00'), 250.00);
+    summaryCompletedAppointment($this->clinic->id, $this->colleague->id, CarbonImmutable::parse('2026-07-06 08:00:00'), 1000.00);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson(SUMMARY_URL.'?period=2026-07&professional_id='.$this->professional->id)->assertOk();
+
+    expect(summaryTotals($response))->toBe([
+        'period' => '2026-07',
+        'gross_revenue' => 250.0,
+        'total_commissions' => 0.0,
+        'net_profit' => 250.0,
+    ]);
+});
+
+it('recorta o mês corrente pelo profissional quando o período é omitido', function (): void {
+    Carbon::setTestNow('2026-05-15 10:00:00');
+
+    summaryCommission($this->clinic->id, $this->professional->id, '2026-05', 400.00, 40.00);
+    summaryCommission($this->clinic->id, $this->colleague->id, '2026-05', 700.00, 70.00);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson(SUMMARY_URL.'?professional_id='.$this->professional->id)->assertOk();
+
+    expect(summaryTotals($response))->toBe([
+        'period' => '2026-05',
+        'gross_revenue' => 400.0,
+        'total_commissions' => 40.0,
+        'net_profit' => 360.0,
+    ]);
+});
+
+it('devolve resumo zerado, e não recusa a requisição, para profissional de outra clínica', function (): void {
+    summaryCommission($this->clinic->id, $this->professional->id, '2026-07', 500.00, 50.00);
+    summaryCommission($this->otherClinic->id, $this->otherProfessional->id, '2026-07', 5000.00, 500.00);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson(SUMMARY_URL.'?period=2026-07&professional_id='.$this->otherProfessional->id)->assertOk();
+
+    expect(summaryTotals($response))->toBe([
+        'period' => '2026-07',
+        'gross_revenue' => 0.0,
+        'total_commissions' => 0.0,
+        'net_profit' => 0.0,
+    ]);
+});
+
+it('devolve resumo zerado para um profissional que não existe', function (): void {
+    summaryCommission($this->clinic->id, $this->professional->id, '2026-07', 500.00, 50.00);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson(SUMMARY_URL.'?period=2026-07&professional_id=01930000-0000-7000-8000-00000000dead')->assertOk();
+
+    expect(summaryTotals($response)['gross_revenue'])->toBe(0.0);
+});
+
+it('devolve 422 com o envelope padrão quando o profissional não é um uuid', function (string $professionalId): void {
+    Passport::actingAs($this->admin);
+
+    $this->getJson(SUMMARY_URL.'?period=2026-07&professional_id='.urlencode($professionalId))
+        ->assertUnprocessable()
+        ->assertJsonPath('error', true)
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonStructure(['details' => ['professional_id']]);
+})->with(['nao-e-uuid', '123', '01930000-0000-7000-8000']);
+
+it('devolve 422 quando o profissional chega como array', function (): void {
+    Passport::actingAs($this->admin);
+
+    $this->getJson(SUMMARY_URL.'?professional_id[]='.$this->professional->id)
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR');
+});
+
+it('devolve 403 ao papel sem financial.view-reports que filtra por profissional', function (string $role): void {
+    Passport::actingAs($this->{$role});
+
+    $this->getJson(SUMMARY_URL.'?period=2026-07&professional_id='.$this->professional->id)
+        ->assertForbidden()
+        ->assertJson(['error' => true, 'code' => 'FORBIDDEN']);
+})->with(['professional', 'receptionist']);
+
+// ─── Clínica que não trabalha com comissão ──────────────────────────────────
+
+it('zera as duas fatias de comissão e o líquido acompanha o faturamento na clínica sem comissão', function (): void {
+    $semComissao = Clinic::factory()->create(['uses_commission' => false]);
+    $profissional = summaryMember($semComissao->id, 'professional');
+    $admin = summaryMember($semComissao->id, 'admin');
+
+    summaryCompletedAppointment($semComissao->id, $profissional->id, CarbonImmutable::parse('2026-07-06 08:00:00'), 640.00);
+
+    Passport::actingAs($admin);
+
+    $response = $this->getJson(SUMMARY_URL.'?period=2026-07')
+        ->assertOk()
+        ->assertJsonPath('data.uses_commission', false);
+
+    expect(summaryTotals($response))->toBe([
+        'period' => '2026-07',
+        'gross_revenue' => 640.0,
+        'total_commissions' => 0.0,
+        'net_profit' => 640.0,
+    ])->and(summaryCommissionTotals($response))->toBe([
+        'total_commissions' => 0.0,
+        'paid_commissions' => 0.0,
+        'open_commissions' => 0.0,
+    ]);
+});
+
+it('recorta o faturamento por profissional também na clínica sem comissão', function (): void {
+    $semComissao = Clinic::factory()->create(['uses_commission' => false]);
+    $profissional = summaryMember($semComissao->id, 'professional');
+    $colega = summaryMember($semComissao->id, 'professional');
+    $admin = summaryMember($semComissao->id, 'admin');
+
+    summaryCompletedAppointment($semComissao->id, $profissional->id, CarbonImmutable::parse('2026-07-06 08:00:00'), 640.00);
+    summaryCompletedAppointment($semComissao->id, $colega->id, CarbonImmutable::parse('2026-07-06 08:00:00'), 360.00);
+
+    Passport::actingAs($admin);
+
+    $response = $this->getJson(SUMMARY_URL.'?period=2026-07&professional_id='.$profissional->id)->assertOk();
+
+    expect(summaryTotals($response)['gross_revenue'])->toBe(640.0);
 });

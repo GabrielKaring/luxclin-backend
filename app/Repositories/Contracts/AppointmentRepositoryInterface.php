@@ -75,6 +75,6 @@ interface AppointmentRepositoryInterface
      */
     public function openStartingAfter(string $clinicId, Carbon $moment): Collection;
 
-    /** Soma os concluídos de `$from` (inclusivo) até `$until` (exclusivo). */
-    public function sumCompletedPriceBetween(string $clinicId, Carbon $from, Carbon $until): float;
+    /** Soma os concluídos de `$from` (inclusivo) até `$until` (exclusivo), de um profissional ou da clínica toda. */
+    public function sumCompletedPriceBetween(string $clinicId, Carbon $from, Carbon $until, ?string $professionalId = null): float;
 }

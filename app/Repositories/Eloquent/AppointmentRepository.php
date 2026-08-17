@@ -8,6 +8,7 @@ use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -87,13 +88,14 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->get(['id', 'professional_id', 'room_id', 'equipment_id', 'starts_at', 'ends_at']);
     }
 
-    public function sumCompletedPriceBetween(string $clinicId, Carbon $from, Carbon $until): float
+    public function sumCompletedPriceBetween(string $clinicId, Carbon $from, Carbon $until, ?string $professionalId = null): float
     {
         return (float) Appointment::query()
             ->where('clinic_id', $clinicId)
             ->where('status', AppointmentStatus::Completed)
             ->where('starts_at', '>=', $from)
             ->where('starts_at', '<', $until)
+            ->when($professionalId, fn (Builder $q) => $q->where('professional_id', $professionalId))
             ->sum('price');
     }
 
