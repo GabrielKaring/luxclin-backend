@@ -6,7 +6,6 @@ namespace App\Console\Commands;
 
 use App\DTOs\Clinic\ProvisionedClinicData;
 use App\Exceptions\ClinicProvisioningException;
-use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Services\Clinic\ClinicProvisioningService;
 use App\Support\Cnpj;
 use Illuminate\Console\Command;
@@ -22,11 +21,11 @@ class ProvisionClinicCommand extends Command
 
     protected $description = 'Provisiona uma clínica cliente e convida o dono a concluir o cadastro';
 
-    public function handle(ClinicProvisioningService $provisioning, ClinicRepositoryInterface $clinics): int
+    public function handle(ClinicProvisioningService $provisioning): int
     {
         try {
             $result = $this->option('resend') !== null
-                ? $this->resend($provisioning, $clinics)
+                ? $provisioning->resendInvitation($this->option('resend'))
                 : $this->provision($provisioning);
         } catch (ClinicProvisioningException $e) {
             $this->components->error($e->getMessage());
@@ -54,20 +53,6 @@ class ProvisionClinicCommand extends Command
             $this->argument('owner-name'),
             $this->argument('owner-email'),
         );
-    }
-
-    private function resend(ClinicProvisioningService $provisioning, ClinicRepositoryInterface $clinics): ?ProvisionedClinicData
-    {
-        $document = Cnpj::normalize($this->option('resend'));
-        $clinic = $clinics->findByDocument($document);
-
-        if ($clinic === null) {
-            $this->components->error('Nenhuma clínica cadastrada com o CNPJ '.Cnpj::format($document).'.');
-
-            return null;
-        }
-
-        return $provisioning->resendInvitation($clinic);
     }
 
     /**

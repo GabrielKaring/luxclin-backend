@@ -83,8 +83,15 @@ class ClinicProvisioningService
         return new ProvisionedClinicData($clinic, $owner, $this->invite($clinic, $owner));
     }
 
-    public function resendInvitation(Clinic $clinic): ProvisionedClinicData
+    public function resendInvitation(string $document): ProvisionedClinicData
     {
+        $document = Cnpj::normalize($document);
+        $clinic = $this->clinics->findByDocument($document);
+
+        if ($clinic === null) {
+            throw ClinicProvisioningException::clinicNotFound($document);
+        }
+
         app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
 
         $owner = $this->users->findByRoleInClinic($clinic->id, self::OWNER_ROLE);

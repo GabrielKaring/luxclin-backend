@@ -32,6 +32,11 @@ class ClinicProvisioningException extends RuntimeException
         return new self('O papel owner não existe neste ambiente. Rode o RolesAndPermissionsSeeder antes de provisionar.');
     }
 
+    public static function clinicNotFound(string $document): self
+    {
+        return new self('Nenhuma clínica cadastrada com o CNPJ '.Cnpj::format($document).'.');
+    }
+
     public static function clinicHasNoOwner(Clinic $clinic): self
     {
         return new self("A clínica {$clinic->name} ({$clinic->id}) não tem usuário owner para convidar.");

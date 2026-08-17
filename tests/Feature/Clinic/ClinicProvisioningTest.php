@@ -141,7 +141,7 @@ it('reemite o convite invalidando o link anterior', function (): void {
     $result = provisionClinic($this);
     $primeiraUrl = $result->invitationUrl;
 
-    $reenvio = $this->provisioning->resendInvitation($result->clinic);
+    $reenvio = $this->provisioning->resendInvitation($result->clinic->document);
 
     expect($reenvio->invitationUrl)->not->toBe($primeiraUrl)
         ->and(DB::table('invitation_tokens')->where('user_id', $result->owner->id)->count())->toBe(1);
@@ -153,13 +153,13 @@ it('recusa reemitir para owner que já usou o convite', function (): void {
     $pendente = DB::table('invitation_tokens')->where('user_id', $result->owner->id)->first();
     $this->invitations->markUsed($pendente->id, now());
 
-    expect(fn () => $this->provisioning->resendInvitation($result->clinic))
+    expect(fn () => $this->provisioning->resendInvitation($result->clinic->document))
         ->toThrow(ClinicProvisioningException::class, 'já usou o convite');
 });
 
 it('recusa reemitir para clínica sem owner', function (): void {
     $semOwner = Clinic::factory()->create();
 
-    expect(fn () => $this->provisioning->resendInvitation($semOwner))
+    expect(fn () => $this->provisioning->resendInvitation($semOwner->document))
         ->toThrow(ClinicProvisioningException::class, 'não tem usuário owner');
 });
