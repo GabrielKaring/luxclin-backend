@@ -69,6 +69,12 @@ A LUX-108 consolida a cobertura do módulo (≥ 90%) sobre esse mecanismo:
 
 ## Onde mais o padrão se aplica
 
+Nem todo recurso disputado é uma linha do banco. A renovação de sessão (documento 3) é o mesmo
+"ler‑decidir‑escrever" — o refresh token é lido, a decisão é rotacionar ou replicar, e a escrita é a
+emissão do par novo —, mas o que precisa ser serializado é o **token**, não uma tabela. Ali o lock é
+`Cache::lock` (driver `database`, via `cache_locks`) em vez de `lockForUpdate`. A pergunta é a
+mesma; o que muda é onde mora o recurso.
+
 Qualquer "ler‑decidir‑escrever" sobre recurso disputado: fechamento mensal de comissões
 (o fechamento é incremental — fecha apenas as comissões ainda em aberto do período, e o lock na
 leitura é o que impede dois fechamentos simultâneos de pagarem o mesmo conjunto duas vezes),
