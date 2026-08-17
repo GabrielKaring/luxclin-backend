@@ -21,18 +21,33 @@ trait HasTenantScope
         static::addGlobalScope('tenant', function (Builder $query): void {
             $user = Auth::guard('api')->user();
 
-            if ($user?->clinic_id) {
-                $query->where(
-                    (new static)->getTable().'.clinic_id',
-                    $user->clinic_id
-                );
+            if ($user === null) {
+                return;
             }
+
+            $table = (new static)->getTable();
+
+            if ($user->clinic_id === null) {
+                $query->whereIn($table.'.clinic_id', []);
+
+                return;
+            }
+
+            $query->where($table.'.clinic_id', $user->clinic_id);
         });
 
         static::creating(function ($model): void {
             $user = Auth::guard('api')->user();
 
-            if ($user?->clinic_id && empty($model->clinic_id)) {
+            if ($user === null) {
+                return;
+            }
+
+            if ($user->clinic_id === null) {
+                throw new AuthorizationException(...);
+            }
+
+            if (empty($model->clinic_id)) {
                 $model->clinic_id = $user->clinic_id;
             }
         });
@@ -47,10 +62,30 @@ Dois mecanismos em um:
 2. **Hook `creating`** — todo registro criado recebe o `clinic_id` do usuário automaticamente,
    impedindo criação "sem dono" (ou, pior, com o tenant errado vindo do payload).
 
+## Sem usuário é diferente de usuário sem clínica
+
+Essa é a distinção que sustenta a trait, e confundir as duas é a diferença entre proteger e quebrar.
+
+**Sem usuário autenticado** o escopo não se aplica, e isso é proposital: não há clínica de
+referência para aplicar. É um contexto legítimo e frequente — a URL assinada da foto clínica
+(`clinical.photos.serve`, que roda sob `middleware('signed')` e não sob `auth:api`), serviços
+disparados por evento, seeders e comandos Artisan.
+
+**Usuário autenticado sem `clinic_id`** é outra coisa: uma conta que não pertence a clínica
+nenhuma. Ela não lê nada e não grava nada — a leitura devolve conjunto vazio e a escrita levanta
+`AuthorizationException`, que o handler traduz para `403 FORBIDDEN`.
+
+Até a LUX-196 as duas situações caíam no mesmo `if ($user?->clinic_id)`, e o resultado é que a
+conta sem clínica navegava **sem escopo algum** — enxergando todas as clínicas. O que segurava a
+porta era o middleware de papel, não o isolamento: bastaria conceder um papel a uma conta dessas,
+ou criar uma rota autenticada sem `role:`, para a varredura acontecer em silêncio.
+
+Detalhe de implementação que não é óbvio: negar tudo é `whereIn(coluna, [])`, não
+`where(coluna, null)` — este último vira `IS NULL` e devolveria justamente as linhas órfãs.
+
 ## Detalhes que importam
 
-- **O escopo depende do guard `api`.** O filtro só é aplicado quando existe um usuário autenticado
-  via `Auth::guard('api')` **com** `clinic_id`. Consequências práticas:
+- **O escopo depende do guard `api`.** Consequências práticas:
   - Em comandos Artisan, jobs sem contexto de request e no Tinker, **não há filtro** — código
     nesses contextos precisa escopar explicitamente por clínica.
   - Em testes, o filtro só passa a valer depois do `Passport::actingAs($user)`.
