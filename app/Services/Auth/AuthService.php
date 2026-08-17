@@ -4,11 +4,17 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
+use App\DTOs\Auth\RefreshTokenRotationData;
+use App\Repositories\Contracts\RefreshTokenRotationRepositoryInterface;
 use App\Repositories\Contracts\TokenRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Support\RefreshTokenPayload;
 use GuzzleHttp\Psr7\Response as Psr7Response;
 use GuzzleHttp\Psr7\ServerRequest as Psr7Request;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Contracts\Encryption\Encrypter;
 use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Support\Facades\Cache;
 use Laravel\Passport\AccessToken;
 use Laravel\Passport\Exceptions\OAuthServerException;
 use Laravel\Passport\Http\Controllers\AccessTokenController;
@@ -16,9 +22,19 @@ use Laravel\Passport\Passport;
 
 class AuthService
 {
+    private const GRACE_CACHE_PREFIX = 'auth:refresh:grace:';
+
+    private const LOCK_PREFIX = 'auth:refresh:lock:';
+
+    private const LOCK_TTL_SECONDS = 10;
+
+    private const LOCK_WAIT_SECONDS = 5;
+
     public function __construct(
         private readonly UserRepositoryInterface $users,
         private readonly TokenRepositoryInterface $tokens,
+        private readonly RefreshTokenRotationRepositoryInterface $rotations,
+        private readonly Encrypter $encrypter,
     ) {}
 
     public function register(string $name, string $email, string $password): array
@@ -59,7 +75,124 @@ class AuthService
         return $this->appendRefreshTokenExpiration($data);
     }
 
+    /**
+     * O grant do Passport revoga o token apresentado ao emitir o par novo, então duas renovações
+     * concorrentes com o mesmo token não empatam: a segunda encontraria um token já morto e
+     * derrubaria uma sessão viva. A rotação é serializada por token e o par emitido fica guardado
+     * por uma janela curta, para que a chamada perdedora receba o mesmo par em vez de uma recusa.
+     */
     public function refresh(string $refreshToken): array
+    {
+        $payload = RefreshTokenPayload::tryFrom(
+            $refreshToken,
+            Passport::tokenEncryptionKey($this->encrypter),
+        );
+
+        if ($payload === null) {
+            $this->throwInvalidCredentials();
+        }
+
+        $lock = Cache::lock(self::LOCK_PREFIX.$payload->refreshTokenId, self::LOCK_TTL_SECONDS);
+
+        try {
+            return $lock->block(
+                self::LOCK_WAIT_SECONDS,
+                fn (): array => $this->replayGracePeriod($payload->refreshTokenId)
+                    ?? $this->rotate($refreshToken, $payload),
+            );
+        } catch (LockTimeoutException) {
+            return $this->replayGracePeriod($payload->refreshTokenId) ?? $this->throwInvalidCredentials();
+        }
+    }
+
+    /**
+     * Encerra apenas a sessão que fez a chamada — sair num dispositivo não derruba os outros.
+     *
+     * O guard entrega um `AccessToken`, que é um envelope da requisição e não o model:
+     * o id da linha só existe quando a autenticação veio de um token emitido de verdade.
+     */
+    public function logout(AccessToken $token): void
+    {
+        $accessTokenId = $token->oauth_access_token_id;
+
+        if (! is_string($accessTokenId)) {
+            return;
+        }
+
+        $this->tokens->revokeSession($accessTokenId);
+    }
+
+    /**
+     * O par já emitido para este token, enquanto a janela de graça durar.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function replayGracePeriod(string $refreshTokenId): ?array
+    {
+        $stored = Cache::get(self::GRACE_CACHE_PREFIX.$refreshTokenId);
+
+        return $stored === null ? null : $this->encrypter->decrypt($stored);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function rotate(string $refreshToken, RefreshTokenPayload $payload): array
+    {
+        $rotation = $this->rotations->findByRefreshToken($payload->refreshTokenId);
+
+        if ($rotation !== null) {
+            $this->refuseAlreadyRotated($rotation);
+        }
+
+        $data = $this->issueFromRefreshToken($refreshToken);
+
+        $this->rotations->record($payload->refreshTokenId, $this->accessTokenIdOf($data['access_token']));
+        $this->rotations->pruneRotatedBefore(now()->sub(Passport::refreshTokensExpireIn()));
+
+        Cache::put(
+            self::GRACE_CACHE_PREFIX.$payload->refreshTokenId,
+            $this->encrypter->encrypt($data),
+            $this->graceSeconds(),
+        );
+
+        return $data;
+    }
+
+    /**
+     * Reapresentar um token já trocado depois da janela é o sinal clássico de roubo: quem
+     * detém a cópia legítima já seguiu com o par novo. A cadeia inteira cai, e só ela — as
+     * outras sessões do usuário não têm relação com o token vazado.
+     *
+     * Dentro da janela sem par guardado (um `cache:clear` no meio, por exemplo) não há prova de
+     * nada: a chamada é recusada, mas a sessão continua de pé.
+     */
+    private function refuseAlreadyRotated(RefreshTokenRotationData $rotation): never
+    {
+        if ($rotation->rotatedAt->diffInSeconds(now()) <= $this->graceSeconds()) {
+            $this->throwInvalidCredentials();
+        }
+
+        $this->rotations->revokeFamily($rotation->familyId);
+
+        throw new HttpResponseException(
+            response()->json([
+                'error' => true,
+                'code' => 'REFRESH_TOKEN_REUSED',
+                'message' => 'A sessão foi encerrada por reuso do token de renovação.',
+            ], 401)
+        );
+    }
+
+    /**
+     * O escopo não é reenviado de propósito: a rotação não preserva o `*` concedido no login, e
+     * pedi-lo de novo faria o grant comparar o `*` contra um token que já não tem o que conceder
+     * — a renovação seguinte morreria. Sem o parâmetro, o league herda os escopos do token
+     * anterior, que é o comportamento correto para uma renovação.
+     *
+     * @return array<string, mixed>
+     */
+    private function issueFromRefreshToken(string $refreshToken): array
     {
         $psrRequest = (new Psr7Request('POST', '/oauth/token'))
             ->withParsedBody([
@@ -67,7 +200,6 @@ class AuthService
                 'refresh_token' => $refreshToken,
                 'client_id' => config('services.passport.proxy_client_id'),
                 'client_secret' => config('services.passport.proxy_client_secret'),
-                'scope' => '*',
             ]);
 
         try {
@@ -86,20 +218,22 @@ class AuthService
     }
 
     /**
-     * Encerra apenas a sessão que fez a chamada — sair num dispositivo não derruba os outros.
-     *
-     * O guard entrega um `AccessToken`, que é um envelope da requisição e não o model:
-     * o id da linha só existe quando a autenticação veio de um token emitido de verdade.
+     * O id da linha em `oauth_access_tokens` é o `jti` do JWT — o corpo do token é público,
+     * então lê-lo não exige a chave de assinatura.
      */
-    public function logout(AccessToken $token): void
+    private function accessTokenIdOf(string $accessToken): string
     {
-        $accessTokenId = $token->oauth_access_token_id;
+        $claims = json_decode(
+            base64_decode(strtr(explode('.', $accessToken)[1], '-_', '+/'), true),
+            true,
+        );
 
-        if (! is_string($accessTokenId)) {
-            return;
-        }
+        return $claims['jti'];
+    }
 
-        $this->tokens->revokeSession($accessTokenId);
+    private function graceSeconds(): int
+    {
+        return (int) config('auth.refresh_grace_seconds');
     }
 
     private function throwInvalidCredentials(): never
