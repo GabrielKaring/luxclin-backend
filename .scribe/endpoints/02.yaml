@@ -39,7 +39,7 @@ endpoints:
       email:
         custom: []
         name: email
-        description: validation.email.
+        description: 'O campo value deve ser um e-mail válido.'
         required: true
         example: zbailey@example.net
         type: string
@@ -64,6 +64,74 @@ endpoints:
       password: architecto
     fileParameters: []
     responses: []
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null
+  -
+    custom: []
+    httpMethods:
+      - GET
+    uri: 'api/v1/clinical/photos/{photo_id}/{variant}'
+    metadata:
+      custom: []
+      groupName: Endpoints
+      groupDescription: ''
+      subgroup: ''
+      subgroupDescription: ''
+      title: ''
+      description: ''
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters:
+      photo_id:
+        custom: []
+        name: photo_id
+        description: 'The ID of the photo.'
+        required: true
+        example: architecto
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      variant:
+        custom: []
+        name: variant
+        description: ''
+        required: true
+        example: full|thumb
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+    cleanUrlParameters:
+      photo_id: architecto
+      variant: full|thumb
+    queryParameters: []
+    cleanQueryParameters: []
+    bodyParameters: []
+    cleanBodyParameters: []
+    fileParameters: []
+    responses:
+      -
+        custom: []
+        status: 404
+        content: '{"error":true,"code":"NOT_FOUND","message":"Recurso n\u00e3o encontrado."}'
+        headers:
+          cache-control: 'no-cache, private'
+          content-type: application/json
+          access-control-allow-origin: '*'
+        description: null
     responseFields: []
     auth:
       - headers

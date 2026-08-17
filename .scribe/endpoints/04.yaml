@@ -154,7 +154,7 @@ endpoints:
         nullable: false
         deprecated: false
     cleanUrlParameters:
-      user_id: 019e4264-cf12-72b1-8132-140929e29300
+      user_id: 019f91db-a327-7232-9dd4-d2ccf25081df
     queryParameters: []
     cleanQueryParameters: []
     bodyParameters:
@@ -195,8 +195,8 @@ endpoints:
         nullable: false
         deprecated: false
     cleanBodyParameters:
-      name: b
-      role: receptionist
+      name: 'Ana Lima'
+      role: professional
       is_active: true
     fileParameters: []
     responses:

@@ -28,7 +28,7 @@ endpoints:
       email:
         custom: []
         name: email
-        description: 'E-mail do usuário cadastrado. validation.email.'
+        description: 'E-mail do usuário cadastrado. O campo value deve ser um e-mail válido.'
         required: true
         example: admin@luxclin.com.br
         type: string
@@ -56,95 +56,6 @@ endpoints:
         custom: []
         status: 200
         content: '{"access_token":"string","refresh_token":"string","token_type":"Bearer","expires_in":900}'
-        headers: []
-        description: ''
-    responseFields: []
-    auth:
-      - headers
-      - Authorization
-      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
-    controller: null
-    method: null
-    route: null
-  -
-    custom: []
-    httpMethods:
-      - POST
-    uri: api/v1/auth/register
-    metadata:
-      custom: []
-      groupName: Autenticação
-      groupDescription: 'Endpoints de autenticação via OAuth2 Proxy'
-      subgroup: ''
-      subgroupDescription: ''
-      title: Registro
-      description: 'Cria um novo usuário (sem vínculo de clínica)'
-      authenticated: true
-      deprecated: false
-    headers:
-      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
-      Content-Type: application/json
-      Accept: application/json
-    urlParameters: []
-    cleanUrlParameters: []
-    queryParameters: []
-    cleanQueryParameters: []
-    bodyParameters:
-      name:
-        custom: []
-        name: name
-        description: 'Nome completo do usuário. validation.min validation.max.'
-        required: true
-        example: 'Ana Lima'
-        type: string
-        enumValues: []
-        exampleWasSpecified: false
-        nullable: false
-        deprecated: false
-      email:
-        custom: []
-        name: email
-        description: 'E-mail único do usuário. validation.email.'
-        required: true
-        example: ana.lima@luxclin.com.br
-        type: string
-        enumValues: []
-        exampleWasSpecified: false
-        nullable: false
-        deprecated: false
-      password:
-        custom: []
-        name: password
-        description: 'Senha com mínimo de 8 caracteres, letras e números.'
-        required: true
-        example: Senha@2026
-        type: string
-        enumValues: []
-        exampleWasSpecified: false
-        nullable: false
-        deprecated: false
-      password_confirmation:
-        custom: []
-        name: password_confirmation
-        description: 'Confirmação da senha (deve ser idêntica ao campo password). validation.min.'
-        required: true
-        example: Senha@2026
-        type: string
-        enumValues: []
-        exampleWasSpecified: false
-        nullable: false
-        deprecated: false
-    cleanBodyParameters:
-      name: 'Ana Lima'
-      email: ana.lima@luxclin.com.br
-      password: Senha@2026
-      password_confirmation: Senha@2026
-    fileParameters: []
-    responses:
-      -
-        custom: []
-        status: 201
-        content: '{"data":{"access_token":"string","refresh_token":"string","token_type":"Bearer","expires_in":900}}'
         headers: []
         description: ''
     responseFields: []
@@ -214,7 +125,7 @@ endpoints:
       subgroup: ''
       subgroupDescription: ''
       title: Logout
-      description: 'Revoga o token atual do usuário autenticado'
+      description: 'Encerra a sessão atual, revogando o access token e o refresh token'
       authenticated: true
       deprecated: false
     headers:
