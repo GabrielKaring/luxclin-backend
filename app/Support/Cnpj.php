@@ -18,7 +18,7 @@ class Cnpj
      */
     public static function normalize(?string $cnpj): string
     {
-        return preg_replace('/[^0-9A-Z]/', '', strtoupper((string) $cnpj)) ?? '';
+        return preg_replace('/[^\dA-Z]/', '', strtoupper((string) $cnpj)) ?? '';
     }
 
     /**
@@ -43,7 +43,7 @@ class Cnpj
     {
         $value = self::normalize($cnpj);
 
-        if (preg_match('/^[0-9A-Z]{12}[0-9]{2}$/', $value) !== 1) {
+        if (preg_match('/^[\dA-Z]{12}\d{2}$/', $value) !== 1) {
             return false;
         }
 
@@ -51,6 +51,16 @@ class Cnpj
             return false;
         }
 
+        return self::checkDigitsMatch($value);
+    }
+
+    /**
+     * Cada caractere entra no cálculo como o código ASCII menos 48, o que dá 0-9 para os dígitos e
+     * 17-42 para as letras. Os pesos correm de 2 a 9 da direita para a esquerda e reiniciam ao
+     * passar de 9 — é a diferença do CNPJ para o CPF.
+     */
+    private static function checkDigitsMatch(string $value): bool
+    {
         foreach ([12, 13] as $position) {
             $sum = 0;
             $weight = 2;
