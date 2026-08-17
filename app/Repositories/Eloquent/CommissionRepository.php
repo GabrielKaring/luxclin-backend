@@ -86,12 +86,12 @@ class CommissionRepository implements CommissionRepositoryInterface
             ->update(['status' => CommissionStatus::Paid, 'paid_at' => now()]);
     }
 
-    public function getDataForSummary(string $clinicId, string $period): Collection
+    public function sumAmountForPeriod(string $clinicId, string $period): float
     {
-        return Commission::withoutGlobalScopes()
+        return round((float) Commission::withoutGlobalScopes()
             ->where('clinic_id', $clinicId)
             ->where('period', $period)
-            ->get();
+            ->sum('amount'), 2);
     }
 
     /**

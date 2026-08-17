@@ -230,6 +230,64 @@ it('soma todas as comissões do período informado', function (): void {
     ]);
 });
 
+it('soma no total do período a comissão paga junto da aberta, preservando os centavos', function (): void {
+    summaryCommission($this->clinic->id, $this->professional->id, '2026-07', 400.00, 33.33);
+    summaryCommission($this->clinic->id, $this->professional->id, '2026-07', 600.00, 66.67, CommissionStatus::Paid);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson(SUMMARY_URL.'?period=2026-07')->assertOk();
+
+    expect(summaryTotals($response))->toBe([
+        'period' => '2026-07',
+        'gross_revenue' => 1000.0,
+        'total_commissions' => 100.0,
+        'net_profit' => 900.0,
+    ]);
+});
+
+/**
+ * 0,10 + 0,20 é o par que a aritmética de ponto flutuante devolve como
+ * 0.30000000000000004: o total precisa chegar ao cliente em centavos exatos.
+ */
+it('devolve o total em centavos exatos quando a soma escorrega no ponto flutuante', function (): void {
+    summaryCommission($this->clinic->id, $this->professional->id, '2026-08', 1.00, 0.10);
+    summaryCommission($this->clinic->id, $this->professional->id, '2026-08', 2.00, 0.20);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson(SUMMARY_URL.'?period=2026-08')->assertOk();
+
+    expect(summaryTotals($response))->toBe([
+        'period' => '2026-08',
+        'gross_revenue' => 3.0,
+        'total_commissions' => 0.3,
+        'net_profit' => 2.7,
+    ]);
+});
+
+/**
+ * O total é do período inteiro, não de uma primeira fatia dele: o extrato
+ * pagina de 20 em 20, e um total que herdasse esse recorte pararia em 20
+ * comissões.
+ */
+it('soma o período inteiro quando ele tem mais comissões do que uma página do extrato', function (): void {
+    for ($i = 0; $i < 25; $i++) {
+        summaryCommission($this->clinic->id, $this->professional->id, '2026-10', 10.00, 4.44);
+    }
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson(SUMMARY_URL.'?period=2026-10')->assertOk();
+
+    expect(summaryTotals($response))->toBe([
+        'period' => '2026-10',
+        'gross_revenue' => 250.0,
+        'total_commissions' => 111.0,
+        'net_profit' => 139.0,
+    ]);
+});
+
 it('conta o faturamento do período mesmo com a comissão já paga', function (): void {
     summaryCommission($this->clinic->id, $this->professional->id, '2026-07', 600.00, 60.00, CommissionStatus::Paid);
 

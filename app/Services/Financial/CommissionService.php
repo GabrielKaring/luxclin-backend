@@ -159,7 +159,7 @@ class CommissionService
             $this->appointments->sumCompletedPriceBetween($clinicId, $monthStart, $monthStart->copy()->addMonth()),
             2,
         );
-        $totalCommissions = round((float) $this->commissions->getDataForSummary($clinicId, $period)->sum('amount'), 2);
+        $totalCommissions = $this->commissions->sumAmountForPeriod($clinicId, $period);
 
         return [
             'period' => $period,

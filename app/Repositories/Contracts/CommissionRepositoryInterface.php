@@ -25,5 +25,5 @@ interface CommissionRepositoryInterface
 
     public function closeCommissions(Collection $commissions): void;
 
-    public function getDataForSummary(string $clinicId, string $period): Collection;
+    public function sumAmountForPeriod(string $clinicId, string $period): float;
 }
