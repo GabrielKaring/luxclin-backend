@@ -39,6 +39,14 @@ class UserRepository implements UserRepositoryInterface
             ->exists();
     }
 
+    public function findByRoleInClinic(string $clinicId, string $role): ?User
+    {
+        return User::query()
+            ->where('clinic_id', $clinicId)
+            ->role($role)
+            ->first();
+    }
+
     public function create(array $data): User
     {
         return User::create($data);

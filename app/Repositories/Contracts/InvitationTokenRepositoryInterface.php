@@ -19,4 +19,6 @@ interface InvitationTokenRepositoryInterface
     public function discardPending(string $userId, InvitationContext $context): void;
 
     public function hasPending(string $userId, InvitationContext $context, CarbonInterface $now): bool;
+
+    public function hasUsed(string $userId, InvitationContext $context): bool;
 }

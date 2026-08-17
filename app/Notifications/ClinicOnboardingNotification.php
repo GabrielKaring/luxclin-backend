@@ -19,6 +19,11 @@ class ClinicOnboardingNotification extends Notification implements ShouldQueue
         private readonly string $clinicName,
     ) {}
 
+    public static function urlFor(string $token): string
+    {
+        return rtrim(config('app.frontend_url'), '/').'/onboarding?token='.urlencode($token);
+    }
+
     public function via(): array
     {
         return ['mail'];
@@ -26,7 +31,7 @@ class ClinicOnboardingNotification extends Notification implements ShouldQueue
 
     public function toMail(): MailMessage
     {
-        $url = rtrim(config('app.frontend_url'), '/').'/onboarding?token='.urlencode($this->token);
+        $url = self::urlFor($this->token);
         $hours = InvitationContext::CLINIC_ONBOARDING->expiresInHours();
 
         return (new MailMessage)

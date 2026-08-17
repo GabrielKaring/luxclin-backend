@@ -66,6 +66,15 @@ class InvitationTokenRepository implements InvitationTokenRepositoryInterface
             ->delete();
     }
 
+    public function hasUsed(string $userId, InvitationContext $context): bool
+    {
+        return DB::table(self::TABLE)
+            ->where('user_id', $userId)
+            ->where('context', $context->value)
+            ->whereNotNull('used_at')
+            ->exists();
+    }
+
     public function hasPending(string $userId, InvitationContext $context, CarbonInterface $now): bool
     {
         return DB::table(self::TABLE)
