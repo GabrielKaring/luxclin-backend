@@ -7,6 +7,7 @@ namespace App\Repositories\Eloquent;
 use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -88,7 +89,7 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->get(['id', 'professional_id', 'room_id', 'equipment_id', 'starts_at', 'ends_at']);
     }
 
-    public function sumCompletedPriceBetween(string $clinicId, Carbon $from, Carbon $until, ?string $professionalId = null): float
+    public function sumCompletedPriceBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): float
     {
         return (float) Appointment::query()
             ->where('clinic_id', $clinicId)
@@ -97,6 +98,22 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->where('starts_at', '<', $until)
             ->when($professionalId, fn (Builder $q) => $q->where('professional_id', $professionalId))
             ->sum('price');
+    }
+
+    public function sumCompletedPriceByDayBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): array
+    {
+        return Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->where('status', AppointmentStatus::Completed)
+            ->where('starts_at', '>=', $from)
+            ->where('starts_at', '<', $until)
+            ->when($professionalId, fn (Builder $q) => $q->where('professional_id', $professionalId))
+            ->toBase()
+            ->selectRaw('DATE(starts_at) AS day, SUM(price) AS revenue')
+            ->groupBy('day')
+            ->pluck('revenue', 'day')
+            ->map(fn ($revenue): float => round((float) $revenue, 2))
+            ->all();
     }
 
     public function openStartingAfter(string $clinicId, Carbon $moment): Collection

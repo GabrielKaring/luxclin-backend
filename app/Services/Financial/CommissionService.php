@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
+use App\Support\MonthPeriod;
 use DomainException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -149,25 +150,21 @@ class CommissionService
      */
     public function getSummary(string $clinicId, ?string $period = null, ?string $professionalId = null): array
     {
-        $period ??= now()->format('Y-m');
-
-        // O '!' zera o que o formato não informa; sem ele o dia viria do dia de
-        // hoje e um dia 31 transbordaria para o mês seguinte.
-        $monthStart = Carbon::createFromFormat('!Y-m', $period);
+        $month = MonthPeriod::fromValue($period);
 
         $grossRevenue = round(
             $this->appointments->sumCompletedPriceBetween(
                 $clinicId,
-                $monthStart,
-                $monthStart->copy()->addMonth(),
+                $month->start,
+                $month->end(),
                 $professionalId,
             ),
             2,
         );
-        $commissions = $this->commissions->sumAmountsForPeriod($clinicId, $period, $professionalId);
+        $commissions = $this->commissions->sumAmountsForPeriod($clinicId, $month->value, $professionalId);
 
         return [
-            'period' => $period,
+            'period' => $month->value,
             'gross_revenue' => $grossRevenue,
             'total_commissions' => $commissions['total'],
             'paid_commissions' => $commissions['paid'],

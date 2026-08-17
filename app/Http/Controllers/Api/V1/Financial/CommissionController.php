@@ -17,7 +17,7 @@ use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
 use Knuckles\Scribe\Attributes\Response;
 
-#[Group('Financeiro', 'Endpoints do módulo financeiro de comissões')]
+#[Group('Financeiro', 'Endpoints do módulo financeiro')]
 class CommissionController extends Controller
 {
     public function __construct(

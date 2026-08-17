@@ -4,30 +4,13 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Financial;
 
-use App\Rules\ValidPeriod;
-use Illuminate\Foundation\Http\FormRequest;
-
-class IndexCommissionRequest extends FormRequest
+/**
+ * Mesmos filtros dos relatórios do painel. Quem pode filtrar por quem é regra
+ * de negócio e vive no CommissionService: para o papel professional o
+ * professional_id é ignorado, não recusado.
+ */
+class IndexCommissionRequest extends FinancialReportRequest
 {
-    public function authorize(): bool
-    {
-        return true;
-    }
-
-    /**
-     * O `professional_id` é validado só quanto ao formato. Quem pode filtrar
-     * por quem é regra de negócio e vive no CommissionService: para o papel
-     * professional o parâmetro é ignorado, não recusado, e um profissional de
-     * outra clínica devolve lista vazia pelo HasTenantScope — não 422.
-     */
-    public function rules(): array
-    {
-        return [
-            'period' => ['nullable', new ValidPeriod],
-            'professional_id' => ['nullable', 'uuid'],
-        ];
-    }
-
     public function queryParameters(): array
     {
         return [

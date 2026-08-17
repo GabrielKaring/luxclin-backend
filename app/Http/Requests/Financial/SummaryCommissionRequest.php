@@ -4,32 +4,13 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Financial;
 
-use App\Rules\ValidPeriod;
-use Illuminate\Foundation\Http\FormRequest;
-
-class SummaryCommissionRequest extends FormRequest
+/**
+ * O resumo filtra pelos mesmos parâmetros dos demais relatórios do painel;
+ * só a descrição da doc é própria, porque aqui o filtro recorta o resumo
+ * inteiro — faturamento bruto incluído.
+ */
+class SummaryCommissionRequest extends FinancialReportRequest
 {
-    public function authorize(): bool
-    {
-        return true;
-    }
-
-    /**
-     * Mesmo contrato de período do extrato e do fechamento: ausente cai no mês
-     * corrente, fora do formato é 422 — e não um resumo zerado.
-     *
-     * O `professional_id` também segue o extrato: validado só quanto ao
-     * formato, porque profissional de outra clínica devolve resumo zerado pelo
-     * isolamento de tenant — não 422.
-     */
-    public function rules(): array
-    {
-        return [
-            'period' => ['nullable', new ValidPeriod],
-            'professional_id' => ['nullable', 'uuid'],
-        ];
-    }
-
     public function queryParameters(): array
     {
         return [

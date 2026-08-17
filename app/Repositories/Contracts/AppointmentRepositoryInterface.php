@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repositories\Contracts;
 
 use App\Models\Appointment;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -76,5 +77,13 @@ interface AppointmentRepositoryInterface
     public function openStartingAfter(string $clinicId, Carbon $moment): Collection;
 
     /** Soma os concluídos de `$from` (inclusivo) até `$until` (exclusivo), de um profissional ou da clínica toda. */
-    public function sumCompletedPriceBetween(string $clinicId, Carbon $from, Carbon $until, ?string $professionalId = null): float;
+    public function sumCompletedPriceBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): float;
+
+    /**
+     * Mesma janela, somada por dia. Só volta dia com atendimento concluído —
+     * completar o mês é de quem monta a série.
+     *
+     * @return array<string, float> Y-m-d => faturamento
+     */
+    public function sumCompletedPriceByDayBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): array;
 }

@@ -88,6 +88,7 @@ class CommissionRepository implements CommissionRepositoryInterface
 
     /**
      * Comissões do período abertas por situação
+     *
      * @return array{total: float, paid: float, open: float}
      */
     public function sumAmountsForPeriod(string $clinicId, string $period, ?string $professionalId = null): array
