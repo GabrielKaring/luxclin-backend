@@ -126,4 +126,22 @@ return [
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Janela de graça da rotação do refresh token
+    |--------------------------------------------------------------------------
+    |
+    | O grant de refresh do Passport revoga o token apresentado e emite um par
+    | novo, então duas renovações concorrentes com o mesmo token não empatam.
+    | Dentro desta janela, reapresentar o token devolve o par já emitido em vez
+    | de recusar — é o que impede que uma corrida derrube uma sessão viva.
+    | Fora dela, a reapresentação é sinal de roubo e invalida a cadeia.
+    |
+    | O padrão de 10 segundos cobre uma navegação coincidindo com um refetch de
+    | query sem manter um token roubado utilizável por tempo relevante.
+    |
+    */
+
+    'refresh_grace_seconds' => (int) env('AUTH_REFRESH_GRACE_SECONDS', 10),
+
 ];
