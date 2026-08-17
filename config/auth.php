@@ -128,6 +128,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Validade do convite de onboarding de clínica
+    |--------------------------------------------------------------------------
+    |
+    | Horas que o link enviado ao owner recém-provisionado continua válido. Curto
+    | de propósito: é a credencial que dá a primeira sessão da clínica. Quem
+    | perder a janela precisa de um convite novo, emitido pelo provisionamento.
+    |
+    */
+
+    'onboarding_invite_expire_hours' => (int) env('AUTH_ONBOARDING_INVITE_EXPIRE_HOURS', 24),
+
+    /*
+    |--------------------------------------------------------------------------
     | Janela de graça da rotação do refresh token
     |--------------------------------------------------------------------------
     |

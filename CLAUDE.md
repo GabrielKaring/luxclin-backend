@@ -44,11 +44,11 @@ O `AuthService` chama o `AccessTokenController` do Passport **diretamente via PS
 Todo model de negócio deve usar a trait `HasTenantScope` (`app/Models/Concerns/HasTenantScope.php`). Ela aplica automaticamente `WHERE clinic_id = ?` em todas as queries e preenche o `clinic_id` na criação, usando o usuário autenticado via guard `api`. Ignorar essa trait significa vazar dados entre clínicas.
 
 ### Spatie Permission com Teams
-O `clinic_id` do usuário é o *team ID* do Spatie. O middleware `SetPermissionTeamId` define isso em cada request. Em testes, é obrigatório chamar `app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id)` antes de atribuir roles — do contrário as permissões não ficam vinculadas à clínica correta.
+O `clinic_id` do usuário é o *team ID* do Spatie. O middleware `SetPermissionTeamId` define isso em cada request. Em testes, é obrigatório chamar `app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id)` antes de atribuir roles — do contrário as permissões não ficam vinculadas à clínica correta. O mesmo vale fora de requisição HTTP: em comando artisan o middleware não roda, e o `ClinicProvisioningService` chama o `setPermissionsTeamId` explicitamente por isso. Ver `docs/arquitetura/08-provisionamento-clinica.md`.
 
 ### Rotas
 Todas as rotas da API ficam em `routes/api.php` e são prefixadas com `/api/v1`. Sub-grupos temáticos são incluídos via `base_path('routes/api/<modulo>.php')`:
-- `routes/api/auth.php` — login, registro, refresh, logout, set-password
+- `routes/api/auth.php` — login, refresh, logout, set-password. Não há cadastro público: conta de quem opera a clínica nasce por provisionamento (`clinic:provision`) ou por convite do admin
 - `routes/api/portal.php` — registro e agendamento de clientes (público + `role:client`)
 - `routes/api/financial.php` — comissões (`auth:api` + `role:admin|owner`)
 - `routes/api/resources.php` — recursos físicos: salas, equipamentos e procedimentos (`auth:api` + `role:admin|owner`)
