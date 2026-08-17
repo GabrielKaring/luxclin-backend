@@ -7,7 +7,6 @@ namespace App\Services\Auth;
 use App\DTOs\Auth\RefreshTokenRotationData;
 use App\Repositories\Contracts\RefreshTokenRotationRepositoryInterface;
 use App\Repositories\Contracts\TokenRepositoryInterface;
-use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Support\RefreshTokenPayload;
 use GuzzleHttp\Psr7\Response as Psr7Response;
 use GuzzleHttp\Psr7\ServerRequest as Psr7Request;
@@ -31,22 +30,10 @@ class AuthService
     private const LOCK_WAIT_SECONDS = 5;
 
     public function __construct(
-        private readonly UserRepositoryInterface $users,
         private readonly TokenRepositoryInterface $tokens,
         private readonly RefreshTokenRotationRepositoryInterface $rotations,
         private readonly Encrypter $encrypter,
     ) {}
-
-    public function register(string $name, string $email, string $password): array
-    {
-        $this->users->create([
-            'name' => $name,
-            'email' => $email,
-            'password' => $password,
-        ]);
-
-        return $this->login($email, $password);
-    }
 
     public function login(string $email, string $password): array
     {

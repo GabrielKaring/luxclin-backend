@@ -106,31 +106,17 @@ it('POST /api/v1/auth/login retorna 401 para usuário inativo', function (): voi
     ])->assertUnauthorized()->assertJsonPath('code', 'INVALID_CREDENTIALS');
 });
 
-// ─── POST /api/v1/auth/register ───────────────────────────────────────────────
+// ─── Auto-cadastro público ────────────────────────────────────────────────────
 
-it('POST /api/v1/auth/register cria usuário e retorna tokens', function (): void {
+it('não expõe cadastro público: a conta nasce pelo provisionamento ou pelo convite', function (): void {
     $this->postJson('/api/v1/auth/register', [
         'name' => 'Novo Usuário',
         'email' => 'novo@luxclin.com',
         'password' => 'Password123',
         'password_confirmation' => 'Password123',
-    ])
-        ->assertCreated()
-        ->assertJsonStructure(['data' => ['access_token', 'refresh_token', 'token_type']]);
+    ])->assertNotFound();
 
-    $this->assertDatabaseHas('users', ['email' => 'novo@luxclin.com']);
-});
-
-it('POST /api/v1/auth/register retorna 422 para e-mail duplicado', function (): void {
-    User::factory()->create([
-        'email' => 'existente@luxclin.com',
-    ]);
-
-    $this->postJson('/api/v1/auth/register', [
-        'name' => 'Outro',
-        'email' => 'existente@luxclin.com',
-        'password' => 'password',
-    ])->assertUnprocessable();
+    $this->assertDatabaseMissing('users', ['email' => 'novo@luxclin.com']);
 });
 
 // ─── POST /api/v1/auth/refresh ────────────────────────────────────────────────
@@ -346,19 +332,6 @@ it('POST /api/v1/auth/login anuncia a validade de 7 dias do refresh token', func
         'password' => 'Password123',
     ])
         ->assertOk()
-        ->assertJsonPath('data.refresh_token_expires_in', 604800);
-});
-
-it('POST /api/v1/auth/register anuncia a validade de 7 dias do refresh token', function (): void {
-    Carbon::setTestNow('2026-03-10 09:00:00');
-
-    $this->postJson('/api/v1/auth/register', [
-        'name' => 'Novo Usuário',
-        'email' => 'validade-registro@luxclin.com',
-        'password' => 'Password123',
-        'password_confirmation' => 'Password123',
-    ])
-        ->assertCreated()
         ->assertJsonPath('data.refresh_token_expires_in', 604800);
 });
 
