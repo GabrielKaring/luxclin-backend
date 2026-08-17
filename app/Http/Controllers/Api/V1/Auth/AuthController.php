@@ -7,7 +7,6 @@ namespace App\Http\Controllers\Api\V1\Auth;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Http\Requests\Auth\RefreshRequest;
-use App\Http\Requests\Auth\RegisterRequest;
 use App\Services\Auth\AuthService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -32,19 +31,6 @@ class AuthController extends Controller
         );
 
         return response()->json(['data' => $tokens]);
-    }
-
-    #[Endpoint('Registro', 'Cria um novo usuário (sem vínculo de clínica)')]
-    #[Response(['data' => ['access_token' => 'string', 'refresh_token' => 'string', 'token_type' => 'Bearer', 'expires_in' => 900]], status: 201)]
-    public function register(RegisterRequest $request): JsonResponse
-    {
-        $tokens = $this->authService->register(
-            name: $request->validated('name'),
-            email: $request->validated('email'),
-            password: $request->validated('password'),
-        );
-
-        return response()->json(['data' => $tokens], 201);
     }
 
     #[Endpoint('Refresh Token', 'Renova o access token usando o refresh token')]
