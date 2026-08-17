@@ -8,15 +8,14 @@ use Defuse\Crypto\Crypto;
 use Throwable;
 
 /**
- * Os ids que identificam a sessão vivem dentro do refresh token, cifrados. Abri-los antes de
- * chamar o grant é o que permite reconhecer duas renovações concorrentes como sendo a mesma:
- * o grant só devolve o id depois de já ter revogado o token, tarde demais para decidir.
+ * O id que identifica a sessão vive dentro do refresh token, cifrado. Abri-lo antes de chamar o
+ * grant é o que permite reconhecer duas renovações concorrentes como sendo a mesma: o grant só
+ * devolve o id depois de já ter revogado o token, tarde demais para decidir.
  */
 final readonly class RefreshTokenPayload
 {
     private function __construct(
         public string $refreshTokenId,
-        public string $accessTokenId,
     ) {}
 
     /**
@@ -35,10 +34,10 @@ final readonly class RefreshTokenPayload
             return null;
         }
 
-        if (! isset($payload['refresh_token_id'], $payload['access_token_id'])) {
+        if (! isset($payload['refresh_token_id'])) {
             return null;
         }
 
-        return new self($payload['refresh_token_id'], $payload['access_token_id']);
+        return new self($payload['refresh_token_id']);
     }
 }
