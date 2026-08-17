@@ -49,7 +49,10 @@ Pontos do fluxo no `AuthService`:
 
 - `OAuthServerException` e status ≠ 200 são convertidos em erro padronizado de credenciais
   inválidas (nunca vaza o motivo específico — evita enumeração de usuários).
-- `refresh(string $refreshToken)` repete o mesmo padrão com `grant_type=refresh_token`.
+- `refresh(string $refreshToken)` repete o mesmo padrão com `grant_type=refresh_token`, mas **sem
+  reenviar `scope`**: a rotação não preserva o `*` concedido no login, e pedi-lo de novo faria o
+  grant comparar o `*` contra um token que já não tem o que conceder. Sem o parâmetro, o league
+  herda os escopos do token anterior — que é o correto para uma renovação.
 - A resposta agrega a expiração do refresh token para o frontend saber quando renovar.
 
 ## Configuração de tempo de vida (AppServiceProvider::boot)
@@ -63,6 +66,67 @@ Passport::refreshTokensExpireIn(now()->addDays(7));  // refresh token: 7 dias
 Access token curto limita a janela de abuso de um token vazado; o refresh token mais longo
 mantém a sessão do usuário sem re-login constante. O frontend (BFF proxy) guarda os tokens em
 cookie de sessão criptografado — nunca em `localStorage`.
+
+## Rotação do refresh token e renovação concorrente
+
+O grant de refresh **revoga o token apresentado** e emite um par novo. A rotação é o que protege
+contra roubo — um token vazado só serve até o dono legítimo renovar —, mas ela tem um efeito
+colateral: duas renovações com o mesmo token não empatam. A segunda encontra um token já morto,
+recebe `401`, e o frontend interpreta isso como sessão expirada e desloga alguém que estava
+navegando normalmente.
+
+O risco deixou de ser teórico quando a renovação a partir do servidor virou o caminho primário: ela
+dispara em qualquer navegação de rota privada com access token vencido, e basta coincidir com um
+refetch de query — troca de aba, foco de janela, segunda aba — para as duas saírem com o mesmo
+token. Serializar no frontend não resolveria: duas abas em navegadores diferentes não compartilham
+trava nenhuma.
+
+### O bloco replica-ou-rotaciona
+
+`AuthService::refresh` serializa a renovação **por token** com `Cache::lock` e, dentro do lock,
+decide entre duas saídas:
+
+1. **Par já emitido no cache** → devolve ele. Nada rotaciona, nada é revogado.
+2. **Nada no cache** → rotaciona no Passport, registra a rotação, e guarda o par emitido
+   (cifrado, TTL igual à janela) para quem chegar atrasado.
+
+O lock é o que faz a corrida real funcionar. Sem ele, duas chamadas simultâneas dão miss no cache
+juntas e ambas tentam rotacionar — a perdedora leva `401` antes de existir resposta para replicar.
+A janela sozinha só cobriria chamadas sequenciais.
+
+Os ids da sessão vivem **dentro** do refresh token, cifrados; `App\Support\RefreshTokenPayload` os
+abre antes de chamar o grant. Sem isso não haveria como reconhecer duas renovações como sendo a
+mesma: o grant só revela o id depois de já ter revogado o token, tarde demais para decidir.
+
+### Reuso tardio é sinal de roubo
+
+Reapresentar um token **depois** da janela é o sinal clássico de comprometimento: quem tem a cópia
+legítima já seguiu com o par novo. Aí a cadeia inteira daquela sessão cai — e só ela, porque
+derrubar as outras sessões do usuário contradiria a decisão de que sair num dispositivo não derruba
+os demais. A resposta é `401 REFRESH_TOKEN_REUSED`.
+
+O Passport não liga uma rotação à anterior, então a cadeia é rastreada em
+`oauth_refresh_token_rotations` (`refresh_token_id → family_id → access_token_id`). A tabela também
+responde a uma pergunta que as tabelas do Passport não respondem: se um refresh token revogado
+morreu por **rotação** (roubo) ou por **logout** (sessão encerrada de propósito). Sem essa
+distinção, todo logout viraria falso positivo de comprometimento.
+
+As linhas sobrevivem de propósito à revogação dos tokens que descrevem — é justamente isso que
+permite reconhecer o reuso. Elas são descartadas por **idade**, na própria rotação, usando como
+corte a validade configurada do refresh token. Não há scheduler no projeto, e apagá-las no uso
+destruiria a detecção.
+
+Dentro da janela mas **sem o par guardado** (um `cache:clear` no meio, por exemplo) não há prova de
+nada: a chamada é recusada com `INVALID_CREDENTIALS`, mas a sessão continua de pé.
+
+### A janela
+
+```php
+'refresh_grace_seconds' => (int) env('AUTH_REFRESH_GRACE_SECONDS', 10),   // config/auth.php
+```
+
+O padrão de **10 segundos** cobre uma navegação coincidindo com um refetch de query sem manter um
+token roubado utilizável por tempo relevante.
 
 ## Como o token protege as rotas
 
