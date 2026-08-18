@@ -6,10 +6,12 @@ use App\Enums\InvitationContext;
 use App\Enums\OnboardingStep;
 use App\Models\Clinic;
 use App\Models\User;
+use App\Notifications\ClinicOnboardingNotification;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
@@ -616,4 +618,92 @@ it('não conclui o cadastro quando as preferências são recusadas na validaçã
 
     expect($clinic->fresh()->onboarding_step)->toBe(OnboardingStep::Preferences)
         ->and($clinic->fresh()->onboarding_completed_at)->toBeNull();
+});
+
+// ─── Convite pendente ao fim do cadastro ─────────────────────────────────────
+
+/** Token em claro do último convite notificado ao owner; o banco só guarda o hash. */
+function stepsNotifiedToken(User $owner): string
+{
+    $tokens = [];
+
+    Notification::assertSentTo(
+        $owner,
+        ClinicOnboardingNotification::class,
+        function (ClinicOnboardingNotification $notification) use (&$tokens): bool {
+            parse_str((string) parse_url((string) $notification->toMail()->actionUrl, PHP_URL_QUERY), $query);
+            $tokens[] = $query['token'];
+
+            return true;
+        },
+    );
+
+    return (string) end($tokens);
+}
+
+function stepsPendingOwnerOf(string $token): ?string
+{
+    return app(InvitationTokenRepositoryInterface::class)
+        ->findPendingUserId($token, InvitationContext::CLINIC_ONBOARDING);
+}
+
+it('descarta o convite reenviado durante o cadastro quando o último passo o conclui', function (): void {
+    Notification::fake();
+
+    $clinic = stepsClinicAt(OnboardingStep::Preferences);
+    $owner = stepsUserOf($clinic, 'owner', ['email' => 'dona@clinica.com']);
+
+    $this->postJson('/api/v1/onboarding/resend', ['email' => 'dona@clinica.com'])->assertOk();
+    $token = stepsNotifiedToken($owner);
+
+    expect(stepsPendingOwnerOf($token))->toBe($owner->id);
+
+    Passport::actingAs($owner);
+    $this->postJson(stepsUrl('preferences'), stepsPreferencesPayload())
+        ->assertOk()
+        ->assertJsonPath('data.completed', true);
+
+    expect(stepsPendingOwnerOf($token))->toBeNull();
+});
+
+it('não abre mais sessão com o convite descartado pela conclusão do cadastro', function (): void {
+    Notification::fake();
+
+    $clinic = stepsClinicAt(OnboardingStep::Preferences);
+    $owner = stepsUserOf($clinic, 'owner', ['email' => 'dona@clinica.com']);
+
+    $this->postJson('/api/v1/onboarding/resend', ['email' => 'dona@clinica.com'])->assertOk();
+    $token = stepsNotifiedToken($owner);
+
+    Passport::actingAs($owner);
+    $this->postJson(stepsUrl('preferences'), stepsPreferencesPayload())->assertOk();
+
+    $this->postJson('/api/v1/onboarding/session', ['token' => $token])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR');
+});
+
+it('mantém pendente o convite emitido durante um passo que não conclui o cadastro', function (string $step): void {
+    $clinic = stepsClinicAt(stepsExpectedStateFor($step));
+    $owner = stepsUserOf($clinic);
+    $token = stepsInviteFor($owner);
+
+    Passport::actingAs($owner);
+    $this->postJson(stepsUrl($step), stepsPayloadFor($step))->assertOk();
+
+    expect(stepsPendingOwnerOf($token))->toBe($owner->id);
+})->with(['password', 'profile', 'clinic']);
+
+it('não descarta o convite pendente do owner de outra clínica ao concluir o cadastro', function (): void {
+    $outraClinica = stepsClinicAt(OnboardingStep::SettingPassword);
+    $outroOwner = stepsUserOf($outraClinica);
+    $tokenAlheio = stepsInviteFor($outroOwner);
+
+    $clinic = stepsClinicAt(OnboardingStep::Preferences);
+    $owner = stepsUserOf($clinic);
+
+    Passport::actingAs($owner);
+    $this->postJson(stepsUrl('preferences'), stepsPreferencesPayload())->assertOk();
+
+    expect(stepsPendingOwnerOf($tokenAlheio))->toBe($outroOwner->id);
 });

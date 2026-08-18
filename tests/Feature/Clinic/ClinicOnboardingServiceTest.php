@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\InvitationContext;
 use App\Enums\OnboardingStep;
 use App\Enums\Weekday;
 use App\Exceptions\ClinicOnboardingException;
@@ -11,12 +12,14 @@ use App\Models\ClinicBusinessHour;
 use App\Models\User;
 use App\Repositories\Contracts\ClinicBusinessHourRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
+use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
 use App\Services\Clinic\ClinicOnboardingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Mockery\MockInterface;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -127,6 +130,23 @@ function onboardingBusinessHours(Clinic $clinic): Collection
         ->where('clinic_id', $clinic->id)
         ->orderBy('weekday')
         ->get();
+}
+
+function onboardingInviteFor(User $owner): string
+{
+    $token = Str::random(64);
+    $context = InvitationContext::CLINIC_ONBOARDING;
+
+    app(InvitationTokenRepositoryInterface::class)
+        ->store($owner->id, $context, $token, now()->addHours($context->expiresInHours()));
+
+    return $token;
+}
+
+function onboardingPendingOwnerOf(string $token): ?string
+{
+    return app(InvitationTokenRepositoryInterface::class)
+        ->findPendingUserId($token, InvitationContext::CLINIC_ONBOARDING);
 }
 
 describe('Passo da senha', function (): void {
@@ -731,5 +751,35 @@ describe('Transacionalidade dos passos', function (): void {
 
         expect($clinic->fresh()->onboarding_completed_at)->toBeNull()
             ->and($clinic->fresh()->timezone)->not->toBe('America/Bahia');
+    });
+});
+
+describe('Convite pendente na conclusão do cadastro', function (): void {
+    it('descarta o convite ainda pendente do owner ao concluir o cadastro', function (): void {
+        $clinic = onboardingClinicAt(OnboardingStep::Preferences);
+        $owner = onboardingOwnerFor($clinic);
+        $token = onboardingInviteFor($owner);
+
+        onboardingService()->setPreferences($owner, onboardingPreferencesData());
+
+        expect(onboardingPendingOwnerOf($token))->toBeNull();
+    });
+
+    it('mantém o convite pendente quando a conclusão do cadastro falha', function (): void {
+        $clinic = onboardingClinicAt(OnboardingStep::Preferences);
+        $owner = onboardingOwnerFor($clinic);
+        $token = onboardingInviteFor($owner);
+
+        $this->mock(ClinicRepositoryInterface::class, function (MockInterface $mock) use ($clinic): void {
+            $mock->shouldReceive('find')->andReturn($clinic);
+            $mock->shouldReceive('update')->andThrow(new RuntimeException('falha ao gravar a clínica'));
+        });
+
+        expect(fn (): Clinic => onboardingService()->setPreferences($owner, onboardingPreferencesData()))
+            ->toThrow(RuntimeException::class);
+
+        expect(onboardingPendingOwnerOf($token))->toBe($owner->id)
+            ->and($clinic->fresh()->onboarding_step)->toBe(OnboardingStep::Preferences)
+            ->and($clinic->fresh()->onboarding_completed_at)->toBeNull();
     });
 });

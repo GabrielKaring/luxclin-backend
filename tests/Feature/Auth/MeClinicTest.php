@@ -5,9 +5,11 @@ declare(strict_types=1);
 use App\Enums\OnboardingStep;
 use App\Models\Clinic;
 use App\Models\User;
+use App\Services\Clinic\ClinicProvisioningService;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Support\PassportProxyClient;
@@ -135,6 +137,7 @@ it('serializa o passo do onboarding como string, e não como objeto', function (
 it('mantém no perfil os dados da clínica ao lado do estado do onboarding', function (): void {
     $clinic = Clinic::factory()->create([
         'name' => 'Clínica Aurora',
+        'document' => '11222333000181',
         'uses_commission' => true,
         'onboarding_step' => OnboardingStep::SettingPassword,
     ]);
@@ -146,6 +149,7 @@ it('mantém no perfil os dados da clínica ao lado do estado do onboarding', fun
         ->assertJsonPath('data.clinic', [
             'id' => $clinic->id,
             'name' => 'Clínica Aurora',
+            'document' => '11222333000181',
             'uses_commission' => true,
             'onboarding_step' => 'setting_password',
             'onboarding_completed' => false,
@@ -163,6 +167,53 @@ it('reporta o onboarding da própria clínica, ignorando o passo de outra clíni
         ->assertJsonPath('data.clinic.id', $clinic->id)
         ->assertJsonPath('data.clinic.onboarding_step', 'completed')
         ->assertJsonPath('data.clinic.onboarding_completed', true);
+});
+
+// ─── CNPJ da clínica no perfil ───────────────────────────────────────────────
+
+it('expõe no perfil o CNPJ da clínica cru, sem máscara', function (): void {
+    $clinic = Clinic::factory()->create(['document' => '11222333000181']);
+
+    Passport::actingAs(meMember($clinic->id, 'owner'));
+
+    $this->getJson(ME_URL)
+        ->assertOk()
+        ->assertJsonPath('data.clinic.document', '11222333000181');
+});
+
+it('preserva no perfil as letras do CNPJ alfanumérico informado com máscara', function (): void {
+    Notification::fake();
+
+    $provisioned = app(ClinicProvisioningService::class)
+        ->provision('Clínica Alfanumérica', '12.ABC.345/01DE-35', 'Ana Dona', 'ana@clinica.com');
+
+    Passport::actingAs($provisioned->owner);
+
+    $this->getJson(ME_URL)
+        ->assertOk()
+        ->assertJsonPath('data.clinic.document', '12ABC34501DE35');
+});
+
+it('entrega o CNPJ como nulo no perfil da clínica que não tem documento gravado', function (): void {
+    $clinic = Clinic::factory()->create(['document' => null]);
+
+    Passport::actingAs(meMember($clinic->id, 'admin'));
+
+    $payload = $this->getJson(ME_URL)->assertOk()->json('data.clinic');
+
+    expect($payload)->toHaveKey('document')
+        ->and($payload['document'])->toBeNull();
+});
+
+it('entrega no perfil o CNPJ da própria clínica, e não o de outra', function (): void {
+    $clinic = Clinic::factory()->create(['document' => '11222333000181']);
+    Clinic::factory()->create(['document' => '11444777000161']);
+
+    Passport::actingAs(meMember($clinic->id, 'receptionist'));
+
+    $this->getJson(ME_URL)
+        ->assertOk()
+        ->assertJsonPath('data.clinic.document', '11222333000181');
 });
 
 // ─── Consumidores que não carregam a relação seguem sem o bloco clinic ───────

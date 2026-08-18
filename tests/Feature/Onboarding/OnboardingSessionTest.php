@@ -419,3 +419,90 @@ it('recusa reenviar o convite de uma clínica cujo cadastro já foi concluído',
     expect(fn () => $provisioning->resendInvitation('11222333000181'))
         ->toThrow(ClinicProvisioningException::class);
 });
+
+// ─── Convite pendente numa clínica que já concluiu o cadastro ────────────────
+
+/**
+ * Owner de cadastro concluído que ainda tem um link de convite em aberto.
+ *
+ * @return array{0: Clinic, 1: User, 2: string}
+ */
+function sessionCompletedWithPendingInvite(): array
+{
+    $clinic = Clinic::factory()->create([
+        'onboarding_step' => OnboardingStep::Completed,
+        'onboarding_completed_at' => now(),
+    ]);
+
+    $owner = sessionOwnerOf($clinic);
+
+    return [$clinic, $owner, sessionInviteFor($owner)];
+}
+
+it('recusa o convite ainda pendente de uma clínica com o cadastro concluído', function (): void {
+    [, , $token] = sessionCompletedWithPendingInvite();
+
+    $this->postJson(SESSION_URL, ['token' => $token])
+        ->assertUnprocessable()
+        ->assertJsonPath('error', true)
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonStructure(['details' => ['token']]);
+});
+
+it('não emite sessão alguma ao recusar o convite da clínica concluída', function (): void {
+    [, , $token] = sessionCompletedWithPendingInvite();
+
+    $payload = $this->postJson(SESSION_URL, ['token' => $token])->assertUnprocessable()->json();
+
+    expect($payload)->not->toHaveKey('data');
+});
+
+it('não consome o convite recusado por a clínica já ter concluído o cadastro', function (): void {
+    [, $owner, $token] = sessionCompletedWithPendingInvite();
+
+    $this->postJson(SESSION_URL, ['token' => $token])->assertUnprocessable();
+
+    expect(sessionInviteRow($owner->id)->used_at)->toBeNull();
+});
+
+it('não move o passo da clínica concluída ao recusar o convite', function (): void {
+    [$clinic, , $token] = sessionCompletedWithPendingInvite();
+
+    $concluidoEm = $clinic->fresh()->onboarding_completed_at;
+
+    $this->postJson(SESSION_URL, ['token' => $token])->assertUnprocessable();
+
+    expect($clinic->fresh()->onboarding_step)->toBe(OnboardingStep::Completed)
+        ->and($clinic->fresh()->onboarding_completed_at->equalTo($concluidoEm))->toBeTrue();
+});
+
+it('recusa o convite da clínica concluída com a mesma resposta de um token desconhecido', function (): void {
+    [, , $token] = sessionCompletedWithPendingInvite();
+
+    $concluida = $this->postJson(SESSION_URL, ['token' => $token])->assertUnprocessable();
+    $desconhecido = $this->postJson(SESSION_URL, ['token' => Str::random(64)])->assertUnprocessable();
+
+    expect($concluida->json('message'))->toBe($desconhecido->json('message'))
+        ->and($concluida->json('details.token'))->toBe($desconhecido->json('details.token'))
+        ->and($concluida->getStatusCode())->toBe($desconhecido->getStatusCode());
+});
+
+it('recusa o convite emitido antes da conclusão mesmo dentro do prazo de validade', function (): void {
+    $clinic = Clinic::factory()->create([
+        'onboarding_step' => OnboardingStep::Preferences,
+        'onboarding_completed_at' => null,
+    ]);
+    $owner = sessionOwnerOf($clinic);
+    $token = sessionInviteFor($owner, now()->addHours(InvitationContext::CLINIC_ONBOARDING->expiresInHours()));
+
+    Clinic::query()->whereKey($clinic->id)->update([
+        'onboarding_step' => OnboardingStep::Completed->value,
+        'onboarding_completed_at' => now(),
+    ]);
+
+    Carbon::setTestNow(now()->addMinutes(5));
+
+    $this->postJson(SESSION_URL, ['token' => $token])->assertUnprocessable();
+
+    expect(sessionInviteRow($owner->id)->used_at)->toBeNull();
+});

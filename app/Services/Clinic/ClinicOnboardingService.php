@@ -93,6 +93,10 @@ class ClinicOnboardingService
         $clinic = $this->clinics->find($owner->clinic_id)
             ?? throw new LogicException("O owner {$owner->id} não tem clínica.");
 
+        if ($clinic->onboarding_step->isCompleted()) {
+            $this->refuseInvitation();
+        }
+
         if ($clinic->onboarding_step === OnboardingStep::Registered) {
             $clinic = $this->clinics->update($clinic, ['onboarding_step' => OnboardingStep::SettingPassword]);
         }
@@ -195,7 +199,7 @@ class ClinicOnboardingService
             throw ClinicOnboardingException::stepOutOfOrder($clinic->onboarding_step);
         }
 
-        return DB::transaction(function () use ($clinic, $submitted, $write): Clinic {
+        return DB::transaction(function () use ($owner, $clinic, $submitted, $write): Clinic {
             $attributes = $write($clinic);
 
             $next = $submitted->next() ?? throw new LogicException("O passo {$submitted->value} não tem sucessor.");
@@ -204,6 +208,11 @@ class ClinicOnboardingService
 
             if ($next->isCompleted()) {
                 $attributes['onboarding_completed_at'] = now();
+
+                // O crédito morre junto com a finalidade, na mesma transação que
+                // a encerra — recusar no resgate é a segunda linha de defesa, não
+                // a única.
+                $this->invitations->discardPending($owner->id, InvitationContext::CLINIC_ONBOARDING);
             }
 
             return $this->clinics->update($clinic, $attributes);
