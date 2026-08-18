@@ -89,7 +89,7 @@ interface AppointmentRepositoryInterface
     /**
      * Mesma janela, somada por procedimento e já ordenada pelo faturamento.
      *
-     * @return list<array{procedure_id: string, name: string, revenue: float, appointments_count: int}>
+     * @return list<array{procedure_id: string, name: string, is_deleted: bool, revenue: float, appointments_count: int}>
      */
     public function sumCompletedPriceByProcedureBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): array;
 }

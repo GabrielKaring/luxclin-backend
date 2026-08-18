@@ -32,8 +32,8 @@ class FinancialReportController extends Controller
         return response()->json(['data' => $revenue]);
     }
 
-    #[Endpoint('Faturamento por procedimento', 'Faturamento agrupado por procedimento no período, com nome, valor e quantidade de atendimentos, do maior valor para o menor')]
-    #[Response(['data' => [['procedure_id' => '01900000-0000-7000-8000-000000000003', 'name' => 'Limpeza de pele', 'revenue' => 1200.0, 'appointments_count' => 4]]], status: 200)]
+    #[Endpoint('Faturamento por procedimento', 'Faturamento agrupado por procedimento no período, com nome, valor e quantidade de atendimentos, do maior valor para o menor. is_deleted marca o procedimento já excluído do catálogo, que continua no relatório para o total fechar com o faturamento bruto')]
+    #[Response(['data' => [['procedure_id' => '01900000-0000-7000-8000-000000000003', 'name' => 'Limpeza de pele', 'is_deleted' => false, 'revenue' => 1200.0, 'appointments_count' => 4]]], status: 200)]
     public function revenueByProcedure(FinancialReportRequest $request): JsonResponse
     {
         $revenue = $this->reportService->getRevenueByProcedure(

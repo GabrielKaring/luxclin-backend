@@ -128,6 +128,7 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->selectRaw(
                 'procedures.id AS procedure_id,'
                 .' procedures.name AS name,'
+                .' procedures.deleted_at IS NOT NULL AS is_deleted,'
                 .' SUM(appointments.price) AS revenue,'
                 .' COUNT(*) AS appointments_count',
             )
@@ -139,6 +140,7 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->map(fn ($row): array => [
                 'procedure_id' => $row->procedure_id,
                 'name' => $row->name,
+                'is_deleted' => (bool) $row->is_deleted,
                 'revenue' => round((float) $row->revenue, 2),
                 'appointments_count' => (int) $row->appointments_count,
             ])

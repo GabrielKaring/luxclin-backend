@@ -237,7 +237,7 @@ it('ordena pelo identificador os procedimentos homônimos que faturaram o mesmo 
 
 // ─── Formato de cada linha ──────────────────────────────────────────────────
 
-it('devolve cada linha com identificador, nome, faturamento e quantidade, e nada além disso', function (): void {
+it('devolve cada linha com identificador, nome, situação no catálogo, faturamento e quantidade, e nada além disso', function (): void {
     $limpeza = byProcedureProcedure($this->clinic->id, 'Limpeza de pele');
 
     byProcedureAppointment($this->clinic->id, $this->professional->id, $limpeza->id, 300.00);
@@ -246,10 +246,10 @@ it('devolve cada linha com identificador, nome, faturamento e quantidade, e nada
 
     $linhas = $this->getJson(REVENUE_BY_PROCEDURE_URL.'?period=2026-05')
         ->assertOk()
-        ->assertJsonStructure(['data' => ['*' => ['procedure_id', 'name', 'revenue', 'appointments_count']]])
+        ->assertJsonStructure(['data' => ['*' => ['procedure_id', 'name', 'is_deleted', 'revenue', 'appointments_count']]])
         ->json('data');
 
-    expect(array_keys($linhas[0]))->toBe(['procedure_id', 'name', 'revenue', 'appointments_count'])
+    expect(array_keys($linhas[0]))->toBe(['procedure_id', 'name', 'is_deleted', 'revenue', 'appointments_count'])
         ->and($linhas[0]['procedure_id'])->toBe($limpeza->id)
         ->and($linhas[0]['name'])->toBe('Limpeza de pele');
 });
@@ -536,6 +536,96 @@ it('mantém no relatório, com o nome, o procedimento excluído do catálogo dep
         ->and($linhas[0]['name'])->toBe('Limpeza de pele')
         ->and((float) $linhas[0]['revenue'])->toBe(300.0)
         ->and($linhas[0]['appointments_count'])->toBe(1);
+});
+
+it('marca como não excluído o procedimento que continua no catálogo', function (): void {
+    $limpeza = byProcedureProcedure($this->clinic->id, 'Limpeza de pele');
+
+    byProcedureAppointment($this->clinic->id, $this->professional->id, $limpeza->id, 300.00);
+
+    Passport::actingAs($this->admin);
+
+    $this->getJson(REVENUE_BY_PROCEDURE_URL.'?period=2026-05')
+        ->assertOk()
+        ->assertJsonPath('data.0.is_deleted', false);
+});
+
+it('marca como excluído o procedimento removido do catálogo depois do atendimento', function (): void {
+    $limpeza = byProcedureProcedure($this->clinic->id, 'Limpeza de pele');
+
+    byProcedureAppointment($this->clinic->id, $this->professional->id, $limpeza->id, 300.00);
+
+    $limpeza->delete();
+
+    Passport::actingAs($this->admin);
+
+    $this->getJson(REVENUE_BY_PROCEDURE_URL.'?period=2026-05')
+        ->assertOk()
+        ->assertJsonPath('data.0.is_deleted', true)
+        ->assertJsonPath('data.0.name', 'Limpeza de pele')
+        ->assertJsonPath('data.0.appointments_count', 1);
+});
+
+/** O procedimento desativado ainda está no catálogo: parar de agendá-lo não é apagá-lo. */
+it('marca como não excluído o procedimento apenas desativado no catálogo', function (): void {
+    $limpeza = Procedure::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'name' => 'Limpeza de pele',
+        'is_active' => false,
+    ]);
+
+    byProcedureAppointment($this->clinic->id, $this->professional->id, $limpeza->id, 300.00);
+
+    Passport::actingAs($this->admin);
+
+    $this->getJson(REVENUE_BY_PROCEDURE_URL.'?period=2026-05')
+        ->assertOk()
+        ->assertJsonPath('data.0.is_deleted', false);
+});
+
+/** O banco devolve boolean como 't'/'f' ou 1/0 se ninguém converter: o cliente precisa de true/false. */
+it('devolve a situação no catálogo como boolean, nunca como número ou texto', function (): void {
+    $excluido = byProcedureProcedure($this->clinic->id, 'Botox');
+    $vigente = byProcedureProcedure($this->clinic->id, 'Limpeza de pele');
+
+    byProcedureAppointment($this->clinic->id, $this->professional->id, $excluido->id, 900.00);
+    byProcedureAppointment($this->clinic->id, $this->professional->id, $vigente->id, 300.00);
+
+    $excluido->delete();
+
+    Passport::actingAs($this->admin);
+
+    $linhas = $this->getJson(REVENUE_BY_PROCEDURE_URL.'?period=2026-05')->assertOk()->json('data');
+
+    expect($linhas[0]['is_deleted'])->toBeBool()->toBeTrue()
+        ->and($linhas[1]['is_deleted'])->toBeBool()->toBeFalse();
+});
+
+/**
+ * Recriar no catálogo um procedimento excluído deixa duas linhas de mesmo nome
+ * no gráfico: sem a situação no catálogo, o gestor não sabe qual é o histórico.
+ */
+it('distingue pela situação no catálogo as duas linhas homônimas do procedimento excluído e do recriado', function (): void {
+    $excluido = byProcedureProcedure($this->clinic->id, 'Limpeza de pele');
+    $recriado = byProcedureProcedure($this->clinic->id, 'Limpeza de pele');
+
+    byProcedureAppointment($this->clinic->id, $this->professional->id, $excluido->id, 900.00);
+    byProcedureAppointment($this->clinic->id, $this->professional->id, $recriado->id, 300.00);
+
+    $excluido->delete();
+
+    Passport::actingAs($this->admin);
+
+    $linhas = $this->getJson(REVENUE_BY_PROCEDURE_URL.'?period=2026-05')->assertOk()->json('data');
+
+    expect($linhas)->toHaveCount(2)
+        ->and(array_column($linhas, 'name'))->toBe(['Limpeza de pele', 'Limpeza de pele'])
+        ->and($linhas[0]['procedure_id'])->toBe($excluido->id)
+        ->and($linhas[0]['is_deleted'])->toBeTrue()
+        ->and((float) $linhas[0]['revenue'])->toBe(900.0)
+        ->and($linhas[1]['procedure_id'])->toBe($recriado->id)
+        ->and($linhas[1]['is_deleted'])->toBeFalse()
+        ->and((float) $linhas[1]['revenue'])->toBe(300.0);
 });
 
 it('ordena o procedimento excluído do catálogo pelo faturamento, junto dos demais', function (): void {
