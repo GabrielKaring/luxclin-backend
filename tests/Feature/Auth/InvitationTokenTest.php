@@ -106,22 +106,36 @@ it('não alcança convite gravado em outro contexto', function (): void {
     expect(invitationRows($this->user->id)->pluck('context')->all())->toBe(['outro_contexto']);
 });
 
-it('reconhece que o usuário já consumiu um convite', function (): void {
-    storeInvitation($this, 'usado');
+it('reconhece como pendente o convite ainda não consumido', function (): void {
+    storeInvitation($this, 'pendente');
 
-    expect($this->invitations->hasUsed($this->user->id, InvitationContext::CLINIC_ONBOARDING))->toBeFalse();
-
-    DB::table('invitation_tokens')->update(['used_at' => now()]);
-
-    expect($this->invitations->hasUsed($this->user->id, InvitationContext::CLINIC_ONBOARDING))->toBeTrue();
+    expect($this->invitations->findPendingUserId('pendente', InvitationContext::CLINIC_ONBOARDING))
+        ->toBe($this->user->id);
 });
 
-it('não confunde convite consumido de outro usuário com o próprio', function (): void {
+it('deixa de reconhecer como pendente o convite consumido', function (): void {
+    storeInvitation($this, 'usado');
+    $this->invitations->consume('usado', InvitationContext::CLINIC_ONBOARDING);
+
+    expect($this->invitations->findPendingUserId('usado', InvitationContext::CLINIC_ONBOARDING))->toBeNull();
+});
+
+it('não entrega duas vezes o mesmo convite', function (): void {
+    storeInvitation($this, 'usado');
+
+    expect($this->invitations->consume('usado', InvitationContext::CLINIC_ONBOARDING))->toBe($this->user->id)
+        ->and($this->invitations->consume('usado', InvitationContext::CLINIC_ONBOARDING))->toBeNull();
+});
+
+it('não afeta o convite do usuário quando o de outro é consumido', function (): void {
     $outro = User::factory()->create(['clinic_id' => Clinic::factory()->create()->id]);
     $this->invitations->store($outro->id, InvitationContext::CLINIC_ONBOARDING, 'do-outro', now()->addHours(24));
-    DB::table('invitation_tokens')->where('user_id', $outro->id)->update(['used_at' => now()]);
+    storeInvitation($this, 'meu');
 
-    expect($this->invitations->hasUsed($this->user->id, InvitationContext::CLINIC_ONBOARDING))->toBeFalse();
+    $this->invitations->consume('do-outro', InvitationContext::CLINIC_ONBOARDING);
+
+    expect($this->invitations->findPendingUserId('meu', InvitationContext::CLINIC_ONBOARDING))
+        ->toBe($this->user->id);
 });
 
 it('deriva a validade do convite de onboarding da configuração', function (): void {

@@ -17,8 +17,6 @@ interface InvitationTokenRepositoryInterface
 
     public function discardPending(string $userId, InvitationContext $context): void;
 
-    public function hasUsed(string $userId, InvitationContext $context): bool;
-
     public function findPendingUserId(string $token, InvitationContext $context): ?string;
 
     public function consume(string $token, InvitationContext $context): ?string;

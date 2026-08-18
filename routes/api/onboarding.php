@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Onboarding\OnboardingSessionController;
 use App\Http\Controllers\Api\V1\Onboarding\OnboardingStepController;
+use App\Http\Controllers\Api\V1\Onboarding\ResendInvitationController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -18,6 +19,8 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::post('/session', OnboardingSessionController::class);
+
+Route::post('/resend', ResendInvitationController::class)->middleware('throttle:onboarding-resend');
 
 Route::middleware(['auth:api', 'role:owner'])->group(function (): void {
     Route::post('/password', [OnboardingStepController::class, 'password']);

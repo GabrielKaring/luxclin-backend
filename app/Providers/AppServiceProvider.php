@@ -33,6 +33,9 @@ use App\Repositories\Eloquent\RefreshTokenRotationRepository;
 use App\Repositories\Eloquent\RoomRepository;
 use App\Repositories\Eloquent\TokenRepository;
 use App\Repositories\Eloquent\UserRepository;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Passport\Bridge\RefreshTokenRepository;
 use Laravel\Passport\Passport;
@@ -67,6 +70,22 @@ class AppServiceProvider extends ServiceProvider
         Passport::personalAccessTokensExpireIn(now()->addMonths(6));
 
         $this->enableClinicOnboardingGrant();
+        $this->limitOnboardingResend();
+    }
+
+    /**
+     * O recurso escasso no reenvio do convite é a caixa de entrada de quem
+     * recebe, não a banda de quem pede. Limitar só por IP deixaria um atacante
+     * com endereços rotativos mandando e-mail sem teto para a mesma vítima, e
+     * ainda faria uma clínica atrás de NAT gastar a cota coletivamente — daí os
+     * dois limites, um por origem e outro pelo e-mail alvo.
+     */
+    private function limitOnboardingResend(): void
+    {
+        RateLimiter::for('onboarding-resend', fn (Request $request): array => [
+            Limit::perMinute(5)->by($request->ip()),
+            Limit::perHour(3)->by(hash('sha256', is_string($email = $request->input('email')) ? $email : '')),
+        ]);
     }
 
     private function enableClinicOnboardingGrant(): void

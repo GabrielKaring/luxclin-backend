@@ -75,13 +75,27 @@ Laravel indexa por ele; aqui a tabela é indexada por hash, então o parâmetro 
 
 ## Reemissão
 
-`resendInvitation` descarta o convite pendente e emite outro, para nunca haver dois links válidos.
+A emissão vive em `OnboardingInvitationIssuer`: ela descarta o convite pendente e emite outro, para
+nunca haver dois links válidos. Dois caminhos a usam, com guardas diferentes — o comando, que
+reconvida por CNPJ, e o pedido do próprio owner, por e-mail.
 
-Ele recusa quando o owner **já usou** o convite. É uma aproximação: usado significa que o link virou
-sessão, não que o cadastro terminou. Enquanto o onboarding não tiver estado próprio, esse é o único
-sinal disponível, e ele é mais restritivo do que deveria — quem abandona antes de definir a senha
-fica sem senha e sem link. O card do onboarding registra que o guard deve passar a olhar a conclusão
-assim que ela existir.
+**O que bloqueia a reemissão é a conclusão do cadastro (`onboarding_step`), nunca o consumo do
+convite.** A distinção é o ponto todo: consumido significa que o link virou sessão, não que o
+cadastro terminou. Quem abre o link e fecha o navegador antes de definir a senha fica sem senha, sem
+sessão e com o token gasto — travar aí o deixaria sem caminho de volta, resolvível só por
+intervenção no banco. O guard olhou o consumo enquanto a marca de conclusão não existia; hoje ela
+existe.
+
+### Reenvio pedido pelo owner
+
+`POST /api/v1/onboarding/resend` recebe um e-mail e responde sempre a mesma coisa. Endereço
+desconhecido, usuário que não é owner, conta inativa e cadastro já concluído terminam iguais, em
+silêncio: a resposta não pode virar consulta de quem tem conta no sistema.
+
+É a única rota do projeto com limite de taxa, e o limiter (`onboarding-resend`, definido no
+`AppServiceProvider`) conta em duas chaves. Só por IP não protegeria o alvo real do abuso — a caixa
+de entrada de quem recebe —, porque endereços rotativos furariam o teto; e ainda faria uma clínica
+atrás de NAT gastar a cota coletivamente. O segundo limite é pelo hash do e-mail alvo.
 
 ## Por que o comando imprime a URL
 

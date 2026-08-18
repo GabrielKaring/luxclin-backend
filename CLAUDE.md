@@ -73,7 +73,7 @@ Todas as respostas são JSON (middleware `ForceJsonResponse`). Formato de sucess
 ```json
 {"error": true, "code": "VALIDATION_ERROR", "message": "...", "details": {...}}
 ```
-Códigos usados: `VALIDATION_ERROR` (422), `RESOURCE_CONFLICT` (409), `NOT_FOUND` (404), `UNAUTHENTICATED` (401), `FORBIDDEN` (403).
+Códigos usados: `VALIDATION_ERROR` (422), `RESOURCE_CONFLICT` (409), `NOT_FOUND` (404), `UNAUTHENTICATED` (401), `FORBIDDEN` (403), `TOO_MANY_REQUESTS` (429).
 
 ### Testes
 O projeto usa **Pest 3** com `RefreshDatabase` nos testes de Feature. Para autenticar nas asserções HTTP, use `Passport::actingAs($user)` — não crie tokens reais. O `RolesAndPermissionsSeeder` já roda no `setUp` base; não é preciso chamá-lo manualmente nos testes, mas lembre de setar o `PermissionsTeamId` quando criar usuários com roles.

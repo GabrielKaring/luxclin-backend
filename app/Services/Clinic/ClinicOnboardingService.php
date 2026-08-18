@@ -33,13 +33,44 @@ use LogicException;
  */
 class ClinicOnboardingService
 {
+    private const OWNER_ROLE = 'owner';
+
     public function __construct(
         private readonly ClinicRepositoryInterface $clinics,
         private readonly UserRepositoryInterface $users,
         private readonly ClinicBusinessHourRepositoryInterface $businessHours,
         private readonly InvitationTokenRepositoryInterface $invitations,
         private readonly AuthService $auth,
+        private readonly OnboardingInvitationIssuer $invitationIssuer,
     ) {}
+
+    /**
+     * Reemite o convite a pedido de quem diz ser o owner.
+     *
+     * Nunca revela se o e-mail existe: endereço desconhecido, usuário que não é
+     * owner e cadastro já concluído terminam iguais, em silêncio. Quem tem o
+     * endereço recebe o link; quem está sondando não aprende nada.
+     */
+    public function resendInvitation(string $email): void
+    {
+        $owner = $this->users->findByEmail($email);
+
+        if ($owner === null || ! $owner->is_active || $owner->clinic_id === null) {
+            return;
+        }
+
+        if (! $this->users->hasRoleInClinic($owner->id, $owner->clinic_id, [self::OWNER_ROLE])) {
+            return;
+        }
+
+        $clinic = $this->clinics->find($owner->clinic_id);
+
+        if ($clinic === null || $clinic->onboarding_step->isCompleted()) {
+            return;
+        }
+
+        $this->invitationIssuer->issueFor($clinic, $owner);
+    }
 
     /**
      * Abre o convite: estabelece a sessão do owner e informa onde ele parou.

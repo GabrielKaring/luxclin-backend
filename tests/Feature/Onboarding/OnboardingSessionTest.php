@@ -390,13 +390,31 @@ it('abre a sessão pelo link do reenvio, e não mais pelo convite substituído',
     $this->postJson(SESSION_URL, ['token' => $segundo['token']])->assertOk();
 });
 
-it('recusa reenviar o convite de uma clínica cujo cadastro já foi aberto', function (): void {
+it('devolve uma sessão nova ao owner que abriu o convite e a perdeu antes da senha', function (): void {
     $provisioning = app(ClinicProvisioningService::class);
 
     $provisioned = $provisioning->provision('Clínica Bem Estar', '11222333000181', 'Ana Dona', 'ana@clinica.com');
-    parse_str((string) parse_url($provisioned->invitationUrl, PHP_URL_QUERY), $query);
+    parse_str((string) parse_url($provisioned->invitationUrl, PHP_URL_QUERY), $primeiro);
 
-    $this->postJson(SESSION_URL, ['token' => $query['token']])->assertOk();
+    $this->postJson(SESSION_URL, ['token' => $primeiro['token']])->assertOk();
+
+    $reenviado = $provisioning->resendInvitation('11222333000181');
+    parse_str((string) parse_url($reenviado->invitationUrl, PHP_URL_QUERY), $segundo);
+
+    $this->postJson(SESSION_URL, ['token' => $segundo['token']])
+        ->assertOk()
+        ->assertJsonPath('data.step', OnboardingStep::SettingPassword->value);
+});
+
+it('recusa reenviar o convite de uma clínica cujo cadastro já foi concluído', function (): void {
+    $provisioning = app(ClinicProvisioningService::class);
+
+    $provisioned = $provisioning->provision('Clínica Bem Estar', '11222333000181', 'Ana Dona', 'ana@clinica.com');
+
+    Clinic::query()->whereKey($provisioned->clinic->id)->update([
+        'onboarding_step' => OnboardingStep::Completed->value,
+        'onboarding_completed_at' => now(),
+    ]);
 
     expect(fn () => $provisioning->resendInvitation('11222333000181'))
         ->toThrow(ClinicProvisioningException::class);

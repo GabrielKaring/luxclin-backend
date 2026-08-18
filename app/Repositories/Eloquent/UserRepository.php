@@ -64,6 +64,11 @@ class UserRepository implements UserRepositoryInterface
         return User::query()->find($id);
     }
 
+    public function findByEmail(string $email): ?User
+    {
+        return User::query()->where('email', $email)->first();
+    }
+
     public function markEmailVerified(User $user): User
     {
         $user->forceFill(['email_verified_at' => now()])->save();
