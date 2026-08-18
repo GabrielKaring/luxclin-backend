@@ -59,6 +59,11 @@ class UserRepository implements UserRepositoryInterface
         return $user->fresh(['roles']);
     }
 
+    public function find(string $id): ?User
+    {
+        return User::query()->find($id);
+    }
+
     public function markEmailVerified(User $user): User
     {
         $user->forceFill(['email_verified_at' => now()])->save();

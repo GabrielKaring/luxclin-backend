@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Auth;
 
 use App\DTOs\Auth\RefreshTokenRotationData;
+use App\Exceptions\InvalidInvitationException;
 use App\Repositories\Contracts\RefreshTokenRotationRepositoryInterface;
 use App\Repositories\Contracts\TokenRepositoryInterface;
 use App\Support\RefreshTokenPayload;
@@ -14,6 +15,7 @@ use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Encryption\Encrypter;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Laravel\Passport\AccessToken;
 use Laravel\Passport\Exceptions\OAuthServerException;
 use Laravel\Passport\Http\Controllers\AccessTokenController;
@@ -60,6 +62,41 @@ class AuthService
         }
 
         return $this->appendRefreshTokenExpiration($data);
+    }
+
+    /**
+     * Troca o convite de onboarding por uma sessão, pelo grant próprio.
+     * @return array<string, mixed>
+     *
+     * @throws InvalidInvitationException
+     */
+    public function exchangeOnboardingInvitation(string $invitationToken): array
+    {
+        $psrRequest = (new Psr7Request('POST', '/oauth/token'))
+            ->withParsedBody([
+                'grant_type' => 'clinic_onboarding',
+                'client_id' => config('services.passport.proxy_client_id'),
+                'client_secret' => config('services.passport.proxy_client_secret'),
+                'token' => $invitationToken,
+            ]);
+
+        try {
+            $response = app(AccessTokenController::class)->issueToken($psrRequest, new Psr7Response);
+        } catch (OAuthServerException $e) {
+            Log::warning('Falha ao trocar convite de onboarding por sessão.', ['exception' => $e]);
+
+            throw new InvalidInvitationException;
+        }
+
+        if ($response->getStatusCode() !== 200) {
+            Log::warning('Troca de convite de onboarding recusada pelo servidor OAuth.', [
+                'status' => $response->getStatusCode(),
+            ]);
+
+            throw new InvalidInvitationException;
+        }
+
+        return $this->appendRefreshTokenExpiration(json_decode($response->getContent(), true));
     }
 
     /**

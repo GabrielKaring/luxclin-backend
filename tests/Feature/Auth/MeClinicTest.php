@@ -8,9 +8,9 @@ use App\Models\User;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Laravel\Passport\Client as PassportClient;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\PassportProxyClient;
 
 uses(RefreshDatabase::class);
 
@@ -197,15 +197,7 @@ it('não inclui o bloco da clínica na listagem de usuários nem consulta clinic
 it('não inclui o bloco da clínica no registro do portal', function (): void {
     $clinic = Clinic::factory()->create(['onboarding_step' => OnboardingStep::Completed]);
 
-    $client = PassportClient::forceCreate([
-        'name' => 'Test Password Client',
-        'secret' => null,
-        'provider' => 'users',
-        'redirect_uris' => [],
-        'grant_types' => ['password', 'refresh_token'],
-        'revoked' => false,
-    ]);
-    config(['services.passport.proxy_client_id' => $client->id]);
+    PassportProxyClient::configure();
 
     $response = $this->postJson('/api/v1/portal/register', [
         'name' => 'Joana Paciente',

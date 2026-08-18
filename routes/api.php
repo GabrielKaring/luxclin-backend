@@ -28,6 +28,9 @@ Route::prefix('v1')->group(function () {
     // Portal do Cliente (registro público + rotas autenticadas com papel 'client')
     Route::prefix('portal')->group(base_path('routes/api/portal.php'));
 
+    // Onboarding da clínica (abertura pública do convite + passos autenticados)
+    Route::prefix('onboarding')->group(base_path('routes/api/onboarding.php'));
+
     // Servir foto clínica via URL assinada (acesso autorizado pela assinatura).
     // Usado apenas por discos sem URL temporária nativa (dev/testes).
     Route::get('/clinical/photos/{photo}/{variant}', ClinicalPhotoController::class)

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\OAuth\Grants\ClinicOnboardingGrant;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
@@ -33,7 +34,9 @@ use App\Repositories\Eloquent\RoomRepository;
 use App\Repositories\Eloquent\TokenRepository;
 use App\Repositories\Eloquent\UserRepository;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Passport\Bridge\RefreshTokenRepository;
 use Laravel\Passport\Passport;
+use League\OAuth2\Server\AuthorizationServer;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -62,5 +65,24 @@ class AppServiceProvider extends ServiceProvider
         Passport::tokensExpireIn(now()->addHour());
         Passport::refreshTokensExpireIn(now()->addDays(7));
         Passport::personalAccessTokensExpireIn(now()->addMonths(6));
+
+        $this->enableClinicOnboardingGrant();
+    }
+
+    private function enableClinicOnboardingGrant(): void
+    {
+        $this->app->extend(AuthorizationServer::class, function (AuthorizationServer $server): AuthorizationServer {
+            $grant = new ClinicOnboardingGrant(
+                app(InvitationTokenRepositoryInterface::class),
+                app(UserRepositoryInterface::class),
+                app(RefreshTokenRepository::class),
+            );
+
+            $grant->setRefreshTokenTTL(Passport::refreshTokensExpireIn());
+
+            $server->enableGrantType($grant, Passport::tokensExpireIn());
+
+            return $server;
+        });
     }
 }

@@ -4,17 +4,23 @@ declare(strict_types=1);
 
 namespace App\Services\Clinic;
 
+use App\DTOs\Clinic\OnboardingSession;
+use App\Enums\InvitationContext;
 use App\Enums\OnboardingStep;
 use App\Exceptions\ClinicOnboardingException;
+use App\Exceptions\InvalidInvitationException;
 use App\Models\Clinic;
 use App\Models\User;
 use App\Repositories\Contracts\ClinicBusinessHourRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
+use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Services\Auth\AuthService;
 use App\Support\Cpf;
 use Closure;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use LogicException;
 
 /**
@@ -30,7 +36,49 @@ class ClinicOnboardingService
         private readonly ClinicRepositoryInterface $clinics,
         private readonly UserRepositoryInterface $users,
         private readonly ClinicBusinessHourRepositoryInterface $businessHours,
+        private readonly InvitationTokenRepositoryInterface $invitations,
+        private readonly AuthService $auth,
     ) {}
+
+    /**
+     * Abre o convite: estabelece a sessão do owner e informa onde ele parou.
+     * @throws ValidationException quando o link não vale mais
+     */
+    public function openInvitation(string $invitationToken): OnboardingSession
+    {
+        $ownerId = $this->invitations->findPendingUserId(
+            $invitationToken,
+            InvitationContext::CLINIC_ONBOARDING,
+        );
+
+        $owner = $ownerId === null ? null : $this->users->find($ownerId);
+
+        if ($owner === null || ! $owner->is_active) {
+            $this->refuseInvitation();
+        }
+
+        $clinic = $this->clinics->find($owner->clinic_id)
+            ?? throw new LogicException("O owner {$owner->id} não tem clínica.");
+
+        if ($clinic->onboarding_step === OnboardingStep::Registered) {
+            $clinic = $this->clinics->update($clinic, ['onboarding_step' => OnboardingStep::SettingPassword]);
+        }
+
+        try {
+            $tokens = $this->auth->exchangeOnboardingInvitation($invitationToken);
+        } catch (InvalidInvitationException) {
+            $this->refuseInvitation();
+        }
+
+        return new OnboardingSession($tokens, $clinic->onboarding_step);
+    }
+
+    private function refuseInvitation(): never
+    {
+        throw ValidationException::withMessages([
+            'token' => ['Link inválido ou expirado. Solicite um novo convite.'],
+        ]);
+    }
 
     public function setPassword(User $owner, string $password): Clinic
     {
@@ -100,6 +148,7 @@ class ClinicOnboardingService
 
     /**
      * Grava o passo e avança o estado numa transação só.
+     *
      * @param  Closure(Clinic): array<string, mixed>  $write
      *
      * @throws ClinicOnboardingException quando o passo submetido não é o atual

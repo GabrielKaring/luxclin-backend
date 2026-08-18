@@ -36,7 +36,7 @@ function storeInvitation(object $test, string $token, ?Carbon $expiresAt = null)
     $test->invitations->store(
         $test->user->id,
         InvitationContext::CLINIC_ONBOARDING,
-        invitationHash($token),
+        $token,
         $expiresAt ?? now()->addHours(24),
     );
 }
@@ -81,7 +81,7 @@ it('preserva o convite já consumido ao descartar os pendentes', function (): vo
 
 it('não descarta convite pendente de outro usuário', function (): void {
     $outro = User::factory()->create(['clinic_id' => Clinic::factory()->create()->id]);
-    $this->invitations->store($outro->id, InvitationContext::CLINIC_ONBOARDING, invitationHash('do-outro'), now()->addHours(24));
+    $this->invitations->store($outro->id, InvitationContext::CLINIC_ONBOARDING, 'do-outro', now()->addHours(24));
 
     $this->invitations->discardPending($this->user->id, InvitationContext::CLINIC_ONBOARDING);
 
@@ -118,7 +118,7 @@ it('reconhece que o usuário já consumiu um convite', function (): void {
 
 it('não confunde convite consumido de outro usuário com o próprio', function (): void {
     $outro = User::factory()->create(['clinic_id' => Clinic::factory()->create()->id]);
-    $this->invitations->store($outro->id, InvitationContext::CLINIC_ONBOARDING, invitationHash('do-outro'), now()->addHours(24));
+    $this->invitations->store($outro->id, InvitationContext::CLINIC_ONBOARDING, 'do-outro', now()->addHours(24));
     DB::table('invitation_tokens')->where('user_id', $outro->id)->update(['used_at' => now()]);
 
     expect($this->invitations->hasUsed($this->user->id, InvitationContext::CLINIC_ONBOARDING))->toBeFalse();

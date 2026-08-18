@@ -118,7 +118,7 @@ class ClinicProvisioningService
         $this->invitations->store(
             $owner->id,
             $context,
-            hash('sha256', $token),
+            $token,
             now()->addHours($context->expiresInHours()),
         );
 
