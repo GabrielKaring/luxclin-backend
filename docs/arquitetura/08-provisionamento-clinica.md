@@ -117,3 +117,29 @@ com CPF, reprovaria todo CNPJ novo.
 A unicidade de `clinics.document` é comparada sobre o valor normalizado. Gravar às vezes com máscara
 e às vezes sem faria o mesmo CNPJ entrar duas vezes sem o índice único perceber — foi o que motivou
 alinhar o seeder e a factory ao formato sem máscara.
+
+## Clínica com o cadastro pendente
+
+O middleware `onboarding.completed` (alias de `EnsureOnboardingCompleted`) barra, com `403` e o código
+`ONBOARDING_INCOMPLETE`, qualquer rota de negócio de uma clínica que ainda não concluiu o cadastro.
+
+A sessão emitida pelo convite existe para o owner atravessar os passos, não para operar a clínica:
+sem a guarda, quem parou no meio agenda, fatura e convida gente com metade da configuração no lugar.
+Deixar isso a cargo da tela seria delegar autorização a quem não a aplica.
+
+O `GET /api/v1/me` fica **fora** da guarda de propósito — é por ele que o frontend descobre o passo
+pendente e sabe que precisa levar o owner de volta ao cadastro. Os próprios endpoints de onboarding
+também ficam de fora, pelo motivo óbvio.
+
+A resposta inclui `onboarding_step`, para a tela saber onde retomar sem uma segunda chamada.
+
+O portal do cliente é alcançado pela mesma regra: as rotas autenticadas entram na guarda, e o
+registro — que é público e não tem usuário para o middleware inspecionar — recusa no
+`PortalAuthService` com erro em `clinic_id`. Sem isso, saber o UUID de uma clínica parada no meio do
+cadastro bastaria para criar conta de paciente nela.
+
+A ordem dos middlewares é deliberadamente diferente nos dois lados. Nas rotas internas a guarda vem
+**antes** do papel, porque quem está ali é da clínica e a resposta útil é "termine o cadastro". No
+portal ela vem **depois** do `role:client`: um cliente legítimo de clínica pendente recebe
+`ONBOARDING_INCOMPLETE`, mas quem não é cliente daquele portal recebe `FORBIDDEN` e não fica sabendo
+em que passo a clínica parou.

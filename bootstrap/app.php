@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Exceptions\ResourceConflictException;
+use App\Http\Middleware\EnsureOnboardingCompleted;
 use App\Http\Middleware\ForceJsonResponse;
 use App\Http\Middleware\SetPermissionTeamId;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -40,6 +41,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // Aliases de middleware do Spatie Permission
         $middleware->alias([
+            'onboarding.completed' => EnsureOnboardingCompleted::class,
             'role' => RoleMiddleware::class,
             'permission' => PermissionMiddleware::class,
             'role_or_permission' => RoleOrPermissionMiddleware::class,

@@ -219,7 +219,7 @@ it('entrega no perfil o CNPJ da própria clínica, e não o de outra', function 
 // ─── Consumidores que não carregam a relação seguem sem o bloco clinic ───────
 
 it('não inclui o bloco da clínica na listagem de usuários nem consulta clinics por linha', function (): void {
-    $clinic = Clinic::factory()->create(['onboarding_step' => OnboardingStep::ClinicSetup]);
+    $clinic = Clinic::factory()->create(['onboarding_step' => OnboardingStep::Completed]);
     $admin = meMember($clinic->id, 'admin');
     meMember($clinic->id, 'professional');
     meMember($clinic->id, 'receptionist');
@@ -242,7 +242,10 @@ it('não inclui o bloco da clínica na listagem de usuários nem consulta clinic
             ->and($user['clinic_id'])->toBe($clinic->id);
     }
 
-    expect($clinicQueries)->toBe(0);
+    // A única leitura de `clinics` permitida é a da guarda de cadastro concluído,
+    // uma por requisição. Com três usuários na listagem, qualquer consulta por
+    // linha levaria o contador a quatro.
+    expect($clinicQueries)->toBe(1);
 });
 
 it('não inclui o bloco da clínica no registro do portal', function (): void {
