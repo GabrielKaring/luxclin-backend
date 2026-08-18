@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
+use App\Enums\CommissionStatus;
 use App\Enums\CommissionType;
 use App\Models\Appointment;
 use App\Models\Clinic;
@@ -107,11 +108,20 @@ describe('CommissionService::getSummary', function (): void {
     });
 
     it('assume o mês corrente quando o período chega nulo', function (): void {
-        Carbon::setTestNow('2026-11-01 00:00:00');
+        Carbon::setTestNow(Carbon::parse('2026-11-01 00:00:00', $this->clinic->timezone));
 
         $summary = $this->service->getSummary($this->clinic->id, null);
 
         expect($summary['period'])->toBe('2026-11');
+    });
+
+    it('assume o mês corrente do relógio da clínica, e não o do relógio UTC', function (): void {
+        // Meia-noite UTC do dia 1º ainda é o dia 31 do mês anterior em UTC-3.
+        Carbon::setTestNow(Carbon::parse('2026-11-01 00:00:00', 'UTC'));
+
+        $summary = $this->service->getSummary($this->clinic->id, null);
+
+        expect($summary['period'])->toBe('2026-10');
     });
 
     it('assume o mês corrente sem virar de mês no último dia', function (): void {
@@ -130,6 +140,8 @@ describe('CommissionService::getSummary', function (): void {
             'period' => '2026-03',
             'gross_revenue' => 800.0,
             'total_commissions' => 120.0,
+            'paid_commissions' => 0.0,
+            'open_commissions' => 120.0,
             'net_profit' => 680.0,
             'uses_commission' => true,
         ]);
@@ -140,6 +152,8 @@ describe('CommissionService::getSummary', function (): void {
             'period' => '2019-02',
             'gross_revenue' => 0.0,
             'total_commissions' => 0.0,
+            'paid_commissions' => 0.0,
+            'open_commissions' => 0.0,
             'net_profit' => 0.0,
             'uses_commission' => true,
         ]);
@@ -160,6 +174,8 @@ describe('CommissionService::getSummary', function (): void {
             'period' => '2026-03',
             'gross_revenue' => 0.0,
             'total_commissions' => 0.0,
+            'paid_commissions' => 0.0,
+            'open_commissions' => 0.0,
             'net_profit' => 0.0,
             'uses_commission' => true,
         ]);
@@ -176,8 +192,52 @@ describe('CommissionService::getSummary', function (): void {
                 'period' => '2026-03',
                 'gross_revenue' => 640.0,
                 'total_commissions' => 0.0,
+                'paid_commissions' => 0.0,
+                'open_commissions' => 0.0,
                 'net_profit' => 640.0,
                 'uses_commission' => false,
             ]);
+    });
+
+    it('separa as comissões pagas das em aberto sem alterar o total do período', function (): void {
+        serviceCommission($this->clinic->id, $this->professional->id, '2026-03-10 09:00:00', 400.00, 40.00)
+            ->update(['status' => CommissionStatus::Paid, 'paid_at' => CarbonImmutable::parse('2026-04-01 09:00:00')]);
+        serviceCommission($this->clinic->id, $this->professional->id, '2026-03-11 09:00:00', 300.00, 30.00);
+
+        $summary = $this->service->getSummary($this->clinic->id, '2026-03');
+
+        expect($summary['total_commissions'])->toBe(70.0)
+            ->and($summary['paid_commissions'])->toBe(40.0)
+            ->and($summary['open_commissions'])->toBe(30.0);
+    });
+
+    it('recorta faturamento e comissões pelo profissional informado', function (): void {
+        $colega = User::factory()->create(['clinic_id' => $this->clinic->id]);
+
+        serviceCommission($this->clinic->id, $this->professional->id, '2026-03-10 09:00:00', 500.00, 50.00);
+        serviceCommission($this->clinic->id, $colega->id, '2026-03-10 09:00:00', 900.00, 90.00);
+
+        expect($this->service->getSummary($this->clinic->id, '2026-03', $this->professional->id))->toBe([
+            'period' => '2026-03',
+            'gross_revenue' => 500.0,
+            'total_commissions' => 50.0,
+            'paid_commissions' => 0.0,
+            'open_commissions' => 50.0,
+            'net_profit' => 450.0,
+            'uses_commission' => true,
+        ]);
+    });
+
+    it('descreve a clínica inteira quando nenhum profissional é informado', function (): void {
+        $colega = User::factory()->create(['clinic_id' => $this->clinic->id]);
+
+        serviceCommission($this->clinic->id, $this->professional->id, '2026-03-10 09:00:00', 500.00, 50.00);
+        serviceCommission($this->clinic->id, $colega->id, '2026-03-10 09:00:00', 900.00, 90.00);
+
+        $summary = $this->service->getSummary($this->clinic->id, '2026-03');
+
+        expect($summary['gross_revenue'])->toBe(1400.0)
+            ->and($summary['total_commissions'])->toBe(140.0)
+            ->and($summary['net_profit'])->toBe(1260.0);
     });
 });

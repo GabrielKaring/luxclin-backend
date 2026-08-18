@@ -11,6 +11,7 @@ use App\Models\Commission;
 use App\Models\Procedure;
 use App\Models\User;
 use App\Services\Financial\CommissionService;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
 use Laravel\Passport\Passport;
@@ -126,6 +127,90 @@ it('é idempotente: não duplica comissão para o mesmo agendamento', function (
     $this->service->generateForAppointment($appointment);
 
     expect(Commission::withoutGlobalScopes()->where('appointment_id', $appointment->id)->count())->toBe(1);
+});
+
+// ─── Competência da comissão no fuso da clínica ──────────────────────────────
+
+it('lança a comissão no mês local do atendimento noturno, que em UTC já é o mês seguinte', function (): void {
+    $procedure = Procedure::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'commission_type' => 'fixed',
+        'commission_value' => 30,
+    ]);
+
+    $inicio = CarbonImmutable::parse('2026-05-31 21:00:00', $this->clinic->timezone)->utc();
+
+    $appointment = Appointment::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'professional_id' => $this->professional->id,
+        'client_id' => $this->client->id,
+        'procedure_id' => $procedure->id,
+        'price' => 200.00,
+        'status' => AppointmentStatus::Completed,
+        'starts_at' => $inicio,
+        'ends_at' => $inicio->addHour(),
+    ]);
+
+    $commission = $this->service->generateForAppointment($appointment);
+
+    expect($appointment->fresh()->starts_at->utc()->toDateTimeString())->toBe('2026-06-01 00:00:00')
+        ->and($commission->period)->toBe('2026-05');
+});
+
+it('lança a comissão no mês local mesmo quando o instante UTC já pertence ao mês seguinte na virada do ano', function (): void {
+    $procedure = Procedure::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'commission_type' => 'fixed',
+        'commission_value' => 30,
+    ]);
+
+    $inicio = CarbonImmutable::parse('2026-12-31 22:00:00', $this->clinic->timezone)->utc();
+
+    $appointment = Appointment::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'professional_id' => $this->professional->id,
+        'client_id' => $this->client->id,
+        'procedure_id' => $procedure->id,
+        'price' => 200.00,
+        'status' => AppointmentStatus::Completed,
+        'starts_at' => $inicio,
+        'ends_at' => $inicio->addHour(),
+    ]);
+
+    $commission = $this->service->generateForAppointment($appointment);
+
+    expect($appointment->fresh()->starts_at->utc()->toDateTimeString())->toBe('2027-01-01 01:00:00')
+        ->and($commission->period)->toBe('2026-12');
+});
+
+it('segue o fuso da própria clínica ao lançar a competência da comissão', function (): void {
+    $manaus = Clinic::factory()->create(['timezone' => 'America/Manaus']);
+
+    app(PermissionRegistrar::class)->setPermissionsTeamId($manaus->id);
+
+    $profissional = User::factory()->create(['clinic_id' => $manaus->id]);
+    $profissional->assignRole('professional');
+
+    $procedure = Procedure::factory()->create([
+        'clinic_id' => $manaus->id,
+        'commission_type' => 'fixed',
+        'commission_value' => 30,
+    ]);
+
+    // 2026-06-01 02:00 UTC: 31/05 em Manaus (UTC-4), 1º de junho em São Paulo.
+    $inicio = CarbonImmutable::parse('2026-06-01 02:00:00', 'UTC');
+
+    $appointment = Appointment::factory()->create([
+        'clinic_id' => $manaus->id,
+        'professional_id' => $profissional->id,
+        'procedure_id' => $procedure->id,
+        'price' => 200.00,
+        'status' => AppointmentStatus::Completed,
+        'starts_at' => $inicio,
+        'ends_at' => $inicio->addHour(),
+    ]);
+
+    expect($this->service->generateForAppointment($appointment)->period)->toBe('2026-05');
 });
 
 // ─── closePeriod ─────────────────────────────────────────────────────────────

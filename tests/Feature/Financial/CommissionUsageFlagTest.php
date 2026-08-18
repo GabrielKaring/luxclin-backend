@@ -69,7 +69,12 @@ function flagCommission(string $clinicId, string $professionalId, string $period
     $key = $period.'|'.$professionalId;
     $used[$key] = ($used[$key] ?? -1) + 1;
 
-    $startsAt = CarbonImmutable::createFromFormat('!Y-m', $period)->addHours($used[$key]);
+    // O mês de competência é recortado no fuso da clínica: o horário nasce no
+    // relógio dela e só então vira o instante UTC que starts_at guarda.
+    $startsAt = CarbonImmutable::createFromFormat('!Y-m', $period, Clinic::query()->findOrFail($clinicId)->timezone)
+        ->setTime(8, 0)
+        ->addHours($used[$key])
+        ->utc();
 
     $appointment = flagCompletedAppointment($clinicId, $professionalId, $startsAt->toDateTimeString(), $price);
 

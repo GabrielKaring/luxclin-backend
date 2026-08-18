@@ -86,12 +86,25 @@ describe('Requests do módulo Financeiro', function (): void {
         expect(Validator::make($payload, $request->rules())->passes())->toBeTrue();
     });
 
-    it('SummaryCommissionRequest valida o período como filtro opcional', function (): void {
+    it('SummaryCommissionRequest valida período e profissional como filtros opcionais', function (): void {
         $rules = (new SummaryCommissionRequest)->rules();
 
-        expect(array_keys($rules))->toBe(['period'])
+        expect(array_keys($rules))->toBe(['period', 'professional_id'])
             ->and($rules['period'][0])->toBe('nullable')
-            ->and($rules['period'][1])->toBeInstanceOf(ValidPeriod::class);
+            ->and($rules['period'][1])->toBeInstanceOf(ValidPeriod::class)
+            ->and($rules['professional_id'])->toBe(['nullable', 'uuid']);
+    });
+
+    it('SummaryCommissionRequest recusa profissional que não é um uuid', function (): void {
+        $request = new SummaryCommissionRequest;
+
+        expect(Validator::make(['professional_id' => 'nao-e-uuid'], $request->rules())->passes())->toBeFalse();
+    });
+
+    it('SummaryCommissionRequest aceita a ausência de profissional, para descrever a clínica inteira', function (): void {
+        $request = new SummaryCommissionRequest;
+
+        expect(Validator::make(['professional_id' => null], $request->rules())->passes())->toBeTrue();
     });
 
     it('SummaryCommissionRequest não restringe a autorização, delegada ao middleware de permissão', function (): void {

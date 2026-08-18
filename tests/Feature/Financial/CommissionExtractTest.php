@@ -564,7 +564,7 @@ it('não avança o período para o mês seguinte no último dia do mês', functi
 });
 
 it('devolve extrato vazio no mês corrente quando as comissões são todas de outros meses', function (): void {
-    $this->travelTo(Carbon::parse('2026-03-01 00:00:00'));
+    $this->travelTo(Carbon::parse('2026-03-01 00:00:00', $this->clinic->timezone));
 
     extractCommission($this->clinic, $this->professional, ['period' => '2026-02', 'amount' => 300.00]);
 
@@ -577,6 +577,22 @@ it('devolve extrato vazio no mês corrente quando as comissões são todas de ou
         ->assertJsonPath('meta.commissions_count', 0);
 
     expect(extractTotalAmount($response))->toBe(0.0);
+});
+
+it('assume como mês corrente o mês do relógio da clínica, e não o do relógio UTC', function (): void {
+    // 2026-06-01 01:00 UTC ainda é 31 de maio para a clínica em UTC-3.
+    $this->travelTo(Carbon::parse('2026-06-01 01:00:00', 'UTC'));
+
+    extractCommission($this->clinic, $this->professional, ['period' => '2026-05', 'amount' => 55.00]);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson(EXTRACT_URL)
+        ->assertOk()
+        ->assertJsonPath('meta.period', '2026-05')
+        ->assertJsonPath('meta.commissions_count', 1);
+
+    expect(extractTotalAmount($response))->toBe(55.0);
 });
 
 it('mantém o period informado na query, e não o mês corrente, no meta', function (): void {
