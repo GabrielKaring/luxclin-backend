@@ -6,6 +6,7 @@ namespace App\Services\Clinic;
 
 use App\DTOs\Clinic\ProvisionedClinicData;
 use App\Enums\InvitationContext;
+use App\Enums\OnboardingStep;
 use App\Exceptions\ClinicProvisioningException;
 use App\Models\Clinic;
 use App\Models\User;
@@ -58,6 +59,7 @@ class ClinicProvisioningService
                 'name' => $clinicName,
                 'document' => $document,
                 'is_active' => true,
+                'onboarding_step' => OnboardingStep::Registered,
             ]);
 
             app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
