@@ -8,7 +8,7 @@ use App\Rules\ValidPeriod;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
- * Filtros comuns a todo o painel financeiro — extrato, resumo e gráficos. As
+ * Filtros comuns ao painel financeiro inteiro — extrato, resumo e gráficos. As
  * subclasses só especializam a descrição da doc. O `professional_id` é
  * validado apenas quanto ao formato: profissional de outra clínica devolve
  * resultado vazio pelo isolamento de tenant — não 422.
