@@ -10,7 +10,6 @@ use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 class AppointmentRepository implements AppointmentRepositoryInterface
@@ -19,8 +18,8 @@ class AppointmentRepository implements AppointmentRepositoryInterface
         string $clinicId,
         string $column,
         string $resourceId,
-        Carbon $startsAt,
-        Carbon $endsAt,
+        CarbonInterface $startsAt,
+        CarbonInterface $endsAt,
         bool $lock = false,
         ?string $ignoreId = null,
     ): bool {
@@ -39,7 +38,7 @@ class AppointmentRepository implements AppointmentRepositoryInterface
         return Appointment::create($data)->fresh();
     }
 
-    public function listForRange(string $clinicId, Carbon $from, Carbon $to, ?string $professionalId = null): Collection
+    public function listForRange(string $clinicId, CarbonInterface $from, CarbonInterface $to, ?string $professionalId = null): Collection
     {
         return Appointment::query()
             ->where('clinic_id', $clinicId)
@@ -80,7 +79,7 @@ class AppointmentRepository implements AppointmentRepositoryInterface
         return $appointment->fresh();
     }
 
-    public function activeBetween(string $clinicId, Carbon $from, Carbon $to): Collection
+    public function activeBetween(string $clinicId, CarbonInterface $from, CarbonInterface $to): Collection
     {
         return Appointment::query()
             ->where('clinic_id', $clinicId)
@@ -146,7 +145,7 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->all();
     }
 
-    public function openStartingAfter(string $clinicId, Carbon $moment): Collection
+    public function openStartingAfter(string $clinicId, CarbonInterface $moment): Collection
     {
         return Appointment::query()
             ->where('clinic_id', $clinicId)

@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Enums\AppointmentStatus;
 use App\Models\Concerns\HasTenantScope;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -14,7 +15,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Support\Carbon;
 use Spatie\Activitylog\LogOptions;
 use Spatie\Activitylog\Traits\LogsActivity;
 
@@ -141,7 +141,7 @@ class Appointment extends Model
      * @param  Builder<Appointment>  $query
      * @return Builder<Appointment>
      */
-    public function scopeOverlapping(Builder $query, Carbon $start, Carbon $end): Builder
+    public function scopeOverlapping(Builder $query, CarbonInterface $start, CarbonInterface $end): Builder
     {
         return $query
             ->where('starts_at', '<', $end)
@@ -151,7 +151,7 @@ class Appointment extends Model
     /**
      * Indica se este agendamento se sobrepõe ao intervalo semiaberto [start, end).
      */
-    public function overlaps(Carbon $start, Carbon $end): bool
+    public function overlaps(CarbonInterface $start, CarbonInterface $end): bool
     {
         return $this->starts_at->lt($end) && $this->ends_at->gt($start);
     }

@@ -7,7 +7,6 @@ namespace App\Repositories\Contracts;
 use App\Models\Appointment;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 interface AppointmentRepositoryInterface
@@ -22,8 +21,8 @@ interface AppointmentRepositoryInterface
         string $clinicId,
         string $column,
         string $resourceId,
-        Carbon $startsAt,
-        Carbon $endsAt,
+        CarbonInterface $startsAt,
+        CarbonInterface $endsAt,
         bool $lock = false,
         ?string $ignoreId = null,
     ): bool;
@@ -36,7 +35,7 @@ interface AppointmentRepositoryInterface
      *
      * @return Collection<int, Appointment>
      */
-    public function listForRange(string $clinicId, Carbon $from, Carbon $to, ?string $professionalId = null): Collection;
+    public function listForRange(string $clinicId, CarbonInterface $from, CarbonInterface $to, ?string $professionalId = null): Collection;
 
     public function findForClinic(string $clinicId, string $id): ?Appointment;
 
@@ -63,7 +62,7 @@ interface AppointmentRepositoryInterface
      *
      * @return Collection<int, Appointment>
      */
-    public function activeBetween(string $clinicId, Carbon $from, Carbon $to): Collection;
+    public function activeBetween(string $clinicId, CarbonInterface $from, CarbonInterface $to): Collection;
 
     /**
      * Agendamentos ainda em aberto que começam depois do instante informado —
@@ -74,7 +73,7 @@ interface AppointmentRepositoryInterface
      *
      * @return Collection<int, Appointment>
      */
-    public function openStartingAfter(string $clinicId, Carbon $moment): Collection;
+    public function openStartingAfter(string $clinicId, CarbonInterface $moment): Collection;
 
     /** Soma os concluídos de `$from` (inclusivo) até `$until` (exclusivo), de um profissional ou da clínica toda. */
     public function sumCompletedPriceBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): float;

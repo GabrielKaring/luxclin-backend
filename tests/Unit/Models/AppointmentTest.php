@@ -7,6 +7,7 @@ use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Commission;
 use App\Models\Equipment;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
@@ -67,6 +68,36 @@ describe('Appointment — sobreposição de horário', function (): void {
             Carbon::parse('2026-07-10 12:00:00'),
         ))->toBeFalse();
     });
+
+    it('overlaps aceita CarbonImmutable e enxerga o cruzamento', function () use ($make): void {
+        $appointment = $make('2026-07-10 10:00:00', '2026-07-10 11:00:00');
+
+        expect($appointment->overlaps(
+            CarbonImmutable::parse('2026-07-10 10:30:00'),
+            CarbonImmutable::parse('2026-07-10 11:30:00'),
+        ))->toBeTrue();
+    });
+
+    it('overlaps com CarbonImmutable também trata o intervalo como semiaberto', function () use ($make): void {
+        $appointment = $make('2026-07-10 10:00:00', '2026-07-10 11:00:00');
+
+        expect($appointment->overlaps(
+            CarbonImmutable::parse('2026-07-10 11:00:00'),
+            CarbonImmutable::parse('2026-07-10 12:00:00'),
+        ))->toBeFalse();
+    });
+
+    it('overlaps responde igual para Carbon mutável e CarbonImmutable', function (string $start, string $end, bool $expected) use ($make): void {
+        $appointment = $make('2026-07-10 10:00:00', '2026-07-10 11:00:00');
+
+        expect($appointment->overlaps(CarbonImmutable::parse($start), CarbonImmutable::parse($end)))->toBe($expected)
+            ->and($appointment->overlaps(Carbon::parse($start), Carbon::parse($end)))->toBe($expected);
+    })->with([
+        'cruzamento parcial' => ['2026-07-10 10:30:00', '2026-07-10 11:30:00', true],
+        'intervalo contido' => ['2026-07-10 10:10:00', '2026-07-10 10:20:00', true],
+        'termina no início' => ['2026-07-10 09:00:00', '2026-07-10 10:00:00', false],
+        'começa no fim' => ['2026-07-10 11:00:00', '2026-07-10 12:00:00', false],
+    ]);
 });
 
 describe('Appointment — relações', function (): void {
