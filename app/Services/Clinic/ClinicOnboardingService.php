@@ -17,6 +17,7 @@ use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Auth\AuthService;
 use App\Support\Cpf;
+use App\Support\Zip;
 use Closure;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
@@ -42,6 +43,7 @@ class ClinicOnboardingService
 
     /**
      * Abre o convite: estabelece a sessão do owner e informa onde ele parou.
+     *
      * @throws ValidationException quando o link não vale mais
      */
     public function openInvitation(string $invitationToken): OnboardingSession
@@ -115,13 +117,13 @@ class ClinicOnboardingService
         return $this->advance($owner, OnboardingStep::ClinicSetup, fn (): array => [
             'legal_name' => $data['legal_name'],
             'phone' => $data['phone'],
-            'zip_code' => $data['zip_code'],
+            'zip_code' => Zip::digits($data['zip_code']),
             'street' => $data['street'],
             'number' => $data['number'],
             'complement' => $data['complement'] ?? null,
             'district' => $data['district'],
             'city' => $data['city'],
-            'state' => $data['state'],
+            'state' => mb_strtoupper($data['state']),
         ]);
     }
 

@@ -277,7 +277,7 @@ describe('Passo dos dados da clínica', function (): void {
         ]))->toBe([
             'legal_name' => 'Bem Estar Serviços Médicos LTDA',
             'phone' => '(11) 3344-5566',
-            'zip_code' => '01310-100',
+            'zip_code' => '01310100',
             'street' => 'Avenida Paulista',
             'number' => '1000',
             'complement' => 'Sala 42',

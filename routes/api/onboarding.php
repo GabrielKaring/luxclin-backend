@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Onboarding\OnboardingSessionController;
+use App\Http\Controllers\Api\V1\Onboarding\OnboardingStepController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -17,3 +18,10 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::post('/session', OnboardingSessionController::class);
+
+Route::middleware(['auth:api', 'role:owner'])->group(function (): void {
+    Route::post('/password', [OnboardingStepController::class, 'password']);
+    Route::post('/profile', [OnboardingStepController::class, 'profile']);
+    Route::post('/clinic', [OnboardingStepController::class, 'clinic']);
+    Route::post('/preferences', [OnboardingStepController::class, 'preferences']);
+});
