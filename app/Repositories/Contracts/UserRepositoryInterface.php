@@ -19,6 +19,8 @@ interface UserRepositoryInterface extends ScopedByClinic
 
     public function update(User $user, array $data): User;
 
+    public function markEmailVerified(User $user): User;
+
     public function countActiveAdmins(string $clinicId): int;
 
     /**
