@@ -15,7 +15,6 @@ use Illuminate\Support\Carbon;
 
 uses(RefreshDatabase::class);
 
-
 function temporalAppointment(
     string $clinicId,
     string $professionalId,
@@ -159,9 +158,34 @@ it('soma o faturamento por dia do período informado como CarbonImmutable', func
         $this->clinic->id,
         CarbonImmutable::parse('2026-05-01 00:00:00'),
         CarbonImmutable::parse('2026-06-01 00:00:00'),
+        'UTC',
     );
 
     expect($byDay)->toBe(['2026-05-10' => 150.0, '2026-05-21' => 200.0]);
+});
+
+it('agrupa o faturamento diário pelo dia do fuso informado, e não pelo dia UTC', function (): void {
+    temporalAppointment(
+        $this->clinic->id, $this->professional->id, $this->cleaning->id,
+        '2026-05-11 01:00:00', AppointmentStatus::Completed, 80.00,
+    );
+
+    $emSaoPaulo = $this->repository->sumCompletedPriceByDayBetween(
+        $this->clinic->id,
+        CarbonImmutable::parse('2026-05-01 00:00:00'),
+        CarbonImmutable::parse('2026-06-01 00:00:00'),
+        'America/Sao_Paulo',
+    );
+
+    $emUtc = $this->repository->sumCompletedPriceByDayBetween(
+        $this->clinic->id,
+        CarbonImmutable::parse('2026-05-01 00:00:00'),
+        CarbonImmutable::parse('2026-06-01 00:00:00'),
+        'UTC',
+    );
+
+    expect($emSaoPaulo)->toBe(['2026-05-10' => 230.0, '2026-05-21' => 200.0])
+        ->and($emUtc)->toBe(['2026-05-10' => 150.0, '2026-05-11' => 80.0, '2026-05-21' => 200.0]);
 });
 
 it('soma o faturamento por procedimento do período informado como CarbonImmutable', function (): void {
@@ -189,7 +213,7 @@ it('responde igual para o mesmo instante em Carbon mutável e em CarbonImmutable
             'activeBetween' => $this->repository->activeBetween($this->clinic->id, $from, $until)->pluck('id')->all(),
             'openStartingAfter' => $this->repository->openStartingAfter($this->clinic->id, $from)->pluck('id')->all(),
             'sumCompletedPriceBetween' => $this->repository->sumCompletedPriceBetween($this->clinic->id, $from, $until),
-            'sumCompletedPriceByDayBetween' => $this->repository->sumCompletedPriceByDayBetween($this->clinic->id, $from, $until),
+            'sumCompletedPriceByDayBetween' => $this->repository->sumCompletedPriceByDayBetween($this->clinic->id, $from, $until, 'UTC'),
             'sumCompletedPriceByProcedureBetween' => $this->repository->sumCompletedPriceByProcedureBetween($this->clinic->id, $from, $until),
         };
     };
@@ -220,7 +244,7 @@ it('não altera o Carbon mutável recebido como limite do período', function ()
     $until = Carbon::parse('2026-06-01 00:00:00');
 
     $this->repository->sumCompletedPriceBetween($this->clinic->id, $from, $until);
-    $this->repository->sumCompletedPriceByDayBetween($this->clinic->id, $from, $until);
+    $this->repository->sumCompletedPriceByDayBetween($this->clinic->id, $from, $until, 'UTC');
     $this->repository->listForRange($this->clinic->id, $from, $until);
     $this->repository->activeBetween($this->clinic->id, $from, $until);
     $this->repository->openStartingAfter($this->clinic->id, $from);

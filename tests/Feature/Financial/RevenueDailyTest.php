@@ -29,6 +29,16 @@ function revenueMember(string $clinicId, string $role): User
 }
 
 /**
+ * Instante do relógio da clínica devolvido em UTC, que é como starts_at é
+ * gravado. O dia da série é recortado no fuso da clínica, então é nele que o
+ * horário do atendimento precisa nascer.
+ */
+function revenueLocal(string $clinicId, string $moment): CarbonImmutable
+{
+    return CarbonImmutable::parse($moment, Clinic::query()->findOrFail($clinicId)->timezone)->utc();
+}
+
+/**
  * Atendimento concluído em um dia do mês, em horário comercial — a tabela
  * appointments tem constraint de exclusão que proíbe sobreposição para o mesmo
  * profissional, então cada chamada avança uma hora dentro do dia.
@@ -40,7 +50,7 @@ function revenueCompleted(string $clinicId, string $professionalId, string $day,
     $key = $day.'|'.$professionalId;
     $used[$key] = ($used[$key] ?? -1) + 1;
 
-    $startsAt = CarbonImmutable::parse($day.' 09:00:00')->addHours($used[$key]);
+    $startsAt = revenueLocal($clinicId, $day.' 09:00:00')->addHours($used[$key]);
 
     return Appointment::factory()->create([
         'clinic_id' => $clinicId,
@@ -533,4 +543,109 @@ it('abre o faturamento diário ao owner', function (): void {
     $serie = revenueSeries($this->getJson(REVENUE_DAILY_URL.'?period=2026-05')->assertOk());
 
     expect($serie['2026-05-04'])->toBe(300.0);
+});
+
+// ─── O dia da série é o dia do relógio da clínica ───────────────────────────
+
+it('lança no dia local o atendimento da noite do último dia do mês, que em UTC já é o mês seguinte', function (): void {
+    $noturno = Appointment::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => Procedure::factory()->create(['clinic_id' => $this->clinic->id]),
+        'status' => AppointmentStatus::Completed,
+        'price' => 480.00,
+        'starts_at' => revenueLocal($this->clinic->id, '2026-05-31 21:00:00'),
+        'ends_at' => revenueLocal($this->clinic->id, '2026-05-31 22:00:00'),
+    ]);
+
+    Passport::actingAs($this->admin);
+
+    $maio = revenueSeries($this->getJson(REVENUE_DAILY_URL.'?period=2026-05')->assertOk());
+    $junho = revenueSeries($this->getJson(REVENUE_DAILY_URL.'?period=2026-06')->assertOk());
+
+    expect($noturno->fresh()->starts_at->utc()->toDateTimeString())->toBe('2026-06-01 00:00:00')
+        ->and($maio['2026-05-31'])->toBe(480.0)
+        ->and($junho['2026-06-01'])->toBe(0.0);
+});
+
+it('lança no dia local o atendimento da noite, e não no dia seguinte em UTC', function (): void {
+    revenueCompleted($this->clinic->id, $this->professional->id, '2026-05-04', 120.00);
+
+    $noturno = Appointment::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => Procedure::factory()->create(['clinic_id' => $this->clinic->id]),
+        'status' => AppointmentStatus::Completed,
+        'price' => 200.00,
+        'starts_at' => revenueLocal($this->clinic->id, '2026-05-04 22:00:00'),
+        'ends_at' => revenueLocal($this->clinic->id, '2026-05-04 23:00:00'),
+    ]);
+
+    Passport::actingAs($this->admin);
+
+    $serie = revenueSeries($this->getJson(REVENUE_DAILY_URL.'?period=2026-05')->assertOk());
+
+    expect($noturno->fresh()->starts_at->utc()->toDateTimeString())->toBe('2026-05-05 01:00:00')
+        ->and($serie['2026-05-04'])->toBe(320.0)
+        ->and($serie['2026-05-05'])->toBe(0.0);
+});
+
+it('deixa de fora da série o atendimento cuja meia-noite UTC ainda é o mês anterior na clínica', function (): void {
+    Appointment::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'professional_id' => $this->professional->id,
+        'procedure_id' => Procedure::factory()->create(['clinic_id' => $this->clinic->id]),
+        'status' => AppointmentStatus::Completed,
+        'price' => 310.00,
+        'starts_at' => CarbonImmutable::parse('2026-05-01 00:00:00', 'UTC'),
+        'ends_at' => CarbonImmutable::parse('2026-05-01 01:00:00', 'UTC'),
+    ]);
+
+    Passport::actingAs($this->admin);
+
+    $maio = revenueSeries($this->getJson(REVENUE_DAILY_URL.'?period=2026-05')->assertOk());
+    $abril = revenueSeries($this->getJson(REVENUE_DAILY_URL.'?period=2026-04')->assertOk());
+
+    expect($maio['2026-05-01'])->toBe(0.0)
+        ->and(array_sum($maio))->toBe(0.0)
+        ->and($abril['2026-04-30'])->toBe(310.0);
+});
+
+it('recorta o dia da série pelo fuso da própria clínica, e não por um fuso fixo', function (): void {
+    $manaus = Clinic::factory()->create(['timezone' => 'America/Manaus']);
+    $profissional = revenueMember($manaus->id, 'professional');
+    $admin = revenueMember($manaus->id, 'admin');
+
+    // 2026-05-05 02:00 UTC: ainda dia 4 em Manaus (UTC-4), já dia 4 às 23h em
+    // São Paulo (UTC-3) — o teste separa os dois em 2026-06-01 02:00.
+    Appointment::factory()->create([
+        'clinic_id' => $manaus->id,
+        'professional_id' => $profissional->id,
+        'procedure_id' => Procedure::factory()->create(['clinic_id' => $manaus->id]),
+        'status' => AppointmentStatus::Completed,
+        'price' => 260.00,
+        'starts_at' => CarbonImmutable::parse('2026-06-01 02:00:00', 'UTC'),
+        'ends_at' => CarbonImmutable::parse('2026-06-01 03:00:00', 'UTC'),
+    ]);
+
+    Passport::actingAs($admin);
+
+    $maio = revenueSeries($this->getJson(REVENUE_DAILY_URL.'?period=2026-05')->assertOk());
+    $junho = revenueSeries($this->getJson(REVENUE_DAILY_URL.'?period=2026-06')->assertOk());
+
+    expect($maio['2026-05-31'])->toBe(260.0)
+        ->and(array_sum($junho))->toBe(0.0);
+});
+
+it('assume como mês corrente o mês do relógio da clínica, e não o do relógio UTC', function (): void {
+    Carbon::setTestNow(Carbon::parse('2026-06-01 01:00:00', 'UTC'));
+
+    revenueCompleted($this->clinic->id, $this->professional->id, '2026-05-12', 150.00);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson(REVENUE_DAILY_URL)->assertOk();
+
+    expect(revenueDates($response)[0])->toBe('2026-05-01')
+        ->and(revenueSeries($response)['2026-05-12'])->toBe(150.0);
 });

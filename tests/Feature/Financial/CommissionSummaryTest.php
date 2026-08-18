@@ -47,17 +47,30 @@ function summaryMember(string $clinicId, string $role): User
 }
 
 /**
- * Horário livre dentro do mês do período: a tabela appointments tem constraint
- * de exclusão que proíbe sobreposição para o mesmo profissional.
+ * Instante do relógio da clínica devolvido em UTC, que é como starts_at é
+ * gravado. O mês de competência é recortado no fuso da clínica, então o
+ * fixture precisa nascer nesse fuso — senão um atendimento da noite do dia 1º
+ * cai no mês anterior e o faturamento deixa de descrever o mesmo mês da
+ * comissão.
  */
-function summarySlot(string $period, string $professionalId): CarbonImmutable
+function summaryLocal(string $clinicId, string $moment): CarbonImmutable
+{
+    return CarbonImmutable::parse($moment, Clinic::query()->findOrFail($clinicId)->timezone)->utc();
+}
+
+/**
+ * Horário livre dentro do mês do período, no relógio da clínica: a tabela
+ * appointments tem constraint de exclusão que proíbe sobreposição para o mesmo
+ * profissional.
+ */
+function summarySlot(string $clinicId, string $professionalId, string $period): CarbonImmutable
 {
     static $used = [];
 
     $key = $period.'|'.$professionalId;
     $used[$key] = ($used[$key] ?? -1) + 1;
 
-    return CarbonImmutable::createFromFormat('!Y-m', $period)->addHours($used[$key]);
+    return summaryLocal($clinicId, $period.'-01 08:00:00')->addHours($used[$key]);
 }
 
 /**
@@ -67,7 +80,7 @@ function summarySlot(string $period, string $professionalId): CarbonImmutable
  */
 function summaryCommission(string $clinicId, string $professionalId, string $period, float $price, float $amount, CommissionStatus $status = CommissionStatus::Open): Commission
 {
-    $appointment = summaryCompletedAppointment($clinicId, $professionalId, summarySlot($period, $professionalId), $price);
+    $appointment = summaryCompletedAppointment($clinicId, $professionalId, summarySlot($clinicId, $professionalId, $period), $price);
 
     return Commission::factory()->create([
         'clinic_id' => $clinicId,
@@ -385,9 +398,9 @@ it('fatura apenas o atendimento concluído, ignorando o que não foi atendido', 
 it('resume o mês curto pedido mesmo quando hoje é um dia que ele não tem', function (): void {
     Carbon::setTestNow('2026-03-31 12:00:00');
 
-    summaryCompletedAppointment($this->clinic->id, $this->professional->id, CarbonImmutable::parse('2026-02-01 00:00:00'), 100.00);
-    summaryCompletedAppointment($this->clinic->id, $this->professional->id, CarbonImmutable::parse('2026-02-28 23:00:00'), 50.00);
-    summaryCompletedAppointment($this->clinic->id, $this->professional->id, CarbonImmutable::parse('2026-03-01 00:00:00'), 900.00);
+    summaryCompletedAppointment($this->clinic->id, $this->professional->id, summaryLocal($this->clinic->id, '2026-02-01 00:00:00'), 100.00);
+    summaryCompletedAppointment($this->clinic->id, $this->professional->id, summaryLocal($this->clinic->id, '2026-02-28 23:00:00'), 50.00);
+    summaryCompletedAppointment($this->clinic->id, $this->professional->id, summaryLocal($this->clinic->id, '2026-03-01 00:00:00'), 900.00);
 
     Passport::actingAs($this->admin);
 
@@ -404,11 +417,11 @@ it('fatura o atendimento do último instante do mês e não o da virada', functi
     summaryCompletedAppointment(
         $this->clinic->id,
         $this->professional->id,
-        CarbonImmutable::parse('2026-02-28 23:59:59'),
+        summaryLocal($this->clinic->id, '2026-02-28 23:59:59'),
         70.00,
-        CarbonImmutable::parse('2026-03-01 00:00:00'),
+        summaryLocal($this->clinic->id, '2026-03-01 00:00:00'),
     );
-    summaryCompletedAppointment($this->clinic->id, $this->professional->id, CarbonImmutable::parse('2026-03-01 00:00:00'), 500.00);
+    summaryCompletedAppointment($this->clinic->id, $this->professional->id, summaryLocal($this->clinic->id, '2026-03-01 00:00:00'), 500.00);
 
     Passport::actingAs($this->admin);
 
@@ -839,4 +852,94 @@ it('recorta o faturamento por profissional também na clínica sem comissão', f
     $response = $this->getJson(SUMMARY_URL.'?period=2026-07&professional_id='.$profissional->id)->assertOk();
 
     expect(summaryTotals($response)['gross_revenue'])->toBe(640.0);
+});
+
+// ─── Competência no fuso da clínica ─────────────────────────────────────────
+
+it('fatura no mês local o atendimento da noite do último dia, que em UTC já é o mês seguinte', function (): void {
+    summaryCompletedAppointment(
+        $this->clinic->id,
+        $this->professional->id,
+        summaryLocal($this->clinic->id, '2026-05-31 21:00:00'),
+        480.00,
+    );
+
+    Passport::actingAs($this->admin);
+
+    $maio = $this->getJson(SUMMARY_URL.'?period=2026-05')->assertOk();
+    $junho = $this->getJson(SUMMARY_URL.'?period=2026-06')->assertOk();
+
+    expect(summaryTotals($maio)['gross_revenue'])->toBe(480.0)
+        ->and(summaryTotals($junho)['gross_revenue'])->toBe(0.0);
+});
+
+it('grava em UTC o atendimento da noite do último dia do mês local', function (): void {
+    $appointment = summaryCompletedAppointment(
+        $this->clinic->id,
+        $this->professional->id,
+        summaryLocal($this->clinic->id, '2026-05-31 21:00:00'),
+        480.00,
+    );
+
+    expect($appointment->fresh()->starts_at->utc()->toDateTimeString())->toBe('2026-06-01 00:00:00');
+});
+
+it('deixa de fora do mês local o atendimento cuja meia-noite UTC ainda é o mês anterior na clínica', function (): void {
+    summaryCompletedAppointment(
+        $this->clinic->id,
+        $this->professional->id,
+        CarbonImmutable::parse('2026-05-01 00:00:00', 'UTC'),
+        310.00,
+    );
+
+    Passport::actingAs($this->admin);
+
+    $maio = $this->getJson(SUMMARY_URL.'?period=2026-05')->assertOk();
+    $abril = $this->getJson(SUMMARY_URL.'?period=2026-04')->assertOk();
+
+    expect(summaryTotals($maio)['gross_revenue'])->toBe(0.0)
+        ->and(summaryTotals($abril)['gross_revenue'])->toBe(310.0);
+});
+
+it('recorta a competência pelo fuso da própria clínica, e não por um fuso fixo', function (): void {
+    $manaus = Clinic::factory()->create(['timezone' => 'America/Manaus']);
+    $profissional = summaryMember($manaus->id, 'professional');
+    $admin = summaryMember($manaus->id, 'admin');
+
+    // 2026-06-01 02:00 UTC: 31/05 23:00 em Manaus (UTC-4), mas já 1º de junho
+    // em São Paulo (UTC-3).
+    summaryCompletedAppointment(
+        $manaus->id,
+        $profissional->id,
+        CarbonImmutable::parse('2026-06-01 02:00:00', 'UTC'),
+        260.00,
+    );
+
+    Passport::actingAs($admin);
+
+    $maio = $this->getJson(SUMMARY_URL.'?period=2026-05')->assertOk();
+    $junho = $this->getJson(SUMMARY_URL.'?period=2026-06')->assertOk();
+
+    expect(summaryTotals($maio)['gross_revenue'])->toBe(260.0)
+        ->and(summaryTotals($junho)['gross_revenue'])->toBe(0.0);
+});
+
+it('assume o mês corrente do relógio da clínica, e não o do relógio UTC', function (): void {
+    Carbon::setTestNow('2026-06-01 01:00:00');
+
+    summaryCompletedAppointment(
+        $this->clinic->id,
+        $this->professional->id,
+        summaryLocal($this->clinic->id, '2026-05-10 09:00:00'),
+        150.00,
+    );
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson(SUMMARY_URL)->assertOk();
+
+    expect(summaryTotals($response))->toMatchArray([
+        'period' => '2026-05',
+        'gross_revenue' => 150.0,
+    ]);
 });

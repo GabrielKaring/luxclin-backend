@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace App\Services\Financial;
 
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
-use App\Support\MonthPeriod;
 
 class FinancialReportService
 {
     public function __construct(
         private readonly AppointmentRepositoryInterface $appointments,
+        private readonly ClinicFinancialProfile $clinic,
     ) {}
 
     /**
@@ -21,12 +21,13 @@ class FinancialReportService
      */
     public function getDailyRevenue(string $clinicId, ?string $period = null, ?string $professionalId = null): array
     {
-        $month = MonthPeriod::fromValue($period);
+        $month = $this->clinic->monthFor($clinicId, $period);
 
         $revenueByDay = $this->appointments->sumCompletedPriceByDayBetween(
             $clinicId,
             $month->start,
             $month->end(),
+            $month->timezone,
             $professionalId,
         );
 
@@ -47,7 +48,7 @@ class FinancialReportService
      */
     public function getRevenueByProcedure(string $clinicId, ?string $period = null, ?string $professionalId = null): array
     {
-        $month = MonthPeriod::fromValue($period);
+        $month = $this->clinic->monthFor($clinicId, $period);
 
         return $this->appointments->sumCompletedPriceByProcedureBetween(
             $clinicId,

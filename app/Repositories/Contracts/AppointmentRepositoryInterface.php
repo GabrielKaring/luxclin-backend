@@ -82,9 +82,9 @@ interface AppointmentRepositoryInterface
      * Mesma janela, somada por dia. Só volta dia com atendimento concluído —
      * completar o mês é de quem monta a série.
      *
-     * @return array<string, float> Y-m-d => faturamento
+     * @return array<string, float> Y-m-d no fuso da clínica => faturamento
      */
-    public function sumCompletedPriceByDayBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): array;
+    public function sumCompletedPriceByDayBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, string $timezone, ?string $professionalId = null): array;
 
     /**
      * Mesma janela, somada por procedimento e já ordenada pelo faturamento.

@@ -99,7 +99,7 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->sum('price');
     }
 
-    public function sumCompletedPriceByDayBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): array
+    public function sumCompletedPriceByDayBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, string $timezone, ?string $professionalId = null): array
     {
         return Appointment::query()
             ->where('clinic_id', $clinicId)
@@ -108,7 +108,7 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->where('starts_at', '<', $until)
             ->when($professionalId, fn (Builder $q) => $q->where('professional_id', $professionalId))
             ->toBase()
-            ->selectRaw('DATE(starts_at) AS day, SUM(price) AS revenue')
+            ->selectRaw("DATE(starts_at AT TIME ZONE 'UTC' AT TIME ZONE ?) AS day, SUM(price) AS revenue", [$timezone])
             ->groupBy('day')
             ->pluck('revenue', 'day')
             ->map(fn ($revenue): float => round((float) $revenue, 2))

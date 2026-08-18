@@ -11,9 +11,8 @@ use App\Models\Appointment;
 use App\Models\Commission;
 use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
-use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
-use App\Support\MonthPeriod;
+use Carbon\CarbonInterface;
 use DomainException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -23,7 +22,7 @@ class CommissionService
 {
     public function __construct(
         private readonly CommissionRepositoryInterface $commissions,
-        private readonly ClinicRepositoryInterface $clinics,
+        private readonly ClinicFinancialProfile $clinic,
         private readonly AppointmentRepositoryInterface $appointments,
     ) {}
 
@@ -42,7 +41,7 @@ class CommissionService
             $professionalId = $actor->id;
         }
 
-        $period ??= now()->format('Y-m');
+        $period ??= $this->clinic->monthFor($actor->clinic_id, null)->value;
 
         return new CommissionListData(
             commissions: $this->commissions->paginate($professionalId, $period),
@@ -74,13 +73,8 @@ class CommissionService
             'paid_at' => $isClosed && $aggregates['last_paid_at'] !== null
                 ? Carbon::parse($aggregates['last_paid_at'])->toISOString()
                 : null,
-            'uses_commission' => $this->usesCommission($clinicId),
+            'uses_commission' => $this->clinic->usesCommission($clinicId),
         ];
-    }
-
-    private function usesCommission(string $clinicId): bool
-    {
-        return (bool) $this->clinics->find($clinicId)?->uses_commission;
     }
 
     public function generateForAppointment(Appointment $appointment): Commission
@@ -111,7 +105,7 @@ class CommissionService
             'commission_value' => $procedure->commission_value,
             'price' => $appointment->price,
             'amount' => $amount,
-            'period' => Carbon::parse($appointment->starts_at)->format('Y-m'),
+            'period' => $this->monthOf($appointment)->format('Y-m'),
             'status' => CommissionStatus::Open,
         ]);
     }
@@ -123,7 +117,7 @@ class CommissionService
 
     public function closePeriod(string $clinicId, string $period): array
     {
-        if (! $this->usesCommission($clinicId)) {
+        if (! $this->clinic->usesCommission($clinicId)) {
             throw ValidationException::withMessages(['period' => 'Esta clínica não trabalha com comissão.']);
         }
 
@@ -150,7 +144,7 @@ class CommissionService
      */
     public function getSummary(string $clinicId, ?string $period = null, ?string $professionalId = null): array
     {
-        $month = MonthPeriod::fromValue($period);
+        $month = $this->clinic->monthFor($clinicId, $period);
 
         $grossRevenue = round(
             $this->appointments->sumCompletedPriceBetween(
@@ -170,8 +164,14 @@ class CommissionService
             'paid_commissions' => $commissions['paid'],
             'open_commissions' => $commissions['open'],
             'net_profit' => round($grossRevenue - $commissions['total'], 2),
-            'uses_commission' => $this->usesCommission($clinicId),
+            'uses_commission' => $this->clinic->usesCommission($clinicId),
         ];
+    }
+
+    /** A competência é o mês em que a clínica viveu o atendimento, não o do relógio UTC. */
+    private function monthOf(Appointment $appointment): CarbonInterface
+    {
+        return Carbon::parse($appointment->starts_at)->setTimezone($this->clinic->timezoneOf($appointment->clinic_id));
     }
 
     /**

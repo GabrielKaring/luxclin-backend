@@ -38,6 +38,16 @@ function byProcedureProcedure(string $clinicId, string $name, ?string $id = null
 }
 
 /**
+ * Instante do relógio da clínica devolvido em UTC, que é como starts_at é
+ * gravado. A janela do mês é recortada no fuso da clínica, então é nele que o
+ * horário do atendimento precisa nascer.
+ */
+function byProcedureLocal(string $clinicId, string $moment): CarbonImmutable
+{
+    return CarbonImmutable::parse($moment, Clinic::query()->findOrFail($clinicId)->timezone)->utc();
+}
+
+/**
  * Atendimento em horário comercial de um dia do mês — a tabela appointments tem
  * constraint de exclusão que proíbe sobreposição para o mesmo profissional,
  * então cada chamada avança uma hora dentro do dia.
@@ -55,7 +65,7 @@ function byProcedureAppointment(
     $key = $day.'|'.$professionalId;
     $used[$key] = ($used[$key] ?? -1) + 1;
 
-    $startsAt = CarbonImmutable::parse($day.' 09:00:00')->addHours($used[$key]);
+    $startsAt = byProcedureLocal($clinicId, $day.' 09:00:00')->addHours($used[$key]);
 
     return Appointment::factory()->create([
         'clinic_id' => $clinicId,
@@ -69,10 +79,10 @@ function byProcedureAppointment(
     ]);
 }
 
-/** Atendimento concluído em um instante exato — para as bordas da janela. */
+/** Atendimento concluído em um instante exato do relógio da clínica — para as bordas da janela. */
 function byProcedureAppointmentAt(string $clinicId, string $professionalId, string $procedureId, float $price, string $moment): Appointment
 {
-    $startsAt = CarbonImmutable::parse($moment);
+    $startsAt = byProcedureLocal($clinicId, $moment);
 
     return Appointment::factory()->create([
         'clinic_id' => $clinicId,
@@ -359,6 +369,24 @@ it('deixa de fora o atendimento do primeiro instante do mês seguinte', function
     Passport::actingAs($this->admin);
 
     $this->getJson(REVENUE_BY_PROCEDURE_URL.'?period=2026-05')
+        ->assertOk()
+        ->assertExactJson(['data' => []]);
+});
+
+it('fatura no mês local o atendimento da noite do último dia, que em UTC já é o mês seguinte', function (): void {
+    $limpeza = byProcedureProcedure($this->clinic->id, 'Limpeza de pele');
+
+    $atendimento = byProcedureAppointmentAt($this->clinic->id, $this->professional->id, $limpeza->id, 700.00, '2026-05-31 21:00:00');
+
+    Passport::actingAs($this->admin);
+
+    $linhas = $this->getJson(REVENUE_BY_PROCEDURE_URL.'?period=2026-05')->assertOk()->json('data');
+
+    expect($atendimento->fresh()->starts_at->utc()->toDateTimeString())->toBe('2026-06-01 00:00:00')
+        ->and($linhas)->toHaveCount(1)
+        ->and((float) $linhas[0]['revenue'])->toBe(700.0);
+
+    $this->getJson(REVENUE_BY_PROCEDURE_URL.'?period=2026-06')
         ->assertOk()
         ->assertExactJson(['data' => []]);
 });

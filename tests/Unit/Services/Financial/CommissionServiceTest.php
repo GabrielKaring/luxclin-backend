@@ -108,11 +108,20 @@ describe('CommissionService::getSummary', function (): void {
     });
 
     it('assume o mês corrente quando o período chega nulo', function (): void {
-        Carbon::setTestNow('2026-11-01 00:00:00');
+        Carbon::setTestNow(Carbon::parse('2026-11-01 00:00:00', $this->clinic->timezone));
 
         $summary = $this->service->getSummary($this->clinic->id, null);
 
         expect($summary['period'])->toBe('2026-11');
+    });
+
+    it('assume o mês corrente do relógio da clínica, e não o do relógio UTC', function (): void {
+        // Meia-noite UTC do dia 1º ainda é o dia 31 do mês anterior em UTC-3.
+        Carbon::setTestNow(Carbon::parse('2026-11-01 00:00:00', 'UTC'));
+
+        $summary = $this->service->getSummary($this->clinic->id, null);
+
+        expect($summary['period'])->toBe('2026-10');
     });
 
     it('assume o mês corrente sem virar de mês no último dia', function (): void {
