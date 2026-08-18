@@ -86,12 +86,31 @@ class CommissionRepository implements CommissionRepositoryInterface
             ->update(['status' => CommissionStatus::Paid, 'paid_at' => now()]);
     }
 
-    public function getDataForSummary(string $clinicId, string $period): Collection
+    /**
+     * Comissões do período abertas por situação
+     *
+     * @return array{total: float, paid: float, open: float}
+     */
+    public function sumAmountsForPeriod(string $clinicId, string $period, ?string $professionalId = null): array
     {
-        return Commission::withoutGlobalScopes()
+        $row = Commission::withoutGlobalScopes()
             ->where('clinic_id', $clinicId)
             ->where('period', $period)
-            ->get();
+            ->when($professionalId, fn (Builder $q) => $q->where('professional_id', $professionalId))
+            ->toBase()
+            ->selectRaw(
+                'COALESCE(SUM(amount), 0) AS total_amount,'
+                .' COALESCE(SUM(CASE WHEN status = ? THEN amount END), 0) AS paid_amount,'
+                .' COALESCE(SUM(CASE WHEN status = ? THEN amount END), 0) AS open_amount',
+                [CommissionStatus::Paid->value, CommissionStatus::Open->value],
+            )
+            ->first();
+
+        return [
+            'total' => round((float) $row->total_amount, 2),
+            'paid' => round((float) $row->paid_amount, 2),
+            'open' => round((float) $row->open_amount, 2),
+        ];
     }
 
     /**
