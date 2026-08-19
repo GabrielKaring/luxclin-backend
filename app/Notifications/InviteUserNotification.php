@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Notifications;
 
+use App\Notifications\Concerns\LogsDeliveryFailure;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -11,7 +12,7 @@ use Illuminate\Notifications\Notification;
 
 class InviteUserNotification extends Notification implements ShouldQueue
 {
-    use Queueable;
+    use LogsDeliveryFailure, Queueable;
 
     public function __construct(
         private readonly string $token,
@@ -38,5 +39,10 @@ class InviteUserNotification extends Notification implements ShouldQueue
             ->action('Ativar minha conta', $url)
             ->line('Se você não esperava este convite, ignore este e-mail.')
             ->salutation('Equipe Luxclin');
+    }
+
+    protected function deliveryContext(): array
+    {
+        return ['recipient' => $this->email];
     }
 }

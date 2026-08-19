@@ -38,7 +38,7 @@ class OnboardingInvitationIssuer
             now()->addHours($context->expiresInHours()),
         );
 
-        $owner->notify(new ClinicOnboardingNotification($token, $clinic->name));
+        $owner->notify(new ClinicOnboardingNotification($token, $clinic->name, $owner->email));
 
         return ClinicOnboardingNotification::urlFor($token);
     }
