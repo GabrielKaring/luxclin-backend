@@ -3,12 +3,19 @@
 declare(strict_types=1);
 
 use App\Notifications\InviteUserNotification;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 
 it('InviteUserNotification via retorna canal mail', function (): void {
     $notification = new InviteUserNotification('token123', 'user@test.com', 'Admin Name');
 
     expect($notification->via())->toBe(['mail']);
+});
+
+it('InviteUserNotification é enfileirada, para não segurar a resposta do convite', function (): void {
+    $notification = new InviteUserNotification('token123', 'user@test.com', 'Admin Name');
+
+    expect($notification)->toBeInstanceOf(ShouldQueue::class);
 });
 
 it('InviteUserNotification toMail retorna MailMessage com URL correta', function (): void {
