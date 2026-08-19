@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Appointment;
 
+use App\DTOs\Portal\ClientAppointmentFilters;
 use App\Enums\AppointmentStatus;
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
@@ -32,9 +33,9 @@ class AppointmentService
      *
      * @return LengthAwarePaginator<Appointment>
      */
-    public function listForClient(string $clientId): LengthAwarePaginator
+    public function listForClient(string $clientId, ClientAppointmentFilters $filters): LengthAwarePaginator
     {
-        return $this->appointments->listForClient($clientId);
+        return $this->appointments->listForClient($clientId, $filters);
     }
 
     /**

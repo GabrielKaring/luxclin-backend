@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Portal;
 
+use App\DTOs\Portal\ClientAppointmentFilters;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Portal\PortalAvailabilityRequest;
+use App\Http\Requests\Portal\PortalIndexAppointmentRequest;
 use App\Http\Requests\Portal\PortalStoreAppointmentRequest;
 use App\Http\Resources\ClientAppointmentResource;
 use App\Models\Appointment;
@@ -25,11 +27,14 @@ class PortalAppointmentController extends Controller
         private readonly AppointmentSchedulingService $scheduling,
     ) {}
 
-    #[Endpoint('Meus agendamentos', 'Lista os agendamentos do cliente autenticado')]
+    #[Endpoint('Meus agendamentos', 'Lista os agendamentos do cliente autenticado. `scope` recorta por tempo e `status` por situação — os dois eixos são independentes e se combinam.')]
     #[Response(['data' => []], status: 200)]
-    public function index(Request $request): JsonResponse
+    public function index(PortalIndexAppointmentRequest $request): JsonResponse
     {
-        $appointments = $this->appointmentService->listForClient($request->user()->id);
+        $appointments = $this->appointmentService->listForClient(
+            $request->user()->id,
+            ClientAppointmentFilters::fromRequest($request),
+        );
 
         return response()->json([
             'data' => $appointments->through(

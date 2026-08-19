@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Repositories\Contracts;
 
+use App\DTOs\Portal\ClientAppointmentFilters;
 use App\Models\Appointment;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -45,11 +46,12 @@ interface AppointmentRepositoryInterface
     public function findForClient(string $clientId, string $id): ?Appointment;
 
     /**
-     * Histórico do cliente no portal, do mais recente para o mais antigo.
+     * Histórico do cliente no portal. Sem recorte, do mais recente para o mais
+     * antigo; `upcoming` inverte a ordem, porque o próximo é o que interessa.
      *
      * @return LengthAwarePaginator<Appointment>
      */
-    public function listForClient(string $clientId, int $perPage = 15): LengthAwarePaginator;
+    public function listForClient(string $clientId, ClientAppointmentFilters $filters): LengthAwarePaginator;
 
     /**
      * @param  array<string, mixed>  $data

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Repositories\Eloquent;
 
+use App\DTOs\Portal\ClientAppointmentFilters;
 use App\Enums\AppointmentStatus;
+use App\Enums\ClientAppointmentScope;
 use App\Models\Appointment;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use Carbon\CarbonInterface;
@@ -63,13 +65,23 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->find($id);
     }
 
-    public function listForClient(string $clientId, int $perPage = 15): LengthAwarePaginator
+    public function listForClient(string $clientId, ClientAppointmentFilters $filters): LengthAwarePaginator
     {
         return Appointment::query()
             ->where('client_id', $clientId)
             ->with(['procedure:id,name,duration_minutes', 'professional:id,name'])
-            ->orderByDesc('starts_at')
-            ->paginate($perPage);
+            ->when($filters->procedureId, fn ($q, string $id) => $q->where('procedure_id', $id))
+            ->when($filters->status, fn ($q, AppointmentStatus $status) => $q->where('status', $status))
+            ->when(
+                $filters->scope === ClientAppointmentScope::Upcoming,
+                fn ($q) => $q->where('starts_at', '>=', now())->orderBy('starts_at'),
+                fn ($q) => $q->when(
+                    $filters->scope === ClientAppointmentScope::Past,
+                    fn ($inner) => $inner->where('starts_at', '<', now()),
+                )->orderByDesc('starts_at'),
+            )
+            ->orderBy('id')
+            ->paginate($filters->perPage);
     }
 
     public function update(Appointment $appointment, array $data): Appointment
