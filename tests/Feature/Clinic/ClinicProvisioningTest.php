@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\InvitationContext;
+use App\Enums\OnboardingStep;
 use App\Exceptions\ClinicProvisioningException;
 use App\Models\Clinic;
 use App\Models\User;
@@ -150,13 +151,46 @@ it('reemite o convite invalidando o link anterior', function (): void {
         ->and(DB::table('invitation_tokens')->where('user_id', $result->owner->id)->count())->toBe(1);
 });
 
-it('recusa reemitir para owner que já usou o convite', function (): void {
+it('reemite para o owner que já usou o convite sem concluir o cadastro', function (): void {
     $result = provisionClinic($this);
 
     DB::table('invitation_tokens')->where('user_id', $result->owner->id)->update(['used_at' => now()]);
 
+    $reenvio = $this->provisioning->resendInvitation($result->clinic->document);
+
+    expect($reenvio->invitationUrl)->toContain('/onboarding?token=')
+        ->and(DB::table('invitation_tokens')->where('user_id', $result->owner->id)->whereNull('used_at')->count())
+        ->toBe(1);
+});
+
+it('recusa reemitir quando o cadastro da clínica já foi concluído', function (): void {
+    $result = provisionClinic($this);
+
+    Clinic::query()->whereKey($result->clinic->id)->update([
+        'onboarding_step' => OnboardingStep::Completed->value,
+        'onboarding_completed_at' => now(),
+    ]);
+
     expect(fn () => $this->provisioning->resendInvitation($result->clinic->document))
-        ->toThrow(ClinicProvisioningException::class, 'já usou o convite');
+        ->toThrow(ClinicProvisioningException::class, 'já foi concluído');
+});
+
+it('não emite convite algum para o cadastro já concluído', function (): void {
+    $result = provisionClinic($this);
+
+    DB::table('invitation_tokens')->where('user_id', $result->owner->id)->delete();
+    Clinic::query()->whereKey($result->clinic->id)->update([
+        'onboarding_step' => OnboardingStep::Completed->value,
+        'onboarding_completed_at' => now(),
+    ]);
+
+    try {
+        $this->provisioning->resendInvitation($result->clinic->document);
+    } catch (ClinicProvisioningException) {
+        // A recusa é esperada; o que está sob teste é não ter sobrado convite.
+    }
+
+    expect(DB::table('invitation_tokens')->where('user_id', $result->owner->id)->count())->toBe(0);
 });
 
 it('recusa reemitir para clínica sem owner', function (): void {

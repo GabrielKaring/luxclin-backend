@@ -5,13 +5,9 @@ declare(strict_types=1);
 namespace App\Services\Clinic;
 
 use App\DTOs\Clinic\ProvisionedClinicData;
-use App\Enums\InvitationContext;
+use App\Enums\OnboardingStep;
 use App\Exceptions\ClinicProvisioningException;
-use App\Models\Clinic;
-use App\Models\User;
-use App\Notifications\ClinicOnboardingNotification;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
-use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Support\Cnpj;
 use Illuminate\Support\Facades\DB;
@@ -32,7 +28,7 @@ class ClinicProvisioningService
     public function __construct(
         private readonly ClinicRepositoryInterface $clinics,
         private readonly UserRepositoryInterface $users,
-        private readonly InvitationTokenRepositoryInterface $invitations,
+        private readonly OnboardingInvitationIssuer $invitationIssuer,
     ) {}
 
     public function provision(string $clinicName, string $document, string $ownerName, string $ownerEmail): ProvisionedClinicData
@@ -58,6 +54,7 @@ class ClinicProvisioningService
                 'name' => $clinicName,
                 'document' => $document,
                 'is_active' => true,
+                'onboarding_step' => OnboardingStep::Registered,
             ]);
 
             app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
@@ -80,7 +77,7 @@ class ClinicProvisioningService
             return [$clinic, $owner];
         });
 
-        return new ProvisionedClinicData($clinic, $owner, $this->invite($clinic, $owner));
+        return new ProvisionedClinicData($clinic, $owner, $this->invitationIssuer->issueFor($clinic, $owner));
     }
 
     public function resendInvitation(string $document): ProvisionedClinicData
@@ -100,28 +97,10 @@ class ClinicProvisioningService
             throw ClinicProvisioningException::clinicHasNoOwner($clinic);
         }
 
-        if ($this->invitations->hasUsed($owner->id, InvitationContext::CLINIC_ONBOARDING)) {
-            throw ClinicProvisioningException::onboardingAlreadyStarted($clinic);
+        if ($clinic->onboarding_step->isCompleted()) {
+            throw ClinicProvisioningException::onboardingAlreadyCompleted($clinic);
         }
 
-        return new ProvisionedClinicData($clinic, $owner, $this->invite($clinic, $owner));
-    }
-
-    private function invite(Clinic $clinic, User $owner): string
-    {
-        $token = Str::random(64);
-        $context = InvitationContext::CLINIC_ONBOARDING;
-
-        $this->invitations->discardPending($owner->id, $context);
-        $this->invitations->store(
-            $owner->id,
-            $context,
-            hash('sha256', $token),
-            now()->addHours($context->expiresInHours()),
-        );
-
-        $owner->notify(new ClinicOnboardingNotification($token, $clinic->name));
-
-        return ClinicOnboardingNotification::urlFor($token);
+        return new ProvisionedClinicData($clinic, $owner, $this->invitationIssuer->issueFor($clinic, $owner));
     }
 }

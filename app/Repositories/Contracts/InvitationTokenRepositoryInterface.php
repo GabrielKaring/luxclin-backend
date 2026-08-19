@@ -9,9 +9,15 @@ use Carbon\CarbonInterface;
 
 interface InvitationTokenRepositoryInterface
 {
-    public function store(string $userId, InvitationContext $context, string $tokenHash, CarbonInterface $expiresAt): void;
+    /**
+     * Guarda o convite. Recebe o token em claro e guarda só o resumo dele — o
+     * formato do hash é assunto do repositório, e de mais ninguém.
+     */
+    public function store(string $userId, InvitationContext $context, string $token, CarbonInterface $expiresAt): void;
 
     public function discardPending(string $userId, InvitationContext $context): void;
 
-    public function hasUsed(string $userId, InvitationContext $context): bool;
+    public function findPendingUserId(string $token, InvitationContext $context): ?string;
+
+    public function consume(string $token, InvitationContext $context): ?string;
 }

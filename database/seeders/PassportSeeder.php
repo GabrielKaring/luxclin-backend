@@ -29,14 +29,14 @@ class PassportSeeder extends Seeder
                     'secret' => Hash::make($clientSecret),
                     'provider' => 'users',
                     'redirect_uris' => json_encode([]),
-                    'grant_types' => json_encode(['password', 'refresh_token']),
+                    'grant_types' => json_encode(['password', 'refresh_token', 'clinic_onboarding']),
                     'revoked' => false,
                     'created_at' => now(),
                     'updated_at' => now(),
                 ],
             ],
             ['id'],
-            ['secret', 'revoked', 'updated_at']
+            ['secret', 'grant_types', 'revoked', 'updated_at']
         );
 
         $this->command->info("Passport client criado/atualizado: {$clientId}");

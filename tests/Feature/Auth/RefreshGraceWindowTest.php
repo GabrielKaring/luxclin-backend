@@ -10,9 +10,9 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
-use Laravel\Passport\Client as PassportClient;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\PassportProxyClient;
 
 uses(RefreshDatabase::class);
 
@@ -47,16 +47,7 @@ beforeEach(function (): void {
 
     app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
 
-    $client = PassportClient::forceCreate([
-        'name' => 'Test Password Client',
-        'secret' => null,
-        'provider' => 'users',
-        'redirect_uris' => [],
-        'grant_types' => ['password', 'refresh_token'],
-        'revoked' => false,
-    ]);
-
-    config(['services.passport.proxy_client_id' => $client->id]);
+    PassportProxyClient::configure();
 
     $user = User::factory()->create([
         'clinic_id' => $clinic->id,

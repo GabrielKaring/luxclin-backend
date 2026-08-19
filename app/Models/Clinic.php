@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\OnboardingStep;
 use App\Repositories\Contracts\ClinicBusinessHourRepositoryInterface;
 use Database\Factories\ClinicFactory;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -21,14 +22,24 @@ class Clinic extends Model
 
     protected $fillable = [
         'name',
+        'legal_name',
         'document',
         'email',
         'phone',
+        'zip_code',
+        'street',
+        'number',
+        'complement',
+        'district',
+        'city',
+        'state',
         'timezone',
         'opening_time',
         'closing_time',
         'uses_commission',
         'is_active',
+        'onboarding_step',
+        'onboarding_completed_at',
     ];
 
     protected function casts(): array
@@ -36,6 +47,8 @@ class Clinic extends Model
         return [
             'is_active' => 'boolean',
             'uses_commission' => 'boolean',
+            'onboarding_step' => OnboardingStep::class,
+            'onboarding_completed_at' => 'datetime',
         ];
     }
 
