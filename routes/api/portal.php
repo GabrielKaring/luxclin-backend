@@ -11,13 +11,15 @@ use Illuminate\Support\Facades\Route;
 | Rotas do Portal do Cliente
 |--------------------------------------------------------------------------
 |
-| Registro público; demais rotas exigem auth e papel 'client'.
+| Registro público; demais rotas exigem auth e papel 'client'. Clínica que não
+| concluiu o cadastro não atende ninguém pelo portal — nem para registrar, nem
+| para agendar.
 |
 */
 
 Route::post('/register', [PortalAuthController::class, 'register']);
 
-Route::middleware(['auth:api', 'role:client'])->group(function (): void {
+Route::middleware(['auth:api', 'role:client', 'onboarding.completed'])->group(function (): void {
     Route::get('/appointments', [PortalAppointmentController::class, 'index']);
     Route::post('/appointments', [PortalAppointmentController::class, 'store']);
     Route::patch('/appointments/{id}/cancel', [PortalAppointmentController::class, 'cancel']);

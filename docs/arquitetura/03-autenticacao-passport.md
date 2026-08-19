@@ -55,6 +55,35 @@ Pontos do fluxo no `AuthService`:
   herda os escopos do token anterior — que é o correto para uma renovação.
 - A resposta agrega a expiração do refresh token para o frontend saber quando renovar.
 
+## Grant próprio: `clinic_onboarding`
+
+O owner de uma clínica recém-provisionada precisa de sessão **antes de ter senha** — ele chega pelo
+link do convite, e a senha é justamente o primeiro passo do cadastro. O password grant não serve:
+não há credencial a apresentar.
+
+A troca é um grant próprio (`App\OAuth\Grants\ClinicOnboardingGrant`, sobre o `AbstractGrant` do
+league), registrado em `AppServiceProvider::boot` por `extend(AuthorizationServer::class)`. O
+convite é a credencial, e a sessão emitida é **indistinguível** da de um login: mesmo par de access
+e refresh, mesma rotação, mesma expiração.
+
+Duas alternativas foram descartadas. Personal access token não emite refresh token, e o owner cairia
+no login ao expirar o access — já dentro do dashboard. Gravar uma senha temporária para passar pelo
+password grant faria o serviço cunhar credencial internamente.
+
+Pontos do grant:
+
+- O `context` gravado na linha do convite entra na consulta, então convite emitido para outro fim
+  não abre esta porta. A separação não depende de quem escreveu o endpoint.
+- O consumo é atômico: `UPDATE ... WHERE token_hash = ? AND used_at IS NULL AND expires_at > now()`
+  decidido pelo número de linhas alteradas. Duas aberturas simultâneas do mesmo link não produzem
+  duas sessões.
+- Conta desativada é recusada **antes** do consumo — recusar depois queimaria um convite que ela não
+  chegou a usar. É a mesma checagem que o login faz em `validateForPassportPasswordGrant`; um
+  caminho novo de sessão não pode ser a porta que a ignora.
+- O cliente proxy precisa declarar o grant em `oauth_clients.grant_types`. O `PassportSeeder` cuida
+  disso, e inclui a coluna nas atualizações do `upsert` — sem isso, ambiente com o cliente já criado
+  nunca receberia um grant novo.
+
 ## Configuração de tempo de vida (AppServiceProvider::boot)
 
 ```php

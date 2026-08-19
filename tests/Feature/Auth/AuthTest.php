@@ -6,8 +6,8 @@ use App\Models\Clinic;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
-use Laravel\Passport\Client as PassportClient;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\PassportProxyClient;
 
 uses(RefreshDatabase::class);
 
@@ -48,16 +48,7 @@ beforeEach(function (): void {
 
     app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
 
-    $client = PassportClient::forceCreate([
-        'name' => 'Test Password Client',
-        'secret' => null,
-        'provider' => 'users',
-        'redirect_uris' => [],
-        'grant_types' => ['password', 'refresh_token'],
-        'revoked' => false,
-    ]);
-
-    config(['services.passport.proxy_client_id' => $client->id]);
+    PassportProxyClient::configure();
 });
 
 // ─── POST /api/v1/auth/login ──────────────────────────────────────────────────

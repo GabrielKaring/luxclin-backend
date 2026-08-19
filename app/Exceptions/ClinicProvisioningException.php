@@ -42,8 +42,8 @@ class ClinicProvisioningException extends RuntimeException
         return new self("A clínica {$clinic->name} ({$clinic->id}) não tem usuário owner para convidar.");
     }
 
-    public static function onboardingAlreadyStarted(Clinic $clinic): self
+    public static function onboardingAlreadyCompleted(Clinic $clinic): self
     {
-        return new self("O owner da clínica {$clinic->name} já usou o convite de onboarding; não há o que reenviar.");
+        return new self("O cadastro da clínica {$clinic->name} já foi concluído; não há o que reenviar.");
     }
 }

@@ -26,6 +26,6 @@ documentação deve ser atualizada.
 - `declare(strict_types=1)` e type hints em todo arquivo PHP.
 - Respostas de sucesso: `{"data": ...}`. Erros padronizados (handlers em `bootstrap/app.php`):
   `{"error": true, "code": "...", "message": "...", "details": {...}}` com os códigos
-  `VALIDATION_ERROR` (422), `RESOURCE_CONFLICT` (409), `NOT_FOUND` (404), `UNAUTHENTICATED` (401)
-  e `FORBIDDEN` (403).
+  `VALIDATION_ERROR` (422), `RESOURCE_CONFLICT` (409), `NOT_FOUND` (404), `UNAUTHENTICATED` (401),
+  `FORBIDDEN` (403), `ONBOARDING_INCOMPLETE` (403) e `TOO_MANY_REQUESTS` (429).
 - Ambiente via Laravel Sail (Docker): `sail up -d` antes de qualquer comando.

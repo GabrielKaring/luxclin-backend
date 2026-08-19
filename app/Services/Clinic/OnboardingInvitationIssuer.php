@@ -1,0 +1,45 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Clinic;
+
+use App\Enums\InvitationContext;
+use App\Models\Clinic;
+use App\Models\User;
+use App\Notifications\ClinicOnboardingNotification;
+use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
+use Illuminate\Support\Str;
+
+/**
+ * Emite o convite de onboarding e devolve o link em claro.
+ *
+ * Vive fora do provisionamento porque dois caminhos precisam dele com guardas
+ * diferentes: o comando de provisionamento, que reconvida por CNPJ, e o pedido
+ * do próprio owner, por e-mail. A emissão é a mesma; quem decide se ela pode
+ * acontecer é cada chamador.
+ */
+class OnboardingInvitationIssuer
+{
+    public function __construct(
+        private readonly InvitationTokenRepositoryInterface $invitations,
+    ) {}
+
+    public function issueFor(Clinic $clinic, User $owner): string
+    {
+        $token = Str::random(64);
+        $context = InvitationContext::CLINIC_ONBOARDING;
+
+        $this->invitations->discardPending($owner->id, $context);
+        $this->invitations->store(
+            $owner->id,
+            $context,
+            $token,
+            now()->addHours($context->expiresInHours()),
+        );
+
+        $owner->notify(new ClinicOnboardingNotification($token, $clinic->name));
+
+        return ClinicOnboardingNotification::urlFor($token);
+    }
+}

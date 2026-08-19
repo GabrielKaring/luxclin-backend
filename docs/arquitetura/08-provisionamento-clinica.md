@@ -75,13 +75,27 @@ Laravel indexa por ele; aqui a tabela é indexada por hash, então o parâmetro 
 
 ## Reemissão
 
-`resendInvitation` descarta o convite pendente e emite outro, para nunca haver dois links válidos.
+A emissão vive em `OnboardingInvitationIssuer`: ela descarta o convite pendente e emite outro, para
+nunca haver dois links válidos. Dois caminhos a usam, com guardas diferentes — o comando, que
+reconvida por CNPJ, e o pedido do próprio owner, por e-mail.
 
-Ele recusa quando o owner **já usou** o convite. É uma aproximação: usado significa que o link virou
-sessão, não que o cadastro terminou. Enquanto o onboarding não tiver estado próprio, esse é o único
-sinal disponível, e ele é mais restritivo do que deveria — quem abandona antes de definir a senha
-fica sem senha e sem link. O card do onboarding registra que o guard deve passar a olhar a conclusão
-assim que ela existir.
+**O que bloqueia a reemissão é a conclusão do cadastro (`onboarding_step`), nunca o consumo do
+convite.** A distinção é o ponto todo: consumido significa que o link virou sessão, não que o
+cadastro terminou. Quem abre o link e fecha o navegador antes de definir a senha fica sem senha, sem
+sessão e com o token gasto — travar aí o deixaria sem caminho de volta, resolvível só por
+intervenção no banco. O guard olhou o consumo enquanto a marca de conclusão não existia; hoje ela
+existe.
+
+### Reenvio pedido pelo owner
+
+`POST /api/v1/onboarding/resend` recebe um e-mail e responde sempre a mesma coisa. Endereço
+desconhecido, usuário que não é owner, conta inativa e cadastro já concluído terminam iguais, em
+silêncio: a resposta não pode virar consulta de quem tem conta no sistema.
+
+É a única rota do projeto com limite de taxa, e o limiter (`onboarding-resend`, definido no
+`AppServiceProvider`) conta em duas chaves. Só por IP não protegeria o alvo real do abuso — a caixa
+de entrada de quem recebe —, porque endereços rotativos furariam o teto; e ainda faria uma clínica
+atrás de NAT gastar a cota coletivamente. O segundo limite é pelo hash do e-mail alvo.
 
 ## Por que o comando imprime a URL
 
@@ -103,3 +117,29 @@ com CPF, reprovaria todo CNPJ novo.
 A unicidade de `clinics.document` é comparada sobre o valor normalizado. Gravar às vezes com máscara
 e às vezes sem faria o mesmo CNPJ entrar duas vezes sem o índice único perceber — foi o que motivou
 alinhar o seeder e a factory ao formato sem máscara.
+
+## Clínica com o cadastro pendente
+
+O middleware `onboarding.completed` (alias de `EnsureOnboardingCompleted`) barra, com `403` e o código
+`ONBOARDING_INCOMPLETE`, qualquer rota de negócio de uma clínica que ainda não concluiu o cadastro.
+
+A sessão emitida pelo convite existe para o owner atravessar os passos, não para operar a clínica:
+sem a guarda, quem parou no meio agenda, fatura e convida gente com metade da configuração no lugar.
+Deixar isso a cargo da tela seria delegar autorização a quem não a aplica.
+
+O `GET /api/v1/me` fica **fora** da guarda de propósito — é por ele que o frontend descobre o passo
+pendente e sabe que precisa levar o owner de volta ao cadastro. Os próprios endpoints de onboarding
+também ficam de fora, pelo motivo óbvio.
+
+A resposta inclui `onboarding_step`, para a tela saber onde retomar sem uma segunda chamada.
+
+O portal do cliente é alcançado pela mesma regra: as rotas autenticadas entram na guarda, e o
+registro — que é público e não tem usuário para o middleware inspecionar — recusa no
+`PortalAuthService` com erro em `clinic_id`. Sem isso, saber o UUID de uma clínica parada no meio do
+cadastro bastaria para criar conta de paciente nela.
+
+A ordem dos middlewares é deliberadamente diferente nos dois lados. Nas rotas internas a guarda vem
+**antes** do papel, porque quem está ali é da clínica e a resposta útil é "termine o cadastro". No
+portal ela vem **depois** do `role:client`: um cliente legítimo de clínica pendente recebe
+`ONBOARDING_INCOMPLETE`, mas quem não é cliente daquele portal recebe `FORBIDDEN` e não fica sabendo
+em que passo a clínica parou.
