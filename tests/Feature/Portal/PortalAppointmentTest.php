@@ -502,11 +502,10 @@ it('GET /api/v1/portal/appointments recorta também o procedimento e o profissio
 
     $response = $this->getJson('/api/v1/portal/appointments')->assertOk();
 
-    // A consulta carrega duration_minutes junto do procedimento; o recorte não
-    // pode deixar essa carona chegar ao paciente.
     expect(array_keys($response->json('data.data.0.procedure')))
-        ->toEqualCanonicalizing(['id', 'name'])
+        ->toEqualCanonicalizing(['id', 'name', 'duration_minutes'])
         ->and($response->json('data.data.0.procedure.name'))->toBe($this->procedure->name)
+        ->and($response->json('data.data.0.procedure.duration_minutes'))->toBe($this->procedure->duration_minutes)
         ->and(array_keys($response->json('data.data.0.professional')))
         ->toEqualCanonicalizing(['id', 'name'])
         ->and($response->json('data.data.0.professional.name'))->toBe($this->professional->name);

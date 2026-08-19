@@ -44,6 +44,7 @@ class AppointmentSchedulingService
         private readonly ClinicRepositoryInterface $clinics,
         private readonly ProcedureRoomCompatibility $roomCompatibility,
         private readonly AppointmentTimeRules $timeRules,
+        private readonly OnlineBookingRules $onlineBooking,
     ) {}
 
     /**
@@ -282,6 +283,56 @@ class AppointmentSchedulingService
     }
 
     /**
+     * Horários livres do dia para o cliente agendar sozinho pelo portal.
+     *
+     * @return list<array{starts_at: string, professional: array{id: string, name: string}}>
+     *
+     * @throws ValidationException
+     */
+    public function availabilityForClient(User $client, string $procedureId, string $date): array
+    {
+        $clinicId = $client->clinic_id;
+
+        $procedure = $this->onlineBooking->resolveProcedure($clinicId, $procedureId);
+
+        $clinic = $this->clinic($clinicId);
+        $day = Carbon::parse($date, $clinic->timezone)->startOfDay();
+
+        $window = $this->timeRules->businessWindowFor($clinic, $day);
+
+        if ($window === null) {
+            return [];
+        }
+
+        $roomIds = $this->rooms->activeIds($clinicId);
+        $busy = $this->busyOn($clinic, $day);
+        $minStart = $this->timeRules->minimumStart();
+
+        /** @var array<string, User> $holderByStart */
+        $holderByStart = [];
+
+        foreach ($this->procedures->activeProfessionals($procedure) as $professional) {
+            foreach ($this->scanFreeSlots($window, $busy, $minStart, $professional->id, $procedure, $roomIds) as $iso) {
+                $holderByStart[$iso] ??= $professional;
+            }
+        }
+
+        uksort($holderByStart, static fn (string $a, string $b): int => Carbon::parse($a) <=> Carbon::parse($b));
+
+        return array_map(
+            static fn (string $iso, User $professional): array => [
+                'starts_at' => $iso,
+                'professional' => [
+                    'id' => $professional->id,
+                    'name' => $professional->name,
+                ],
+            ],
+            array_keys($holderByStart),
+            array_values($holderByStart),
+        );
+    }
+
+    /**
      * Resolve a clínica do ator, que dá o fuso em que o dia da agenda é lido —
      * a janela de cada dia vem da grade semanal, não mais da clínica.
      *
@@ -337,18 +388,40 @@ class AppointmentSchedulingService
             return [];
         }
 
-        [$opening, $closing] = $window;
+        return $this->scanFreeSlots($window, $this->busyOn($clinic, $day, $ignoreId), $this->timeRules->minimumStart(), $professionalId, $procedure, $roomIds);
+    }
 
-        $busy = $this->appointments->activeBetween(
+    /**
+     * Agenda ativa do dia na clínica inteira. Não depende do profissional, então
+     * quem varre vários profissionais no mesmo dia lê uma vez só.
+     *
+     * @return Collection<int, Appointment>
+     */
+    private function busyOn(Clinic $clinic, Carbon $day, ?string $ignoreId = null): Collection
+    {
+        return $this->appointments->activeBetween(
             $clinic->id,
             $day->copy()->utc(),
             $day->copy()->endOfDay()->utc(),
         )->reject(fn (Appointment $a): bool => $a->id === $ignoreId);
+    }
+
+    /**
+     * Varredura em memória de um profissional sobre a janela e a agenda já
+     * carregadas.
+     *
+     * @param  array{0: Carbon, 1: Carbon}  $window
+     * @param  Collection<int, Appointment>  $busy
+     * @param  list<string>  $roomIds
+     * @return list<string> horários de início em ISO 8601
+     */
+    private function scanFreeSlots(array $window, Collection $busy, Carbon $minStart, string $professionalId, Procedure $procedure, array $roomIds): array
+    {
+        [$opening, $closing] = $window;
 
         $slots = [];
         $cursor = $opening->copy();
         $lastStart = $closing->copy()->subMinutes($procedure->duration_minutes);
-        $minStart = $this->timeRules->minimumStart();
 
         while ($cursor->lte($lastStart)) {
             $slotStart = $cursor->copy();
