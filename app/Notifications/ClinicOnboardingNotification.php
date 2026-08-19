@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Enums\InvitationContext;
+use App\Notifications\Concerns\LogsDeliveryFailure;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -12,11 +13,12 @@ use Illuminate\Notifications\Notification;
 
 class ClinicOnboardingNotification extends Notification implements ShouldQueue
 {
-    use Queueable;
+    use LogsDeliveryFailure, Queueable;
 
     public function __construct(
         private readonly string $token,
         private readonly string $clinicName,
+        private readonly string $recipient,
     ) {}
 
     public static function urlFor(string $token): string
@@ -43,5 +45,13 @@ class ClinicOnboardingNotification extends Notification implements ShouldQueue
             ->line("O link expira em {$hours} horas. Depois disso será preciso solicitar um novo.")
             ->line('Se você não reconhece este cadastro, ignore este e-mail.')
             ->salutation('Equipe Luxclin');
+    }
+
+    protected function deliveryContext(): array
+    {
+        return [
+            'clinic' => $this->clinicName,
+            'recipient' => $this->recipient,
+        ];
     }
 }

@@ -10,26 +10,26 @@ beforeEach(function (): void {
 });
 
 it('envia por e-mail e é enfileirada', function (): void {
-    $notification = new ClinicOnboardingNotification('tok', 'Clínica Bem Estar');
+    $notification = new ClinicOnboardingNotification('tok', 'Clínica Bem Estar', 'owner@clinica.com');
 
     expect($notification->via())->toBe(['mail'])
         ->and($notification)->toBeInstanceOf(ShouldQueue::class);
 });
 
 it('leva o convidado para o onboarding com o token', function (): void {
-    $mail = (new ClinicOnboardingNotification('tok-abc-123', 'Clínica Bem Estar'))->toMail();
+    $mail = (new ClinicOnboardingNotification('tok-abc-123', 'Clínica Bem Estar', 'owner@clinica.com'))->toMail();
 
     expect($mail->actionUrl)->toBe('https://app.luxclin.com/onboarding?token=tok-abc-123');
 });
 
 it('não carrega o e-mail do convidado na URL', function (): void {
-    $mail = (new ClinicOnboardingNotification('tok', 'Clínica Bem Estar'))->toMail();
+    $mail = (new ClinicOnboardingNotification('tok', 'Clínica Bem Estar', 'owner@clinica.com'))->toMail();
 
     expect($mail->actionUrl)->not->toContain('email');
 });
 
 it('escapa token com caractere especial', function (): void {
-    $mail = (new ClinicOnboardingNotification('a+b/c=', 'Clínica Bem Estar'))->toMail();
+    $mail = (new ClinicOnboardingNotification('a+b/c=', 'Clínica Bem Estar', 'owner@clinica.com'))->toMail();
 
     expect($mail->actionUrl)->toBe('https://app.luxclin.com/onboarding?token='.urlencode('a+b/c='));
 });
@@ -37,7 +37,7 @@ it('escapa token com caractere especial', function (): void {
 it('não duplica a barra quando a URL do frontend termina em barra', function (): void {
     config(['app.frontend_url' => 'https://app.luxclin.com/']);
 
-    $mail = (new ClinicOnboardingNotification('tok', 'Clínica Bem Estar'))->toMail();
+    $mail = (new ClinicOnboardingNotification('tok', 'Clínica Bem Estar', 'owner@clinica.com'))->toMail();
 
     expect($mail->actionUrl)->toBe('https://app.luxclin.com/onboarding?token=tok');
 });
@@ -45,13 +45,13 @@ it('não duplica a barra quando a URL do frontend termina em barra', function ()
 it('anuncia o prazo que está na configuração, e não um valor fixo no texto', function (int $hours): void {
     config(['auth.onboarding_invite_expire_hours' => $hours]);
 
-    $mail = (new ClinicOnboardingNotification('tok', 'Clínica Bem Estar'))->toMail();
+    $mail = (new ClinicOnboardingNotification('tok', 'Clínica Bem Estar', 'owner@clinica.com'))->toMail();
 
     expect(implode(' ', $mail->outroLines))->toContain("expira em {$hours} horas");
 })->with([24, 48, 72]);
 
 it('identifica a clínica na mensagem', function (): void {
-    $mail = (new ClinicOnboardingNotification('tok', 'Clínica Bem Estar'))->toMail();
+    $mail = (new ClinicOnboardingNotification('tok', 'Clínica Bem Estar', 'owner@clinica.com'))->toMail();
 
     expect(implode(' ', $mail->introLines))->toContain('Clínica Bem Estar');
 });
