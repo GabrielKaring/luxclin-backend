@@ -24,6 +24,7 @@ class AppointmentService
         private readonly ProcedureRepositoryInterface $procedures,
         private readonly ClinicRepositoryInterface $clinics,
         private readonly AppointmentTimeRules $timeRules,
+        private readonly OnlineBookingRules $onlineBooking,
     ) {}
 
     /**
@@ -70,16 +71,7 @@ class AppointmentService
      */
     public function create(string $clinicId, array $data): Appointment
     {
-        $procedure = $this->procedures->findActiveForClinic($clinicId, $data['procedure_id'])
-            ?? throw ValidationException::withMessages([
-                'procedure_id' => ['Procedimento não encontrado ou inativo.'],
-            ]);
-
-        if (! $procedure->available_online) {
-            throw ValidationException::withMessages([
-                'procedure_id' => ['Este procedimento não está disponível para agendamento online.'],
-            ]);
-        }
+        $procedure = $this->onlineBooking->resolveProcedure($clinicId, $data['procedure_id']);
 
         if (! $this->procedures->hasActiveProfessional($procedure, $data['professional_id'])) {
             throw ValidationException::withMessages([

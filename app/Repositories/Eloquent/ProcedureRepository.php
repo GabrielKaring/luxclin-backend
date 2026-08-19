@@ -90,6 +90,7 @@ class ProcedureRepository implements ProcedureRepositoryInterface
             ->where('users.clinic_id', $procedure->clinic_id)
             ->where('is_active', true)
             ->orderBy('name')
+            ->orderBy('users.id')
             ->get();
     }
 

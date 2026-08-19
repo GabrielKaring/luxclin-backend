@@ -22,6 +22,7 @@ Route::post('/register', [PortalAuthController::class, 'register']);
 
 Route::middleware(['auth:api', 'role:client', 'onboarding.completed'])->group(function (): void {
     Route::get('/procedures', [PortalProcedureController::class, 'index']);
+    Route::get('/availability', [PortalAppointmentController::class, 'availability']);
     Route::get('/appointments', [PortalAppointmentController::class, 'index']);
     Route::post('/appointments', [PortalAppointmentController::class, 'store']);
     Route::patch('/appointments/{id}/cancel', [PortalAppointmentController::class, 'cancel']);
