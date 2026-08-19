@@ -72,14 +72,11 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->with(['procedure:id,name,duration_minutes', 'professional:id,name'])
             ->when($filters->procedureId, fn ($q, string $id) => $q->where('procedure_id', $id))
             ->when($filters->status, fn ($q, AppointmentStatus $status) => $q->where('status', $status))
-            ->when(
-                $filters->scope === ClientAppointmentScope::Upcoming,
-                fn ($q) => $q->where('starts_at', '>=', now())->orderBy('starts_at'),
-                fn ($q) => $q->when(
-                    $filters->scope === ClientAppointmentScope::Past,
-                    fn ($inner) => $inner->where('starts_at', '<', now()),
-                )->orderByDesc('starts_at'),
-            )
+            ->tap(match ($filters->scope) {
+                ClientAppointmentScope::Upcoming => fn ($q) => $q->where('starts_at', '>=', now())->orderBy('starts_at'),
+                ClientAppointmentScope::Past => fn ($q) => $q->where('starts_at', '<', now())->orderByDesc('starts_at'),
+                null => fn ($q) => $q->orderByDesc('starts_at'),
+            })
             ->orderBy('id')
             ->paginate($filters->perPage);
     }

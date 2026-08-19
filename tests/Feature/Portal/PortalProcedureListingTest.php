@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\OnboardingStep;
 use App\Models\Clinic;
 use App\Models\Procedure;
 use App\Models\User;
@@ -228,6 +229,14 @@ it('recusa a vitrine para quem não tem o papel de cliente', function (string $r
         ->assertForbidden()
         ->assertJsonPath('code', 'FORBIDDEN');
 })->with(['owner', 'admin', 'professional', 'receptionist']);
+
+it('recusa a vitrine ao cliente de clínica que ainda não concluiu o cadastro', function (): void {
+    PortalFixtures::boot($this, ['onboarding_step' => OnboardingStep::ClinicSetup]);
+
+    getPortalProcedures()
+        ->assertForbidden()
+        ->assertJsonPath('code', 'ONBOARDING_INCOMPLETE');
+});
 
 it('recusa a vitrine para requisição não autenticada', function (): void {
     $this->getJson(PORTAL_PROCEDURES_URL)

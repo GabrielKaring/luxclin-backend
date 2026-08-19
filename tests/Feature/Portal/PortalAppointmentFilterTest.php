@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
+use App\Enums\OnboardingStep;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Procedure;
@@ -272,12 +273,77 @@ it('recusa valores fora do contrato nos filtros', function (string $query, strin
     'recorte temporal inexistente' => ['scope=ontem', 'scope'],
     'recorte temporal com caixa trocada' => ['scope=UPCOMING', 'scope'],
     'situação inexistente' => ['status=finalizado', 'status'],
-    'situação vazia como string' => ['status=nao_existe', 'status'],
+    'situação com caixa trocada' => ['status=PENDING', 'status'],
+    'situação com o rótulo em português' => ['status=pendente', 'status'],
     'página com zero itens' => ['per_page=0', 'per_page'],
     'página acima do teto' => ['per_page=51', 'per_page'],
     'itens por página negativo' => ['per_page=-1', 'per_page'],
     'itens por página não numérico' => ['per_page=todos', 'per_page'],
 ]);
+
+// ─── Cadastro da clínica inacabado ───────────────────────────────────────────
+
+it('recusa o histórico ao cliente de clínica que ainda não concluiu o cadastro', function (): void {
+    PortalFixtures::boot($this, ['onboarding_step' => OnboardingStep::ClinicSetup]);
+
+    portalAppointmentAt('2026-09-10 09:00:00');
+
+    Passport::actingAs($this->client);
+
+    $this->getJson('/api/v1/portal/appointments?scope=upcoming')
+        ->assertForbidden()
+        ->assertJsonPath('code', 'ONBOARDING_INCOMPLETE');
+});
+
+// ─── Filtro em branco não filtra ─────────────────────────────────────────────
+
+it('ignora o filtro de situação enviado em branco e devolve todas as situações', function (): void {
+    $pendente = portalAppointmentAt('2026-09-10 09:00:00');
+    $concluido = portalAppointmentAt('2026-09-01 09:00:00', AppointmentStatus::Completed);
+
+    Passport::actingAs($this->client);
+
+    $response = $this->getJson('/api/v1/portal/appointments?status=')->assertOk();
+
+    expect(portalListedIds($response->json()))
+        ->toHaveCount(2)
+        ->toContain($pendente->id)
+        ->toContain($concluido->id);
+});
+
+it('ignora o recorte temporal enviado em branco e devolve passados e futuros', function (): void {
+    $passado = portalAppointmentAt('2026-09-01 09:00:00');
+    $futuro = portalAppointmentAt('2026-09-20 09:00:00');
+
+    Passport::actingAs($this->client);
+
+    $response = $this->getJson('/api/v1/portal/appointments?scope=')->assertOk();
+
+    expect(portalListedIds($response->json()))->toBe([$futuro->id, $passado->id]);
+});
+
+it('ignora o procedimento enviado em branco e devolve todos os procedimentos', function (): void {
+    $outro = Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'equipment_id' => null]);
+
+    $doFixture = portalAppointmentAt('2026-09-10 09:00:00');
+    $doOutro = portalAppointmentAt('2026-09-11 09:00:00', procedure: $outro);
+
+    Passport::actingAs($this->client);
+
+    $response = $this->getJson('/api/v1/portal/appointments?procedure_id=')->assertOk();
+
+    expect(portalListedIds($response->json()))
+        ->toContain($doFixture->id)
+        ->toContain($doOutro->id);
+});
+
+it('cai no padrão de 15 itens quando per_page vem em branco', function (): void {
+    Passport::actingAs($this->client);
+
+    $this->getJson('/api/v1/portal/appointments?per_page=')
+        ->assertOk()
+        ->assertJsonPath('data.per_page', 15);
+});
 
 // ─── Paginação ───────────────────────────────────────────────────────────────
 

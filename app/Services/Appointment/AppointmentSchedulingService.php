@@ -409,6 +409,7 @@ class AppointmentSchedulingService
     /**
      * Varredura em memória de um profissional sobre a janela e a agenda já
      * carregadas.
+     *
      * @param  array{0: Carbon, 1: Carbon}  $window
      * @param  Collection<int, Appointment>  $busy
      * @param  list<string>  $roomIds

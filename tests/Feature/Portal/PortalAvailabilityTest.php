@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
+use App\Enums\OnboardingStep;
 use App\Enums\Weekday;
 use App\Models\Appointment;
 use App\Models\Clinic;
@@ -304,7 +305,7 @@ it('mantém na grade o horário que cai exatamente sobre o corte de antecedênci
     // 12:00 UTC = 09:00 em São Paulo; o corte cai às 10:00 locais, em cima do slot.
     Carbon::setTestNow('2026-09-10 12:00:00');
 
-    expect(portalAvailabilityTimes(getPortalAvailability())[0])
+    expect(portalAvailabilityTimes(getPortalAvailability()->assertOk())[0])
         ->toBe('2026-09-10T10:00:00-03:00');
 });
 
@@ -361,18 +362,6 @@ it('atribui cada horário a um único profissional quando mais de um está livre
 
     expect($times)->toHaveCount(19)
         ->and($times)->toBe(array_values(array_unique($times)));
-});
-
-it('devolve sempre o mesmo profissional entre execuções da mesma consulta', function (): void {
-    // Nome idêntico: sem outro critério de ordenação, os dois empatam e o banco
-    // fica livre para devolver ora um, ora outro.
-    $this->professional->forceFill(['name' => 'Ana Lima'])->save();
-    portalAvailabilityProfessional(['name' => 'Ana Lima', 'id' => PORTAL_AVAILABILITY_LOWER_ID]);
-
-    $primeira = portalAvailabilityProfessionalIds(getPortalAvailability()->assertOk());
-    $segunda = portalAvailabilityProfessionalIds(getPortalAvailability()->assertOk());
-
-    expect($segunda)->toBe($primeira);
 });
 
 it('escolhe o menor id entre profissionais de nome idêntico, ignorando a ordem de cadastro', function (): void {
@@ -510,6 +499,14 @@ it('recusa com 403 a consulta de disponibilidade feita por papel que não é cli
         ->assertForbidden()
         ->assertJsonPath('code', 'FORBIDDEN');
 })->with(['owner', 'admin', 'receptionist', 'professional']);
+
+it('recusa a disponibilidade ao cliente de clínica que ainda não concluiu o cadastro', function (): void {
+    bootPortalAvailability(['onboarding_step' => OnboardingStep::ClinicSetup]);
+
+    getPortalAvailability()
+        ->assertForbidden()
+        ->assertJsonPath('code', 'ONBOARDING_INCOMPLETE');
+});
 
 it('recusa com 401 a consulta de disponibilidade sem autenticação', function (): void {
     getPortalAvailabilityRaw([
