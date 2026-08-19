@@ -74,12 +74,23 @@ class ProcedureRepository implements ProcedureRepositoryInterface
         return $this->findActiveForClinicIn(Procedure::class, $clinicId, $id);
     }
 
+    public function bookableOnline(string $clinicId): Collection
+    {
+        return Procedure::query()
+            ->where('clinic_id', $clinicId)
+            ->where('is_active', true)
+            ->where('available_online', true)
+            ->orderBy('name')
+            ->get();
+    }
+
     public function activeProfessionals(Procedure $procedure): Collection
     {
         return $procedure->professionals()
             ->where('users.clinic_id', $procedure->clinic_id)
             ->where('is_active', true)
             ->orderBy('name')
+            ->orderBy('users.id')
             ->get();
     }
 

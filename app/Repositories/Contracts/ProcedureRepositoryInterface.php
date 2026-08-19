@@ -33,6 +33,14 @@ interface ProcedureRepositoryInterface extends HasUniqueNamePerClinic, ScopedByC
     public function findActiveForClinic(string $clinicId, string $id): ?Procedure;
 
     /**
+     * Procedimentos que o cliente pode agendar pelo portal: ativos e liberados
+     * para agendamento online, ordenados por nome.
+     *
+     * @return Collection<int, Procedure>
+     */
+    public function bookableOnline(string $clinicId): Collection;
+
+    /**
      * Profissionais ativos vinculados ao procedimento, ordenados por nome.
      *
      * @return Collection<int, User>
