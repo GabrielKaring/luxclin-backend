@@ -25,6 +25,14 @@ class UserService
         return $this->users->paginate($admin->clinic_id, $search);
     }
 
+    /**
+     * @param  array{phone: ?string}  $data
+     */
+    public function updateOwnProfile(User $user, array $data): User
+    {
+        return $this->users->update($user, ['phone' => $data['phone']]);
+    }
+
     public function create(User $admin, string $name, string $email, string $role): User
     {
         if ($this->users->emailExistsIncludingTrashed($email)) {
