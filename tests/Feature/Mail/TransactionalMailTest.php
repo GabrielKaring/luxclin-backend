@@ -7,12 +7,13 @@ use App\Models\User;
 use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Mail\Transport\ArrayTransport;
+use Illuminate\Mail\Transport\ResendTransport;
 use Illuminate\Notifications\SendQueuedNotifications;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Route;
 use Laravel\Passport\Passport;
-use Resend\Laravel\Transport\ResendTransportFactory;
 use Spatie\Permission\PermissionRegistrar;
 
 uses(RefreshDatabase::class);
@@ -55,12 +56,19 @@ it('enfileira o convite de usuário em vez de enviá-lo durante a requisição',
 // ─── Caminho de envio de staging/produção continua utilizável ─────────────────
 
 it('resolve o mailer do provedor externo a partir da chave de API configurada', function (): void {
-    config([
-        'resend.api_key' => 'chave-de-teste',
-        'services.resend.key' => 'chave-de-teste',
-    ]);
+    config(['services.resend.key' => 'chave-de-teste']);
+    app('mail.manager')->forgetMailers();
 
     $transport = Mail::mailer('resend')->getSymfonyTransport();
 
-    expect($transport)->toBeInstanceOf(ResendTransportFactory::class);
+    expect($transport)->toBeInstanceOf(ResendTransport::class);
+});
+
+it('não expõe rota de webhook do provedor de e-mail', function (): void {
+    $uris = collect(Route::getRoutes()->getRoutes())->map(fn ($route): string => $route->uri());
+
+    // A rota de reenvio de convite é da aplicação e prova que a tabela de
+    // rotas foi carregada - sem ela a asserção seguinte passaria à toa.
+    expect($uris)->toContain('api/v1/onboarding/resend')
+        ->and($uris)->not->toContain('resend/webhook');
 });

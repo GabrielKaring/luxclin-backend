@@ -184,7 +184,7 @@ it('registra no log o motivo que o provedor devolveu', function (string $reason)
     expect(loggedLines($handler))->toContain($reason);
 })->with([
     'chave de API inválida' => 'API key is invalid',
-    'domínio não verificado' => 'The luxclin.com.br domain is not verified',
+    'domínio não verificado' => 'The luxclin.app.br domain is not verified',
     'destinatário recusado' => 'Recipient address rejected: unknown user',
 ]);
 
