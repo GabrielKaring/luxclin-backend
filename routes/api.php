@@ -44,7 +44,7 @@ Route::prefix('v1')->group(function () {
 
         // O resto da API só atende clínica com o cadastro concluído.
         Route::middleware('onboarding.completed')->group(function (): void {
-            
+
             // Gestão de Usuários (admin e owner)
             Route::middleware('role:admin|owner')->group(function (): void {
                 Route::get('/users', [UserController::class, 'index']);

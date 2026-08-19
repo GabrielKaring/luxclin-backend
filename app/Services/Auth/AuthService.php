@@ -31,6 +31,8 @@ class AuthService
 
     private const LOCK_WAIT_SECONDS = 5;
 
+    private const TOKEN_ENDPOINT = '/oauth/token';
+
     public function __construct(
         private readonly TokenRepositoryInterface $tokens,
         private readonly RefreshTokenRotationRepositoryInterface $rotations,
@@ -39,15 +41,12 @@ class AuthService
 
     public function login(string $email, string $password): array
     {
-        $psrRequest = (new Psr7Request('POST', '/oauth/token'))
-            ->withParsedBody([
-                'grant_type' => 'password',
-                'client_id' => config('services.passport.proxy_client_id'),
-                'client_secret' => config('services.passport.proxy_client_secret'),
-                'username' => $email,
-                'password' => $password,
-                'scope' => '*',
-            ]);
+        $psrRequest = $this->tokenRequest([
+            'grant_type' => 'password',
+            'username' => $email,
+            'password' => $password,
+            'scope' => '*',
+        ]);
 
         try {
             $response = app(AccessTokenController::class)->issueToken($psrRequest, new Psr7Response);
@@ -66,19 +65,17 @@ class AuthService
 
     /**
      * Troca o convite de onboarding por uma sessão, pelo grant próprio.
+     *
      * @return array<string, mixed>
      *
      * @throws InvalidInvitationException
      */
     public function exchangeOnboardingInvitation(string $invitationToken): array
     {
-        $psrRequest = (new Psr7Request('POST', '/oauth/token'))
-            ->withParsedBody([
-                'grant_type' => 'clinic_onboarding',
-                'client_id' => config('services.passport.proxy_client_id'),
-                'client_secret' => config('services.passport.proxy_client_secret'),
-                'token' => $invitationToken,
-            ]);
+        $psrRequest = $this->tokenRequest([
+            'grant_type' => 'clinic_onboarding',
+            'token' => $invitationToken,
+        ]);
 
         try {
             $response = app(AccessTokenController::class)->issueToken($psrRequest, new Psr7Response);
@@ -218,13 +215,10 @@ class AuthService
      */
     private function issueFromRefreshToken(string $refreshToken): array
     {
-        $psrRequest = (new Psr7Request('POST', '/oauth/token'))
-            ->withParsedBody([
-                'grant_type' => 'refresh_token',
-                'refresh_token' => $refreshToken,
-                'client_id' => config('services.passport.proxy_client_id'),
-                'client_secret' => config('services.passport.proxy_client_secret'),
-            ]);
+        $psrRequest = $this->tokenRequest([
+            'grant_type' => 'refresh_token',
+            'refresh_token' => $refreshToken,
+        ]);
 
         try {
             $response = app(AccessTokenController::class)->issueToken($psrRequest, new Psr7Response);
@@ -239,6 +233,22 @@ class AuthService
         }
 
         return $this->appendRefreshTokenExpiration($data);
+    }
+
+    /**
+     * Requisição ao endpoint de token do Passport, com as credenciais do cliente
+     * proxy já aplicadas — os três grants em uso só diferem no resto do corpo.
+     *
+     * @param  array<string, string>  $params
+     */
+    private function tokenRequest(array $params): Psr7Request
+    {
+        return (new Psr7Request('POST', self::TOKEN_ENDPOINT))
+            ->withParsedBody([
+                ...$params,
+                'client_id' => config('services.passport.proxy_client_id'),
+                'client_secret' => config('services.passport.proxy_client_secret'),
+            ]);
     }
 
     /**
