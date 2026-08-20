@@ -39,12 +39,15 @@ class FinancialExportService
         $scope = $this->commissions->scopeFor($actor, $professionalId, $period);
         $month = $this->clinic->monthFor($clinicId, $scope->period);
 
+        $procedures = $this->reports->getRevenueByProcedure($clinicId, $scope->period, $scope->professionalId);
+        $hasMovement = $this->appointmentsIn($procedures) > 0;
+
         $document = new CsvDocument;
 
-        $this->writeSummary($document, $clinicId, $scope->period, $scope->professionalId);
+        $this->writeSummary($document, $clinicId, $scope->period, $scope->professionalId, $hasMovement);
         $this->writeCommissions($document, $actor, $scope, $month->timezone);
-        $this->writeDailyRevenue($document, $clinicId, $scope->period, $scope->professionalId);
-        $this->writeProcedureRevenue($document, $clinicId, $scope->period, $scope->professionalId);
+        $this->writeDailyRevenue($document, $clinicId, $scope->period, $scope->professionalId, $hasMovement);
+        $this->writeProcedureRevenue($document, $procedures);
 
         return new FinancialExport(
             filename: "relatorio-financeiro-{$scope->period}.csv",
@@ -52,14 +55,20 @@ class FinancialExportService
         );
     }
 
-    private function writeSummary(CsvDocument $document, string $clinicId, string $period, ?string $professionalId): void
+    private function writeSummary(CsvDocument $document, string $clinicId, string $period, ?string $professionalId, bool $hasMovement): void
     {
         $summary = $this->commissions->getSummary($clinicId, $period, $professionalId);
 
         $document
             ->row(['Relatório financeiro'])
             ->row(['Competência', $this->competence($period)])
-            ->row(['Profissional', $this->professionalLabel($clinicId, $professionalId)])
+            ->row(['Profissional', $this->professionalLabel($clinicId, $professionalId)]);
+
+        if (! $hasMovement) {
+            $document->row(['Observação', 'Nenhum atendimento concluído neste período.']);
+        }
+
+        $document
             ->blankRow()
             ->row(['Faturamento bruto', CsvValue::money($summary['gross_revenue'])])
             ->row(['Comissões do período', CsvValue::money($summary['total_commissions'])])
@@ -87,12 +96,16 @@ class FinancialExportService
         }
     }
 
-    private function writeDailyRevenue(CsvDocument $document, string $clinicId, string $period, ?string $professionalId): void
+    private function writeDailyRevenue(CsvDocument $document, string $clinicId, string $period, ?string $professionalId, bool $hasMovement): void
     {
         $document
             ->blankRow()
             ->row(['Faturamento por dia'])
             ->row(['Data', 'Faturamento']);
+
+        if (! $hasMovement) {
+            return;
+        }
 
         foreach ($this->reports->getDailyRevenue($clinicId, $period, $professionalId) as $day) {
             $document->row([
@@ -102,14 +115,17 @@ class FinancialExportService
         }
     }
 
-    private function writeProcedureRevenue(CsvDocument $document, string $clinicId, string $period, ?string $professionalId): void
+    /**
+     * @param  list<array{procedure_id: string, name: string, is_deleted: bool, revenue: float, appointments_count: int}>  $procedures
+     */
+    private function writeProcedureRevenue(CsvDocument $document, array $procedures): void
     {
         $document
             ->blankRow()
             ->row(['Faturamento por procedimento'])
             ->row(['Procedimento', 'Faturamento', 'Atendimentos']);
 
-        foreach ($this->reports->getRevenueByProcedure($clinicId, $period, $professionalId) as $procedure) {
+        foreach ($procedures as $procedure) {
             $document->row([
                 $this->label($procedure['name'], $procedure['is_deleted'], self::REMOVED_FROM_CATALOG),
                 CsvValue::money($procedure['revenue']),
@@ -185,6 +201,23 @@ class FinancialExportService
         }
 
         return $this->users->find($professionalId)?->name ?? 'Profissional não encontrado';
+    }
+
+    /**
+     * Movimento é atendimento concluído, não faturamento: procedimento gratuito
+     * soma zero e ainda assim é movimento.
+     *
+     * @param  list<array{appointments_count: int}>  $procedures
+     */
+    private function appointmentsIn(array $procedures): int
+    {
+        $total = 0;
+
+        foreach ($procedures as $procedure) {
+            $total += $procedure['appointments_count'];
+        }
+
+        return $total;
     }
 
     private function competence(string $period): string
