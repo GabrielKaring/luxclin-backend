@@ -7,14 +7,18 @@ namespace App\Services\Auth;
 use App\Enums\InvitationContext;
 use App\Notifications\PasswordResetNotification;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
+use App\Repositories\Contracts\TokenRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class PasswordResetService
 {
     public function __construct(
         private readonly UserRepositoryInterface $users,
         private readonly InvitationTokenRepositoryInterface $invitations,
+        private readonly TokenRepositoryInterface $tokens,
     ) {}
 
     /**
@@ -47,6 +51,36 @@ class PasswordResetService
         );
 
         $user->notify(new PasswordResetNotification($token, $user->email));
+    }
+
+    /**
+     * Conclui a redefinição. O token é consumido antes da escrita: se ele não vale
+     * mais, nada é gravado, e o consumo é o que garante que o link sirva uma só vez.
+     *
+     * @throws ValidationException quando o link não vale mais
+     */
+    public function resetPassword(string $token, string $password): void
+    {
+        DB::transaction(function () use ($token, $password): void {
+            $userId = $this->invitations->consume($token, InvitationContext::PASSWORD_RESET);
+
+            if ($userId === null) {
+                throw ValidationException::withMessages([
+                    'token' => ['Link inválido ou expirado. Solicite uma nova redefinição de senha.'],
+                ]);
+            }
+
+            $user = $this->users->find($userId);
+
+            if ($user === null) {
+                throw ValidationException::withMessages([
+                    'token' => ['Link inválido ou expirado. Solicite uma nova redefinição de senha.'],
+                ]);
+            }
+
+            $this->users->update($user, ['password' => $password]);
+            $this->tokens->revokeAllSessions($user->id);
+        });
     }
 
     /**
