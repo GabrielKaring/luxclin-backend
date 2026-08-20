@@ -127,11 +127,13 @@ function useServedClinicalDisk(): string
 
     Storage::fake($disk);
 
+    $root = Storage::disk($disk)->path('');
+
     config([
         'clinical.disk' => $disk,
         "filesystems.disks.{$disk}" => [
             'driver' => 'local',
-            'root' => storage_path("framework/testing/disks/{$disk}"),
+            'root' => $root,
             'throw' => true,
         ],
     ]);
