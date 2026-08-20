@@ -17,9 +17,15 @@ use Carbon\CarbonImmutable;
 
 /**
  * Exportação do relatório financeiro do período em planilha.
+ *
+ * Nenhum número nasce aqui: resumo, extrato e as duas leituras analíticas vêm
+ * dos mesmos serviços que alimentam o painel. Recalcular por conta própria é o
+ * caminho para o arquivo do contador discordar da tela do gestor.
  */
 class FinancialExportService
 {
+    private const REMOVED_FROM_CATALOG = 'excluído do catálogo';
+
     public function __construct(
         private readonly CommissionService $commissions,
         private readonly FinancialReportService $reports,
@@ -105,7 +111,7 @@ class FinancialExportService
 
         foreach ($this->reports->getRevenueByProcedure($clinicId, $period, $professionalId) as $procedure) {
             $document->row([
-                $this->label($procedure['name'], $procedure['is_deleted'], 'excluído do catálogo'),
+                $this->label($procedure['name'], $procedure['is_deleted'], self::REMOVED_FROM_CATALOG),
                 CsvValue::money($procedure['revenue']),
                 $procedure['appointments_count'],
             ]);
@@ -138,7 +144,7 @@ class FinancialExportService
 
     private function procedureName(?Procedure $procedure): string
     {
-        return $this->label($procedure?->name, (bool) $procedure?->trashed(), 'excluído do catálogo');
+        return $this->label($procedure?->name, (bool) $procedure?->trashed(), self::REMOVED_FROM_CATALOG);
     }
 
     private function professionalName(?User $professional): string
