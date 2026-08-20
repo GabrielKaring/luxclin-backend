@@ -139,6 +139,10 @@ return [
 
     'onboarding_invite_expire_hours' => (int) env('AUTH_ONBOARDING_INVITE_EXPIRE_HOURS', 24),
 
+    'password_reset_expire_minutes' => (int) env('AUTH_PASSWORD_RESET_EXPIRE_MINUTES', 15),
+
+    'password_reset_throttle_seconds' => (int) env('AUTH_PASSWORD_RESET_THROTTLE_SECONDS', 120),
+
     /*
     |--------------------------------------------------------------------------
     | Janela de graça da rotação do refresh token

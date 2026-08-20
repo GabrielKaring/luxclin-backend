@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Notifications;
 
-use App\Enums\InvitationContext;
 use App\Notifications\Concerns\LogsDeliveryFailure;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -34,7 +33,7 @@ class ClinicOnboardingNotification extends Notification implements ShouldQueue
     public function toMail(): MailMessage
     {
         $url = self::urlFor($this->token);
-        $hours = InvitationContext::CLINIC_ONBOARDING->expiresInHours();
+        $hours = (int) config('auth.onboarding_invite_expire_hours');
 
         return (new MailMessage)
             ->subject('Cadastre sua clínica no Luxclin')

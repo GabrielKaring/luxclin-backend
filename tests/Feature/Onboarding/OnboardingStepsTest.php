@@ -58,7 +58,7 @@ function stepsInviteFor(User $owner): string
         $owner->id,
         InvitationContext::CLINIC_ONBOARDING,
         $token,
-        now()->addHours(InvitationContext::CLINIC_ONBOARDING->expiresInHours()),
+        now()->addMinutes(InvitationContext::CLINIC_ONBOARDING->expiresInMinutes()),
     );
 
     return $token;

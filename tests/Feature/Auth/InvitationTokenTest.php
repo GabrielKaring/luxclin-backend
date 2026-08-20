@@ -138,8 +138,49 @@ it('não afeta o convite do usuário quando o de outro é consumido', function (
         ->toBe($this->user->id);
 });
 
-it('deriva a validade do convite de onboarding da configuração', function (): void {
-    config(['auth.onboarding_invite_expire_hours' => 48]);
+it('não aponta emissão nenhuma para o usuário que nunca recebeu convite', function (): void {
+    expect($this->invitations->lastIssuedAt($this->user->id, InvitationContext::CLINIC_ONBOARDING))->toBeNull()
+        ->and($this->invitations->lastIssuedAt($this->user->id, InvitationContext::PASSWORD_RESET))->toBeNull();
+});
 
-    expect(InvitationContext::CLINIC_ONBOARDING->expiresInHours())->toBe(48);
+it('aponta a emissão mais recente, e não a última linha gravada', function (): void {
+    Carbon::setTestNow('2026-08-17 10:07:30');
+    storeInvitation($this, 'recente');
+
+    Carbon::setTestNow('2026-08-17 10:00:00');
+    storeInvitation($this, 'antigo');
+
+    expect($this->invitations->lastIssuedAt($this->user->id, InvitationContext::CLINIC_ONBOARDING)?->toDateTimeString())
+        ->toBe('2026-08-17 10:07:30');
+});
+
+it('conta a emissão já consumida, para que usar o token não libere um pedido novo', function (): void {
+    storeInvitation($this, 'usado');
+    $this->invitations->consume('usado', InvitationContext::CLINIC_ONBOARDING);
+
+    expect($this->invitations->lastIssuedAt($this->user->id, InvitationContext::CLINIC_ONBOARDING)?->toDateTimeString())
+        ->toBe('2026-08-17 10:00:00');
+});
+
+it('separa por contexto a emissão mais recente do mesmo usuário', function (): void {
+    $this->invitations->store($this->user->id, InvitationContext::CLINIC_ONBOARDING, 'convite', now()->addHours(24));
+
+    expect($this->invitations->lastIssuedAt($this->user->id, InvitationContext::PASSWORD_RESET))->toBeNull();
+
+    Carbon::setTestNow('2026-08-17 10:30:00');
+    $this->invitations->store($this->user->id, InvitationContext::PASSWORD_RESET, 'redefinicao', now()->addMinutes(15));
+
+    expect($this->invitations->lastIssuedAt($this->user->id, InvitationContext::CLINIC_ONBOARDING)?->toDateTimeString())
+        ->toBe('2026-08-17 10:00:00')
+        ->and($this->invitations->lastIssuedAt($this->user->id, InvitationContext::PASSWORD_RESET)?->toDateTimeString())
+        ->toBe('2026-08-17 10:30:00');
+});
+
+it('não deixa a emissão de outro usuário responder pela consulta', function (): void {
+    $outro = User::factory()->create(['clinic_id' => Clinic::factory()->create()->id]);
+    $this->invitations->store($outro->id, InvitationContext::PASSWORD_RESET, 'do-outro', now()->addMinutes(15));
+
+    expect($this->invitations->lastIssuedAt($this->user->id, InvitationContext::PASSWORD_RESET))->toBeNull()
+        ->and($this->invitations->lastIssuedAt($outro->id, InvitationContext::PASSWORD_RESET)?->toDateTimeString())
+        ->toBe('2026-08-17 10:00:00');
 });
