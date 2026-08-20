@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Financial;
 
 use App\DTOs\Financial\CommissionListData;
+use App\DTOs\Financial\FinancialScope;
 use App\Enums\CommissionStatus;
 use App\Enums\CommissionType;
 use App\Models\Appointment;
@@ -15,6 +16,7 @@ use App\Repositories\Contracts\CommissionRepositoryInterface;
 use Carbon\CarbonInterface;
 use DomainException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -37,15 +39,40 @@ class CommissionService
      */
     public function list(User $actor, ?string $professionalId = null, ?string $period = null): CommissionListData
     {
+        $scope = $this->scopeFor($actor, $professionalId, $period);
+
+        return new CommissionListData(
+            commissions: $this->commissions->paginate($scope->professionalId, $scope->period),
+            totals: $this->totalsFor($actor->clinic_id, $scope->professionalId, $scope->period),
+        );
+    }
+
+    /**
+     * @return Collection<int, Commission>
+     */
+    public function extractForPeriod(User $actor, ?string $professionalId = null, ?string $period = null): Collection
+    {
+        $scope = $this->scopeFor($actor, $professionalId, $period);
+
+        return $this->commissions->allForPeriod($scope->professionalId, $scope->period);
+    }
+
+    /**
+     * Recorte que o domínio concede a este ator, resolvido uma única vez.
+     *
+     * É público porque a exportação monta quatro blocos sobre o mesmo recorte:
+     * se cada um resolvesse o filtro por conta própria, o resumo descreveria a
+     * clínica inteira enquanto o extrato traria só um profissional.
+     */
+    public function scopeFor(User $actor, ?string $professionalId = null, ?string $period = null): FinancialScope
+    {
         if (! $this->hasFullAccess($actor)) {
             $professionalId = $actor->id;
         }
 
-        $period ??= $this->clinic->monthFor($actor->clinic_id, null)->value;
-
-        return new CommissionListData(
-            commissions: $this->commissions->paginate($professionalId, $period),
-            totals: $this->totalsFor($actor->clinic_id, $professionalId, $period),
+        return new FinancialScope(
+            professionalId: $professionalId,
+            period: $period ?? $this->clinic->monthFor($actor->clinic_id, null)->value,
         );
     }
 

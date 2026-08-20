@@ -9,6 +9,7 @@ use App\Models\Commission;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Collection;
 
 /**
@@ -26,11 +27,20 @@ class CommissionRepository implements CommissionRepositoryInterface
     }
 
     /**
+     * A exportação sobrescreve as relações para incluir o registro removido: a
+     * comissão de um procedimento já excluído do catálogo continua no período,
+     * e sem o nome a linha chegaria ao contador sem dizer do que se trata.
+     *
      * @return Collection<int, Commission>
      */
     public function allForPeriod(?string $professionalId = null, ?string $period = null): Collection
     {
-        return $this->withExtractShape($this->filtered($professionalId, $period))->get();
+        return $this->withExtractShape($this->filtered($professionalId, $period))
+            ->with([
+                'professional' => fn (BelongsTo $relation) => $relation->withTrashed()->select('id', 'name', 'deleted_at'),
+                'procedure' => fn (BelongsTo $relation) => $relation->withTrashed()->select('id', 'name', 'deleted_at'),
+            ])
+            ->get();
     }
 
     /**

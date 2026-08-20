@@ -292,3 +292,72 @@ it('não dispara consulta adicional ao percorrer o período lendo os dados dos r
 
     expect($queries)->toBe(0);
 });
+
+// ─── Registro removido: o período o identifica, a página segue como antes ───
+
+it('entrega no período o procedimento já excluído do catálogo, com o nome que ele tinha', function (): void {
+    $commission = allForPeriodCommission($this->clinic, $this->professional);
+    $procedure = $commission->procedure;
+    $procedure->delete();
+
+    Passport::actingAs($this->admin);
+
+    $found = $this->repository->allForPeriod(null, '2026-05')->first();
+
+    expect($found->procedure)->not->toBeNull()
+        ->and($found->procedure->name)->toBe($procedure->name)
+        ->and($found->procedure->trashed())->toBeTrue();
+});
+
+it('entrega no período o profissional já desligado, com o nome que ele tinha', function (): void {
+    $commission = allForPeriodCommission($this->clinic, $this->professional);
+    $this->professional->delete();
+
+    Passport::actingAs($this->admin);
+
+    $found = $this->repository->allForPeriod(null, '2026-05')->first();
+
+    expect($found->id)->toBe($commission->id)
+        ->and($found->professional)->not->toBeNull()
+        ->and($found->professional->name)->toBe($this->professional->name)
+        ->and($found->professional->trashed())->toBeTrue();
+});
+
+it('não duplica a comissão do período ao carregar os relacionamentos', function (): void {
+    allForPeriodCommission($this->clinic, $this->professional);
+
+    Passport::actingAs($this->admin);
+
+    expect($this->repository->allForPeriod(null, '2026-05')->pluck('id')->all())->toHaveCount(1);
+});
+
+it('não duplica nenhuma comissão do período com várias comissões do mesmo profissional', function (): void {
+    foreach (range(1, 5) as $minute) {
+        allForPeriodCommission($this->clinic, $this->professional, '2026-06-01 10:0'.$minute.':00');
+    }
+
+    Passport::actingAs($this->admin);
+
+    $ids = $this->repository->allForPeriod(null, '2026-05')->pluck('id')->all();
+
+    expect($ids)->toHaveCount(5)
+        ->and(array_unique($ids))->toHaveCount(5);
+});
+
+it('mantém a página do extrato sem o procedimento excluído do catálogo', function (): void {
+    $commission = allForPeriodCommission($this->clinic, $this->professional);
+    $commission->procedure->delete();
+
+    Passport::actingAs($this->admin);
+
+    expect($this->repository->paginate(null, '2026-05')->items()[0]->procedure)->toBeNull();
+});
+
+it('mantém a página do extrato sem o profissional desligado', function (): void {
+    allForPeriodCommission($this->clinic, $this->professional);
+    $this->professional->delete();
+
+    Passport::actingAs($this->admin);
+
+    expect($this->repository->paginate(null, '2026-05')->items()[0]->professional)->toBeNull();
+});

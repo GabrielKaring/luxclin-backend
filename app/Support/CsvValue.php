@@ -26,6 +26,18 @@ final readonly class CsvValue
     }
 
     /**
+     * Percentual com o símbolo, que é como a planilha pt-BR reconhece a taxa.
+     * Casa decimal sobrando é cortada para o percentual sair igual ao que a
+     * tela mostra: 10% e não 10,00%.
+     */
+    public static function percent(float $rate): self
+    {
+        $formatted = rtrim(rtrim(number_format($rate, 2, ',', ''), '0'), ',');
+
+        return new self($formatted.'%');
+    }
+
+    /**
      * A data já chega no fuso certo: converter competência é decisão de
      * domínio, e não desta célula.
      */

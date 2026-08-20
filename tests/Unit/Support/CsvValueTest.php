@@ -39,6 +39,40 @@ it('não emite símbolo de moeda junto do dinheiro', function (): void {
     expect(CsvValue::money(150.0)->value)->not->toContain('R$');
 });
 
+// ─── Percentual da comissão combinada ──────────────────────────────────────
+
+it('formata o percentual inteiro sem casa decimal', function (): void {
+    expect(CsvValue::percent(10)->value)->toBe('10%');
+});
+
+it('formata o percentual com meia casa decimal usando vírgula', function (): void {
+    expect(CsvValue::percent(10.5)->value)->toBe('10,5%');
+});
+
+it('escreve o percentual zero sem casa decimal', function (): void {
+    expect(CsvValue::percent(0)->value)->toBe('0%');
+});
+
+it('escreve o percentual cheio de cem por cento', function (): void {
+    expect(CsvValue::percent(100)->value)->toBe('100%');
+});
+
+it('preserva as duas casas do percentual quebrado nos centésimos', function (): void {
+    expect(CsvValue::percent(7.25)->value)->toBe('7,25%');
+});
+
+it('corta apenas o zero sobrando do percentual, preservando o décimo', function (): void {
+    expect(CsvValue::percent(12.1)->value)->toBe('12,1%');
+});
+
+it('não deixa vírgula solta no fim do percentual inteiro', function (): void {
+    expect(CsvValue::percent(20)->value)->not->toEndWith(',%');
+});
+
+it('emite o símbolo de porcentagem no fim do percentual', function (): void {
+    expect(CsvValue::percent(15)->value)->toEndWith('%');
+});
+
 it('formata data em dd/mm/aaaa', function (): void {
     expect(CsvValue::date(CarbonImmutable::parse('2026-05-14'))->value)->toBe('14/05/2026');
 });
@@ -57,6 +91,6 @@ it('aceita tanto Carbon mutável quanto imutável como data', function (): void 
     expect(CsvValue::date(Carbon::parse('2026-12-31'))->value)->toBe('31/12/2026');
 });
 
-it('só pode ser construída pelas fábricas de dinheiro e data', function (): void {
+it('só pode ser construída pelas fábricas de valor', function (): void {
     expect((new ReflectionClass(CsvValue::class))->getConstructor()->isPrivate())->toBeTrue();
 });

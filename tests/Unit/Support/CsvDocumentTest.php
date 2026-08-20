@@ -6,7 +6,6 @@ use App\Support\CsvDocument;
 use App\Support\CsvValue;
 use Carbon\CarbonImmutable;
 
-
 const BOM = "\xEF\xBB\xBF";
 
 it('abre o arquivo com o BOM de UTF-8', function (): void {
