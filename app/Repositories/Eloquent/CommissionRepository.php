@@ -22,10 +22,15 @@ class CommissionRepository implements CommissionRepositoryInterface
 {
     public function paginate(?string $professionalId = null, ?string $period = null): LengthAwarePaginator
     {
-        return $this->filtered($professionalId, $period)
-            ->with(['professional:id,name', 'procedure:id,name', 'appointment:id,starts_at'])
-            ->orderByDesc('created_at')
-            ->paginate(20);
+        return $this->withExtractShape($this->filtered($professionalId, $period))->paginate(20);
+    }
+
+    /**
+     * @return Collection<int, Commission>
+     */
+    public function allForPeriod(?string $professionalId = null, ?string $period = null): Collection
+    {
+        return $this->withExtractShape($this->filtered($professionalId, $period))->get();
     }
 
     /**
@@ -111,6 +116,18 @@ class CommissionRepository implements CommissionRepositoryInterface
             'paid' => round((float) $row->paid_amount, 2),
             'open' => round((float) $row->open_amount, 2),
         ];
+    }
+
+    /**
+     * Forma do extrato sobre a query base. A página e a exportação descrevem o
+     * mesmo extrato, então divergir aqui faria o CSV contar uma história
+     * diferente da que a tela conta.
+     */
+    private function withExtractShape(Builder $query): Builder
+    {
+        return $query
+            ->with(['professional:id,name', 'procedure:id,name', 'appointment:id,starts_at'])
+            ->orderByDesc('created_at');
     }
 
     /**
