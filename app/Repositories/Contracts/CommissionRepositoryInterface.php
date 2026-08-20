@@ -13,6 +13,14 @@ interface CommissionRepositoryInterface
     public function paginate(?string $professionalId = null, ?string $period = null): LengthAwarePaginator;
 
     /**
+     * Conjunto filtrado inteiro, sem paginar — a exportação descreve o período
+     * completo, e não a página que a tela está mostrando.
+     *
+     * @return Collection<int, Commission>
+     */
+    public function allForPeriod(?string $professionalId = null, ?string $period = null): Collection;
+
+    /**
      * @return array{commissions_count: int, total_amount: float, open_count: int, last_paid_at: ?string}
      */
     public function aggregate(?string $professionalId = null, ?string $period = null): array;

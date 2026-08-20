@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Financial\CommissionController;
+use App\Http\Controllers\Api\V1\Financial\FinancialExportController;
 use App\Http\Controllers\Api\V1\Financial\FinancialReportController;
 use Illuminate\Support\Facades\Route;
 
@@ -26,5 +27,6 @@ Route::middleware('permission:financial.view-reports')->group(function (): void 
     Route::get('/financial/summary', [CommissionController::class, 'summary']);
     Route::get('/financial/revenue-daily', [FinancialReportController::class, 'revenueDaily']);
     Route::get('/financial/revenue-by-procedure', [FinancialReportController::class, 'revenueByProcedure']);
+    Route::get('/financial/export', [FinancialExportController::class, 'export']);
     Route::post('/commissions/close', [CommissionController::class, 'close']);
 });
