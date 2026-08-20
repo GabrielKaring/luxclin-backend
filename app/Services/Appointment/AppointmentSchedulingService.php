@@ -461,6 +461,7 @@ class AppointmentSchedulingService
             'cancelled_at' => now(),
             'cancellation_reason' => $reason,
             'late_cancellation' => now()->diffInHours($appointment->starts_at, false) < self::LATE_CANCELLATION_HOURS,
+            'review_reason' => null,
         ]);
     }
 
@@ -504,8 +505,10 @@ class AppointmentSchedulingService
 
         $this->assertStarted($appointment);
 
-        return $this->appointments->update($appointment, ['status' => AppointmentStatus::NoShow])
-            ->load(['client', 'professional', 'procedure', 'room']);
+        return $this->appointments->update($appointment, [
+            'status' => AppointmentStatus::NoShow,
+            'review_reason' => null,
+        ])->load(['client', 'professional', 'procedure', 'room']);
     }
 
     /**
@@ -526,8 +529,10 @@ class AppointmentSchedulingService
             ]);
         }
 
-        return $this->appointments->update($appointment, ['status' => AppointmentStatus::InProgress])
-            ->load(['client', 'professional', 'procedure', 'room']);
+        return $this->appointments->update($appointment, [
+            'status' => AppointmentStatus::InProgress,
+            'review_reason' => null,
+        ])->load(['client', 'professional', 'procedure', 'room']);
     }
 
     /**
