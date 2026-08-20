@@ -194,6 +194,14 @@ dataset('links recusados', [
     'do convite de usuário interno' => [
         fn (): string => Password::broker('invites')->createToken(test()->user),
     ],
+    'de conta desativada depois da emissão' => [
+        function (): string {
+            resetStoreToken(test()->user, 'token-de-desativado');
+            test()->user->forceFill(['is_active' => false])->save();
+
+            return 'token-de-desativado';
+        },
+    ],
     'de conta excluída' => [
         function (): string {
             resetStoreToken(test()->user, 'token-de-excluido');
@@ -219,7 +227,7 @@ it('recusa o link que não vale e mantém a senha anterior valendo', function (C
 
 it('não muda o que o login com a senha atual responde ao recusar o link', function (Closure $arrange): void {
     $token = $arrange();
-    $contaViva = ! $this->user->fresh()->trashed();
+    $contaViva = ! $this->user->fresh()->trashed() && $this->user->fresh()->is_active;
 
     $antes = resetLogin('ana@clinica.com', RESET_OLD_PASSWORD);
 
@@ -256,16 +264,99 @@ it('não deixa o link de uma conta redefinir a senha de outra', function (): voi
     resetLogin('bruno@clinica.com', RESET_OLD_PASSWORD)->assertOk();
 });
 
-it('mantém a conta desativada fora do login mesmo depois de redefinida a senha', function (): void {
+// ─── Conta desativada entre a emissão do link e o uso ────────────────────────
+
+it('recusa o link da conta desativada sem se distinguir do link expirado ou inexistente', function (): void {
+    resetStoreToken($this->user, 'token-expirado', now()->subSecond());
+    resetStoreToken($this->user, 'token-valido');
+
+    $expirado = resetPost('token-expirado');
+    $inexistente = resetPost('token-que-nunca-existiu');
+
     $this->user->forceFill(['is_active' => false])->save();
-    resetStoreToken($this->user, 'token-de-inativo');
 
-    resetPost('token-de-inativo');
+    $desativada = resetPost('token-valido');
 
-    resetLogin('ana@clinica.com', RESET_NEW_PASSWORD)
+    expect($desativada->getStatusCode())->toBe($expirado->getStatusCode())
+        ->and($desativada->getStatusCode())->toBe($inexistente->getStatusCode())
+        ->and($desativada->getContent())->toBe($expirado->getContent())
+        ->and($desativada->getContent())->toBe($inexistente->getContent());
+
+    $desativada->assertUnprocessable()->assertJsonPath('details.token', [RESET_LINK_REFUSED]);
+
+    expect($desativada->json('details.token.0'))->not->toContain('desativ')
+        ->and($desativada->json())->not->toHaveKey('data');
+});
+
+it('não queima o link ao recusá-lo por conta desativada, e ele volta a valer quando a conta é reativada', function (): void {
+    resetStoreToken($this->user, 'token-de-desativado');
+    $this->user->forceFill(['is_active' => false])->save();
+
+    resetPost('token-de-desativado')
+        ->assertUnprocessable()
+        ->assertJsonPath('details.token', [RESET_LINK_REFUSED]);
+
+    expect(resetTokenRows($this->user)->sole()->used_at)->toBeNull()
+        ->and(Hash::check(RESET_OLD_PASSWORD, (string) $this->user->fresh()->password))->toBeTrue();
+
+    resetLogin('ana@clinica.com', RESET_OLD_PASSWORD)
         ->assertUnauthorized()
         ->assertJsonPath('code', 'INVALID_CREDENTIALS');
+
+    $this->user->forceFill(['is_active' => true])->save();
+
+    resetPost('token-de-desativado')
+        ->assertOk()
+        ->assertJsonPath('data.message', 'Senha redefinida com sucesso.');
+
+    expect(resetTokenRows($this->user)->sole()->used_at)->not->toBeNull();
+
+    resetLogin('ana@clinica.com', RESET_NEW_PASSWORD)
+        ->assertOk()
+        ->assertJsonStructure(['data' => ['access_token']]);
 });
+
+it('não devolve a validade do link junto com a reativação da conta', function (): void {
+    resetStoreToken($this->user, 'token-de-desativado');
+    $this->user->forceFill(['is_active' => false])->save();
+
+    resetPost('token-de-desativado')->assertUnprocessable();
+
+    $this->travelTo(Carbon::parse('2026-08-20 09:15:01'));
+    $this->user->forceFill(['is_active' => true])->save();
+
+    resetPost('token-de-desativado')
+        ->assertUnprocessable()
+        ->assertJsonPath('details.token', [RESET_LINK_REFUSED]);
+
+    expect(Hash::check(RESET_OLD_PASSWORD, (string) $this->user->fresh()->password))->toBeTrue();
+
+    resetLogin('ana@clinica.com', RESET_NEW_PASSWORD)->assertUnauthorized();
+});
+
+// ─── Confirmação do e-mail ───────────────────────────────────────────────────
+
+it('confirma o e-mail da conta ao concluir a redefinição', function (): void {
+    $this->user->forceFill(['email_verified_at' => null])->save();
+
+    expect($this->user->fresh()->email_verified_at)->toBeNull();
+
+    resetStoreToken($this->user, 'token-valido');
+
+    resetPost('token-valido')->assertOk();
+
+    expect($this->user->fresh()->email_verified_at?->toDateTimeString())->toBe('2026-08-20 09:00:00');
+});
+
+it('deixa o e-mail sem confirmação quando o link é recusado', function (Closure $arrange): void {
+    $this->user->forceFill(['email_verified_at' => null])->save();
+
+    $token = $arrange();
+
+    resetPost($token)->assertUnprocessable();
+
+    expect($this->user->fresh()->email_verified_at)->toBeNull();
+})->with('links recusados');
 
 // ─── Payload recusado ────────────────────────────────────────────────────────
 
