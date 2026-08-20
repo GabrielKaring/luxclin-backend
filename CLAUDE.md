@@ -66,7 +66,7 @@ Ramificação por estado usa `match` sobre o enum **sem braço `default`** que e
 Vale para **todo código novo**. O que ainda usa `const` string (`ClinicalRecord`, `DataSubjectRequest`, `ClinicalRecordPhoto`, `commission_type`) está sendo migrado gradualmente pela LUX-158 — ao encostar num desses, prefira migrar o conjunto inteiro a acrescentar mais uma const.
 
 ### Roles e permissões
-Cinco papéis definidos em `RolesAndPermissionsSeeder`: `owner`, `admin`, `professional`, `receptionist`, `client` — `owner` e `admin` recebem o conjunto completo de permissões, e as rotas administrativas usam `role:admin|owner`. O seeder é executado automaticamente antes de cada suite de testes (`TestCase::setUp`). Rotas admin usam `middleware('role:admin')`; permissões granulares usam `middleware('permission:<nome>')`.
+Cinco papéis definidos em `RolesAndPermissionsSeeder`: `owner`, `admin`, `professional`, `receptionist`, `client` — `owner` e `admin` recebem o conjunto completo de permissões, e as rotas administrativas usam `role:admin|owner`. O `TestCase::setUp` executa o seeder nos testes que declaram trait de banco (`RefreshDatabase`, `DatabaseTruncation`, `DatabaseMigrations` ou `DatabaseTransactions`); teste que não declara nenhuma delas não tem papel semeado — se precisar de papel, declare o trait. Rotas admin usam `middleware('role:admin')`; permissões granulares usam `middleware('permission:<nome>')`.
 
 ### Respostas da API
 Todas as respostas são JSON (middleware `ForceJsonResponse`). Formato de sucesso: `{"data": ...}`. Formato de erro padronizado via handlers em `bootstrap/app.php`:
@@ -76,7 +76,7 @@ Todas as respostas são JSON (middleware `ForceJsonResponse`). Formato de sucess
 Códigos usados: `VALIDATION_ERROR` (422), `RESOURCE_CONFLICT` (409), `NOT_FOUND` (404), `UNAUTHENTICATED` (401), `FORBIDDEN` (403), `ONBOARDING_INCOMPLETE` (403), `TOO_MANY_REQUESTS` (429).
 
 ### Testes
-O projeto usa **Pest 3** com `RefreshDatabase` nos testes de Feature. Para autenticar nas asserções HTTP, use `Passport::actingAs($user)` — não crie tokens reais. O `RolesAndPermissionsSeeder` já roda no `setUp` base; não é preciso chamá-lo manualmente nos testes, mas lembre de setar o `PermissionsTeamId` quando criar usuários com roles.
+O projeto usa **Pest 3** com `RefreshDatabase` nos testes de Feature. Para autenticar nas asserções HTTP, use `Passport::actingAs($user)` — não crie tokens reais. O `RolesAndPermissionsSeeder` roda no `setUp` base para quem declara trait de banco; não é preciso chamá-lo manualmente, mas lembre de setar o `PermissionsTeamId` quando criar usuários com roles. Teste de unidade sem trait de banco não é semeado — é o que permite o `--parallel`, já que só quem declara o trait recebe banco próprio por processo.
 
 
 ### Boas práticas de desenvolvimento

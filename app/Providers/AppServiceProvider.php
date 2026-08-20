@@ -97,7 +97,7 @@ class AppServiceProvider extends ServiceProvider
             Limit::perHour(10)->by(self::emailKey($request)),
         ]);
     }
-    
+
     private static function emailKey(Request $request): string
     {
         $email = $request->input('email');

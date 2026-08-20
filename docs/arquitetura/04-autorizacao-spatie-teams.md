@@ -71,8 +71,10 @@ $user->assignRole('admin');
 ```
 
 Sem isso a role é gravada com team errado/nulo e o teste falha com 403 difícil de diagnosticar.
-O `RolesAndPermissionsSeeder` já roda automaticamente no `setUp` base (`tests/TestCase.php`),
-então os papéis existem em todo teste — o que não existe automaticamente é o **contexto de team**.
+O `RolesAndPermissionsSeeder` roda no `setUp` base (`tests/TestCase.php`) para todo teste que
+declara trait de banco, então nos testes de Feature os papéis existem — o que não existe
+automaticamente é o **contexto de team**. Teste que não declara trait de banco não é semeado;
+se precisar de papel, declare o trait.
 
 ## A cadeia completa de um request autenticado
 
