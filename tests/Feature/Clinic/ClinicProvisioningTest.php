@@ -129,6 +129,16 @@ it('convida o owner com token de onboarding válido pelo prazo configurado', fun
     Notification::assertSentTo($result->owner, ClinicOnboardingNotification::class);
 });
 
+it('grava o prazo do convite nas horas da configuração, nunca encurtado para minutos', function (int $hours): void {
+    config(['auth.onboarding_invite_expire_hours' => $hours]);
+
+    $result = provisionClinic($this);
+
+    $convite = DB::table('invitation_tokens')->where('user_id', $result->owner->id)->sole();
+
+    expect($convite->expires_at)->toBe(now()->addHours($hours)->toDateTimeString());
+})->with([24, 48, 72]);
+
 it('devolve a URL do convite apontando para o onboarding', function (): void {
     $result = provisionClinic($this);
 

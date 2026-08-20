@@ -6,6 +6,7 @@ namespace App\Repositories\Eloquent;
 
 use App\Enums\InvitationContext;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
+use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -57,6 +58,16 @@ class InvitationTokenRepository implements InvitationTokenRepositoryInterface
         ]);
 
         return $marked === 0 ? null : $userId;
+    }
+
+    public function lastIssuedAt(string $userId, InvitationContext $context): ?CarbonInterface
+    {
+        $issuedAt = DB::table(self::TABLE)
+            ->where('user_id', $userId)
+            ->where('context', $context->value)
+            ->max('created_at');
+
+        return $issuedAt === null ? null : Carbon::parse($issuedAt);
     }
 
     private function pending(string $token, InvitationContext $context): Builder
