@@ -625,6 +625,146 @@ describe('realinhamento encerra o aviso', function (): void {
     });
 });
 
+// ─── o desfecho do atendimento também encerra o aviso ────────────────
+
+describe('desfecho do atendimento encerra o aviso', function (): void {
+    it('cancelar pela recepção limpa o motivo no mesmo passo em que grava o cancelamento', function (): void {
+        $appointment = reviewAppointmentAt('2026-08-10 09:00', AppointmentStatus::Confirmed);
+
+        putReviewSchedule([Weekday::Monday])->assertOk();
+
+        expect(reviewRow($appointment)->review_reason)->toBe(MONDAY_REASON);
+
+        Passport::actingAs($this->receptionist);
+
+        $this->patchJson("/api/v1/appointments/{$appointment->id}/cancel", ['reason' => 'Cliente desistiu na ligação.'])
+            ->assertOk()
+            ->assertJsonPath('data.status', AppointmentStatus::Cancelled->value)
+            ->assertJsonPath('data.late_cancellation', false)
+            ->assertJsonPath('data.review_reason', null);
+
+        $row = reviewRow($appointment);
+
+        expect($row->review_reason)->toBeNull()
+            ->and($row->cancelled_at)->not->toBeNull();
+
+        $this->assertDatabaseHas('appointments', [
+            'id' => $appointment->id,
+            'status' => AppointmentStatus::Cancelled->value,
+            'cancellation_reason' => 'Cliente desistiu na ligação.',
+            'late_cancellation' => false,
+        ]);
+    });
+
+    it('cancelar pelo portal do cliente limpa o motivo', function (): void {
+        $appointment = reviewAppointmentAt('2026-08-10 09:00', AppointmentStatus::Confirmed);
+
+        putReviewSchedule([Weekday::Monday])->assertOk();
+
+        expect(reviewRow($appointment)->review_reason)->toBe(MONDAY_REASON);
+
+        // Referência 2026-08-05: o cliente está a cinco dias do horário, bem
+        // além das 24h que o portal exige.
+        Passport::actingAs($this->client);
+
+        $this->patchJson("/api/v1/portal/appointments/{$appointment->id}/cancel")
+            ->assertOk()
+            ->assertJsonPath('data.status', AppointmentStatus::Cancelled->value);
+
+        $row = reviewRow($appointment);
+
+        expect($row->review_reason)->toBeNull()
+            ->and($row->status)->toBe(AppointmentStatus::Cancelled->value)
+            ->and($row->cancelled_at)->not->toBeNull();
+    });
+
+    it('iniciar o atendimento limpa o motivo', function (): void {
+        $appointment = reviewAppointmentAt('2026-08-10 09:00', AppointmentStatus::Confirmed);
+
+        putReviewSchedule([Weekday::Monday])->assertOk();
+
+        expect(reviewRow($appointment)->review_reason)->toBe(MONDAY_REASON);
+
+        Passport::actingAs($this->receptionist);
+
+        $this->patchJson("/api/v1/appointments/{$appointment->id}/check-in")
+            ->assertOk()
+            ->assertJsonPath('data.status', AppointmentStatus::InProgress->value)
+            ->assertJsonPath('data.review_reason', null);
+
+        $row = reviewRow($appointment);
+
+        expect($row->review_reason)->toBeNull()
+            ->and($row->status)->toBe(AppointmentStatus::InProgress->value);
+    });
+
+    it('marcar falta limpa o motivo', function (): void {
+        $appointment = reviewAppointmentAt('2026-08-10 09:00', AppointmentStatus::Confirmed);
+
+        putReviewSchedule([Weekday::Monday])->assertOk();
+
+        expect(reviewRow($appointment)->review_reason)->toBe(MONDAY_REASON);
+
+        // 2026-08-10 12:10 UTC é 09:10 em São Paulo: dez minutos depois do
+        // início, quando a falta já pode ser registrada.
+        Carbon::setTestNow('2026-08-10 12:10:00');
+
+        Passport::actingAs($this->receptionist);
+
+        $this->patchJson("/api/v1/appointments/{$appointment->id}/no-show")
+            ->assertOk()
+            ->assertJsonPath('data.status', AppointmentStatus::NoShow->value)
+            ->assertJsonPath('data.review_reason', null);
+
+        $row = reviewRow($appointment);
+
+        expect($row->review_reason)->toBeNull()
+            ->and($row->status)->toBe(AppointmentStatus::NoShow->value);
+    });
+});
+
+// ─── transição recusada não encerra o aviso ──────────────────────────
+
+describe('transição recusada mantém o aviso', function (): void {
+    it('mantém o motivo quando a falta é recusada por o atendimento não ter começado', function (): void {
+        $appointment = reviewAppointmentAt('2026-08-10 09:00', AppointmentStatus::Confirmed);
+
+        putReviewSchedule([Weekday::Monday])->assertOk();
+
+        Passport::actingAs($this->receptionist);
+
+        $this->patchJson("/api/v1/appointments/{$appointment->id}/no-show")
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'VALIDATION_ERROR');
+
+        $row = reviewRow($appointment);
+
+        expect($row->review_reason)->toBe(MONDAY_REASON)
+            ->and($row->status)->toBe(AppointmentStatus::Pending->value);
+    });
+
+    it('mantém o motivo quando o portal recusa o cancelamento com menos de 24h', function (): void {
+        $appointment = reviewAppointmentAt('2026-08-10 09:00', AppointmentStatus::Confirmed);
+
+        putReviewSchedule([Weekday::Monday])->assertOk();
+
+        // 2026-08-10 06:00 UTC: faltam seis horas para o início às 12:00 UTC.
+        Carbon::setTestNow('2026-08-10 06:00:00');
+
+        Passport::actingAs($this->client);
+
+        $this->patchJson("/api/v1/portal/appointments/{$appointment->id}/cancel")
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'VALIDATION_ERROR');
+
+        $row = reviewRow($appointment);
+
+        expect($row->review_reason)->toBe(MONDAY_REASON)
+            ->and($row->status)->toBe(AppointmentStatus::Pending->value)
+            ->and($row->cancelled_at)->toBeNull();
+    });
+});
+
 // ─── reabrir o dia não desfaz a marcação ─────────────────────────────
 
 describe('reabrir o dia', function (): void {
