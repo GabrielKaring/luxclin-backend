@@ -57,6 +57,11 @@ class PasswordResetService
      * Conclui a redefinição. O token é consumido antes da escrita: se ele não vale
      * mais, nada é gravado, e o consumo é o que garante que o link sirva uma só vez.
      *
+     * Conta inativa é recusada com a mesma mensagem de link inválido. O `/forgot-password`
+     * já não emite link para ela, então só se chega aqui com link emitido antes da
+     * desativação — e dizer que a conta foi desativada revelaria estado que o resto do
+     * fluxo guarda em silêncio.
+     *
      * @throws ValidationException quando o link não vale mais
      */
     public function resetPassword(string $token, string $password): void
@@ -64,21 +69,16 @@ class PasswordResetService
         DB::transaction(function () use ($token, $password): void {
             $userId = $this->invitations->consume($token, InvitationContext::PASSWORD_RESET);
 
-            if ($userId === null) {
-                throw ValidationException::withMessages([
-                    'token' => ['Link inválido ou expirado. Solicite uma nova redefinição de senha.'],
-                ]);
-            }
+            $user = $userId === null ? null : $this->users->find($userId);
 
-            $user = $this->users->find($userId);
-
-            if ($user === null) {
+            if ($user === null || ! $user->is_active) {
                 throw ValidationException::withMessages([
                     'token' => ['Link inválido ou expirado. Solicite uma nova redefinição de senha.'],
                 ]);
             }
 
             $this->users->update($user, ['password' => $password]);
+            $this->users->markEmailVerified($user);
             $this->tokens->revokeAllSessions($user->id);
         });
     }
