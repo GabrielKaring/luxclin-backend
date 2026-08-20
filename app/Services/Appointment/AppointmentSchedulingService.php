@@ -508,8 +508,7 @@ class AppointmentSchedulingService
         return $this->appointments->update($appointment, [
             'status' => AppointmentStatus::NoShow,
             'review_reason' => null,
-        ])
-            ->load(['client', 'professional', 'procedure', 'room']);
+        ])->load(['client', 'professional', 'procedure', 'room']);
     }
 
     /**
@@ -533,8 +532,7 @@ class AppointmentSchedulingService
         return $this->appointments->update($appointment, [
             'status' => AppointmentStatus::InProgress,
             'review_reason' => null,
-        ])
-            ->load(['client', 'professional', 'procedure', 'room']);
+        ])->load(['client', 'professional', 'procedure', 'room']);
     }
 
     /**

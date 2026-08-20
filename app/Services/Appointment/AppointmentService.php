@@ -137,6 +137,7 @@ class AppointmentService
         return $this->appointments->update($appointment, [
             'status' => AppointmentStatus::Cancelled,
             'cancelled_at' => now(),
+            'review_reason' => null,
         ]);
     }
 
