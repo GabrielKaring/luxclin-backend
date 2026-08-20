@@ -9,6 +9,7 @@ use App\Models\Commission;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Collection;
 
 /**
@@ -22,10 +23,24 @@ class CommissionRepository implements CommissionRepositoryInterface
 {
     public function paginate(?string $professionalId = null, ?string $period = null): LengthAwarePaginator
     {
-        return $this->filtered($professionalId, $period)
-            ->with(['professional:id,name', 'procedure:id,name', 'appointment:id,starts_at'])
-            ->orderByDesc('created_at')
-            ->paginate(20);
+        return $this->withExtractShape($this->filtered($professionalId, $period))->paginate(20);
+    }
+
+    /**
+     * A exportação sobrescreve as relações para incluir o registro removido: a
+     * comissão de um procedimento já excluído do catálogo continua no período,
+     * e sem o nome a linha chegaria ao contador sem dizer do que se trata.
+     *
+     * @return Collection<int, Commission>
+     */
+    public function allForPeriod(?string $professionalId = null, ?string $period = null): Collection
+    {
+        return $this->withExtractShape($this->filtered($professionalId, $period))
+            ->with([
+                'professional' => fn (BelongsTo $relation) => $relation->withTrashed()->select('id', 'name', 'deleted_at'),
+                'procedure' => fn (BelongsTo $relation) => $relation->withTrashed()->select('id', 'name', 'deleted_at'),
+            ])
+            ->get();
     }
 
     /**
@@ -111,6 +126,18 @@ class CommissionRepository implements CommissionRepositoryInterface
             'paid' => round((float) $row->paid_amount, 2),
             'open' => round((float) $row->open_amount, 2),
         ];
+    }
+
+    /**
+     * Forma do extrato sobre a query base. A página e a exportação descrevem o
+     * mesmo extrato, então divergir aqui faria o CSV contar uma história
+     * diferente da que a tela conta.
+     */
+    private function withExtractShape(Builder $query): Builder
+    {
+        return $query
+            ->with(['professional:id,name', 'procedure:id,name', 'appointment:id,starts_at'])
+            ->orderByDesc('created_at');
     }
 
     /**
