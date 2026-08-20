@@ -33,6 +33,7 @@ use App\Repositories\Eloquent\RefreshTokenRotationRepository;
 use App\Repositories\Eloquent\RoomRepository;
 use App\Repositories\Eloquent\TokenRepository;
 use App\Repositories\Eloquent\UserRepository;
+use App\Support\Email;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -85,16 +86,23 @@ class AppServiceProvider extends ServiceProvider
     {
         RateLimiter::for('onboarding-resend', fn (Request $request): array => [
             Limit::perMinute(5)->by($request->ip()),
-            Limit::perHour(3)->by(hash('sha256', is_string($email = $request->input('email')) ? $email : '')),
+            Limit::perHour(3)->by(self::emailKey($request)),
         ]);
     }
-    
+
     private function limitPasswordReset(): void
     {
         RateLimiter::for('password-reset', fn (Request $request): array => [
             Limit::perMinute(5)->by($request->ip()),
-            Limit::perHour(10)->by(hash('sha256', is_string($email = $request->input('email')) ? $email : '')),
+            Limit::perHour(10)->by(self::emailKey($request)),
         ]);
+    }
+    
+    private static function emailKey(Request $request): string
+    {
+        $email = $request->input('email');
+
+        return hash('sha256', is_string($email) ? Email::normalize($email) : '');
     }
 
     private function enableClinicOnboardingGrant(): void
