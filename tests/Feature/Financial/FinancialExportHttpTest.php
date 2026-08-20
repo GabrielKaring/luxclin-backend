@@ -220,6 +220,15 @@ it('entrega o arquivo como anexo, e não para exibição no navegador', function
     expect($response->headers->get('Content-Disposition'))->toStartWith('attachment');
 });
 
+it('entrega o nome do arquivo sem aspas, do jeito que o navegador o salva', function (): void {
+    Passport::actingAs($this->admin);
+
+    $response = $this->get(EXPORT_URL.'?period=2026-05')->assertOk();
+
+    expect($response->headers->get('Content-Disposition'))
+        ->toBe('attachment; filename=relatorio-financeiro-2026-05.csv');
+});
+
 it('anuncia no nome do arquivo a competência baixada', function (string $period): void {
     Passport::actingAs($this->admin);
 
