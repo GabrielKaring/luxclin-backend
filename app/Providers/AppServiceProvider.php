@@ -71,6 +71,7 @@ class AppServiceProvider extends ServiceProvider
 
         $this->enableClinicOnboardingGrant();
         $this->limitOnboardingResend();
+        $this->limitPasswordReset();
     }
 
     /**
@@ -85,6 +86,14 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('onboarding-resend', fn (Request $request): array => [
             Limit::perMinute(5)->by($request->ip()),
             Limit::perHour(3)->by(hash('sha256', is_string($email = $request->input('email')) ? $email : '')),
+        ]);
+    }
+    
+    private function limitPasswordReset(): void
+    {
+        RateLimiter::for('password-reset', fn (Request $request): array => [
+            Limit::perMinute(5)->by($request->ip()),
+            Limit::perHour(10)->by(hash('sha256', is_string($email = $request->input('email')) ? $email : '')),
         ]);
     }
 
