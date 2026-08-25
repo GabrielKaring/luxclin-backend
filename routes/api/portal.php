@@ -13,16 +13,18 @@ use Illuminate\Support\Facades\Route;
 | Rotas do Portal do Cliente
 |--------------------------------------------------------------------------
 |
-| Registro público; demais rotas exigem auth e papel 'client'. Clínica que não
-| concluiu o cadastro não atende ninguém pelo portal — nem para registrar, nem
-| para agendar.
+| Registro público; demais rotas exigem auth, papel 'client' e a permissão
+| 'patients.view-own-portal'. A permissão fica no grupo, e não em rota solta, para
+| que a próxima rota do portal não nasça sem ela — e para não proteger a leitura
+| do cadastro deixando a escrita aberta. Clínica que não concluiu o cadastro não
+| atende ninguém pelo portal — nem para registrar, nem para agendar.
 |
 */
 
 Route::post('/register', [PortalAuthController::class, 'register']);
 
-Route::middleware(['auth:api', 'role:client', 'onboarding.completed'])->group(function (): void {
-    Route::get('/profile', [PortalProfileController::class, 'show'])->middleware('permission:patients.view-own-portal');
+Route::middleware(['auth:api', 'role:client', 'permission:patients.view-own-portal', 'onboarding.completed'])->group(function (): void {
+    Route::get('/profile', [PortalProfileController::class, 'show']);
     Route::patch('/profile', [PortalProfileController::class, 'update']);
     Route::get('/procedures', [PortalProcedureController::class, 'index']);
     Route::get('/availability', [PortalAppointmentController::class, 'availability']);
