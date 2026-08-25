@@ -254,8 +254,8 @@ it('registra o cliente novo do portal com o e-mail canônico e já devolve a ses
     $this->postJson('/api/v1/portal/register', [
         'name' => 'Maria Paciente',
         'email' => ' Maria@Email.COM ',
-        'password' => 'senha@2026',
-        'password_confirmation' => 'senha@2026',
+        'password' => 'Senha@2026',
+        'password_confirmation' => 'Senha@2026',
         'cpf' => '123.456.789-00',
         'clinic_id' => $this->clinic->id,
     ])
@@ -279,8 +279,8 @@ it('canoniza o e-mail trocado no registro de um CPF já cadastrado', function ()
     $this->postJson('/api/v1/portal/register', [
         'name' => 'Existente',
         'email' => 'Novo@Email.COM',
-        'password' => 'senha@2026',
-        'password_confirmation' => 'senha@2026',
+        'password' => 'Senha@2026',
+        'password_confirmation' => 'Senha@2026',
         'cpf' => '999.888.777-66',
         'clinic_id' => $this->clinic->id,
     ])
@@ -297,8 +297,8 @@ it('recusa com 422 o registro do portal cujo e-mail já existe em outra caixa', 
     $this->postJson('/api/v1/portal/register', [
         'name' => 'Novo Paciente',
         'email' => 'Ocupado@Email.com',
-        'password' => 'senha@2026',
-        'password_confirmation' => 'senha@2026',
+        'password' => 'Senha@2026',
+        'password_confirmation' => 'Senha@2026',
         'cpf' => '321.654.987-00',
         'clinic_id' => $this->clinic->id,
     ])

@@ -24,7 +24,7 @@ class ResetPasswordRequest extends FormRequest
     {
         return [
             'token' => ['required', 'string'],
-            'password' => ['required', 'confirmed', PasswordRule::min(8)],
+            'password' => ['required', 'confirmed', PasswordRule::defaults()],
         ];
     }
 
@@ -52,12 +52,12 @@ class ResetPasswordRequest extends FormRequest
                 'example' => 'Hn3kQ...',
             ],
             'password' => [
-                'description' => 'Nova senha, com no mínimo 8 caracteres.',
-                'example' => 'senhaNova123',
+                'description' => 'Nova senha: mínimo 8 caracteres, com maiúscula, minúscula, número e símbolo.',
+                'example' => 'SenhaNova@123',
             ],
             'password_confirmation' => [
                 'description' => 'Repetição da nova senha.',
-                'example' => 'senhaNova123',
+                'example' => 'SenhaNova@123',
             ],
         ];
     }

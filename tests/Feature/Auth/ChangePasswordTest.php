@@ -440,6 +440,31 @@ it('aponta o aviso para a recuperação de senha do frontend, sem link de uso ú
     );
 });
 
+it('não leva a senha, nem o resumo dela, para dentro do aviso', function (): void {
+    $sessao = changeSessionFor('ana@clinica.com');
+
+    Notification::fake();
+
+    changePost($sessao['access_token'], changeDefaultPayload())->assertOk();
+
+    $resumo = (string) $this->user->fresh()->password;
+
+    Notification::assertSentTo(
+        $this->user,
+        PasswordChangedNotification::class,
+        function (PasswordChangedNotification $notification) use ($resumo): bool {
+            $conteudo = (string) $notification->toMail()->render();
+
+            expect($conteudo)->toContain(rtrim((string) config('app.frontend_url'), '/').'/forgot-password')
+                ->and($conteudo)->not->toContain(CHANGE_NEW_PASSWORD)
+                ->and($conteudo)->not->toContain(CHANGE_OLD_PASSWORD)
+                ->and($conteudo)->not->toContain($resumo);
+
+            return true;
+        },
+    );
+});
+
 it('não avisa a conta vizinha ao trocar a senha', function (): void {
     $outra = User::factory()->create([
         'clinic_id' => $this->clinic->id,

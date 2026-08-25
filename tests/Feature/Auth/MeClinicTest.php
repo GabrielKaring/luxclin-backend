@@ -256,8 +256,8 @@ it('não inclui o bloco da clínica no registro do portal', function (): void {
     $response = $this->postJson('/api/v1/portal/register', [
         'name' => 'Joana Paciente',
         'email' => 'joana@email.com',
-        'password' => 'senha@2026',
-        'password_confirmation' => 'senha@2026',
+        'password' => 'Senha@2026',
+        'password_confirmation' => 'Senha@2026',
         'cpf' => '987.654.321-00',
         'phone' => '(48) 99999-0009',
         'clinic_id' => $clinic->id,

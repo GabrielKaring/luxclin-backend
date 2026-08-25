@@ -36,7 +36,7 @@ class PasswordChangedNotification extends Notification implements ShouldQueue
             ->line('A senha da sua conta no Luxclin acabou de ser alterada.')
             ->line('Todas as sessões foram encerradas — será preciso entrar de novo com a senha nova.')
             ->line('Se não foi você, redefina a senha agora mesmo para retomar a conta.')
-            ->action('Redefinir minha senha', self::recoveryUrl())
+            ->action('Não fui eu — redefinir a senha', self::recoveryUrl())
             ->salutation('Equipe Luxclin');
     }
 
