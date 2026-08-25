@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Route;
 Route::post('/register', [PortalAuthController::class, 'register']);
 
 Route::middleware(['auth:api', 'role:client', 'onboarding.completed'])->group(function (): void {
+    Route::get('/profile', [PortalProfileController::class, 'show'])->middleware('permission:patients.view-own-portal');
     Route::patch('/profile', [PortalProfileController::class, 'update']);
     Route::get('/procedures', [PortalProcedureController::class, 'index']);
     Route::get('/availability', [PortalAppointmentController::class, 'availability']);
