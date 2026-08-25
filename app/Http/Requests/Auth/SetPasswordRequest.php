@@ -37,7 +37,7 @@ class SetPasswordRequest extends FormRequest
         return [
             'token' => ['required', 'string'],
             'email' => ['required', 'email'],
-            'password' => ['required', 'confirmed', PasswordRule::min(8)],
+            'password' => ['required', 'confirmed', PasswordRule::defaults()],
         ];
     }
 
@@ -56,12 +56,12 @@ class SetPasswordRequest extends FormRequest
                 'example' => 'ana@luxclin.com',
             ],
             'password' => [
-                'description' => 'Senha escolhida, com no mínimo 8 caracteres.',
-                'example' => 'senhaNova123',
+                'description' => 'Senha escolhida: mínimo 8 caracteres, com maiúscula, minúscula, número e símbolo.',
+                'example' => 'SenhaNova@123',
             ],
             'password_confirmation' => [
                 'description' => 'Repetição da senha.',
-                'example' => 'senhaNova123',
+                'example' => 'SenhaNova@123',
             ],
         ];
     }

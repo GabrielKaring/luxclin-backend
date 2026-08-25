@@ -33,11 +33,13 @@ use App\Repositories\Eloquent\RefreshTokenRotationRepository;
 use App\Repositories\Eloquent\RoomRepository;
 use App\Repositories\Eloquent\TokenRepository;
 use App\Repositories\Eloquent\UserRepository;
+use App\Rules\BcryptSafeLength;
 use App\Support\Email;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Validation\Rules\Password;
 use Laravel\Passport\Bridge\RefreshTokenRepository;
 use Laravel\Passport\Passport;
 use League\OAuth2\Server\AuthorizationServer;
@@ -73,6 +75,27 @@ class AppServiceProvider extends ServiceProvider
         $this->enableClinicOnboardingGrant();
         $this->limitOnboardingResend();
         $this->limitPasswordReset();
+        $this->definePasswordPolicy();
+    }
+
+    /**
+     * Política única para todas as bordas que definem senha — convite, onboarding,
+     * redefinição, troca autenticada e registro público do portal. Centralizar aqui é
+     * o que impede uma borda de virar a porta fraca por onde entra a senha que as
+     * outras recusam.
+     *
+     * A checagem de vazamento consulta o Have I Been Pwned por k-anonymity (só o
+     * prefixo do SHA-1 sai daqui, nunca a senha) e fica restrita à produção: em teste
+     * e no ambiente local ela amarraria a validação a uma chamada de rede.
+     */
+    private function definePasswordPolicy(): void
+    {
+        Password::defaults(fn (): Password => Password::min(8)
+            ->mixedCase()
+            ->numbers()
+            ->symbols()
+            ->rules(new BcryptSafeLength)
+            ->when(app()->isProduction(), fn (Password $rule): Password => $rule->uncompromised()));
     }
 
     /**

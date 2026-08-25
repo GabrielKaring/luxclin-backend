@@ -25,7 +25,7 @@ class ChangePasswordRequest extends FormRequest
     {
         return [
             'current_password' => ['required', 'string', 'current_password:api'],
-            'password' => ['required', 'confirmed', 'different:current_password', PasswordRule::min(8)],
+            'password' => ['required', 'confirmed', 'different:current_password', PasswordRule::defaults()],
         ];
     }
 
@@ -50,15 +50,15 @@ class ChangePasswordRequest extends FormRequest
         return [
             'current_password' => [
                 'description' => 'Senha em uso, como prova de posse da conta.',
-                'example' => 'senhaAtual123',
+                'example' => 'SenhaAtual@123',
             ],
             'password' => [
-                'description' => 'Nova senha, com no mínimo 8 caracteres.',
-                'example' => 'senhaNova123',
+                'description' => 'Nova senha: mínimo 8 caracteres, com maiúscula, minúscula, número e símbolo.',
+                'example' => 'SenhaNova@123',
             ],
             'password_confirmation' => [
                 'description' => 'Repetição da nova senha.',
-                'example' => 'senhaNova123',
+                'example' => 'SenhaNova@123',
             ],
         ];
     }

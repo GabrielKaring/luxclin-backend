@@ -20,7 +20,7 @@ class SetOnboardingPasswordRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'password' => ['required', 'string', 'confirmed', Password::min(8)],
+            'password' => ['required', 'confirmed', Password::defaults()],
         ];
     }
 
@@ -31,8 +31,8 @@ class SetOnboardingPasswordRequest extends FormRequest
     {
         return [
             'password' => [
-                'description' => 'Senha do owner, com no mínimo 8 caracteres. Exige confirmação em `password_confirmation`.',
-                'example' => 'senha-forte-123',
+                'description' => 'Senha do owner: mínimo 8 caracteres, com maiúscula, minúscula, número e símbolo. Exige confirmação em `password_confirmation`.',
+                'example' => 'SenhaForte@123',
             ],
         ];
     }
