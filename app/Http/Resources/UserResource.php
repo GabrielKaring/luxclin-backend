@@ -20,6 +20,7 @@ class UserResource extends JsonResource
                 'id' => $this->clinic->id,
                 'name' => $this->clinic->name,
                 'document' => $this->clinic->document,
+                'timezone' => $this->clinic->timezone,
                 'uses_commission' => $this->clinic->uses_commission,
                 'onboarding_step' => $this->clinic->onboarding_step,
                 'onboarding_completed' => $this->clinic->onboarding_step->isCompleted(),
