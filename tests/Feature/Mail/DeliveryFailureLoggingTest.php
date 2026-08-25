@@ -6,6 +6,8 @@ use App\Models\Clinic;
 use App\Models\User;
 use App\Notifications\ClinicOnboardingNotification;
 use App\Notifications\InviteUserNotification;
+use App\Notifications\PasswordChangedNotification;
+use App\Notifications\PasswordResetNotification;
 use App\Services\Clinic\OnboardingInvitationIssuer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\Notification as BaseNotification;
@@ -20,6 +22,14 @@ use Symfony\Component\Mailer\Transport\TransportInterface;
 use Tests\Support\FailingMailTransport;
 
 uses(RefreshDatabase::class);
+
+const SEGREDO_DO_LINK = 'tokenSecretoQueViajaNoLink1234567890';
+
+dataset('e-mails com token no link', [
+    'convite de colaborador' => fn (): BaseNotification => new InviteUserNotification(SEGREDO_DO_LINK, 'owner@clinica.com', 'Ana Admin'),
+    'convite de onboarding' => fn (): BaseNotification => new ClinicOnboardingNotification(SEGREDO_DO_LINK, 'Clínica Bem Estar', 'owner@clinica.com'),
+    'redefinição de senha' => fn (): BaseNotification => new PasswordResetNotification(SEGREDO_DO_LINK, 'owner@clinica.com'),
+]);
 
 beforeEach(function (): void {
     // O remetente vem do ambiente; fixá-lo mantém o teste preso à falha de
@@ -161,6 +171,14 @@ it('identifica no log qual e-mail transacional falhou', function (BaseNotificati
         fn (): BaseNotification => new ClinicOnboardingNotification('tok', 'Clínica Bem Estar', 'owner@clinica.com'),
         ClinicOnboardingNotification::class,
     ],
+    'redefinição de senha' => [
+        fn (): BaseNotification => new PasswordResetNotification('tok', 'owner@clinica.com'),
+        PasswordResetNotification::class,
+    ],
+    'aviso de senha alterada' => [
+        fn (): BaseNotification => new PasswordChangedNotification('owner@clinica.com'),
+        PasswordChangedNotification::class,
+    ],
 ]);
 
 it('identifica no log o destinatário que ficou sem o e-mail', function (BaseNotification $notification): void {
@@ -173,6 +191,8 @@ it('identifica no log o destinatário que ficou sem o e-mail', function (BaseNot
 })->with([
     'convite de colaborador' => fn (): BaseNotification => new InviteUserNotification('tok', 'destinatario@clinica.com', 'Ana Admin'),
     'convite de onboarding' => fn (): BaseNotification => new ClinicOnboardingNotification('tok', 'Clínica Bem Estar', 'destinatario@clinica.com'),
+    'redefinição de senha' => fn (): BaseNotification => new PasswordResetNotification('tok', 'destinatario@clinica.com'),
+    'aviso de senha alterada' => fn (): BaseNotification => new PasswordChangedNotification('destinatario@clinica.com'),
 ]);
 
 it('registra no log o motivo que o provedor devolveu', function (string $reason): void {
@@ -202,35 +222,18 @@ it('identifica no log a clínica cujo convite de onboarding não saiu', function
 
 // ─── O segredo do convite não vaza para o log ─────────────────────────────────
 
-it('não escreve o token do convite de colaborador no log da falha', function (): void {
-    $token = 'tokenSecretoDoConvite1234567890';
+it('não escreve no log da falha o token que o e-mail carregava', function (BaseNotification $notification): void {
     $handler = captureLog();
     refuseDelivery('API key is invalid');
 
-    notifyIgnoringFailure(notifiableOwner(), new InviteUserNotification($token, 'owner@clinica.com', 'Ana Admin'));
+    notifyIgnoringFailure(notifiableOwner(), $notification);
 
-    expect(loggedLines($handler))->not->toContain($token);
-});
-
-it('não escreve o token do convite de onboarding no log da falha', function (): void {
-    $token = 'tokenSecretoDoConvite1234567890';
-    $handler = captureLog();
-    refuseDelivery('API key is invalid');
-
-    notifyIgnoringFailure(
-        notifiableOwner(),
-        new ClinicOnboardingNotification($token, 'Clínica Bem Estar', 'owner@clinica.com'),
-    );
-
-    expect(loggedLines($handler))->not->toContain($token);
-});
+    expect(loggedLines($handler))->not->toContain(SEGREDO_DO_LINK);
+})->with('e-mails com token no link');
 
 it('mantém o token no link do e-mail, de modo que a ausência dele no log seja de fato uma omissão', function (BaseNotification $notification): void {
-    expect($notification->toMail()->actionUrl)->toContain('tokenSecretoDoConvite1234567890');
-})->with([
-    'convite de colaborador' => fn (): BaseNotification => new InviteUserNotification('tokenSecretoDoConvite1234567890', 'owner@clinica.com', 'Ana Admin'),
-    'convite de onboarding' => fn (): BaseNotification => new ClinicOnboardingNotification('tokenSecretoDoConvite1234567890', 'Clínica Bem Estar', 'owner@clinica.com'),
-]);
+    expect($notification->toMail()->actionUrl)->toContain(SEGREDO_DO_LINK);
+})->with('e-mails com token no link');
 
 // ─── O destinatário registrado é o do convite realmente emitido ───────────────
 
