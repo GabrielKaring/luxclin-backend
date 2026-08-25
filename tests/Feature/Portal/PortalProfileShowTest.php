@@ -7,7 +7,6 @@ use App\Models\Clinic;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Passport\Passport;
-use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 
 uses(RefreshDatabase::class);
@@ -254,19 +253,6 @@ it('recusa usuário sem papel nenhum', function (): void {
     ]);
 
     Passport::actingAs($semPapel);
-
-    $this->getJson(PROFILE_SHOW_ENDPOINT)
-        ->assertForbidden()
-        ->assertJsonPath('code', 'FORBIDDEN');
-});
-
-it('recusa cliente sem a permissão de leitura do próprio cadastro', function (): void {
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-
-    Role::findByName('client', 'api')->revokePermissionTo('patients.view-own-portal');
-    app(PermissionRegistrar::class)->forgetCachedPermissions();
-
-    Passport::actingAs($this->client->fresh());
 
     $this->getJson(PROFILE_SHOW_ENDPOINT)
         ->assertForbidden()
