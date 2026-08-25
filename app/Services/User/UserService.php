@@ -57,7 +57,7 @@ class UserService
         });
 
         $token = Password::broker('invites')->createToken($user);
-        $user->notify(new InviteUserNotification($token, $email, $admin->name));
+        $user->notify(new InviteUserNotification($token, $user->email, $admin->name));
 
         return $user->load('roles');
     }

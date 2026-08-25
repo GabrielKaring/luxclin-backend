@@ -50,7 +50,7 @@ function sessionInviteFor(User $owner, ?Carbon $expiresAt = null): string
         $owner->id,
         InvitationContext::CLINIC_ONBOARDING,
         $token,
-        $expiresAt ?? now()->addHours(InvitationContext::CLINIC_ONBOARDING->expiresInHours()),
+        $expiresAt ?? now()->addMinutes(InvitationContext::CLINIC_ONBOARDING->expiresInMinutes()),
     );
 
     return $token;
@@ -237,7 +237,7 @@ it('recusa um token malformado', function (mixed $token): void {
 ]);
 
 it('recusa o convite depois de vencido o prazo de validade', function (): void {
-    $this->travelTo(now()->addHours(InvitationContext::CLINIC_ONBOARDING->expiresInHours())->addSecond());
+    $this->travelTo(now()->addMinutes(InvitationContext::CLINIC_ONBOARDING->expiresInMinutes())->addSecond());
 
     $this->postJson(SESSION_URL, ['token' => $this->token])
         ->assertUnprocessable()
@@ -245,13 +245,13 @@ it('recusa o convite depois de vencido o prazo de validade', function (): void {
 });
 
 it('aceita o convite no último instante antes de vencer', function (): void {
-    $this->travelTo(now()->addHours(InvitationContext::CLINIC_ONBOARDING->expiresInHours())->subSecond());
+    $this->travelTo(now()->addMinutes(InvitationContext::CLINIC_ONBOARDING->expiresInMinutes())->subSecond());
 
     $this->postJson(SESSION_URL, ['token' => $this->token])->assertOk();
 });
 
 it('não queima o convite recusado por estar vencido', function (): void {
-    $this->travelTo(now()->addHours(InvitationContext::CLINIC_ONBOARDING->expiresInHours())->addSecond());
+    $this->travelTo(now()->addMinutes(InvitationContext::CLINIC_ONBOARDING->expiresInMinutes())->addSecond());
 
     $this->postJson(SESSION_URL, ['token' => $this->token])->assertUnprocessable();
 
@@ -493,7 +493,7 @@ it('recusa o convite emitido antes da conclusão mesmo dentro do prazo de valida
         'onboarding_completed_at' => null,
     ]);
     $owner = sessionOwnerOf($clinic);
-    $token = sessionInviteFor($owner, now()->addHours(InvitationContext::CLINIC_ONBOARDING->expiresInHours()));
+    $token = sessionInviteFor($owner, now()->addMinutes(InvitationContext::CLINIC_ONBOARDING->expiresInMinutes()));
 
     Clinic::query()->whereKey($clinic->id)->update([
         'onboarding_step' => OnboardingStep::Completed->value,

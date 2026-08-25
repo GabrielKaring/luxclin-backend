@@ -36,3 +36,7 @@ Thumbs.db
 
 # Claude assisted-dev workflow state (por sessão)
 /.claude/state/
+
+# Relatórios de cobertura gerados localmente
+/coverage*.xml
+/coverage/

@@ -22,4 +22,21 @@ class TokenRepository implements TokenRepositoryInterface
                 ->update(['revoked' => true]);
         });
     }
+
+    public function revokeAllSessions(string $userId): void
+    {
+        DB::transaction(function () use ($userId): void {
+            $accessTokenIds = Passport::token()->newQuery()
+                ->where('user_id', $userId)
+                ->pluck('id');
+
+            Passport::refreshToken()->newQuery()
+                ->whereIn('access_token_id', $accessTokenIds)
+                ->update(['revoked' => true]);
+
+            Passport::token()->newQuery()
+                ->whereIn('id', $accessTokenIds)
+                ->update(['revoked' => true]);
+        });
+    }
 }
