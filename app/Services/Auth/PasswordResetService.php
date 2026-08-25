@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Services\Auth;
 
 use App\Enums\InvitationContext;
+use App\Models\User;
+use App\Notifications\PasswordChangedNotification;
 use App\Notifications\PasswordResetNotification;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
 use App\Repositories\Contracts\TokenRepositoryInterface;
@@ -62,11 +64,14 @@ class PasswordResetService
      * desativação — e dizer que a conta foi desativada revelaria estado que o resto do
      * fluxo guarda em silêncio.
      *
+     * O aviso de senha alterada sai depois do commit, para que link recusado não gere
+     * e-mail de troca que não houve.
+     *
      * @throws ValidationException quando o link não vale mais
      */
     public function resetPassword(string $token, string $password): void
     {
-        DB::transaction(function () use ($token, $password): void {
+        $user = DB::transaction(function () use ($token, $password): User {
             $userId = $this->invitations->consume($token, InvitationContext::PASSWORD_RESET);
 
             $user = $userId === null ? null : $this->users->find($userId);
@@ -80,7 +85,11 @@ class PasswordResetService
             $this->users->update($user, ['password' => $password]);
             $this->users->markEmailVerified($user);
             $this->tokens->revokeAllSessions($user->id);
+
+            return $user;
         });
+
+        $user->notify(new PasswordChangedNotification($user->email));
     }
 
     /**
