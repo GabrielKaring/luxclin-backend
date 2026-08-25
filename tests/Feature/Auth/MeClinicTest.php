@@ -138,6 +138,7 @@ it('mantém no perfil os dados da clínica ao lado do estado do onboarding', fun
     $clinic = Clinic::factory()->create([
         'name' => 'Clínica Aurora',
         'document' => '11222333000181',
+        'timezone' => 'America/Belem',
         'uses_commission' => true,
         'onboarding_step' => OnboardingStep::SettingPassword,
     ]);
@@ -150,6 +151,7 @@ it('mantém no perfil os dados da clínica ao lado do estado do onboarding', fun
             'id' => $clinic->id,
             'name' => 'Clínica Aurora',
             'document' => '11222333000181',
+            'timezone' => 'America/Belem',
             'uses_commission' => true,
             'onboarding_step' => 'setting_password',
             'onboarding_completed' => false,
@@ -214,6 +216,54 @@ it('entrega no perfil o CNPJ da própria clínica, e não o de outra', function 
     $this->getJson(ME_URL)
         ->assertOk()
         ->assertJsonPath('data.clinic.document', '11222333000181');
+});
+
+// ─── Fuso horário da clínica no perfil ───────────────────────────────────────
+
+it('expõe no perfil o fuso horário gravado na clínica do usuário', function (): void {
+    $clinic = Clinic::factory()->create(['timezone' => 'America/Manaus']);
+
+    Passport::actingAs(meMember($clinic->id, 'admin'));
+
+    $this->getJson(ME_URL)
+        ->assertOk()
+        ->assertJsonPath('data.clinic.id', $clinic->id)
+        ->assertJsonPath('data.clinic.timezone', 'America/Manaus');
+});
+
+it('entrega no perfil o fuso da própria clínica, e não o de outra', function (): void {
+    $clinic = Clinic::factory()->create(['timezone' => 'America/Rio_Branco']);
+    Clinic::factory()->create(['timezone' => 'America/Manaus']);
+
+    Passport::actingAs(meMember($clinic->id, 'receptionist'));
+
+    $this->getJson(ME_URL)
+        ->assertOk()
+        ->assertJsonPath('data.clinic.id', $clinic->id)
+        ->assertJsonPath('data.clinic.timezone', 'America/Rio_Branco');
+});
+
+it('entrega o fuso da clínica ao cliente do portal', function (): void {
+    $clinic = Clinic::factory()->create(['timezone' => 'America/Fortaleza']);
+
+    Passport::actingAs(meMember($clinic->id, 'client'));
+
+    $this->getJson(ME_URL)
+        ->assertOk()
+        ->assertJsonPath('data.roles', ['client'])
+        ->assertJsonPath('data.clinic.timezone', 'America/Fortaleza');
+});
+
+it('serializa o fuso da clínica como string não vazia', function (): void {
+    $clinic = Clinic::factory()->create(['timezone' => 'America/Cuiaba']);
+
+    Passport::actingAs(meMember($clinic->id, 'owner'));
+
+    $payload = $this->getJson(ME_URL)->assertOk()->json('data.clinic');
+
+    expect($payload)->toHaveKey('timezone')
+        ->and($payload['timezone'])->toBeString()
+        ->and($payload['timezone'])->not->toBeEmpty();
 });
 
 // ─── Consumidores que não carregam a relação seguem sem o bloco clinic ───────
