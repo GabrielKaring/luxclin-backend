@@ -138,7 +138,7 @@ function onboardingInviteFor(User $owner): string
     $context = InvitationContext::CLINIC_ONBOARDING;
 
     app(InvitationTokenRepositoryInterface::class)
-        ->store($owner->id, $context, $token, now()->addHours($context->expiresInHours()));
+        ->store($owner->id, $context, $token, now()->addMinutes($context->expiresInMinutes()));
 
     return $token;
 }

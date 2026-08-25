@@ -7,6 +7,7 @@ namespace App\Repositories\Eloquent;
 use App\Models\User;
 use App\Repositories\Concerns\ChecksExistsInClinic;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Support\Email;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
 class UserRepository implements UserRepositoryInterface
@@ -34,7 +35,7 @@ class UserRepository implements UserRepositoryInterface
     public function emailExistsIncludingTrashed(string $email, ?string $ignoreId = null): bool
     {
         return User::withTrashed()
-            ->where('email', $email)
+            ->where('email', Email::normalize($email))
             ->when($ignoreId, fn ($q) => $q->whereKeyNot($ignoreId))
             ->exists();
     }
@@ -66,7 +67,7 @@ class UserRepository implements UserRepositoryInterface
 
     public function findByEmail(string $email): ?User
     {
-        return User::query()->where('email', $email)->first();
+        return User::query()->where('email', Email::normalize($email))->first();
     }
 
     public function markEmailVerified(User $user): User
