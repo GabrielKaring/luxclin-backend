@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\InvitationContext;
 use App\Models\Clinic;
 use App\Models\User;
+use App\Notifications\PasswordChangedNotification;
 use App\Notifications\PasswordResetNotification;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -114,6 +115,8 @@ it('conclui a redefinição pelo link do e-mail e a nova senha passa a valer no 
         ->assertOk()
         ->assertJsonPath('data.message', 'Senha redefinida com sucesso.');
 
+    Notification::assertSentToTimes($this->user, PasswordChangedNotification::class, 1);
+
     expect(resetTokenRows($this->user)->sole()->used_at)->not->toBeNull();
 
     resetLogin('ana@clinica.com', RESET_NEW_PASSWORD)
@@ -147,6 +150,8 @@ it('grava a nova senha em resumo e não a registra no histórico de atividade', 
 });
 
 it('não deixa o link consumido servir de novo nem sobrescrever a senha já gravada', function (): void {
+    Notification::fake();
+
     resetStoreToken($this->user, 'token-valido');
 
     resetPost('token-valido', RESET_NEW_PASSWORD)->assertOk();
@@ -161,6 +166,8 @@ it('não deixa o link consumido servir de novo nem sobrescrever a senha já grav
 
     resetLogin('ana@clinica.com', 'OutraSenha@2026')->assertUnauthorized();
     resetLogin('ana@clinica.com', RESET_NEW_PASSWORD)->assertOk();
+
+    Notification::assertSentToTimes($this->user, PasswordChangedNotification::class, 1);
 });
 
 // ─── Links que não valem ─────────────────────────────────────────────────────
@@ -213,6 +220,8 @@ dataset('links recusados', [
 ]);
 
 it('recusa o link que não vale e mantém a senha anterior valendo', function (Closure $arrange): void {
+    Notification::fake();
+
     $token = $arrange();
     $senhaAntes = (string) $this->user->fresh()?->password;
 
@@ -223,6 +232,8 @@ it('recusa o link que não vale e mantém a senha anterior valendo', function (C
         ->assertJsonPath('details.token', [RESET_LINK_REFUSED]);
 
     expect((string) $this->user->fresh()?->password)->toBe($senhaAntes);
+
+    Notification::assertNotSentTo($this->user, PasswordChangedNotification::class);
 })->with('links recusados');
 
 it('não muda o que o login com a senha atual responde ao recusar o link', function (Closure $arrange): void {
@@ -247,6 +258,8 @@ it('não muda o que o login com a senha atual responde ao recusar o link', funct
 })->with('links recusados');
 
 it('não deixa o link de uma conta redefinir a senha de outra', function (): void {
+    Notification::fake();
+
     $outra = User::factory()->create([
         'clinic_id' => $this->clinic->id,
         'email' => 'bruno@clinica.com',
@@ -262,11 +275,16 @@ it('não deixa o link de uma conta redefinir a senha de outra', function (): voi
 
     resetLogin('bruno@clinica.com', RESET_NEW_PASSWORD)->assertUnauthorized();
     resetLogin('bruno@clinica.com', RESET_OLD_PASSWORD)->assertOk();
+
+    Notification::assertSentToTimes($this->user, PasswordChangedNotification::class, 1);
+    Notification::assertNotSentTo($outra, PasswordChangedNotification::class);
 });
 
 // ─── Conta desativada entre a emissão do link e o uso ────────────────────────
 
 it('recusa o link da conta desativada sem se distinguir do link expirado ou inexistente', function (): void {
+    Notification::fake();
+
     resetStoreToken($this->user, 'token-expirado', now()->subSecond());
     resetStoreToken($this->user, 'token-valido');
 
@@ -286,6 +304,8 @@ it('recusa o link da conta desativada sem se distinguir do link expirado ou inex
 
     expect($desativada->json('details.token.0'))->not->toContain('desativ')
         ->and($desativada->json())->not->toHaveKey('data');
+
+    Notification::assertNotSentTo($this->user, PasswordChangedNotification::class);
 });
 
 it('não queima o link ao recusá-lo por conta desativada, e ele volta a valer quando a conta é reativada', function (): void {
@@ -361,6 +381,8 @@ it('deixa o e-mail sem confirmação quando o link é recusado', function (Closu
 // ─── Payload recusado ────────────────────────────────────────────────────────
 
 it('recusa o payload inválido apontando o campo e preservando a senha', function (array $payload, array $campos): void {
+    Notification::fake();
+
     resetStoreToken($this->user, 'token-valido');
 
     $this->postJson(RESET_URL, $payload)
@@ -370,6 +392,8 @@ it('recusa o payload inválido apontando o campo e preservando a senha', functio
 
     expect(Hash::check(RESET_OLD_PASSWORD, (string) $this->user->fresh()->password))->toBeTrue()
         ->and(resetTokenRows($this->user)->sole()->used_at)->toBeNull();
+
+    Notification::assertNotSentTo($this->user, PasswordChangedNotification::class);
 })->with([
     'sem nada' => [[], ['token', 'password']],
     'token ausente' => [['password' => RESET_NEW_PASSWORD, 'password_confirmation' => RESET_NEW_PASSWORD], ['token']],
