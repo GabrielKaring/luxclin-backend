@@ -31,7 +31,11 @@ class SetOnboardingPasswordRequest extends FormRequest
     {
         return [
             'password' => [
-                'description' => 'Senha do owner: mínimo 8 caracteres, com maiúscula, minúscula, número e símbolo. Exige confirmação em `password_confirmation`.',
+                'description' => 'Senha do owner: mínimo 8 caracteres, com maiúscula, minúscula, número e símbolo.',
+                'example' => 'SenhaForte@123',
+            ],
+            'password_confirmation' => [
+                'description' => 'Repetição da senha.',
                 'example' => 'SenhaForte@123',
             ],
         ];

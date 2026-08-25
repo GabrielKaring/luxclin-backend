@@ -22,6 +22,47 @@ STATE="$SCRIPT_DIR/dev-state.sh"
 DONE_SENTINEL="STATUS: PRONTO"
 WIP_SENTINEL="STATUS: EM_ANDAMENTO"
 
+# Diretório da tarefa que ESTA sessão possui. Por padrão é o repo onde o hook está
+# instalado. `DEV_TASK_DIR` permite que uma sessão aberta num repo trabalhe a tarefa
+# de um worktree: é env de processo, então fica escopada à sessão e não atravessa
+# para outra sessão do mesmo repo. Sem isso, o gate cobrava os gates da tarefa do
+# repo enquanto o trabalho acontecia no worktree — validava a tarefa errada.
+TASK_DIR="${DEV_TASK_DIR:-$(cd "$SCRIPT_DIR/../.." && pwd)}"
+
+state() { CLAUDE_PROJECT_DIR="$TASK_DIR" "$STATE" "$@"; }
+
+# Tarefas ativas nos OUTROS worktrees do repo. Existir mais de uma é o sinal de que
+# o gate pode estar olhando para a errada.
+other_active_tasks() {
+  local wt
+  git -C "$TASK_DIR" worktree list --porcelain 2>/dev/null |
+    awk '/^worktree /{print $2}' |
+    while read -r wt; do
+      [ "$wt" = "$TASK_DIR" ] && continue
+      local_status="$(CLAUDE_PROJECT_DIR="$wt" "$STATE" get status 2>/dev/null)"
+      case "$local_status" in
+        ""|idle|done) continue ;;
+      esac
+      printf '  - %s\n    em %s\n' \
+        "$(CLAUDE_PROJECT_DIR="$wt" "$STATE" get title 2>/dev/null)" "$wt"
+    done
+}
+
+# Bloco de contexto: qual tarefa o gate está cobrando, e quais outras estão vivas.
+gate_context() {
+  printf 'Tarefa cobrada: %s\n' "$(state get title)"
+  printf 'Estado lido em: %s\n' "$(state path)"
+
+  local others
+  others="$(other_active_tasks)"
+  if [ -n "$others" ]; then
+    printf '\nOutras tarefas ativas em worktrees deste repo:\n%s\n' "$others"
+    printf 'Se a tarefa que você trabalhou é uma dessas, o gate está olhando para a\n'
+    printf 'errada: rode o /done numa sessão aberta naquele diretório, ou abra a sessão\n'
+    printf 'com DEV_TASK_DIR=<diretório> para que o hook cobre a tarefa certa.\n'
+  fi
+}
+
 INPUT="$(cat)"
 
 # Extrai campos do payload do hook (jq, fallback python3).
@@ -42,7 +83,7 @@ if [ "$stop_hook_active" = "true" ]; then
   exit 0
 fi
 
-status="$("$STATE" get status)"
+status="$(state get status)"
 
 # Sem tarefa ativa -> não interfere em conversa normal.
 case "$status" in
@@ -90,11 +131,11 @@ assistant_text="$(last_assistant_text "$transcript_path")"
 # Caminho 1: declarou PRONTO -> exige os dois gates.
 case "$assistant_text" in
   *"$DONE_SENTINEL"*)
-    review_pass="$("$STATE" get review_pass)"
-    qa_pass="$("$STATE" get qa_pass)"
+    review_pass="$(state get review_pass)"
+    qa_pass="$(state get qa_pass)"
 
     if [ "$review_pass" = "true" ] && [ "$qa_pass" = "true" ]; then
-      "$STATE" set status done
+      state set status done
       exit 0
     fi
 
@@ -110,6 +151,8 @@ Não é possível declarar a tarefa pronta. Próximos passos:
   - review_pass pendente  -> rode /review (review final do diff inteiro)
   - qa_pass pendente      -> rode /qa (suíte completa + casos de erro)
 Só rode /done quando ambos forem true. Não declare "pronto" fora desse fluxo.
+
+$(gate_context)
 EOF
     exit 2
     ;;
@@ -129,5 +172,7 @@ Toda mensagem que encerra o turno deve terminar com exatamente uma das tags:
   - "$DONE_SENTINEL"        -> SOMENTE via /done, após review_pass=true E qa_pass=true
 
 Se a tarefa não acabou, encerre com "$WIP_SENTINEL". Não declare a tarefa pronta fora do /done.
+
+$(gate_context)
 EOF
 exit 2
