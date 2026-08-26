@@ -26,6 +26,8 @@ class LoginThrottleService
 
     private const STRIKES_PREFIX = 'auth:login:strikes:';
 
+    private const FAILURES_PREFIX = 'auth:login:failures:';
+
     /**
      * @throws ThrottleRequestsException enquanto a espera daquela conta durar
      */
@@ -38,18 +40,18 @@ class LoginThrottleService
         }
     }
 
-    public function recordFailure(string $email): void
+    public function recordFailure(string $email): int
     {
         $key = $this->key(self::ATTEMPTS_PREFIX, $email);
 
         Cache::add($key, 0, $this->window());
 
-        if ($this->increment($key) < $this->maxAttempts()) {
-            return;
+        if ($this->increment($key) >= $this->maxAttempts()) {
+            Cache::forget($key);
+            $this->openWait($email);
         }
 
-        Cache::forget($key);
-        $this->openWait($email);
+        return $this->countFailureInWindow($email);
     }
 
     public function clear(string $email): void
@@ -57,6 +59,7 @@ class LoginThrottleService
         Cache::forget($this->key(self::ATTEMPTS_PREFIX, $email));
         Cache::forget($this->key(self::WAIT_PREFIX, $email));
         Cache::forget($this->key(self::STRIKES_PREFIX, $email));
+        Cache::forget($this->key(self::FAILURES_PREFIX, $email));
     }
 
     public function remainingWaitSeconds(string $email): int
@@ -68,6 +71,22 @@ class LoginThrottleService
         }
 
         return max(0, (int) $releasesAt - now()->getTimestamp());
+    }
+
+    /**
+     * A janela conta a partir do primeiro erro e não desliza, então o limiar do travamento
+     * precisa caber nas esperas acumuladas até lá — com os padrões atuais o 20º erro cai por
+     * volta dos 420s, dentro dos 900s. Subir muito `lock_after_attempts` torna o travamento
+     * inalcançável em silêncio. Contagem em cache degradado também erra para menos: nesse
+     * caso ninguém trava, e o que segura o volume é a espera.
+     */
+    private function countFailureInWindow(string $email): int
+    {
+        $key = $this->key(self::FAILURES_PREFIX, $email);
+
+        Cache::add($key, 0, $this->window());
+
+        return $this->increment($key);
     }
 
     /**
