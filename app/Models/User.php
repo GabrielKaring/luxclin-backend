@@ -58,6 +58,7 @@ class User extends Authenticatable
             'is_active' => 'boolean',
             'birth_date' => 'date',
             'anonymized_at' => 'datetime',
+            'login_locked_at' => 'datetime',
         ];
     }
 
@@ -104,6 +105,7 @@ class User extends Authenticatable
                 'guardian_name',
                 'guardian_cpf',
                 'anonymized_at',
+                'login_locked_at',
             ])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs();
