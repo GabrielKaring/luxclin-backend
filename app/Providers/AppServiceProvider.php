@@ -36,6 +36,7 @@ use App\Repositories\Eloquent\UserRepository;
 use App\Rules\BcryptSafeLength;
 use App\Support\Email;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
@@ -72,10 +73,29 @@ class AppServiceProvider extends ServiceProvider
         Passport::refreshTokensExpireIn(now()->addDays(7));
         Passport::personalAccessTokensExpireIn(now()->addMonths(6));
 
+        $this->trustBffProxy();
         $this->enableClinicOnboardingGrant();
         $this->limitOnboardingResend();
         $this->limitPasswordReset();
         $this->definePasswordPolicy();
+    }
+
+    /**
+     * Sem confiar no proxy BFF, `$request->ip()` devolve o IP do servidor Next para
+     * todo mundo e os limites por IP passam a valer para a aplicação inteira.
+     *
+     * Só o `X-Forwarded-For` é confiado: com o HOST confiado, `getHost()` — a raiz
+     * das URLs assinadas, como as das fotos clínicas — ficaria sob controle de quem
+     * chama. Em troca, o BFF tem de reescrever o `X-Forwarded-For`; se repassar o do
+     * browser, o cliente escolhe o próprio balde de rate limit.
+     *
+     * Não mova para o `bootstrap/app.php`: lá o closure roda antes de o serviço de
+     * config existir e a aplicação deixa de bootar.
+     */
+    private function trustBffProxy(): void
+    {
+        TrustProxies::at((array) config('app.trusted_proxies'));
+        TrustProxies::withHeaders(Request::HEADER_X_FORWARDED_FOR);
     }
 
     /**

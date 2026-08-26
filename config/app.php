@@ -58,6 +58,30 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Proxies confiáveis
+    |--------------------------------------------------------------------------
+    |
+    | Toda chamada do frontend chega por um proxy BFF, que refaz a requisição a
+    | partir do servidor Next. Sem confiar nesse proxy, `$request->ip()` devolve
+    | o IP do Next para todo mundo, e qualquer limite por IP passa a valer para
+    | a aplicação inteira em vez de por cliente.
+    |
+    | Liste aqui apenas os endereços de onde o Next conecta. NUNCA use '*': o
+    | X-Forwarded-For passaria a ser aceito de qualquer origem, e quem soubesse
+    | forjá-lo escolheria o próprio balde de rate limit.
+    |
+    | A lista nunca fica vazia de propósito: lista vazia faz o TrustProxies cair
+    | no fallback dele, que em Forge/Vapor/Cloud vira confiar em qualquer origem.
+    | Sem valor útil na env, o fallback aqui é o loopback — que não confia em
+    | ninguém de fora e perde o IP do cliente, falhando fechado.
+    |
+    */
+    'trusted_proxies' => array_values(array_filter(
+        array_map('trim', explode(',', (string) env('TRUSTED_PROXIES')))
+    )) ?: ['127.0.0.1', '::1'],
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Timezone
     |--------------------------------------------------------------------------
     |
