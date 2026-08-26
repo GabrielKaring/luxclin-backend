@@ -60,7 +60,6 @@ class PasswordResetService
      * Conclui a redefinição. O token é consumido antes da escrita: se ele não vale
      * mais, nada é gravado, e o consumo é o que garante que o link sirva uma só vez.
      *
-     *
      * Conta inativa é recusada com a mesma mensagem de link inválido. O `/forgot-password`
      * já não emite link para ela, então só se chega aqui com link emitido antes da
      * desativação — e dizer que a conta foi desativada revelaria estado que o resto do

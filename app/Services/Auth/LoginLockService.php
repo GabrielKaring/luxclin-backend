@@ -97,7 +97,11 @@ class LoginLockService
      * engoliria justamente o e-mail que o dono precisa receber agora.
      *
      * Aviso que não sai desfaz o travamento. Conta travada sem o caminho de volta é porta
-     * sem chave, e a camada de espera sozinha ainda segura o volume.
+     * sem chave, e a camada de espera sozinha ainda segura o volume. O desfazimento leva
+     * junto o convite recém-gravado: link que ninguém recebeu não deve continuar de pé.
+     *
+     * A causa é registrada antes de desfazer, e não depois: desfazimento que também falha
+     * deixa a conta travada de verdade, e é caso para subir alto em vez de virar silêncio.
      */
     private function lock(User $user): void
     {
@@ -118,12 +122,15 @@ class LoginLockService
         try {
             $user->notify(new LoginLockedNotification($token, $user->email));
         } catch (Throwable $e) {
-            $this->users->setLoginLock($user, null);
-
-            Log::error('Travamento de login desfeito: o aviso ao dono não pôde ser despachado.', [
+            Log::error('Aviso de conta travada não pôde ser despachado; desfazendo o travamento.', [
                 'user_id' => $user->id,
                 'exception' => $e,
             ]);
+
+            DB::transaction(function () use ($user, $context): void {
+                $this->users->setLoginLock($user, null);
+                $this->invitations->discardPending($user->id, $context);
+            });
 
             return;
         }
