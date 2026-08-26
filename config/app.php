@@ -63,8 +63,8 @@ return [
     |
     | Toda chamada do frontend chega por um proxy BFF, que refaz a requisição a
     | partir do servidor Next. Sem confiar nesse proxy, `$request->ip()` devolve
-    | o IP do Next para todo mundo, e qualquer limite por IP passa a valer para
-    | a aplicação inteira em vez de por cliente.
+    | o IP do Next em qualquer requisição, e os limites por IP passam a valer
+    | para a aplicação inteira em vez de por cliente.
     |
     | Liste aqui apenas os endereços de onde o Next conecta. NUNCA use '*': o
     | X-Forwarded-For passaria a ser aceito de qualquer origem, e quem soubesse
