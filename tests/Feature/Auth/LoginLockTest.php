@@ -15,7 +15,9 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Spatie\Permission\PermissionRegistrar;
 use Symfony\Component\Mailer\Transport\TransportInterface;
@@ -127,6 +129,58 @@ function refuseLockMailDelivery(): void
     ]);
 
     app('mail.manager')->forgetMailers();
+}
+
+/**
+ * Troca o despacho de notificações por um que recusa toda entrega, guardando os tokens
+ * dos avisos de travamento que chegaram a ser montados antes da recusa.
+ *
+ * @return Collection<int, string> preenchida a cada aviso recusado
+ */
+function refuseLockNoticeDispatch(): Collection
+{
+    $tokens = new Collection;
+
+    app()->instance(NotificationDispatcher::class, new class($tokens) implements NotificationDispatcher
+    {
+        public function __construct(private readonly Collection $tokens) {}
+
+        public function send($notifiables, $notification)
+        {
+            $this->capture($notification);
+
+            throw new RuntimeException('fila indisponível');
+        }
+
+        public function sendNow($notifiables, $notification, ?array $channels = null)
+        {
+            $this->capture($notification);
+
+            throw new RuntimeException('fila indisponível');
+        }
+
+        private function capture(object $notification): void
+        {
+            if (! $notification instanceof LoginLockedNotification) {
+                return;
+            }
+
+            parse_str(
+                (string) parse_url((string) $notification->toMail()->actionUrl, PHP_URL_QUERY),
+                $query,
+            );
+
+            $this->tokens->push((string) ($query['token'] ?? ''));
+        }
+    });
+
+    return $tokens;
+}
+
+/** Devolve o despacho ao dublê de notificações instalado no `beforeEach`. */
+function restoreLockNoticeDispatch(): void
+{
+    app()->instance(NotificationDispatcher::class, Notification::getFacadeRoot());
 }
 
 beforeEach(function (): void {
@@ -569,4 +623,107 @@ it('não move o instante do travamento em tentativas seguintes', function (): vo
     lockingAttempts(LOCK_LOGIN_THRESHOLD);
 
     expect(lockedAt($this->user)?->equalTo($primeiro))->toBeTrue();
+});
+
+// ─── O link do aviso que não saiu não fica de pé ──────────────────────────────
+
+it('descarta o convite do travamento quando o despacho do aviso falha', function (): void {
+    refuseLockNoticeDispatch();
+
+    lockAccount();
+
+    expect(lockingRows($this->user, InvitationContext::LOGIN_LOCK))->toBeEmpty();
+});
+
+it('recusa na redefinição de senha o link do travamento que ninguém recebeu', function (): void {
+    $tokens = refuseLockNoticeDispatch();
+
+    lockAccount();
+
+    expect($tokens)->not->toBeEmpty();
+
+    $this->postJson('/api/v1/auth/reset-password', [
+        'token' => $tokens->first(),
+        'password' => 'SenhaNova@2026',
+        'password_confirmation' => 'SenhaNova@2026',
+    ])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonPath('details.token.0', 'Link inválido ou expirado. Solicite uma nova redefinição de senha.');
+});
+
+it('preserva o link pendente de redefinição de senha quando o despacho do aviso falha', function (): void {
+    app(InvitationTokenRepositoryInterface::class)->store(
+        $this->user->id,
+        InvitationContext::PASSWORD_RESET,
+        'token-de-redefinicao',
+        now()->addMinutes(15),
+    );
+    refuseLockNoticeDispatch();
+
+    lockAccount();
+
+    expect(lockingRows($this->user, InvitationContext::PASSWORD_RESET)->pluck('token_hash')->all())
+        ->toBe([hash('sha256', 'token-de-redefinicao')]);
+});
+
+it('preserva o convite pendente de onboarding quando o despacho do aviso falha', function (): void {
+    app(InvitationTokenRepositoryInterface::class)->store(
+        $this->user->id,
+        InvitationContext::CLINIC_ONBOARDING,
+        'token-de-onboarding',
+        now()->addMinutes(60),
+    );
+    refuseLockNoticeDispatch();
+
+    lockAccount();
+
+    expect(lockingRows($this->user, InvitationContext::CLINIC_ONBOARDING)->pluck('token_hash')->all())
+        ->toBe([hash('sha256', 'token-de-onboarding')]);
+});
+
+it('preserva o registro do link de travamento já usado quando o despacho do aviso falha', function (): void {
+    DB::table('invitation_tokens')->insert([
+        'id' => (string) Str::uuid(),
+        'user_id' => $this->user->id,
+        'context' => InvitationContext::LOGIN_LOCK->value,
+        'token_hash' => hash('sha256', 'token-ja-usado'),
+        'expires_at' => now()->addMinutes(60),
+        'used_at' => now()->subMinutes(5),
+        'created_at' => now()->subMinutes(10),
+        'updated_at' => now()->subMinutes(5),
+    ]);
+    refuseLockNoticeDispatch();
+
+    lockAccount();
+
+    expect(lockingRows($this->user, InvitationContext::LOGIN_LOCK)->pluck('token_hash')->all())
+        ->toBe([hash('sha256', 'token-ja-usado')]);
+});
+
+it('emite link novo e válido quando o despacho volta a funcionar depois de uma falha', function (): void {
+    refuseLockNoticeDispatch();
+    lockAccount();
+
+    restoreLockNoticeDispatch();
+    lockAccount();
+
+    $token = lockingSentTokens($this->user)[0];
+    $rows = lockingRows($this->user, InvitationContext::LOGIN_LOCK);
+
+    expect(lockedAt($this->user))->not->toBeNull()
+        ->and($rows)->toHaveCount(1)
+        ->and($rows->sole()->token_hash)->toBe(hash('sha256', $token));
+});
+
+it('registra a causa original da falha do despacho do aviso', function (): void {
+    Log::spy();
+    refuseLockNoticeDispatch();
+
+    lockAccount();
+
+    Log::shouldHaveReceived('error')
+        ->withArgs(fn (string $message, array $context): bool => ($context['user_id'] ?? null) === $this->user->id
+            && ($context['exception'] ?? null) instanceof RuntimeException)
+        ->atLeast()->once();
 });
