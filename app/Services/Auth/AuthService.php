@@ -33,14 +33,20 @@ class AuthService
 
     private const TOKEN_ENDPOINT = '/oauth/token';
 
+    /** Recusas do servidor OAuth que não vêm da credencial apresentada pelo usuário. */
+    private const NON_CREDENTIAL_OAUTH_ERRORS = ['invalid_client', 'unsupported_grant_type', 'server_error'];
+
     public function __construct(
         private readonly TokenRepositoryInterface $tokens,
         private readonly RefreshTokenRotationRepositoryInterface $rotations,
         private readonly Encrypter $encrypter,
+        private readonly LoginThrottleService $loginThrottle,
     ) {}
 
     public function login(string $email, string $password): array
     {
+        $this->loginThrottle->ensureNotWaiting($email);
+
         $psrRequest = $this->tokenRequest([
             'grant_type' => 'password',
             'username' => $email,
@@ -50,17 +56,37 @@ class AuthService
 
         try {
             $response = app(AccessTokenController::class)->issueToken($psrRequest, new Psr7Response);
-        } catch (OAuthServerException) {
-            $this->throwInvalidCredentials();
+        } catch (OAuthServerException $e) {
+            $this->refuseLogin($email, $this->oauthErrorOf($e->getResponse()->getContent()));
         }
 
         $data = json_decode($response->getContent(), true);
 
         if ($response->getStatusCode() !== 200) {
-            $this->throwInvalidCredentials();
+            $this->refuseLogin($email, $this->oauthErrorOf($response->getContent()));
         }
 
+        $this->loginThrottle->clear($email);
+
         return $this->appendRefreshTokenExpiration($data);
+    }
+
+    private function refuseLogin(string $email, ?string $oauthError): never
+    {
+        if (! in_array($oauthError, self::NON_CREDENTIAL_OAUTH_ERRORS, true)) {
+            $this->loginThrottle->recordFailure($email);
+        }
+
+        $this->throwInvalidCredentials();
+    }
+
+    private function oauthErrorOf(string $body): ?string
+    {
+        $decoded = json_decode($body, true);
+
+        $error = is_array($decoded) ? ($decoded['error'] ?? null) : null;
+
+        return is_string($error) ? $error : null;
     }
 
     /**

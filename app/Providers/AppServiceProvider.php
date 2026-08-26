@@ -75,6 +75,7 @@ class AppServiceProvider extends ServiceProvider
 
         $this->trustBffProxy();
         $this->enableClinicOnboardingGrant();
+        $this->limitLogin();
         $this->limitOnboardingResend();
         $this->limitPasswordReset();
         $this->definePasswordPolicy();
@@ -120,6 +121,30 @@ class AppServiceProvider extends ServiceProvider
     }
 
     /**
+     * Teto bruto do login, antes de qualquer consulta ao banco ou comparação de hash. Não é
+     * a política de tentativas — essa vive no `LoginThrottleService`, com contagem por conta
+     * e espera crescente. Aqui só se barra volume, e por isso os números ficam bem acima dos
+     * limiares da política: quem chega neste limite não é quem esqueceu a senha.
+     *
+     * A chave por e-mail some quando o corpo não traz `email`, em vez de hashear string
+     * vazia: do contrário toda requisição malformada dividiria o mesmo balde, e enchê-lo
+     * barraria o login de contas sem relação nenhuma.
+     */
+    private function limitLogin(): void
+    {
+        RateLimiter::for('login', function (Request $request): array {
+            $email = $request->input('email');
+
+            return array_values(array_filter([
+                Limit::perMinute(60)->by('login:ip:'.$request->ip()),
+                is_string($email)
+                    ? Limit::perMinute(30)->by('login:email:'.self::hashedEmail($email))
+                    : null,
+            ], static fn (?Limit $limit): bool => $limit !== null));
+        });
+    }
+
+    /**
      * O recurso escasso no reenvio do convite é a caixa de entrada de quem
      * recebe, não a banda de quem pede. Limitar só por IP deixaria um atacante
      * com endereços rotativos mandando e-mail sem teto para a mesma vítima, e
@@ -146,7 +171,12 @@ class AppServiceProvider extends ServiceProvider
     {
         $email = $request->input('email');
 
-        return hash('sha256', is_string($email) ? Email::normalize($email) : '');
+        return self::hashedEmail(is_string($email) ? $email : '');
+    }
+
+    private static function hashedEmail(string $email): string
+    {
+        return hash('sha256', Email::normalize($email));
     }
 
     private function enableClinicOnboardingGrant(): void
