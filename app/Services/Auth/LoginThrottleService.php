@@ -28,6 +28,10 @@ class LoginThrottleService
 
     private const FAILURES_PREFIX = 'auth:login:failures:';
 
+    public function __construct(
+        private readonly LoginAuditLog $audit,
+    ) {}
+
     /**
      * @throws ThrottleRequestsException enquanto a espera daquela conta durar
      */
@@ -46,7 +50,11 @@ class LoginThrottleService
 
         Cache::add($key, 0, $this->window());
 
-        if ($this->increment($key) >= $this->maxAttempts()) {
+        $reachedLimit = $this->increment($key) >= $this->maxAttempts();
+
+        $this->audit->failedAttempt($email);
+
+        if ($reachedLimit) {
             Cache::forget($key);
             $this->openWait($email);
         }
@@ -112,6 +120,8 @@ class LoginThrottleService
             now()->getTimestamp() + $backoff,
             $backoff,
         );
+
+        $this->audit->waitOpened($email, $backoff);
     }
 
     /**
@@ -126,7 +136,7 @@ class LoginThrottleService
 
     private function key(string $prefix, string $email): string
     {
-        return $prefix.hash('sha256', Email::normalize($email));
+        return $prefix.Email::fingerprint($email);
     }
 
     private function maxAttempts(): int

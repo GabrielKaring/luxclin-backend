@@ -20,4 +20,9 @@ class Email
     {
         return mb_strtolower(trim($email));
     }
+
+    public static function fingerprint(string $email): string
+    {
+        return hash_hmac('sha256', self::normalize($email), (string) config('app.key'));
+    }
 }

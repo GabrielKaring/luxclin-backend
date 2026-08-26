@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Repositories\Contracts\LoginAuditLogRepositoryInterface;
 use App\Services\Auth\LoginThrottleService;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
+use Tests\Support\InMemoryLoginAuditLogRepository;
 
 /** Erros suficientes para completar o limiar e abrir uma nova espera. */
 function failUntilWait(LoginThrottleService $service, string $email): void
@@ -26,6 +28,9 @@ function nextWaitSeconds(LoginThrottleService $service, string $email): int
 }
 
 beforeEach(function (): void {
+    // Sem trait de banco aqui: a trilha real gravaria linhas que nenhum rollback desfaz.
+    app()->instance(LoginAuditLogRepositoryInterface::class, new InMemoryLoginAuditLogRepository);
+
     $this->throttle = app(LoginThrottleService::class);
 
     test()->freezeTime();

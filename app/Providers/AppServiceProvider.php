@@ -14,6 +14,7 @@ use App\Repositories\Contracts\CommissionRepositoryInterface;
 use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
 use App\Repositories\Contracts\EquipmentRepositoryInterface;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
+use App\Repositories\Contracts\LoginAuditLogRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\RefreshTokenRotationRepositoryInterface;
 use App\Repositories\Contracts\RoomRepositoryInterface;
@@ -28,6 +29,7 @@ use App\Repositories\Eloquent\CommissionRepository;
 use App\Repositories\Eloquent\DataSubjectRequestRepository;
 use App\Repositories\Eloquent\EquipmentRepository;
 use App\Repositories\Eloquent\InvitationTokenRepository;
+use App\Repositories\Eloquent\LoginAuditLogRepository;
 use App\Repositories\Eloquent\ProcedureRepository;
 use App\Repositories\Eloquent\RefreshTokenRotationRepository;
 use App\Repositories\Eloquent\RoomRepository;
@@ -63,6 +65,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(TokenRepositoryInterface::class, TokenRepository::class);
         $this->app->bind(RefreshTokenRotationRepositoryInterface::class, RefreshTokenRotationRepository::class);
         $this->app->bind(InvitationTokenRepositoryInterface::class, InvitationTokenRepository::class);
+        $this->app->bind(LoginAuditLogRepositoryInterface::class, LoginAuditLogRepository::class);
     }
 
     public function boot(): void
@@ -138,7 +141,7 @@ class AppServiceProvider extends ServiceProvider
             return array_values(array_filter([
                 Limit::perMinute(60)->by('login:ip:'.$request->ip()),
                 is_string($email)
-                    ? Limit::perMinute(30)->by('login:email:'.self::hashedEmail($email))
+                    ? Limit::perMinute(30)->by('login:email:'.Email::fingerprint($email))
                     : null,
             ], static fn (?Limit $limit): bool => $limit !== null));
         });
@@ -171,12 +174,7 @@ class AppServiceProvider extends ServiceProvider
     {
         $email = $request->input('email');
 
-        return self::hashedEmail(is_string($email) ? $email : '');
-    }
-
-    private static function hashedEmail(string $email): string
-    {
-        return hash('sha256', Email::normalize($email));
+        return Email::fingerprint(is_string($email) ? $email : '');
     }
 
     private function enableClinicOnboardingGrant(): void

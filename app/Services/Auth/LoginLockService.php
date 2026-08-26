@@ -37,6 +37,7 @@ class LoginLockService
         private readonly UserRepositoryInterface $users,
         private readonly InvitationTokenRepositoryInterface $invitations,
         private readonly LoginThrottleService $throttle,
+        private readonly LoginAuditLog $audit,
     ) {}
 
     /**
@@ -126,7 +127,8 @@ class LoginLockService
 
             return;
         }
-        
+
+        $this->audit->locked($user);
         $this->throttle->clear($user->email);
     }
 
