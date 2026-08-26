@@ -2,12 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Repositories\Contracts\LoginAuditLogRepositoryInterface;
 use App\Services\Auth\AuthService;
 use App\Services\Auth\LoginThrottleService;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Response;
 use Laravel\Passport\Http\Controllers\AccessTokenController;
 use Mockery\MockInterface;
+use Tests\Support\InMemoryLoginAuditLogRepository;
 
 /** Faz o servidor OAuth recusar toda emissão com o erro informado. */
 function oauthRefusesWith(string $error, int $status = 400): void
@@ -37,6 +39,11 @@ function waitOf(string $email): int
 {
     return app(LoginThrottleService::class)->remainingWaitSeconds($email);
 }
+
+beforeEach(function (): void {
+    // Sem trait de banco aqui: a trilha real gravaria linhas que nenhum rollback desfaz.
+    app()->instance(LoginAuditLogRepositoryInterface::class, new InMemoryLoginAuditLogRepository);
+});
 
 // ─── Recusa por credencial conta como tentativa ───────────────────────────────
 
