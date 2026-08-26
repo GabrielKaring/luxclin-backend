@@ -81,8 +81,9 @@ class AppServiceProvider extends ServiceProvider
     }
 
     /**
-     * Sem confiar no proxy BFF, `$request->ip()` devolve o IP do servidor Next para
-     * todo mundo e os limites por IP passam a valer para a aplicação inteira.
+     * Sem confiar no proxy BFF, `$request->ip()` devolve o IP do servidor Next em
+     * qualquer requisição, e os limites por IP passam a valer para a aplicação
+     * inteira em vez de por cliente.
      *
      * Só o `X-Forwarded-For` é confiado: com o HOST confiado, `getHost()` — a raiz
      * das URLs assinadas, como as das fotos clínicas — ficaria sob controle de quem
