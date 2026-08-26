@@ -9,12 +9,13 @@ describe('InvitationContext — valores persistidos', function (): void {
         expect(array_column(InvitationContext::cases(), 'value'))->toBe([
             'clinic_onboarding',
             'password_reset',
+            'login_lock',
         ]);
     });
 
     it('recusa valor fora do conjunto fechado', function (string $raw): void {
         expect(InvitationContext::tryFrom($raw))->toBeNull();
-    })->with(['CLINIC_ONBOARDING', 'PASSWORD_RESET', 'password-reset', 'reset', 'onboarding', '']);
+    })->with(['CLINIC_ONBOARDING', 'PASSWORD_RESET', 'LOGIN_LOCK', 'password-reset', 'login-lock', 'lock', 'reset', 'onboarding', '']);
 });
 
 describe('InvitationContext — janela de validade', function (): void {
@@ -52,10 +53,23 @@ describe('InvitationContext — janela de validade', function (): void {
         }
     });
 
+    it('dá uma hora ao link do travamento de login com a configuração padrão', function (): void {
+        config(['auth.login_lock_link_expire_minutes' => 60]);
+
+        expect(InvitationContext::LOGIN_LOCK->expiresInMinutes())->toBe(60);
+    });
+
+    it('acompanha a janela configurada para o link do travamento de login', function (int $minutes): void {
+        config(['auth.login_lock_link_expire_minutes' => $minutes]);
+
+        expect(InvitationContext::LOGIN_LOCK->expiresInMinutes())->toBe($minutes);
+    })->with([15, 30, 120]);
+
     it('não empresta a janela de um contexto para o outro', function (): void {
         config([
             'auth.onboarding_invite_expire_hours' => 24,
             'auth.password_reset_expire_minutes' => 15,
+            'auth.login_lock_link_expire_minutes' => 60,
         ]);
 
         expect(InvitationContext::PASSWORD_RESET->expiresInMinutes())
@@ -63,6 +77,7 @@ describe('InvitationContext — janela de validade', function (): void {
 
         config(['auth.password_reset_expire_minutes' => 30]);
 
-        expect(InvitationContext::CLINIC_ONBOARDING->expiresInMinutes())->toBe(1440);
+        expect(InvitationContext::CLINIC_ONBOARDING->expiresInMinutes())->toBe(1440)
+            ->and(InvitationContext::LOGIN_LOCK->expiresInMinutes())->toBe(60);
     });
 });

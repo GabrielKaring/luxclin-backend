@@ -145,6 +145,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Validade do link enviado ao travar a conta
+    |--------------------------------------------------------------------------
+    |
+    | Mais longo que o link de redefinição comum: quem recebe este não pediu nada
+    | e pode levar horas até abrir a caixa de entrada — e, enquanto não abrir, a
+    | conta não entra. Curto demais transformaria o travamento em porta fechada.
+    |
+    */
+
+    'login_lock_link_expire_minutes' => (int) env('AUTH_LOGIN_LOCK_LINK_EXPIRE_MINUTES', 60),
+
+    /*
+    |--------------------------------------------------------------------------
     | Janela de graça da rotação do refresh token
     |--------------------------------------------------------------------------
     |

@@ -41,11 +41,13 @@ class AuthService
         private readonly RefreshTokenRotationRepositoryInterface $rotations,
         private readonly Encrypter $encrypter,
         private readonly LoginThrottleService $loginThrottle,
+        private readonly LoginLockService $loginLock,
     ) {}
 
     public function login(string $email, string $password): array
     {
         $this->loginThrottle->ensureNotWaiting($email);
+        $this->loginLock->ensureNotLocked($email);
 
         $psrRequest = $this->tokenRequest([
             'grant_type' => 'password',
@@ -74,7 +76,9 @@ class AuthService
     private function refuseLogin(string $email, ?string $oauthError): never
     {
         if (! in_array($oauthError, self::NON_CREDENTIAL_OAUTH_ERRORS, true)) {
-            $this->loginThrottle->recordFailure($email);
+            $failuresInWindow = $this->loginThrottle->recordFailure($email);
+
+            $this->loginLock->registerFailures($email, $failuresInWindow);
         }
 
         $this->throwInvalidCredentials();
