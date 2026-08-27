@@ -15,6 +15,7 @@ ela funciona por dentro, sempre apontando para os arquivos reais do código.
 | 6 | [Concorrência e lock pessimista](06-concorrencia-lock.md) | Transações, race conditions e a base da LUX-108 |
 | 7 | [Privacidade e LGPD: anonimização do titular](07-lgpd-privacidade.md) | Por que anonimizar em vez de apagar o prontuário |
 | 8 | [Provisionamento de clínica e convite](08-provisionamento-clinica.md) | Como um tenant nasce e como o dono recebe acesso |
+| 9 | [Fila e worker na VPS](09-fila-e-worker.md) | Como o consumidor da fila roda e quem garante que continua rodando |
 
 Os documentos citam caminhos reais (ex.: `app/Models/Concerns/HasTenantScope.php`) — em caso de
 divergência entre a documentação e o código, o código na `develop` é a fonte da verdade e a
