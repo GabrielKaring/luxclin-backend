@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repositories\Contracts;
 
 use App\Models\User;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
 interface UserRepositoryInterface extends ScopedByClinic
@@ -24,6 +25,8 @@ interface UserRepositoryInterface extends ScopedByClinic
     public function update(User $user, array $data): User;
 
     public function markEmailVerified(User $user): User;
+
+    public function setLoginLock(User $user, ?CarbonInterface $lockedAt): void;
 
     public function countActiveAdmins(string $clinicId): int;
 

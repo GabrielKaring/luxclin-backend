@@ -145,6 +145,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Validade do link enviado ao travar a conta
+    |--------------------------------------------------------------------------
+    |
+    | Mais longo que o link de redefinição comum: quem recebe este não pediu nada
+    | e pode levar horas até abrir a caixa de entrada — e, enquanto não abrir, a
+    | conta não entra. Curto demais transformaria o travamento em porta fechada.
+    |
+    */
+
+    'login_lock_link_expire_minutes' => (int) env('AUTH_LOGIN_LOCK_LINK_EXPIRE_MINUTES', 60),
+
+    /*
+    |--------------------------------------------------------------------------
     | Janela de graça da rotação do refresh token
     |--------------------------------------------------------------------------
     |
@@ -160,5 +173,34 @@ return [
     */
 
     'refresh_grace_seconds' => (int) env('AUTH_REFRESH_GRACE_SECONDS', 10),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Proteção do login contra tentativas em série
+    |--------------------------------------------------------------------------
+    |
+    | Duas camadas. A espera resolve o ataque real, que é volume: passando de
+    | `max_attempts` erros na janela, as tentativas são recusadas por um intervalo
+    | que dobra a cada nova espera, até `max_backoff_seconds`. O usuário legítimo
+    | volta sozinho depois de esperar.
+    |
+    | O travamento responde ao número de erros que já não parece esquecimento:
+    | a conta deixa de autenticar e só volta definindo nova senha por e-mail. O
+    | limiar é alto porque a camada é abusável — quem conhece um e-mail cadastrado
+    | pode travar aquela conta errando a senha de propósito.
+    |
+    | `lock_enabled` existe porque o travamento depende de e-mail entregue: em
+    | ambiente sem worker de fila o aviso não sai, e travar seria irreversível.
+    |
+    */
+
+    'login_throttle' => [
+        'max_attempts' => (int) env('AUTH_LOGIN_MAX_ATTEMPTS', 5),
+        'attempt_window_seconds' => (int) env('AUTH_LOGIN_ATTEMPT_WINDOW_SECONDS', 900),
+        'initial_backoff_seconds' => (int) env('AUTH_LOGIN_INITIAL_BACKOFF_SECONDS', 60),
+        'max_backoff_seconds' => (int) env('AUTH_LOGIN_MAX_BACKOFF_SECONDS', 900),
+        'lock_after_attempts' => (int) env('AUTH_LOGIN_LOCK_AFTER_ATTEMPTS', 20),
+        'lock_enabled' => (bool) env('AUTH_LOGIN_LOCK_ENABLED', false),
+    ],
 
 ];

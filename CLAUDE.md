@@ -73,7 +73,7 @@ Todas as respostas são JSON (middleware `ForceJsonResponse`). Formato de sucess
 ```json
 {"error": true, "code": "VALIDATION_ERROR", "message": "...", "details": {...}}
 ```
-Códigos usados: `VALIDATION_ERROR` (422), `RESOURCE_CONFLICT` (409), `NOT_FOUND` (404), `UNAUTHENTICATED` (401), `FORBIDDEN` (403), `ONBOARDING_INCOMPLETE` (403), `TOO_MANY_REQUESTS` (429).
+Códigos usados: `VALIDATION_ERROR` (422), `RESOURCE_CONFLICT` (409), `NOT_FOUND` (404), `UNAUTHENTICATED` (401), `INVALID_CREDENTIALS` (401), `ACCOUNT_LOCKED` (401), `REFRESH_TOKEN_REUSED` (401), `FORBIDDEN` (403), `ONBOARDING_INCOMPLETE` (403), `TOO_MANY_REQUESTS` (429).
 
 ### Testes
 O projeto usa **Pest 3** com `RefreshDatabase` nos testes de Feature. Para autenticar nas asserções HTTP, use `Passport::actingAs($user)` — não crie tokens reais. O `RolesAndPermissionsSeeder` roda no `setUp` base para quem declara trait de banco; não é preciso chamá-lo manualmente, mas lembre de setar o `PermissionsTeamId` quando criar usuários com roles. Teste de unidade sem trait de banco não é semeado — é o que permite o `--parallel`, já que só quem declara o trait recebe banco próprio por processo.

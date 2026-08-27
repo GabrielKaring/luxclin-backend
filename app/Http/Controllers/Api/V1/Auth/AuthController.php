@@ -13,6 +13,7 @@ use Illuminate\Http\Request;
 use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
 use Knuckles\Scribe\Attributes\Response;
+use Knuckles\Scribe\Attributes\Unauthenticated;
 
 #[Group('Autenticação', 'Endpoints de autenticação via OAuth2 Proxy')]
 class AuthController extends Controller
@@ -22,7 +23,12 @@ class AuthController extends Controller
     ) {}
 
     #[Endpoint('Login', 'Autentica o usuário e retorna tokens OAuth2')]
-    #[Response(['access_token' => 'string', 'refresh_token' => 'string', 'token_type' => 'Bearer', 'expires_in' => 900], status: 200)]
+    #[Unauthenticated]
+    #[Response(['data' => ['access_token' => 'string', 'refresh_token' => 'string', 'token_type' => 'Bearer', 'expires_in' => 3600, 'refresh_token_expires_in' => 604800]], status: 200)]
+    #[Response(['error' => true, 'code' => 'INVALID_CREDENTIALS', 'message' => 'As credenciais fornecidas estão incorretas.'], status: 401, description: 'Resposta idêntica para e-mail inexistente e senha errada, e sem indicar quantas tentativas restam.')]
+    #[Response(['error' => true, 'code' => 'ACCOUNT_LOCKED', 'message' => 'A conta foi travada por tentativas de acesso em série. Verifique seu e-mail para definir uma nova senha.'], status: 401, description: 'A conta só volta a autenticar definindo nova senha pelo link enviado ao dono.')]
+    #[Response(['error' => true, 'code' => 'TOO_MANY_REQUESTS', 'message' => 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'], status: 429, description: 'Acompanha o header Retry-After, em segundos. Ocorre também para e-mail inexistente, para que a recusa não revele se a conta existe.')]
+    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['email' => ['O e-mail é obrigatório.'], 'password' => ['A senha é obrigatória.']]], status: 422)]
     public function login(LoginRequest $request): JsonResponse
     {
         $tokens = $this->authService->login(
@@ -34,6 +40,7 @@ class AuthController extends Controller
     }
 
     #[Endpoint('Refresh Token', 'Renova o access token usando o refresh token')]
+    #[Unauthenticated]
     public function refresh(RefreshRequest $request): JsonResponse
     {
         $tokens = $this->authService->refresh($request->validated('refresh_token'));

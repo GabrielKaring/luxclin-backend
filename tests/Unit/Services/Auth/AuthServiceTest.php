@@ -2,11 +2,18 @@
 
 declare(strict_types=1);
 
+use App\Repositories\Contracts\LoginAuditLogRepositoryInterface;
 use App\Services\Auth\AuthService;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Response;
 use Laravel\Passport\Http\Controllers\AccessTokenController;
 use Mockery\MockInterface;
+use Tests\Support\InMemoryLoginAuditLogRepository;
+
+beforeEach(function (): void {
+    // Sem trait de banco aqui: a trilha real gravaria linhas que nenhum rollback desfaz.
+    app()->instance(LoginAuditLogRepositoryInterface::class, new InMemoryLoginAuditLogRepository);
+});
 
 it('AuthService::login lança HttpResponseException para erro invalid_credentials', function (): void {
     $this->mock(AccessTokenController::class, function (MockInterface $mock): void {

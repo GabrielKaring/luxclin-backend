@@ -14,6 +14,7 @@ use App\Repositories\Contracts\CommissionRepositoryInterface;
 use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
 use App\Repositories\Contracts\EquipmentRepositoryInterface;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
+use App\Repositories\Contracts\LoginAuditLogRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\RefreshTokenRotationRepositoryInterface;
 use App\Repositories\Contracts\RoomRepositoryInterface;
@@ -28,6 +29,7 @@ use App\Repositories\Eloquent\CommissionRepository;
 use App\Repositories\Eloquent\DataSubjectRequestRepository;
 use App\Repositories\Eloquent\EquipmentRepository;
 use App\Repositories\Eloquent\InvitationTokenRepository;
+use App\Repositories\Eloquent\LoginAuditLogRepository;
 use App\Repositories\Eloquent\ProcedureRepository;
 use App\Repositories\Eloquent\RefreshTokenRotationRepository;
 use App\Repositories\Eloquent\RoomRepository;
@@ -63,6 +65,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(TokenRepositoryInterface::class, TokenRepository::class);
         $this->app->bind(RefreshTokenRotationRepositoryInterface::class, RefreshTokenRotationRepository::class);
         $this->app->bind(InvitationTokenRepositoryInterface::class, InvitationTokenRepository::class);
+        $this->app->bind(LoginAuditLogRepositoryInterface::class, LoginAuditLogRepository::class);
     }
 
     public function boot(): void
@@ -75,6 +78,7 @@ class AppServiceProvider extends ServiceProvider
 
         $this->trustBffProxy();
         $this->enableClinicOnboardingGrant();
+        $this->limitLogin();
         $this->limitOnboardingResend();
         $this->limitPasswordReset();
         $this->definePasswordPolicy();
@@ -120,6 +124,30 @@ class AppServiceProvider extends ServiceProvider
     }
 
     /**
+     * Teto bruto do login, antes de qualquer consulta ao banco ou comparação de hash. Não é
+     * a política de tentativas — essa vive no `LoginThrottleService`, com contagem por conta
+     * e espera crescente. Aqui só se barra volume, e por isso os números ficam bem acima dos
+     * limiares da política: quem chega neste limite não é quem esqueceu a senha.
+     *
+     * A chave por e-mail some quando o corpo não traz `email`, em vez de hashear string
+     * vazia: do contrário toda requisição malformada dividiria o mesmo balde, e enchê-lo
+     * barraria o login de contas sem relação nenhuma.
+     */
+    private function limitLogin(): void
+    {
+        RateLimiter::for('login', function (Request $request): array {
+            $email = $request->input('email');
+
+            return array_values(array_filter([
+                Limit::perMinute(60)->by('login:ip:'.$request->ip()),
+                is_string($email)
+                    ? Limit::perMinute(30)->by('login:email:'.Email::fingerprint($email))
+                    : null,
+            ], static fn (?Limit $limit): bool => $limit !== null));
+        });
+    }
+
+    /**
      * O recurso escasso no reenvio do convite é a caixa de entrada de quem
      * recebe, não a banda de quem pede. Limitar só por IP deixaria um atacante
      * com endereços rotativos mandando e-mail sem teto para a mesma vítima, e
@@ -146,7 +174,7 @@ class AppServiceProvider extends ServiceProvider
     {
         $email = $request->input('email');
 
-        return hash('sha256', is_string($email) ? Email::normalize($email) : '');
+        return Email::fingerprint(is_string($email) ? $email : '');
     }
 
     private function enableClinicOnboardingGrant(): void

@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Repositories\Concerns\ChecksExistsInClinic;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Support\Email;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
 class UserRepository implements UserRepositoryInterface
@@ -75,6 +76,11 @@ class UserRepository implements UserRepositoryInterface
         $user->forceFill(['email_verified_at' => now()])->save();
 
         return $user->fresh(['roles']);
+    }
+
+    public function setLoginLock(User $user, ?CarbonInterface $lockedAt): void
+    {
+        $user->forceFill(['login_locked_at' => $lockedAt])->save();
     }
 
     public function countActiveAdmins(string $clinicId): int
