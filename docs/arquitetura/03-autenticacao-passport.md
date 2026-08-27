@@ -157,6 +157,49 @@ nada: a chamada é recusada com `INVALID_CREDENTIALS`, mas a sessão continua de
 O padrão de **10 segundos** cobre uma navegação coincidindo com um refetch de query sem manter um
 token roubado utilizável por tempo relevante.
 
+## Proteção da rota de login
+
+Antes de existir token há a rota que o emite, e ela é o alvo óbvio de quem tenta senha em série.
+São três camadas, da mais grossa para a mais fina, e cada uma existe porque a anterior não resolve:
+
+1. **Teto bruto por volume** — o limiter `login` (`AppServiceProvider`), 60 requisições por minuto por
+   origem e 30 por minuto contra o mesmo e-mail alvo. Roda antes de qualquer consulta ao banco ou
+   comparação de hash, e estoura `429 TOO_MANY_REQUESTS` com `Retry-After`. Os dois baldes porque
+   limitar só por origem deixaria endereços rotativos martelarem a mesma conta, e limitar só por
+   e-mail faria uma clínica atrás de NAT gastar a cota coletivamente. A chave por e-mail some quando
+   o corpo não traz `email` — hashear string vazia jogaria toda requisição malformada no mesmo balde,
+   e enchê-lo barraria o login de contas sem relação nenhuma.
+
+2. **Espera crescente por conta** (`LoginThrottleService`) — a política de verdade. Conta erros dentro
+   de uma janela (`attempt_window_seconds`, 15 min); ao bater o limiar (`max_attempts`, 5) o contador
+   é zerado e uma espera é aberta. O intervalo dobra **a cada espera aberta**, não a cada erro:
+   começa em `initial_backoff_seconds` (60s) e vai até `max_backoff_seconds` (900s). Com os padrões,
+   o 5º erro abre 60s, o 10º abre 120s, o 15º abre 240s e o 20º abre 480s — e o 20º erro cai por volta
+   dos 420s de espera acumulada, dentro da janela de 900s. Enquanto a espera corre, a tentativa é
+   recusada com `429` antes de ser contada, então errar durante a espera não acelera nada.
+   E-mail inexistente e senha errada contam igual e respondem igual: distinguir os dois entregaria
+   quais e-mails existem.
+
+3. **Travamento da conta** (`LoginLockService`) — depois de `lock_after_attempts` (20) erros, grava
+   `login_locked_at` e manda ao dono um link de contexto próprio (`InvitationContext::LOGIN_LOCK`)
+   para definir nova senha. A partir daí o login responde `401 ACCOUNT_LOCKED` sem comparar hash, e
+   só a nova senha destrava (`PasswordResetService`). O travamento é serializado por `Cache::lock`
+   com dupla verificação em banco, para que requisições simultâneas não travem duas vezes; o aviso
+   que não consegue sair desfaz o travamento inteiro, porque conta travada sem caminho de volta é
+   porta sem chave.
+
+`lock_enabled` nasce **desligado**. A camada 3 depende de e-mail efetivamente entregue — sem worker
+de fila o aviso não sai e o travamento seria irreversível — e é abusável por desenho: quem conhece um
+e-mail cadastrado consegue travar aquela conta de propósito. É trade-off consciente, ligado por
+ambiente. As camadas 1 e 2 valem sempre.
+
+A trilha no log de atividade (`LoginAuditLog`) registra três eventos: `login.failed` a cada erro
+contado, `login.wait_opened` quando uma espera é aberta (com o `backoff_seconds`) e `login.locked` no
+travamento. As recusas que acontecem **antes** da contagem não geram linha — o 429 do limiter da rota,
+o 429 da espera vigente e o 401 da conta já travada — porque nelas nada de novo aconteceu além de
+repetir o que a linha anterior já registrou. A gravação é best-effort: falha ao gravar loga warning e
+não derruba o login, a espera nem o travamento.
+
 ## Como o token protege as rotas
 
 As rotas autenticadas usam `auth:api` (guard do Passport). O middleware valida o Bearer token e

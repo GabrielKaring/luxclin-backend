@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\Route;
 |
 */
 
-Route::post('/login', [AuthController::class, 'login']);
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
 Route::post('/refresh', [AuthController::class, 'refresh']);
 Route::post('/set-password', SetPasswordController::class);
 Route::post('/forgot-password', ForgotPasswordController::class)->middleware('throttle:password-reset');

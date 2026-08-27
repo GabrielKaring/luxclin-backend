@@ -19,7 +19,11 @@ interface InvitationTokenRepositoryInterface
 
     public function findPendingUserId(string $token, InvitationContext $context): ?string;
 
-    public function consume(string $token, InvitationContext $context): ?string;
+    /**
+     * Consome o convite em qualquer um dos contextos informados. Mais de um porque a mesma
+     * tela conclui fluxos diferentes: o link de redefinição e o de conta travada.
+     */
+    public function consume(string $token, InvitationContext $context, InvitationContext ...$others): ?string;
 
     /**
      * Momento da última emissão para aquele usuário e contexto, usada ou não. É o que

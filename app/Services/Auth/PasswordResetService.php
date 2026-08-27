@@ -21,6 +21,7 @@ class PasswordResetService
         private readonly UserRepositoryInterface $users,
         private readonly InvitationTokenRepositoryInterface $invitations,
         private readonly TokenRepositoryInterface $tokens,
+        private readonly LoginThrottleService $loginThrottle,
     ) {}
 
     /**
@@ -72,7 +73,11 @@ class PasswordResetService
     public function resetPassword(string $token, string $password): void
     {
         $user = DB::transaction(function () use ($token, $password): User {
-            $userId = $this->invitations->consume($token, InvitationContext::PASSWORD_RESET);
+            $userId = $this->invitations->consume(
+                $token,
+                InvitationContext::PASSWORD_RESET,
+                InvitationContext::LOGIN_LOCK,
+            );
 
             $user = $userId === null ? null : $this->users->find($userId);
 
@@ -84,10 +89,13 @@ class PasswordResetService
 
             $this->users->update($user, ['password' => $password]);
             $this->users->markEmailVerified($user);
+            $this->users->setLoginLock($user, null);
             $this->tokens->revokeAllSessions($user->id);
 
             return $user;
         });
+
+        $this->loginThrottle->clear($user->email);
 
         $user->notify(new PasswordChangedNotification($user->email));
     }

@@ -44,15 +44,17 @@ class InvitationTokenRepository implements InvitationTokenRepositoryInterface
         return $this->pending($token, $context)->value('user_id');
     }
 
-    public function consume(string $token, InvitationContext $context): ?string
+    public function consume(string $token, InvitationContext $context, InvitationContext ...$others): ?string
     {
-        $userId = $this->pending($token, $context)->value('user_id');
+        $contexts = [$context, ...$others];
+
+        $userId = $this->pending($token, ...$contexts)->value('user_id');
 
         if ($userId === null) {
             return null;
         }
 
-        $marked = $this->pending($token, $context)->update([
+        $marked = $this->pending($token, ...$contexts)->update([
             'used_at' => now(),
             'updated_at' => now(),
         ]);
@@ -70,11 +72,11 @@ class InvitationTokenRepository implements InvitationTokenRepositoryInterface
         return $issuedAt === null ? null : Carbon::parse($issuedAt);
     }
 
-    private function pending(string $token, InvitationContext $context): Builder
+    private function pending(string $token, InvitationContext ...$contexts): Builder
     {
         return DB::table(self::TABLE)
             ->where('token_hash', self::hash($token))
-            ->where('context', $context->value)
+            ->whereIn('context', array_map(fn (InvitationContext $c): string => $c->value, $contexts))
             ->whereNull('used_at')
             ->where('expires_at', '>', now());
     }
