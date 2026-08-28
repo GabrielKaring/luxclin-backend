@@ -89,6 +89,14 @@ interface AppointmentRepositoryInterface
     public function sumCompletedPriceByDayBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, string $timezone, ?string $professionalId = null): array;
 
     /**
+     * Quantidade de agendamentos por status na janela, agregada no banco.
+     * Status sem ocorrência não aparece na chave.
+     *
+     * @return array<string, int>
+     */
+    public function countByStatusBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until): array;
+
+    /**
      * Mesma janela, somada por procedimento e já ordenada pelo faturamento.
      *
      * @return list<array{procedure_id: string, name: string, is_deleted: bool, revenue: float, appointments_count: int}>
