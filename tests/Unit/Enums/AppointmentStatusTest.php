@@ -56,6 +56,17 @@ describe('AppointmentStatus — regras derivadas do estado', function (): void {
         'falta' => [AppointmentStatus::NoShow, false],
     ]);
 
+    it('reconhece como à espera de execução apenas os estados que ainda vão acontecer', function (AppointmentStatus $status, bool $awaits): void {
+        expect($status->awaitsExecution())->toBe($awaits);
+    })->with([
+        'pendente' => [AppointmentStatus::Pending, true],
+        'confirmado' => [AppointmentStatus::Confirmed, true],
+        'em atendimento' => [AppointmentStatus::InProgress, true],
+        'concluído' => [AppointmentStatus::Completed, false],
+        'cancelado' => [AppointmentStatus::Cancelled, false],
+        'falta' => [AppointmentStatus::NoShow, false],
+    ]);
+
     it('mantém a edição liberada só nos estados em aberto', function (AppointmentStatus $status, bool $open): void {
         expect($status->isOpen())->toBe($open);
     })->with([

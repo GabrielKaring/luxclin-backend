@@ -8,13 +8,15 @@ use App\Models\Room;
 use App\Repositories\Concerns\ChecksExistsInClinic;
 use App\Repositories\Concerns\ChecksUniqueNameInClinic;
 use App\Repositories\Concerns\FindsActiveForClinic;
+use App\Repositories\Concerns\FindsInactiveWithUpcomingAppointments;
 use App\Repositories\Contracts\RoomRepositoryInterface;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 class RoomRepository implements RoomRepositoryInterface
 {
-    use ChecksExistsInClinic, ChecksUniqueNameInClinic, FindsActiveForClinic;
+    use ChecksExistsInClinic, ChecksUniqueNameInClinic, FindsActiveForClinic, FindsInactiveWithUpcomingAppointments;
 
     public function existsInClinic(string $id, string $clinicId): bool
     {
@@ -76,5 +78,10 @@ class RoomRepository implements RoomRepositoryInterface
         $room->update(['is_active' => false]);
 
         return $room->fresh();
+    }
+
+    public function inactiveWithUpcomingAppointments(string $clinicId, CarbonInterface $moment): Collection
+    {
+        return $this->inactiveWithUpcomingAppointmentsIn(Room::class, 'room_id', $clinicId, $moment);
     }
 }

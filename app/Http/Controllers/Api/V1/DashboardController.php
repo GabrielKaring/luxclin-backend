@@ -19,7 +19,7 @@ class DashboardController extends Controller
         private readonly DashboardService $dashboard,
     ) {}
 
-    #[Endpoint('Painel administrativo', 'Indicadores do dia da clínica autenticada, no fuso da própria clínica. O total soma todos os status, inclusive cancelados e faltas; by_status traz todos os casos, zerados quando não houve ocorrência')]
+    #[Endpoint('Painel administrativo', 'Indicadores operacionais da clínica autenticada, com dia e mês no fuso da própria clínica. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. inactive_resources lista sala, equipamento ou procedimento desativado que ainda tem atendimento marcado. Faturamento não vem por aqui: sai dos endpoints do módulo financeiro, que têm gate de permissão próprio')]
     #[Response(['data' => [
         'today' => [
             'date' => '2026-08-28',
@@ -32,6 +32,10 @@ class DashboardController extends Controller
                 'cancelled' => 1,
                 'no_show' => 0,
             ],
+        ],
+        'month' => ['period' => '2026-08', 'procedures_completed' => 34],
+        'inactive_resources' => [
+            ['type' => 'room', 'id' => '01900000-0000-7000-8000-000000000003', 'name' => 'Sala 2'],
         ],
     ]], status: 200)]
     public function __invoke(Request $request): JsonResponse
