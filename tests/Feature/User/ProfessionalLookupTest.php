@@ -1,0 +1,99 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\Clinic;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Passport\Passport;
+use Spatie\Permission\PermissionRegistrar;
+
+uses(RefreshDatabase::class);
+
+function professionalLookupUser(Clinic $clinic, string $role, array $attributes = []): User
+{
+    app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
+
+    $user = User::factory()->create([...$attributes, 'clinic_id' => $clinic->id]);
+    $user->assignRole($role);
+
+    return $user;
+}
+
+beforeEach(function (): void {
+    $this->clinic = Clinic::factory()->create();
+    $this->admin = professionalLookupUser($this->clinic, 'admin', ['is_active' => true]);
+});
+
+describe('GET /api/v1/professionals', function (): void {
+    it('lista apenas id e nome dos profissionais da clínica, ordenados por nome', function (): void {
+        $bruna = professionalLookupUser($this->clinic, 'professional', ['name' => 'Bruna Souza']);
+        $ana = professionalLookupUser($this->clinic, 'professional', ['name' => 'Ana Lima']);
+
+        professionalLookupUser($this->clinic, 'owner', ['name' => 'Owner Oculto']);
+        professionalLookupUser($this->clinic, 'receptionist', ['name' => 'Recepção Oculta']);
+        professionalLookupUser($this->clinic, 'client', ['name' => 'Cliente Oculto']);
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson('/api/v1/professionals')
+            ->assertOk()
+            ->assertExactJson(['data' => [
+                ['id' => $ana->id, 'name' => 'Ana Lima'],
+                ['id' => $bruna->id, 'name' => 'Bruna Souza'],
+            ]]);
+    });
+
+    it('inclui profissional inativo, para o financeiro resolver o nome de quem atendeu no passado', function (): void {
+        $desativado = professionalLookupUser($this->clinic, 'professional', [
+            'name' => 'Carla Desativada',
+            'is_active' => false,
+        ]);
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson('/api/v1/professionals')
+            ->assertOk()
+            ->assertExactJson(['data' => [['id' => $desativado->id, 'name' => 'Carla Desativada']]]);
+    });
+
+    it('não lista profissional de outra clínica', function (): void {
+        $outraClinica = Clinic::factory()->create();
+        professionalLookupUser($outraClinica, 'professional', ['name' => 'Profissional Externo']);
+
+        $migradoParaOutraClinica = professionalLookupUser($this->clinic, 'professional', ['name' => 'Profissional Migrado']);
+        $migradoParaOutraClinica->update(['clinic_id' => $outraClinica->id]);
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson('/api/v1/professionals')
+            ->assertOk()
+            ->assertExactJson(['data' => []]);
+    });
+
+    it('responde 200 com data vazio quando a clínica não tem profissionais', function (): void {
+        Passport::actingAs($this->admin);
+
+        $this->getJson('/api/v1/professionals')
+            ->assertOk()
+            ->assertExactJson(['data' => []]);
+    });
+
+    it('permite acesso a papel administrativo e de recepção', function (string $role): void {
+        Passport::actingAs(professionalLookupUser($this->clinic, $role, ['is_active' => true]));
+
+        $this->getJson('/api/v1/professionals')->assertOk();
+    })->with(['admin', 'owner', 'receptionist']);
+
+    it('recusa com 403 papel sem acesso à listagem', function (string $role): void {
+        Passport::actingAs(professionalLookupUser($this->clinic, $role, ['is_active' => true]));
+
+        $this->getJson('/api/v1/professionals')
+            ->assertForbidden()
+            ->assertJson(['error' => true, 'code' => 'FORBIDDEN']);
+    })->with(['professional', 'client']);
+
+    it('recusa com 401 requisição sem autenticação', function (): void {
+        $this->getJson('/api/v1/professionals')->assertUnauthorized();
+    });
+});

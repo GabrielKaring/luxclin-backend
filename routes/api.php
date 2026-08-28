@@ -52,6 +52,12 @@ Route::prefix('v1')->group(function () {
                 Route::put('/users/{user}', [UserController::class, 'update']);
             });
 
+            // Painel Administrativo (proteção de papéis aplicada dentro do arquivo)
+            require base_path('routes/api/dashboard.php');
+
+            // Profissionais da clínica (proteção de papéis aplicada dentro do arquivo)
+            require base_path('routes/api/professionals.php');
+
             // Módulo Financeiro (proteção permission:financial.* aplicada dentro do arquivo)
             require base_path('routes/api/financial.php');
 

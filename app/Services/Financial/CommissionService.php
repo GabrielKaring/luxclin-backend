@@ -13,6 +13,7 @@ use App\Models\Commission;
 use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
+use App\Services\Clinic\ClinicProfile;
 use Carbon\CarbonInterface;
 use DomainException;
 use Illuminate\Support\Carbon;
@@ -24,7 +25,7 @@ class CommissionService
 {
     public function __construct(
         private readonly CommissionRepositoryInterface $commissions,
-        private readonly ClinicFinancialProfile $clinic,
+        private readonly ClinicProfile $clinic,
         private readonly AppointmentRepositoryInterface $appointments,
     ) {}
 

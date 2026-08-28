@@ -108,6 +108,20 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->sum('price');
     }
 
+    public function countByStatusBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until): array
+    {
+        return Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->where('starts_at', '>=', $from)
+            ->where('starts_at', '<', $until)
+            ->toBase()
+            ->selectRaw('status, COUNT(*) AS total')
+            ->groupBy('status')
+            ->pluck('total', 'status')
+            ->map(fn ($total): int => (int) $total)
+            ->all();
+    }
+
     public function sumCompletedPriceByDayBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, string $timezone, ?string $professionalId = null): array
     {
         return Appointment::query()
