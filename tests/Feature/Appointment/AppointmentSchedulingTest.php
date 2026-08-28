@@ -621,6 +621,29 @@ it('registra a mudança de status como texto legível no log de auditoria ao can
         ->and($activity->properties['old']['status'])->toBe('pending');
 });
 
+it('registra motivo, marcação de cancelamento tardio e instante do cancelamento na trilha ao cancelar', function (): void {
+    $startsAt = Carbon::now()->addHour();
+    $appointment = bookExisting(['starts_at' => $startsAt, 'ends_at' => $startsAt->copy()->addHour()]);
+
+    Passport::actingAs($this->receptionist);
+
+    $this->patchJson("/api/v1/appointments/{$appointment->id}/cancel", ['reason' => 'Cliente faltou'])
+        ->assertOk();
+
+    $properties = Activity::query()
+        ->where('subject_id', $appointment->id)
+        ->latest('id')
+        ->first()
+        ->properties;
+
+    expect($properties['old']['cancellation_reason'])->toBeNull()
+        ->and($properties['attributes']['cancellation_reason'])->toBe('Cliente faltou')
+        ->and($properties['old']['late_cancellation'])->toBeFalse()
+        ->and($properties['attributes']['late_cancellation'])->toBeTrue()
+        ->and($properties['old']['cancelled_at'])->toBeNull()
+        ->and($properties['attributes']['cancelled_at'])->not->toBeNull();
+});
+
 it('cancela agendamento já confirmado devolvendo o horário para a agenda', function (): void {
     $startsAt = Carbon::now()->addDays(3);
     $appointment = bookExisting([
