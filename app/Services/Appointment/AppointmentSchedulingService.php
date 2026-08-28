@@ -14,6 +14,7 @@ use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\RoomRepositoryInterface;
+use App\Support\DayPeriod;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
@@ -250,10 +251,12 @@ class AppointmentSchedulingService
      */
     public function list(User $actor, string $from, ?string $to = null, ?string $professionalId = null): Collection
     {
-        $start = Carbon::parse($from)->startOfDay();
-        $end = Carbon::parse($to ?? $from)->endOfDay();
+        $clinic = $this->clinic($actor->clinic_id);
 
-        return $this->appointments->listForRange($actor->clinic_id, $start, $end, $professionalId);
+        $start = DayPeriod::on($from, $clinic->timezone)->start;
+        $end = DayPeriod::on($to ?? $from, $clinic->timezone)->end();
+
+        return $this->appointments->listForRange($clinic->id, $start, $end, $professionalId);
     }
 
     /**

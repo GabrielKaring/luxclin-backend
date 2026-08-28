@@ -22,11 +22,16 @@ final readonly class DayPeriod
         public CarbonImmutable $start,
     ) {}
 
-    public static function today(string $timezone): self
+    public static function on(string $date, string $timezone): self
     {
-        $local = CarbonImmutable::now($timezone)->startOfDay();
+        $local = CarbonImmutable::parse($date, $timezone)->startOfDay();
 
         return new self($local->format('Y-m-d'), $timezone, $local->utc());
+    }
+
+    public static function today(string $timezone): self
+    {
+        return self::on(CarbonImmutable::now($timezone)->format('Y-m-d'), $timezone);
     }
 
     public function end(): CarbonImmutable
