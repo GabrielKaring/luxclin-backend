@@ -2,20 +2,22 @@
 
 declare(strict_types=1);
 
-namespace App\Services\Financial;
+namespace App\Services\Clinic;
 
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Support\MonthPeriod;
 
 /**
- * O que o financeiro precisa saber da clínica: em que fuso ela vive o mês e se
- * ela remunera por comissão. Resolvedor único de propósito — fuso decidido em
- * dois lugares diferentes é o caminho de volta para resumo e gráfico
- * discordarem sobre a que mês pertence um atendimento noturno.
+ * O que o resto da aplicação precisa saber da clínica para ler dados dela: em
+ * que fuso ela vive o dia e o mês, e se ela remunera por comissão.
+ *
+ * Resolvedor único de propósito. Fuso decidido em dois lugares diferentes é o
+ * caminho de volta para resumo, gráfico e painel discordarem sobre a que dia ou
+ * mês pertence um atendimento noturno.
  *
  * Memoiza por clinic_id: um request lê a mesma clínica mais de uma vez.
  */
-class ClinicFinancialProfile
+class ClinicProfile
 {
     /** @var array<string, array{timezone: string, uses_commission: bool}> */
     private array $resolved = [];

@@ -4,9 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Auth\MeController;
 use App\Http\Controllers\Api\V1\Clinical\ClinicalPhotoController;
-use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\HealthController;
-use App\Http\Controllers\Api\V1\ProfessionalController;
 use App\Http\Controllers\Api\V1\UserController;
 use Illuminate\Support\Facades\Route;
 
@@ -54,12 +52,11 @@ Route::prefix('v1')->group(function () {
                 Route::put('/users/{user}', [UserController::class, 'update']);
             });
 
-            // Painel administrativo e profissionais da clínica (filtro da agenda
-            // e do financeiro)
-            Route::middleware('role:admin|owner|receptionist')->group(function (): void {
-                Route::get('/dashboard', DashboardController::class);
-                Route::get('/professionals', ProfessionalController::class);
-            });
+            // Painel Administrativo (proteção de papéis aplicada dentro do arquivo)
+            require base_path('routes/api/dashboard.php');
+
+            // Profissionais da clínica (proteção de papéis aplicada dentro do arquivo)
+            require base_path('routes/api/professionals.php');
 
             // Módulo Financeiro (proteção permission:financial.* aplicada dentro do arquivo)
             require base_path('routes/api/financial.php');

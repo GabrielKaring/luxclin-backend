@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace App\Services\Financial;
 
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
+use App\Services\Clinic\ClinicProfile;
 
 class FinancialReportService
 {
     public function __construct(
         private readonly AppointmentRepositoryInterface $appointments,
-        private readonly ClinicFinancialProfile $clinic,
+        private readonly ClinicProfile $clinic,
     ) {}
 
     /**

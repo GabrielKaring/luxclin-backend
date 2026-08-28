@@ -11,6 +11,7 @@ use App\Models\Commission;
 use App\Models\Procedure;
 use App\Models\User;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Services\Clinic\ClinicProfile;
 use App\Support\CsvDocument;
 use App\Support\CsvValue;
 use Carbon\CarbonImmutable;
@@ -29,7 +30,7 @@ class FinancialExportService
     public function __construct(
         private readonly CommissionService $commissions,
         private readonly FinancialReportService $reports,
-        private readonly ClinicFinancialProfile $clinic,
+        private readonly ClinicProfile $clinic,
         private readonly UserRepositoryInterface $users,
     ) {}
 

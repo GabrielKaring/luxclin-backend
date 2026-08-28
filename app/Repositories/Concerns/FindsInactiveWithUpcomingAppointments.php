@@ -42,6 +42,7 @@ trait FindsInactiveWithUpcomingAppointments
                 ->where('appointments.starts_at', '>=', $moment)
                 ->whereIn('appointments.status', AppointmentStatus::valuesAwaitingExecution()))
             ->orderBy('name')
+            ->orderBy('id')
             ->get();
     }
 }

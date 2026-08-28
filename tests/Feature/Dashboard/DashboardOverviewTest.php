@@ -11,6 +11,7 @@ use App\Models\Room;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -53,6 +54,20 @@ function dashboardAppointment(Clinic $clinic, string $localMoment, AppointmentSt
 function dashboardInactiveRoom(Clinic $clinic): Room
 {
     return Room::factory()->inactive()->create(['clinic_id' => $clinic->id]);
+}
+
+function dashboardQueryCount(User $actor): int
+{
+    Passport::actingAs($actor);
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+
+    test()->getJson(DASHBOARD_URL)->assertOk();
+
+    DB::disableQueryLog();
+
+    return count(DB::getQueryLog());
 }
 
 function dashboardCounts(array $overrides = []): array
@@ -327,5 +342,36 @@ describe('GET /api/v1/dashboard — forma do payload', function (): void {
         expect(array_keys($payloads[0]))->toBe(['today', 'month', 'inactive_resources'])
             ->and($payloads[1])->toBe($payloads[0])
             ->and($payloads[2])->toBe($payloads[0]);
+    });
+});
+
+describe('GET /api/v1/dashboard — custo no banco', function (): void {
+    it('consulta o banco o mesmo número de vezes com um agendamento e com um dia cheio de agendamentos e recursos desativados', function (): void {
+        dashboardAppointment($this->clinic, '2026-06-15 09:00:00');
+
+        $movimentada = Clinic::factory()->create(['timezone' => DASHBOARD_TIMEZONE]);
+        $gerente = dashboardMember($movimentada, 'admin');
+
+        foreach (range(1, 12) as $hora) {
+            dashboardAppointment($movimentada, sprintf('2026-06-15 %02d:00:00', $hora), AppointmentStatus::Completed);
+        }
+
+        foreach (range(1, 3) as $ignorado) {
+            dashboardAppointment($movimentada, '2026-06-16 08:00:00', AppointmentStatus::Pending, [
+                'room_id' => dashboardInactiveRoom($movimentada)->id,
+                'equipment_id' => Equipment::factory()->inactive()->create(['clinic_id' => $movimentada->id])->id,
+                'procedure_id' => Procedure::factory()->create(['clinic_id' => $movimentada->id, 'is_active' => false])->id,
+            ]);
+        }
+
+        $comVolume = dashboardQueryCount($gerente);
+        $enxuta = dashboardQueryCount($this->admin);
+
+        Passport::actingAs($gerente);
+        $painel = $this->getJson(DASHBOARD_URL)->assertOk();
+
+        expect($painel->json('data.today.total'))->toBe(12)
+            ->and($painel->json('data.inactive_resources'))->toHaveCount(9)
+            ->and($comVolume)->toBe($enxuta);
     });
 });

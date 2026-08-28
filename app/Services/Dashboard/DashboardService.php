@@ -11,7 +11,7 @@ use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\EquipmentRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\RoomRepositoryInterface;
-use App\Services\Financial\ClinicFinancialProfile;
+use App\Services\Clinic\ClinicProfile;
 use App\Support\DayPeriod;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
@@ -33,7 +33,7 @@ class DashboardService
         private readonly RoomRepositoryInterface $rooms,
         private readonly EquipmentRepositoryInterface $equipment,
         private readonly ProcedureRepositoryInterface $procedures,
-        private readonly ClinicFinancialProfile $clinic,
+        private readonly ClinicProfile $clinic,
     ) {}
 
     /**
