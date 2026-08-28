@@ -8,13 +8,15 @@ use App\Models\Procedure;
 use App\Repositories\Concerns\ChecksExistsInClinic;
 use App\Repositories\Concerns\ChecksUniqueNameInClinic;
 use App\Repositories\Concerns\FindsActiveForClinic;
+use App\Repositories\Concerns\FindsInactiveWithUpcomingAppointments;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 class ProcedureRepository implements ProcedureRepositoryInterface
 {
-    use ChecksExistsInClinic, ChecksUniqueNameInClinic, FindsActiveForClinic;
+    use ChecksExistsInClinic, ChecksUniqueNameInClinic, FindsActiveForClinic, FindsInactiveWithUpcomingAppointments;
 
     public function existsInClinic(string $id, string $clinicId): bool
     {
@@ -103,5 +105,10 @@ class ProcedureRepository implements ProcedureRepositoryInterface
             ->where('is_active', true)
             ->whereKey($professionalId)
             ->exists();
+    }
+
+    public function inactiveWithUpcomingAppointments(string $clinicId, CarbonInterface $moment): Collection
+    {
+        return $this->inactiveWithUpcomingAppointmentsIn(Procedure::class, 'procedure_id', $clinicId, $moment);
     }
 }

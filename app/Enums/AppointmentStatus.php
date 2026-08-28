@@ -86,6 +86,19 @@ enum AppointmentStatus: string
     }
 
     /**
+     * O atendimento ainda espera acontecer: não foi executado nem descartado.
+     * Mais largo que isOpen(), porque o que já está em andamento também ainda
+     * não terminou.
+     */
+    public function awaitsExecution(): bool
+    {
+        return match ($this) {
+            self::Pending, self::Confirmed, self::InProgress => true,
+            self::Completed, self::Cancelled, self::NoShow => false,
+        };
+    }
+
+    /**
      * O prontuário só pode ser aberto depois que o atendimento começou.
      */
     public function allowsClinicalRecord(): bool
@@ -132,6 +145,20 @@ enum AppointmentStatus: string
     {
         return array_column(
             array_filter(self::cases(), fn (self $status): bool => $status->isOpen()),
+            'value',
+        );
+    }
+
+    /**
+     * Valores do que ainda espera acontecer, para restringir consultas ao que
+     * está pela frente.
+     *
+     * @return list<string>
+     */
+    public static function valuesAwaitingExecution(): array
+    {
+        return array_column(
+            array_filter(self::cases(), fn (self $status): bool => $status->awaitsExecution()),
             'value',
         );
     }

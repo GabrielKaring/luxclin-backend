@@ -3,12 +3,12 @@
 declare(strict_types=1);
 
 use App\Models\Clinic;
-use App\Services\Financial\ClinicFinancialProfile;
+use App\Services\Clinic\ClinicProfile;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 /*
 |--------------------------------------------------------------------------
-| ClinicFinancialProfile — o que o financeiro precisa saber da clínica
+| ClinicProfile: o que a aplicação precisa saber da clínica para ler dados dela
 |--------------------------------------------------------------------------
 |
 | Resolve o fuso em que a clínica vive o mês e se ela remunera por comissão.
@@ -20,7 +20,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
-    $this->profile = app(ClinicFinancialProfile::class);
+    $this->profile = app(ClinicProfile::class);
 });
 
 it('devolve o fuso cadastrado na clínica', function (string $timezone): void {
