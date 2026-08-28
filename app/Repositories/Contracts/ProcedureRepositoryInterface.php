@@ -6,6 +6,7 @@ namespace App\Repositories\Contracts;
 
 use App\Models\Procedure;
 use App\Models\User;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Pagination\LengthAwarePaginator;
 
@@ -52,4 +53,11 @@ interface ProcedureRepositoryInterface extends HasUniqueNamePerClinic, ScopedByC
      * procedimento.
      */
     public function hasActiveProfessional(Procedure $procedure, string $professionalId): bool;
+
+    /**
+     * Desativados que ainda têm agendamento a partir do instante informado.
+     *
+     * @return Collection<int, Procedure>
+     */
+    public function inactiveWithUpcomingAppointments(string $clinicId, CarbonInterface $moment): Collection;
 }

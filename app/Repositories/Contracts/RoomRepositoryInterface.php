@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repositories\Contracts;
 
 use App\Models\Room;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Pagination\LengthAwarePaginator;
 
@@ -36,4 +37,11 @@ interface RoomRepositoryInterface extends HasUniqueNamePerClinic, ScopedByClinic
     public function update(Room $room, array $data): Room;
 
     public function deactivate(Room $room): Room;
+
+    /**
+     * Desativados que ainda têm agendamento a partir do instante informado.
+     *
+     * @return Collection<int, Room>
+     */
+    public function inactiveWithUpcomingAppointments(string $clinicId, CarbonInterface $moment): Collection;
 }
