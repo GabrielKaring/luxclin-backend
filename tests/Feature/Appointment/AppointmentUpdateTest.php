@@ -13,6 +13,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
+use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
@@ -667,4 +668,98 @@ it('mantém client_id obrigatório na criação depois do trait compartilhado', 
     ])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('client_id', 'details');
+});
+
+function latestActivityProperties(Appointment $appointment): array
+{
+    $activity = Activity::query()
+        ->where('subject_id', $appointment->id)
+        ->latest('id')
+        ->first();
+
+    expect($activity)->not->toBeNull();
+
+    return $activity->properties->toArray();
+}
+
+describe('trilha de auditoria da edição do agendamento', function (): void {
+    it('registra procedimento, preço e equipamento antigos e novos ao trocar o procedimento', function (): void {
+        $appointment = bookedAt(10);
+
+        $equipment = Equipment::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'room_id' => null,
+        ]);
+
+        $moreExpensiveProcedure = Procedure::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'duration_minutes' => 60,
+            'price' => 350.00,
+            'equipment_id' => $equipment->id,
+        ]);
+
+        $moreExpensiveProcedure->professionals()->attach($this->professional->id);
+
+        putAppointment($appointment, ['procedure_id' => $moreExpensiveProcedure->id])->assertOk();
+
+        $properties = latestActivityProperties($appointment);
+
+        expect($properties['old']['procedure_id'])->toBe($this->procedure->id)
+            ->and($properties['attributes']['procedure_id'])->toBe($moreExpensiveProcedure->id)
+            ->and((float) $properties['old']['price'])->toBe(200.00)
+            ->and((float) $properties['attributes']['price'])->toBe(350.00)
+            ->and($properties['old']['equipment_id'])->toBeNull()
+            ->and($properties['attributes']['equipment_id'])->toBe($equipment->id);
+    });
+
+    it('registra a sala antiga e a nova ao trocar a sala', function (): void {
+        $appointment = bookedAt(10);
+
+        $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+
+        putAppointment($appointment, ['room_id' => $otherRoom->id])->assertOk();
+
+        $properties = latestActivityProperties($appointment);
+
+        expect($properties['old']['room_id'])->toBe($this->room->id)
+            ->and($properties['attributes']['room_id'])->toBe($otherRoom->id);
+    });
+
+    it('mantém registrando status, horários, profissional e motivo de revisão no reagendamento', function (): void {
+        $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+        $this->procedure->professionals()->attach($otherProfessional->id);
+
+        $appointment = bookedAt(10, 60, [
+            'status' => AppointmentStatus::Confirmed,
+            'review_reason' => 'Cliente pediu confirmação por telefone',
+        ]);
+
+        putAppointment($appointment, [
+            'professional_id' => $otherProfessional->id,
+            'starts_at' => '2026-09-10T15:00:00',
+        ])->assertOk();
+
+        $properties = latestActivityProperties($appointment);
+
+        expect($properties['old']['status'])->toBe(AppointmentStatus::Confirmed->value)
+            ->and($properties['attributes']['status'])->toBe(AppointmentStatus::Pending->value)
+            ->and($properties['old']['professional_id'])->toBe($this->professional->id)
+            ->and($properties['attributes']['professional_id'])->toBe($otherProfessional->id)
+            ->and(Carbon::parse($properties['old']['starts_at'])->eq(utcAt(10)))->toBeTrue()
+            ->and(Carbon::parse($properties['attributes']['starts_at'])->eq(utcAt(15)))->toBeTrue()
+            ->and(Carbon::parse($properties['old']['ends_at'])->eq(utcAt(11)))->toBeTrue()
+            ->and(Carbon::parse($properties['attributes']['ends_at'])->eq(utcAt(16)))->toBeTrue()
+            ->and($properties['old']['review_reason'])->toBe('Cliente pediu confirmação por telefone')
+            ->and($properties['attributes']['review_reason'])->toBeNull();
+    });
+
+    it('não registra nova entrada quando o PUT muda apenas campos fora da trilha', function (): void {
+        $appointment = bookedAt(10);
+
+        $entriesBefore = Activity::query()->where('subject_id', $appointment->id)->count();
+
+        putAppointment($appointment, ['notes' => 'Paciente avisou que chegará mais cedo'])->assertOk();
+
+        expect(Activity::query()->where('subject_id', $appointment->id)->count())->toBe($entriesBefore);
+    });
 });

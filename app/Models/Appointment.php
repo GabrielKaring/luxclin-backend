@@ -55,7 +55,20 @@ class Appointment extends Model
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()
-            ->logOnly(['status', 'starts_at', 'ends_at', 'professional_id', 'cancelled_at', 'review_reason'])
+            ->logOnly([
+                'status',
+                'starts_at',
+                'ends_at',
+                'professional_id',
+                'procedure_id',
+                'room_id',
+                'equipment_id',
+                'price',
+                'review_reason',
+                'cancelled_at',
+                'cancellation_reason',
+                'late_cancellation',
+            ])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs();
     }
