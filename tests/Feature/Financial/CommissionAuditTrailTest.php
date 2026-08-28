@@ -127,7 +127,7 @@ describe('trilha de auditoria da comissão', function (): void {
             ->and((float) $attributes['amount'])->toBe(45.00);
     });
 
-    it('registra uma entrada por comissão com o mesmo paid_at quando o período tem vários profissionais', function (): void {
+    it('registra uma entrada por comissão com um único instante de pagamento, ainda que o relógio avance durante o fechamento', function (): void {
         $outroProfissional = User::factory()->create(['clinic_id' => $this->clinic->id]);
         $outroProfissional->assignRole('professional');
 
@@ -142,18 +142,31 @@ describe('trilha de auditoria da comissão', function (): void {
 
         Passport::actingAs($this->admin);
 
+        $inicioDoFechamento = Carbon::now();
+        $leituras = 0;
+
+        Carbon::setTestNow(function () use ($inicioDoFechamento, &$leituras): Carbon {
+            return $inicioDoFechamento->copy()->addSeconds($leituras++);
+        });
+
         $this->postJson($this->closeUrl, ['period' => $this->period])->assertOk();
 
-        $paidAtRegistrados = $commissions->map(function (Commission $commission): string {
+        Carbon::setTestNow($inicioDoFechamento);
+
+        $registros = $commissions->map(function (Commission $commission): array {
             $activities = commissionActivities($commission, 'updated');
 
             expect($activities)->toHaveCount(1);
 
-            return Carbon::parse($activities[0]->properties->toArray()['attributes']['paid_at'])
-                ->toDateTimeString();
+            return [
+                'paid_at' => Carbon::parse($activities[0]->properties->toArray()['attributes']['paid_at'])
+                    ->toDateTimeString(),
+                'gravado_em' => $activities[0]->created_at->toDateTimeString(),
+            ];
         });
 
-        expect($paidAtRegistrados->unique()->values()->all())->toBe(['2026-05-20 14:30:00']);
+        expect($registros->pluck('gravado_em')->unique())->toHaveCount(3)
+            ->and($registros->pluck('paid_at')->unique())->toHaveCount(1);
     });
 
     it('não acrescenta entrada de trilha quando o mesmo período é fechado uma segunda vez', function (): void {
