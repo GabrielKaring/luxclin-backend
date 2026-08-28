@@ -10,6 +10,7 @@ use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Support\Email;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Collection;
 
 class UserRepository implements UserRepositoryInterface
 {
@@ -47,6 +48,16 @@ class UserRepository implements UserRepositoryInterface
             ->where('clinic_id', $clinicId)
             ->role($role)
             ->first();
+    }
+
+    public function professionalsForClinic(string $clinicId): Collection
+    {
+        return User::query()
+            ->where('clinic_id', $clinicId)
+            ->role('professional')
+            ->orderBy('name')
+            ->orderBy('id')
+            ->get();
     }
 
     public function create(array $data): User
