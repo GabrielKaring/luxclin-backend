@@ -95,10 +95,15 @@ class CommissionRepository implements CommissionRepositoryInterface
 
     public function closeCommissions(Collection $commissions): void
     {
-        Commission::withoutGlobalScopes()
-            ->whereIn('id', $commissions->pluck('id'))
-            ->where('status', CommissionStatus::Open)
-            ->update(['status' => CommissionStatus::Paid, 'paid_at' => now()]);
+        $paidAt = now();
+
+        foreach ($commissions as $commission) {
+            if ($commission->status !== CommissionStatus::Open) {
+                continue;
+            }
+
+            $commission->update(['status' => CommissionStatus::Paid, 'paid_at' => $paidAt]);
+        }
     }
 
     /**
