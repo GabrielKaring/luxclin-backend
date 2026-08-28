@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Controllers\Api\V1\Auth\MeController;
 use App\Http\Controllers\Api\V1\Clinical\ClinicalPhotoController;
 use App\Http\Controllers\Api\V1\HealthController;
+use App\Http\Controllers\Api\V1\ProfessionalController;
 use App\Http\Controllers\Api\V1\UserController;
 use Illuminate\Support\Facades\Route;
 
@@ -50,6 +51,11 @@ Route::prefix('v1')->group(function () {
                 Route::get('/users', [UserController::class, 'index']);
                 Route::post('/users', [UserController::class, 'store']);
                 Route::put('/users/{user}', [UserController::class, 'update']);
+            });
+
+            // Profissionais da clínica: filtro da agenda e do financeiro
+            Route::middleware('role:admin|owner|receptionist')->group(function (): void {
+                Route::get('/professionals', ProfessionalController::class);
             });
 
             // Módulo Financeiro (proteção permission:financial.* aplicada dentro do arquivo)

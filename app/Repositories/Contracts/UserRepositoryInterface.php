@@ -7,6 +7,7 @@ namespace App\Repositories\Contracts;
 use App\Models\User;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Collection;
 
 interface UserRepositoryInterface extends ScopedByClinic
 {
@@ -19,6 +20,11 @@ interface UserRepositoryInterface extends ScopedByClinic
     public function emailExistsIncludingTrashed(string $email, ?string $ignoreId = null): bool;
 
     public function findByRoleInClinic(string $clinicId, string $role): ?User;
+
+    /**
+     * @return Collection<int, User>
+     */
+    public function professionalsForClinic(string $clinicId): Collection;
 
     public function create(array $data): User;
 
