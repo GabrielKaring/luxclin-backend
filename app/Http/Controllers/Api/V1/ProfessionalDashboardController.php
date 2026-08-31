@@ -1,0 +1,54 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Http\Resources\ProfessionalDashboardResource;
+use App\Services\Dashboard\ProfessionalDashboardService;
+use Illuminate\Http\Request;
+use Knuckles\Scribe\Attributes\Endpoint;
+use Knuckles\Scribe\Attributes\Group;
+use Knuckles\Scribe\Attributes\Response;
+
+#[Group('Painel')]
+class ProfessionalDashboardController extends Controller
+{
+    public function __construct(
+        private readonly ProfessionalDashboardService $dashboard,
+    ) {}
+
+    #[Endpoint('Painel do profissional', 'Indicadores do próprio profissional autenticado, com dia e mês no fuso da clínica. Não recebe parâmetro: os números são sempre de quem chama, nunca de um colega. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. upcoming lista os próximos cinco atendimentos ainda em aberto a partir de agora, sem se limitar ao dia de hoje, e cliente ou procedimento removido depois do agendamento vem nulo. Faturamento não vem por aqui: sai dos endpoints do módulo financeiro, que têm gate de permissão próprio')]
+    #[Response(['data' => [
+        'today' => [
+            'date' => '2026-08-31',
+            'total' => 6,
+            'by_status' => [
+                'pending' => 1,
+                'confirmed' => 3,
+                'in_progress' => 1,
+                'completed' => 1,
+                'cancelled' => 0,
+                'no_show' => 0,
+            ],
+        ],
+        'upcoming' => [
+            [
+                'id' => '01900000-0000-7000-8000-000000000010',
+                'starts_at' => '2026-08-31T17:00:00.000000Z',
+                'ends_at' => '2026-08-31T18:00:00.000000Z',
+                'status' => 'confirmed',
+                'client' => ['id' => '01900000-0000-7000-8000-000000000020', 'name' => 'Maria Silva'],
+                'procedure' => ['id' => '01900000-0000-7000-8000-000000000030', 'name' => 'Limpeza de pele'],
+            ],
+        ],
+        'month' => ['period' => '2026-08', 'procedures_completed' => 42],
+    ]], status: 200)]
+    public function __invoke(Request $request): ProfessionalDashboardResource
+    {
+        return new ProfessionalDashboardResource(
+            $this->dashboard->overview($request->user())
+        );
+    }
+}

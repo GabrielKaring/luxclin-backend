@@ -212,6 +212,12 @@ it('responde igual para o mesmo instante em Carbon mutável e em CarbonImmutable
             'listForRange' => $this->repository->listForRange($this->clinic->id, $from, $until)->pluck('id')->all(),
             'activeBetween' => $this->repository->activeBetween($this->clinic->id, $from, $until)->pluck('id')->all(),
             'openStartingAfter' => $this->repository->openStartingAfter($this->clinic->id, $from)->pluck('id')->all(),
+            'upcomingOpenForProfessional' => $this->repository
+                ->upcomingOpenForProfessional($this->clinic->id, $this->professional->id, $from, 10)
+                ->pluck('id')
+                ->all(),
+            'countByStatusBetween' => collect($this->repository->countByStatusBetween($this->clinic->id, $from, $until))->sortKeys()->all(),
+            'countByStatusBetweenDoProfissional' => collect($this->repository->countByStatusBetween($this->clinic->id, $from, $until, $this->professional->id))->sortKeys()->all(),
             'sumCompletedPriceBetween' => $this->repository->sumCompletedPriceBetween($this->clinic->id, $from, $until),
             'sumCompletedPriceByDayBetween' => $this->repository->sumCompletedPriceByDayBetween($this->clinic->id, $from, $until, 'UTC'),
             'sumCompletedPriceByProcedureBetween' => $this->repository->sumCompletedPriceByProcedureBetween($this->clinic->id, $from, $until),
@@ -234,6 +240,9 @@ it('responde igual para o mesmo instante em Carbon mutável e em CarbonImmutable
     'listForRange',
     'activeBetween',
     'openStartingAfter',
+    'upcomingOpenForProfessional',
+    'countByStatusBetween',
+    'countByStatusBetweenDoProfissional',
     'sumCompletedPriceBetween',
     'sumCompletedPriceByDayBetween',
     'sumCompletedPriceByProcedureBetween',
@@ -248,6 +257,8 @@ it('não altera o Carbon mutável recebido como limite do período', function ()
     $this->repository->listForRange($this->clinic->id, $from, $until);
     $this->repository->activeBetween($this->clinic->id, $from, $until);
     $this->repository->openStartingAfter($this->clinic->id, $from);
+    $this->repository->upcomingOpenForProfessional($this->clinic->id, $this->professional->id, $from, 10);
+    $this->repository->countByStatusBetween($this->clinic->id, $from, $until, $this->professional->id);
     $this->repository->hasOverlap($this->clinic->id, 'professional_id', $this->professional->id, $from, $until);
 
     expect($from->toDateTimeString())->toBe('2026-05-01 00:00:00')
