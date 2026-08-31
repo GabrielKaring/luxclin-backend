@@ -54,11 +54,7 @@ class DashboardService
         $today = $this->appointments->countByStatusBetween($clinicId, $day->start, $day->end());
         $thisMonth = $this->appointments->countByStatusBetween($clinicId, $month->start, $month->end());
 
-        $byStatus = [];
-
-        foreach (AppointmentStatus::values() as $status) {
-            $byStatus[$status] = $today[$status] ?? 0;
-        }
+        $byStatus = AppointmentStatus::countsForAll($today);
 
         return [
             'today' => [
