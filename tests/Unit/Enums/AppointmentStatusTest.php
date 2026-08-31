@@ -78,3 +78,39 @@ describe('AppointmentStatus — regras derivadas do estado', function (): void {
         'falta' => [AppointmentStatus::NoShow, false],
     ]);
 });
+
+describe('AppointmentStatus — contagem completada para o painel', function (): void {
+    it('completa a contagem parcial com zero nos demais status, na ordem de declaração do enum', function (array $counts, array $expected): void {
+        expect(AppointmentStatus::countsForAll($counts))->toBe($expected);
+    })->with([
+        'parcial vinda do banco' => [
+            ['completed' => 4, 'pending' => 2],
+            [
+                'pending' => 2,
+                'confirmed' => 0,
+                'in_progress' => 0,
+                'completed' => 4,
+                'cancelled' => 0,
+                'no_show' => 0,
+            ],
+        ],
+        'dia sem nenhum agendamento' => [
+            [],
+            [
+                'pending' => 0,
+                'confirmed' => 0,
+                'in_progress' => 0,
+                'completed' => 0,
+                'cancelled' => 0,
+                'no_show' => 0,
+            ],
+        ],
+    ]);
+
+    it('descarta chave que não corresponde a nenhum status do enum', function (): void {
+        $filled = AppointmentStatus::countsForAll(['pending' => 1, 'rescheduled' => 9]);
+
+        expect($filled)->not->toHaveKey('rescheduled')
+            ->and(array_keys($filled))->toBe(AppointmentStatus::values());
+    });
+});

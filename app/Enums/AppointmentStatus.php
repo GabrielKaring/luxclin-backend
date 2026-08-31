@@ -172,4 +172,23 @@ enum AppointmentStatus: string
     {
         return array_column(self::cases(), 'value');
     }
+
+    /**
+     * Contagem parcial vinda do banco completada com todos os status. Painel que
+     * omite o status sem ocorrência faz o card desaparecer da tela em vez de
+     * mostrar zero.
+     *
+     * @param  array<string, int>  $counts
+     * @return array<string, int>
+     */
+    public static function countsForAll(array $counts): array
+    {
+        $filled = [];
+
+        foreach (self::values() as $status) {
+            $filled[$status] = $counts[$status] ?? 0;
+        }
+
+        return $filled;
+    }
 }
