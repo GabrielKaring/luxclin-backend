@@ -77,6 +77,17 @@ interface AppointmentRepositoryInterface
      */
     public function openStartingAfter(string $clinicId, CarbonInterface $moment): Collection;
 
+    /**
+     * Próximos agendamentos ainda em aberto de um profissional, do mais cedo ao
+     * mais tarde, com cliente e procedimento já carregados.
+     *
+     * Aqui `$moment` é inclusivo, ao contrário do `openStartingAfter`: quem abre
+     * o painel na hora exata do próprio atendimento precisa vê-lo na lista.
+     *
+     * @return Collection<int, Appointment>
+     */
+    public function upcomingOpenForProfessional(string $clinicId, string $professionalId, CarbonInterface $moment, int $limit): Collection;
+
     /** Soma os concluídos de `$from` (inclusivo) até `$until` (exclusivo), de um profissional ou da clínica toda. */
     public function sumCompletedPriceBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): float;
 
@@ -89,12 +100,12 @@ interface AppointmentRepositoryInterface
     public function sumCompletedPriceByDayBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, string $timezone, ?string $professionalId = null): array;
 
     /**
-     * Quantidade de agendamentos por status na janela, agregada no banco.
-     * Status sem ocorrência não aparece na chave.
+     * Quantidade de agendamentos por status na janela, agregada no banco, de um
+     * profissional ou da clínica toda. Status sem ocorrência não aparece na chave.
      *
      * @return array<string, int>
      */
-    public function countByStatusBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until): array;
+    public function countByStatusBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): array;
 
     /**
      * Mesma janela, somada por procedimento e já ordenada pelo faturamento.

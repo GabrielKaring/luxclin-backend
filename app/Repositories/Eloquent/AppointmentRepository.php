@@ -108,12 +108,13 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->sum('price');
     }
 
-    public function countByStatusBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until): array
+    public function countByStatusBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): array
     {
         return Appointment::query()
             ->where('clinic_id', $clinicId)
             ->where('starts_at', '>=', $from)
             ->where('starts_at', '<', $until)
+            ->when($professionalId, fn (Builder $q) => $q->where('professional_id', $professionalId))
             ->toBase()
             ->selectRaw('status, COUNT(*) AS total')
             ->groupBy('status')
@@ -177,6 +178,20 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->whereIn('status', AppointmentStatus::valuesStillOpen())
             ->where('starts_at', '>', $moment)
             ->orderBy('starts_at')
+            ->get();
+    }
+
+    public function upcomingOpenForProfessional(string $clinicId, string $professionalId, CarbonInterface $moment, int $limit): Collection
+    {
+        return Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->where('professional_id', $professionalId)
+            ->whereIn('status', AppointmentStatus::valuesStillOpen())
+            ->where('starts_at', '>=', $moment)
+            ->with(['client:id,name', 'procedure:id,name'])
+            ->orderBy('starts_at')
+            ->orderBy('id')
+            ->limit($limit)
             ->get();
     }
 }
