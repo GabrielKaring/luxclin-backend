@@ -46,6 +46,13 @@ function purgeAccessTokenExists(string $id): bool
     return DB::table('oauth_access_tokens')->where('id', $id)->exists();
 }
 
+function purgeProfileStatus(object $test, string $accessToken): int
+{
+    app('auth')->forgetGuards();
+
+    return $test->withToken($accessToken)->getJson('/api/v1/me')->getStatusCode();
+}
+
 function purgeRotationLockKey(string $refreshToken): string
 {
     $payload = RefreshTokenPayload::tryFrom($refreshToken, Passport::tokenEncryptionKey(app(Encrypter::class)));
@@ -102,6 +109,27 @@ describe('janela de retenção', function (): void {
         expect(purgeAccessTokenExists('token-vencido'))->toBeFalse()
             ->and(purgeAccessTokenExists('token-ainda-valido'))->toBeTrue();
     })->with(['zero' => 0, 'negativa' => -24]);
+});
+
+it('recusa por reuso e derruba a cadeia inteira depois de o expurgo ter passado', function (): void {
+    purgeSeedAccessToken('token-vencido', now()->subHours(200));
+
+    $first = purgeRefresh($this, $this->session['refresh_token'])->assertOk()->json('data');
+    $second = purgeRefresh($this, $first['refresh_token'])->assertOk()->json('data');
+
+    $this->travel((int) config('auth.refresh_grace_seconds') + 1)->seconds();
+
+    app(TokenRepositoryInterface::class)->purgeExpiredBefore(now());
+
+    expect(purgeAccessTokenExists('token-vencido'))->toBeFalse()
+        ->and(purgeProfileStatus($this, $second['access_token']))->toBe(200);
+
+    purgeRefresh($this, $this->session['refresh_token'])
+        ->assertUnauthorized()
+        ->assertJsonPath('code', 'REFRESH_TOKEN_REUSED');
+
+    expect(purgeProfileStatus($this, $second['access_token']))->toBe(401)
+        ->and(purgeRefresh($this, $second['refresh_token'])->getStatusCode())->toBe(401);
 });
 
 it('expurga com a trava da rotação já liberada', function (): void {
