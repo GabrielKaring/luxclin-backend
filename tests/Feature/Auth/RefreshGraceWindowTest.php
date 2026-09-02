@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\AuthenticatedProfile;
 use Tests\Support\PassportProxyClient;
 
 uses(RefreshDatabase::class);
@@ -19,18 +20,6 @@ uses(RefreshDatabase::class);
 function graceRefresh(object $test, string $refreshToken): TestResponse
 {
     return $test->postJson('/api/v1/auth/refresh', ['refresh_token' => $refreshToken]);
-}
-
-/**
- * As requisições de um mesmo teste compartilham o container, e o guard do Passport guarda o
- * usuário já resolvido. Sem descartá-lo, uma segunda checagem responderia pela memória e diria
- * que o token continua bom mesmo depois de revogado no banco.
- */
-function graceProfileStatus(object $test, string $accessToken): int
-{
-    app('auth')->forgetGuards();
-
-    return $test->withToken($accessToken)->getJson('/api/v1/me')->getStatusCode();
 }
 
 function graceIssuedAccessTokenCount(): int
@@ -86,18 +75,18 @@ it('não revoga o par já emitido ao reapresentar o token dentro da janela', fun
 
     graceRefresh($this, $this->session['refresh_token'])->assertOk();
 
-    expect(graceProfileStatus($this, $first['access_token']))->toBe(200);
+    expect(AuthenticatedProfile::statusFor($this, $first['access_token']))->toBe(200);
 });
 
 it('mantém a sessão utilizável depois de duas renovações com o mesmo token', function (): void {
     graceRefresh($this, $this->session['refresh_token'])->assertOk();
     $second = graceRefresh($this, $this->session['refresh_token'])->assertOk()->json('data');
 
-    expect(graceProfileStatus($this, $second['access_token']))->toBe(200);
+    expect(AuthenticatedProfile::statusFor($this, $second['access_token']))->toBe(200);
 
     $third = graceRefresh($this, $second['refresh_token'])->assertOk()->json('data');
 
-    expect(graceProfileStatus($this, $third['access_token']))->toBe(200);
+    expect(AuthenticatedProfile::statusFor($this, $third['access_token']))->toBe(200);
 });
 
 it('recusa o refresh token reapresentado depois que a janela passou', function (): void {
@@ -113,13 +102,13 @@ it('recusa o refresh token reapresentado depois que a janela passou', function (
 it('invalida a cadeia inteira quando o token é reapresentado depois da janela', function (): void {
     $rotated = graceRefresh($this, $this->session['refresh_token'])->assertOk()->json('data');
 
-    expect(graceProfileStatus($this, $rotated['access_token']))->toBe(200);
+    expect(AuthenticatedProfile::statusFor($this, $rotated['access_token']))->toBe(200);
 
     $this->travel(11)->seconds();
 
     graceRefresh($this, $this->session['refresh_token'])->assertUnauthorized();
 
-    expect(graceProfileStatus($this, $rotated['access_token']))->toBe(401)
+    expect(AuthenticatedProfile::statusFor($this, $rotated['access_token']))->toBe(401)
         ->and(graceRefresh($this, $rotated['refresh_token'])->getStatusCode())->toBe(401);
 });
 
@@ -135,7 +124,7 @@ it('preserva as outras sessões do usuário ao invalidar a cadeia comprometida',
 
     graceRefresh($this, $this->session['refresh_token'])->assertUnauthorized();
 
-    expect(graceProfileStatus($this, $other['access_token']))->toBe(200);
+    expect(AuthenticatedProfile::statusFor($this, $other['access_token']))->toBe(200);
 });
 
 it('respeita a janela configurada em vez de um valor fixo', function (): void {
@@ -157,7 +146,7 @@ it('recusa sem derrubar a sessão quando o par guardado some dentro da janela', 
         ->assertUnauthorized()
         ->assertJsonPath('code', 'INVALID_CREDENTIALS');
 
-    expect(graceProfileStatus($this, $rotated['access_token']))->toBe(200);
+    expect(AuthenticatedProfile::statusFor($this, $rotated['access_token']))->toBe(200);
 });
 
 it('espera a renovação concorrente em vez de disputar o mesmo token com ela', function (): void {

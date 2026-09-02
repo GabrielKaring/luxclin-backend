@@ -141,8 +141,8 @@ morreu por **rotação** (roubo) ou por **logout** (sessão encerrada de propós
 distinção, todo logout viraria falso positivo de comprometimento.
 
 As linhas sobrevivem de propósito à revogação dos tokens que descrevem — é justamente isso que
-permite reconhecer o reuso. Elas são descartadas por **idade**, na própria rotação, usando como
-corte a validade configurada do refresh token. Não há scheduler no projeto, e apagá-las no uso
+permite reconhecer o reuso. Elas são descartadas por **idade**, na renovação, usando como corte a
+validade configurada do refresh token. Não há scheduler no projeto, e apagá-las no uso
 destruiria a detecção.
 
 Dentro da janela mas **sem o par guardado** (um `cache:clear` no meio, por exemplo) não há prova de
@@ -213,10 +213,10 @@ Linha com `expires_at` nulo nunca é candidata: ela não expira por definição.
 ### Por que não há scheduler
 
 O projeto não roda scheduler, e criar um exigiria container novo no Compose e mudança nas
-instruções de deploy. O expurgo pega carona na renovação, repetindo a ideia do descarte das linhas
-de `oauth_refresh_token_rotations` — apagadas por idade dentro da própria rotação, como descrito na
-seção anterior. A semelhança para por aí: aquele descarte roda **dentro** da seção crítica e sem
-proteção contra falha, e continua assim; corrigi-lo é assunto de outra task.
+instruções de deploy. O expurgo pega carona na renovação, ao lado do descarte das linhas de
+`oauth_refresh_token_rotations` descrito na seção anterior. As duas compartilham o lugar e o
+tratamento de falha, e mais nada: represamento, trava e teto são só do expurgo — a poda roda em toda
+renovação, num delete sem limite.
 
 Só a renovação limpa. `login()` e a troca do convite de onboarding não disparam nada, então uma
 instância que só receba logins não faz faxina nenhuma.
@@ -226,11 +226,14 @@ quem a encontra tomada segue direto, então a renovação de ninguém espera pel
 minuto, porque intervalo zero não faz o expurgo rodar sempre — sem validade explícita a trava deixa
 de expirar (permanente na maioria dos drivers, um dia no `database`) e a faxina para de vez.
 
-A chamada roda **depois** de a trava do refresh token ter sido solta e o par novo já estar guardado
-na janela de graça. Dentro dessa seção crítica, um expurgo demorado estouraria o TTL da trava com o
-token antigo já revogado e a graça ainda vazia: a renovação concorrente leria isso como reuso e
-derrubaria a família inteira. Falha no expurgo vira `Log::warning` e não derruba a sessão que estava
-sendo renovada — a limpeza é acessória.
+As duas rodam **depois** de a trava do refresh token ter sido solta e o par novo já estar guardado
+na janela de graça, e é a posição que importa. Dentro dessa seção crítica, uma faxina demorada
+estouraria o TTL da trava com o token antigo já revogado e a graça ainda vazia, e a renovação
+concorrente leria isso como reuso e derrubaria a família inteira; uma faxina que **falhasse** ali
+devolveria 500 com o token antigo já morto, a rotação já gravada e a graça vazia, e a retentativa do
+usuário seria lida como reuso — a cadeia inteira cairia, com falso positivo de roubo no registro.
+Por isso a falha das duas vira `Log::warning` em vez de subir: limpeza acessória não pode custar a
+sessão de quem estava só renovando.
 
 O trabalho por execução é limitado a lotes de 500 linhas, com teto de 10 lotes por tabela — 20 mil
 linhas no pior caso de uma execução, com as quatro tabelas cheias. O que passar do teto fica para a

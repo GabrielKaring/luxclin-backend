@@ -158,6 +158,7 @@ class AuthService
             return $this->replayGracePeriod($payload->refreshTokenId) ?? $this->throwInvalidCredentials();
         }
 
+        $this->pruneRotations();
         $this->purgeExpiredTokens();
 
         return $data;
@@ -206,7 +207,6 @@ class AuthService
         $data = $this->issueFromRefreshToken($refreshToken);
 
         $this->rotations->record($payload->refreshTokenId, $this->accessTokenIdOf($data['access_token']));
-        $this->rotations->pruneRotatedBefore(now()->sub(Passport::refreshTokensExpireIn()));
 
         Cache::put(
             self::GRACE_CACHE_PREFIX.$payload->refreshTokenId,
@@ -300,6 +300,15 @@ class AuthService
         );
 
         return $claims['jti'];
+    }
+
+    private function pruneRotations(): void
+    {
+        try {
+            $this->rotations->pruneRotatedBefore(now()->sub(Passport::refreshTokensExpireIn()));
+        } catch (Throwable $e) {
+            Log::warning('Falha ao podar as rotações de refresh token.', ['exception' => $e]);
+        }
     }
 
     private function purgeExpiredTokens(): void
