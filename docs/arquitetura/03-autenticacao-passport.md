@@ -141,12 +141,18 @@ morreu por **rotação** (roubo) ou por **logout** (sessão encerrada de propós
 distinção, todo logout viraria falso positivo de comprometimento.
 
 As linhas sobrevivem de propósito à revogação dos tokens que descrevem — é justamente isso que
-permite reconhecer o reuso. Elas são descartadas por **idade**, na própria rotação, usando como
-corte a validade configurada do refresh token. Não há scheduler no projeto, e apagá-las no uso
+permite reconhecer o reuso. Elas são descartadas por **idade**, na renovação, usando como corte a
+validade configurada do refresh token. Não há scheduler no projeto, e apagá-las no uso
 destruiria a detecção.
 
 Dentro da janela mas **sem o par guardado** (um `cache:clear` no meio, por exemplo) não há prova de
 nada: a chamada é recusada com `INVALID_CREDENTIALS`, mas a sessão continua de pé.
+
+O expurgo dos tokens vencidos, descrito adiante, descarta as linhas do Passport por outro corte, e a
+diferença entre os dois tem consequência aqui: a linha de rotação morre em `rotated_at + 7d`,
+enquanto a do refresh token só sai em `expires_at + 168h`, ou seja emissão + 14 dias. A prova da
+cadeia some **antes** do token. Um token roubado muito antigo já não dispara `revokeFamily` — ele
+apenas apanha do grant, por estar revogado.
 
 ### A janela
 
@@ -156,6 +162,100 @@ nada: a chamada é recusada com `INVALID_CREDENTIALS`, mas a sessão continua de
 
 O padrão de **10 segundos** cobre uma navegação coincidindo com um refetch de query sem manter um
 token roubado utilizável por tempo relevante.
+
+## Expurgo dos tokens vencidos
+
+O Passport grava uma linha a cada login e outra a cada renovação, e nunca remove nenhuma. Com
+access token de 1 hora e refresh de 7 dias, uma sessão ativa produz uma linha nova por hora em
+`oauth_access_tokens` e outra em `oauth_refresh_tokens` — crescimento sem teto de tabelas que
+ninguém consulta depois do vencimento.
+
+```php
+'oauth_purge' => [
+    'retention_hours' => (int) env('AUTH_OAUTH_PURGE_RETENTION_HOURS', 168),
+    'min_interval_minutes' => (int) env('AUTH_OAUTH_PURGE_MIN_INTERVAL_MINUTES', 60),
+],
+```
+
+O padrão de **168 horas** acompanha a validade do refresh token: passada ela, nada mais no sistema
+tem o que perguntar àquela linha. Baixar o valor não é só economia de disco — é encurtar essa
+garantia.
+
+### O corte é o vencimento, nunca a revogação
+
+Esta é a decisão que mais importa aqui, e ela é contraintuitiva: o `passport:purge`, rodado sem
+flag, apaga revogados **ou** vencidos — e o ramo da revogação quebraria a detecção de reuso descrita
+acima.
+
+A rotação revoga o token apresentado **antes** de a herança de família consultá-lo — a linha
+revogada é lida um instante depois, para que a rotação nova saiba a que cadeia pertence. Um expurgo
+que apagasse revogados com idade zero poderia remover essa linha exatamente nessa janela: a
+herança devolveria nada, a rotação seguinte abriria uma família nova, e num roubo o `revokeFamily`
+derrubaria só o rabo da cadeia em vez da sessão inteira.
+
+Filtrar por vencimento fecha esse risco por construção. Um refresh token recém-revogado tem
+`expires_at` até sete dias no futuro, então nunca é candidato. Todo token revogado acaba varrido do
+mesmo jeito, só que depois de passar da validade natural mais a retenção — na prática, é o
+subconjunto seguro do `passport:purge`, o `--expired --hours=N` sem o `--revoked`.
+
+Some-se a isso que, das quatro tabelas varridas, **só `oauth_access_tokens` tem `timestamps()`**:
+`oauth_refresh_tokens`, `oauth_auth_codes` e `oauth_device_codes` não têm `created_at`, então
+"apagar revogado com mais de X horas" nem seria expressável nelas, por falta de coluna de idade. O
+que as quatro têm é `expires_at`.
+
+`oauth_device_codes` também é varrida. Nenhum client do projeto tem `device_code` em `grant_types`,
+então na prática a tabela fica vazia — mas o grant **está ligado** no Passport, que o habilita por
+padrão e que nada aqui desliga, e as rotas `oauth/device*` estão registradas. Varrer a tabela desde
+já custa uma linha e não depende de alguém lembrar disso no dia em que o grant for usado.
+
+Linha com `expires_at` nulo nunca é candidata: ela não expira por definição.
+
+### Por que não há scheduler
+
+O projeto não roda scheduler, e criar um exigiria container novo no Compose e mudança nas
+instruções de deploy. O expurgo pega carona na renovação, ao lado do descarte das linhas de
+`oauth_refresh_token_rotations` descrito na seção anterior. As duas compartilham o lugar e o
+tratamento de falha, e mais nada: represamento, trava e teto são só do expurgo — a poda roda em toda
+renovação, num delete sem limite.
+
+Só a renovação limpa. `login()` e a troca do convite de onboarding não disparam nada, então uma
+instância que só receba logins não faz faxina nenhuma.
+
+O `min_interval_minutes` é a validade de uma trava de cache que é adquirida e **não** devolvida:
+quem a encontra tomada segue direto, então a renovação de ninguém espera pela limpeza. Piso de um
+minuto, porque intervalo zero não faz o expurgo rodar sempre — sem validade explícita a trava deixa
+de expirar (permanente na maioria dos drivers, um dia no `database`) e a faxina para de vez.
+
+As duas rodam **depois** de a trava do refresh token ter sido solta e o par novo já estar guardado
+na janela de graça, e é a posição que importa. Dentro dessa seção crítica, uma faxina demorada
+estouraria o TTL da trava com o token antigo já revogado e a graça ainda vazia, e a renovação
+concorrente leria isso como reuso e derrubaria a família inteira; uma faxina que **falhasse** ali
+devolveria 500 com o token antigo já morto, a rotação já gravada e a graça vazia, e a retentativa do
+usuário seria lida como reuso — a cadeia inteira cairia, com falso positivo de roubo no registro.
+Por isso a falha das duas vira `Log::warning` em vez de subir: limpeza acessória não pode custar a
+sessão de quem estava só renovando.
+
+O trabalho por execução é limitado a lotes de 500 linhas, com teto de 10 lotes por tabela — 20 mil
+linhas no pior caso de uma execução, com as quatro tabelas cheias. O que passar do teto fica para a
+primeira renovação **depois do intervalo**, não para a renovação seguinte, então o passivo drena em
+horas ou em dias, conforme o tamanho, em vez de cair sobre uma única sessão.
+
+### Duas coisas a conferir no ambiente
+
+O intervalo mínimo é global **por store de cache**. Com `CACHE_STORE` compartilhado (`redis`,
+`database`) a garantia vale para o deploy inteiro. Com store que não atravessa o processo (`octane`,
+ou `array`, que é o dos testes) cada worker mantém a própria trava e a faxina roda com frequência
+multiplicada pelo número de workers; com `file`, a trava é por host, e a multiplicação é pelo número
+de máquinas.
+
+A migration que cria o índice de `expires_at` usa `CREATE INDEX` comum, que bloqueia **escritas**
+(lock `SHARE`) sem bloquear leituras: durante ela, toda escrita nessas tabelas espera — login,
+renovação, logout —, enquanto requisição autenticada validando token continua passando. Como o
+Laravel envolve a migration numa transação no Postgres, os quatro índices são construídos com os
+quatro locks segurados até o commit. É
+deliberado: `CONCURRENTLY` exigiria migration fora de transação e, falhando no meio, deixa um índice
+inválido que um `IF NOT EXISTS` posterior pula em silêncio. Em base já inchada, rode a migration em
+janela de baixo tráfego.
 
 ## Proteção da rota de login
 
