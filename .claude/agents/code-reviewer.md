@@ -42,6 +42,14 @@ Before reviewing, **read** the project convention docs to review against them:
 
 ## Step 3 — Review checklist (Luxclin API)
 
+**Regra de precedência (obrigatória):** quando uma boa prática genérica de mercado conflitar com uma
+convenção explícita do projeto, **a convenção do projeto vence** e você NÃO a aponta como problema
+(no máximo, observação neutra e não bloqueante). Nunca recomende algo que quebre o padrão
+estabelecido — ex.: não sugira mover DB para o Service, nem Sanctum no lugar do Passport, nem
+validação de negócio no FormRequest. Traga rigor de mercado **onde o projeto é omisso**, não onde ele
+já decidiu. Antes de dizer "foge do padrão", use Grep/Glob para conferir como a base já resolve o
+mesmo problema.
+
 Evaluate **bugs, scope drift, and architecture breaks**. Check the project rules specifically:
 
 **Arquitetura em camadas**
@@ -89,6 +97,67 @@ Evaluate **bugs, scope drift, and architecture breaks**. Check the project rules
   swallowed exceptions, multi-step writes without a transaction, behavior regressions, Resources leaking
   sensitive fields (tokens, secrets, dados de outra clínica).
 
+---
+
+## Step 3b — Rigor de mercado (aplique onde o projeto é omisso)
+
+**Segurança (OWASP / API)**
+- **Mass assignment:** nunca `$request->all()` cru em atribuição de modelo; `$fillable` restrito ou
+  dados já validados. Atenção a `clinic_id`, `role` e flags chegando do payload.
+- **Injection:** sem interpolação de input em `whereRaw`/`orderByRaw`; usar bindings. Sort/filter
+  dinâmico exige allow-list de colunas.
+- **Exposição:** Resources não vazam token, secret, hash, campo interno ou dado de outra clínica;
+  erro não devolve stack trace ao cliente.
+- **Validação:** coerente com o tipo (uuid, enum, email, max, `exists` com escopo de tenant);
+  paginação com teto (sem `per_page` ilimitado).
+- Segredos do Passport (`PASSPORT_PROXY_CLIENT_ID`/`SECRET`) nunca expostos ao frontend.
+
+**Integridade de dados e transações**
+- Escrita multi-tabela/multi-passo **sem transação nenhuma** é bloqueante; seguindo o padrão que a
+  base já usa (transação no Repository ou `DB::transaction` no Service).
+- **Race conditions** em leitura-modificação-escrita — lock quando há concorrência real (conflito de
+  agenda de sala/equipamento, contadores).
+- **Idempotência** em operações sujeitas a repetição (webhook, retry de fila).
+- Side effect externo (e-mail, evento, broadcast) disparado **dentro** de transação que pode dar
+  rollback é achado.
+
+**Performance**
+- N+1 (eager loading ausente em relação acessada em loop/Resource).
+- Migration que cria coluna consultável (filtro/join/order) **sem índice**.
+- Listagem sem paginação; `->get()`/`->all()` em tabela que cresce sem limite.
+- `withCount`/`exists` em vez de carregar relação inteira para contar ou testar existência.
+- Operação lenta (e-mail, chamada externa) fora de fila (`ShouldQueue`).
+
+**Robustez**
+- `try/catch` genérico que silencia erro; exceção engolida sem log ou rethrow; `null` silencioso onde
+  o chamador espera valor.
+- Chamada HTTP externa sem timeout e sem tratamento de falha.
+- Tipo de retorno honesto (`?Type`, union) e guard clause no início do método.
+
+**Design (SOLID / Clean Code)**
+- SRP: método acima de ~40 linhas é sinal de extração.
+- DRY: lógica duplicada entre features deve reusar Service/Helper compartilhado.
+- Nome descritivo, sem número mágico (const/enum), sem código morto.
+- Dependência acíclica: Repository não conhece Service; Service não conhece Http; Resource não tem
+  regra de negócio.
+
+**Contrato de API**
+- Verbo e status corretos (`201` criação, `204` sem corpo, `422` validação, `403`/`404`/`409`
+  conforme o padrão de erro do projeto); resposta consistente em `{ data: ... }`.
+- Mudança que quebra contrato de resposta existente deve ser sinalizada como **breaking change** —
+  o frontend em `../luxclin-frontend` consome esse contrato; quando o diff altera payload de rota,
+  confira lá quem consome antes de aprovar.
+- Documentação Scribe (atributos PHP) atualizada quando entrada/saída muda.
+
+**Cobertura de teste esperada (você aponta; QA escreve)**
+- Toda mudança com teste cobrindo happy path, falha, caso-limite e **segurança** (não autorizado,
+  cross-tenant).
+- `Passport::actingAs()` para auth; `setPermissionsTeamId($clinic->id)` antes de atribuir role.
+- Assertions específicas (`assertForbidden`, `assertNotFound`, `assertCreated`,
+  `assertUnprocessable`) em vez de `assertStatus(...)`.
+- Alerta se lógica crítica (autorização, transação, conflito de agenda, comissão) ficou sem teste.
+
+---
 ## Step 4 — Verdict and recording
 
 Classify findings as **Crítico** (bug/segurança/vazamento de tenant), **Importante** (convenção/arquitetura
