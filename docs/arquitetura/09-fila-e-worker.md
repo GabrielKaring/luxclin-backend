@@ -39,7 +39,48 @@ aplicação com `command` próprio.
 - **`maxmemory-policy` do Redis é `noeviction`**, com persistência ligada, para que restart do
   serviço não descarte job pendente.
 
-## Decisão 1: o serviço de worker no Compose
+## Decisão 1: os serviços de Redis e de worker no Compose
+
+Os dois blocos abaixo são a fonte que a LUX-99 copia para o Compose de produção. O Compose local
+versionado é o gêmeo deles, com os desvios listados no fim desta decisão.
+
+```yaml
+redis:
+    image: 'redis:7-alpine'
+    command:
+        - redis-server
+        - '--appendonly'
+        - 'yes'
+        - '--maxmemory'
+        - '96mb'
+        - '--maxmemory-policy'
+        - 'noeviction'
+        - '--requirepass'
+        - '${REDIS_QUEUE_PASSWORD}'
+    restart: unless-stopped
+    volumes:
+        - 'redis-data:/data'
+    healthcheck:
+        test: ['CMD', 'redis-cli', '-a', '${REDIS_QUEUE_PASSWORD}', '--no-auth-warning', 'ping']
+        interval: 10s
+        timeout: 5s
+        retries: 3
+        start_period: 10s
+    deploy:
+        resources:
+            limits:
+                memory: 128M
+```
+
+O `volumes: - 'redis-data:/data'` acima pede a entrada correspondente no bloco `volumes:` de topo
+do Compose de produção. Sem o volume nomeado, o AOF vive no filesystem efêmero do container e a
+promessa de "restart não descarta job pendente" deixa de valer na primeira recriação.
+
+Duas omissões deliberadas no bloco, para não serem lidas como esquecimento: ele **não** declara
+`networks:`, porque a topologia de rede do Compose de produção é definida pela LUX-99 e não por
+este documento — o único requisito é que aplicação, worker e Redis compartilhem uma rede interna;
+e o `restart: unless-stopped` aparece aqui mas não no `redis` local, onde o default do Sail já
+serve.
 
 ```yaml
 worker:
@@ -49,15 +90,15 @@ worker:
         - artisan
         - queue:work
         - redis
-        - '--queue=default'
         - '--tries=3'
-        - '--backoff=30,120,600'
+        - '--backoff=30,120'
         - '--timeout=60'
         - '--sleep=3'
         - '--max-jobs=500'
         - '--max-time=3600'
         - '--memory=128'
     restart: unless-stopped
+    stop_grace_period: 70s
     env_file: .env
     depends_on:
         redis:
@@ -73,30 +114,83 @@ worker:
         options:
             max-size: 10m
             max-file: '3'
-    healthcheck:
-        test: ['CMD', 'php', 'artisan', 'queue:heartbeat-check']
-        interval: 60s
-        timeout: 10s
-        retries: 3
-        start_period: 30s
+    #     test: ['CMD', 'php', 'artisan', 'queue:heartbeat-check']
+    #     interval: 60s
+    #     timeout: 10s
+    #     retries: 3
+    #     start_period: 30s
 ```
 
-Pontos que não são estéticos e precisam ser respeitados:
+Pontos do serviço de Redis que **não** podem ser copiados do Compose local:
+
+- **Sem `ports` em produção.** O bloco local publica `${FORWARD_REDIS_PORT:-6379}:6379` porque é
+  assim que se inspeciona a fila da máquina de desenvolvimento. Em VPS isso é regressão de
+  segurança: o Docker publica em `0.0.0.0` e escreve a regra de `iptables` **por baixo** do ufw,
+  então a porta fica aberta na internet mesmo com o firewall fechado. A aplicação e o worker
+  alcançam o Redis pela rede interna do Compose, que não precisa de porta publicada. Se a
+  inspeção manual for realmente necessária, o mínimo aceitável é `127.0.0.1:6379:6379`, e o
+  acesso passa a ser por túnel SSH.
+- **`requirepass` obrigatório, com a senha da conexão `queue`.** O `.env.example` traz
+  `REDIS_QUEUE_PASSWORD=null`, coerente com o Redis local sem senha numa rede de containers
+  isolada. A senha de produção é a `REDIS_QUEUE_PASSWORD`, que é a chave que a conexão `queue` de
+  `config/database.php` lê — **não** a `REDIS_PASSWORD`, que pertence às conexões `default` e
+  `cache`. Trocar uma pela outra dá erro de autenticação só no worker, com a aplicação HTTP
+  respondendo bem. E, com a senha ligada, o `healthcheck` precisa de `-a ${REDIS_QUEUE_PASSWORD}`
+  e do `--no-auth-warning`: `redis-cli ping` sem credencial responde `NOAUTH` e sai com código
+  diferente de zero, o que deixa o serviço permanentemente `unhealthy` e trava o
+  `condition: service_healthy` do worker no `depends_on`. É o tipo de detalhe que só aparece na
+  hora do deploy, por isso está registrado aqui.
+- **`appendonly yes` com `noeviction`.** É o par que garante o que a decisão de broker prometeu:
+  restart do serviço não descarta job pendente, e Redis cheio recusa escrita nova em vez de
+  apagar job antigo para abrir espaço. Ver a ressalva sobre folga de memória na decisão 4.
+
+Pontos do worker que não são estéticos e precisam ser respeitados:
 
 - **`--timeout` menor que `retry_after`.** O `retry_after` da conexão `redis` em
   `config/queue.php` é 90 segundos (`REDIS_QUEUE_RETRY_AFTER`). Com `--timeout=60` existe folga:
   se o inverso acontecer, o Laravel devolve o job para a fila enquanto o worker ainda o executa,
   e o e-mail sai duas vezes.
-- **`--tries=3` com `--backoff=30,120,600`.** Três tentativas espaçadas cobrem indisponibilidade
+- **`--tries=3` com `--backoff=30,120`.** Três tentativas espaçadas cobrem indisponibilidade
   curta do Resend. Na terceira falha o job cai em `failed_jobs` e o `failed()` da
   `LogsDeliveryFailure` registra o motivo. Sem `--tries` o job tenta para sempre e a falha
-  volta a ser invisível.
+  volta a ser invisível. O backoff tem um valor a menos que o `--tries` de propósito:
+  `Worker::calculateBackoff` indexa o array por `attempts() - 1`, então a espera só existe
+  entre tentativas, e um terceiro valor nunca seria lido. O valor era `30,120,600` quando esta
+  decisão foi escrita, e o terceiro elemento era inalcançável.
+- **Sem `--queue`.** O nome da fila vem de `queue.connections.<conexão>.queue`, a mesma chave
+  que o `dispatch` da aplicação lê. Fixar a fila no comando abre espaço para o worker consumir
+  uma fila diferente da que a aplicação alimenta, sem erro nenhum.
+- **`stop_grace_period` maior que `--timeout`.** O Docker manda SIGTERM e mata com SIGKILL 10
+  segundos depois, e 10 segundos é menos que o `--timeout=60` que um job tem direito de usar.
+  Job morto no meio fica reservado até o `retry_after` e volta para a fila: se o envio já tinha
+  sido aceito, o e-mail sai duas vezes. Como a decisão 2 recria o container a cada publicação,
+  isso aconteceria em todo deploy. Os `70s` são o `--timeout` mais folga para o encerramento, e
+  seguem abaixo do `retry_after` de 90s.
 - **`env_file` em vez de `environment` item a item.** O worker precisa exatamente das mesmas
   variáveis da aplicação, incluindo `RESEND_API_KEY`. Divergência entre os dois conjuntos é
-  fonte clássica de "funciona no HTTP e falha na fila".
+  fonte clássica de "funciona no HTTP e falha na fila". No Compose local o `env_file` não
+  aparece porque o `.env` já chega pelo bind mount de `.:/var/www/html`, junto do código.
+- **Conexão interpolada no ambiente local.** O serviço local recebe `${QUEUE_CONNECTION:-redis}`
+  no lugar do `redis` fixo, para o worker consumir a mesma conexão que a aplicação despacha.
+  O efeito colateral a conhecer: `QUEUE_CONNECTION=sync` no `.env` faz os jobs rodarem inline no
+  request e deixa o worker girando em vazio, sem erro nenhum.
 - **`image` fixada em variável, não `build`.** O build acontece no CI (LUX-99, CA 01) e a VPS só
   baixa a imagem. Rodar `composer install` e build de assets em VPS de 1 GB a 2 GB compete com
   Postgres e Redis por memória durante a publicação.
+- **`healthcheck` só no bloco de produção.** O worker do Compose local **não** tem `healthcheck`,
+  e a diferença é deliberada: o `queue:heartbeat-check` que o teste invoca ainda não existe no
+  repo — ele é entregue pela própria LUX-194, no checkpoint do heartbeat, junto do listener de
+  `Queue::looping`. Copiar o `healthcheck` antes do comando existir é pior que não tê-lo: o
+  `artisan` sai com código diferente de zero por comando inexistente, o container fica
+  permanentemente `unhealthy` e o falso negativo mora justo no sinal em que toda a recuperação da
+  decisão 3 se apoia — worker saudável marcado como quebrado. **A LUX-99 só adota este
+  `healthcheck` depois que o comando estiver no `main`.**
+- **`image` literal e ausência de `build` no bloco local.** No Compose local o worker declara
+  `image: 'sail-8.4/app'` e nenhuma seção `build`, porque reusa a imagem que o `laravel.test`
+  constrói — no `sail up` completo a fase de build roda antes da de criação e funciona. O efeito
+  colateral a conhecer: `docker compose up worker` isolado, em clone novo que ainda não construiu
+  a imagem, tenta **baixar** `sail-8.4/app` de registry e falha com erro que não explica a causa.
+  Em produção o problema não existe, porque a imagem vem do registry de propósito.
 
 ## Decisão 2: comportamento na publicação
 
@@ -145,6 +239,11 @@ chave não existe mais, e é ele que roda no `healthcheck` do serviço. Worker v
 continua batendo o heartbeat, porque o laço segue girando com a fila vazia; worker pendurado para
 de bater. É essa distinção que o tamanho da fila não consegue fazer.
 
+**Esta camada nasce desligada.** Enquanto o `queue:heartbeat-check` não estiver publicado, o
+`healthcheck` do bloco de produção da decisão 1 fica comentado e nenhum dos dois ambientes o
+declara — só a camada 1 está de pé. Descomentar antes do comando existir é pior que não ter
+healthcheck nenhum, porque marca de `unhealthy` um worker saudável.
+
 Alternativa avaliada e **descartada como mecanismo principal**: `php artisan queue:monitor`. Ele
 mede o tamanho da fila e dispara `QueueBusy`, o que responde "a fila está atrasada", não "o worker
 morreu". Fila pequena com worker parado passa pelo monitor sem alarme, e ele exige um runner
@@ -152,8 +251,8 @@ periódico (`schedule:work`), ou seja um processo a mais para observar um consum
 registrado como complemento útil quando houver volume real de jobs, não como a detecção.
 
 **Recuperação.** O Compose v2 não reinicia container marcado como `unhealthy` por si próprio (isso
-é comportamento de Swarm). Portanto o `healthcheck` acima **detecta**, e a recuperação automática
-precisa de um dos dois:
+é comportamento de Swarm). Portanto o `healthcheck`, uma vez ligado, apenas **detecta**, e a
+recuperação automática precisa de um dos dois:
 
 - um sidecar de autoheal, que observa containers `unhealthy` e os reinicia. Custo: um container
   minúsculo, e ele precisa do socket do Docker montado, o que é uma superfície de risco a
@@ -185,6 +284,19 @@ Limites propostos por serviço, para que um worker em fuga não estrangule o Pos
 Soma dos limites: cerca de 1,3 GB. O `--memory=128` do worker existe justamente para o processo se
 encerrar por decisão própria antes de o kernel matá-lo por exceder o limite do container: worker
 morto pelo OOM killer pode deixar job em estado reservado até o `retry_after`.
+
+Duas ressalvas sobre esses números, para que a LUX-99 não os leia como margem maior do que é:
+
+- **O `maxmemory` de 96 MB não é o consumo máximo do Redis.** Ele contabiliza o dataset, e fica
+  de fora tanto o buffer de rewrite do AOF quanto o copy-on-write do fork que o
+  `BGREWRITEAOF` faz. Dataset perto do teto no momento do rewrite é o caminho clássico para o
+  OOM killer levar o Redis dentro do cap de 128 MB. Na carga atual é irrelevante — o payload dos
+  jobs são notificações de e-mail e nunca se aproxima de 96 MB — mas se algum dia entrar job com
+  payload grande, o teto do dataset precisa cair bem abaixo da metade do limite do container.
+- **O `--memory=128` do worker mede a arena do PHP, não o RSS do processo.** O valor é comparado
+  com `memory_get_usage(true)`, então binário, extensões, opcache e buffers do phpredis ficam
+  fora da conta. A ordem está certa (128 < 192), só que a folga real até o cap de 192 MB é da
+  ordem de 60 MB, e não os 64 MB que a subtração direta sugere.
 
 **Estimativa de consumo em repouso**, para dimensionar o plano (valores de referência, não
 medição):
@@ -268,14 +380,19 @@ Levantados na verificação do código durante este estudo:
 - **`QUEUE_CONNECTION=redis`** no `.env.example` e nos secrets, mais as variáveis de Redis, que
   hoje não existem no `.env.example`.
 - **Comando `queue:heartbeat-check`** e o listener de `Queue::looping` que grava o heartbeat.
+  Enquanto ele não existir, nem o Compose local nem o de produção declaram `healthcheck` no
+  worker, pelo motivo registrado na decisão 1.
 
 ## Resumo executável para a LUX-99
 
 1. Publicar a imagem no registry pelo CI. A VPS nunca faz build.
-2. Adicionar os serviços `redis` e `worker` ao Compose de produção conforme a decisão 1.
+2. Adicionar os serviços `redis` e `worker` ao Compose de produção conforme a decisão 1,
+   respeitando os desvios ali listados: Redis **sem `ports`** e **com `requirepass`** (e o `-a`
+   no healthcheck), e worker com `image` do registry e `env_file`.
 3. Publicação: `pull`, `migrate --force`, `up -d --no-deps app worker`. Nunca deixar o worker
    antigo sobreviver ao deploy.
 4. Definir os limites de memória da decisão 4 nos quatro serviços.
 5. Configurar `LOG_STACK=stderr` e a rotação `json-file` da decisão 5.
-6. Manter um worker só, com o healthcheck de heartbeat da decisão 3 e sem incluir o worker no
-   status HTTP do `/api/health`.
+6. Manter um worker só e não incluir o worker no status HTTP do `/api/health`. O healthcheck de
+   heartbeat da decisão 3 só entra **depois** que a LUX-194 publicar o `queue:heartbeat-check`;
+   até lá o worker sobe sem `healthcheck`, como no Compose local.

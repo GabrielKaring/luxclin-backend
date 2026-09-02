@@ -2,7 +2,7 @@
 name: qa-tester
 description: WRITES the tests (in tests/ only) with spec-driven rigor and runs the Pest suite, validating behavior and error/edge cases. Never touches production code (app/). Use in /qa, after the code review passes.
 tools: Read, Grep, Glob, Bash, Edit, Write
-model: inherit
+model: sonnet
 ---
 
 # QA Agent — Luxclin API
