@@ -176,6 +176,30 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Expurgo dos tokens vencidos do OAuth
+    |--------------------------------------------------------------------------
+    |
+    | O Passport grava uma linha a cada login e outra a cada renovação, e nunca
+    | as remove. O corte é pelo vencimento, não pela revogação: o token revogado
+    | na rotação ainda carrega o vencimento original, e é a linha dele que a
+    | herança de família consulta para reconstruir a cadeia. Apagar por revogação
+    | tiraria essa linha da frente no exato instante em que ela é lida.
+    |
+    | O padrão de 168 horas acompanha a validade do refresh token: passada ela,
+    | nada mais no sistema tem o que perguntar àquela linha.
+    |
+    | O expurgo pega carona na renovação em vez de num scheduler, então
+    | `min_interval_minutes` é o que impede a faxina de rodar a cada chamada.
+    |
+    */
+
+    'oauth_purge' => [
+        'retention_hours' => (int) env('AUTH_OAUTH_PURGE_RETENTION_HOURS', 168),
+        'min_interval_minutes' => (int) env('AUTH_OAUTH_PURGE_MIN_INTERVAL_MINUTES', 60),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Proteção do login contra tentativas em série
     |--------------------------------------------------------------------------
     |
