@@ -203,8 +203,10 @@ Some-se a isso que, das quatro tabelas varridas, **só `oauth_access_tokens` tem
 "apagar revogado com mais de X horas" nem seria expressável nelas, por falta de coluna de idade. O
 que as quatro têm é `expires_at`.
 
-`oauth_device_codes` entra no expurgo mesmo com o device grant desabilitado, e é a única aresta em
-que não somos subconjunto do `passport:purge`, que só a inclui quando o grant está ligado.
+`oauth_device_codes` também é varrida. Nenhum client do projeto tem `device_code` em `grant_types`,
+então na prática a tabela fica vazia — mas o grant **está ligado** no Passport, que o habilita por
+padrão e que nada aqui desliga, e as rotas `oauth/device*` estão registradas. Varrer a tabela desde
+já custa uma linha e não depende de alguém lembrar disso no dia em que o grant for usado.
 
 Linha com `expires_at` nulo nunca é candidata: ela não expira por definição.
 
@@ -221,8 +223,8 @@ instância que só receba logins não faz faxina nenhuma.
 
 O `min_interval_minutes` é a validade de uma trava de cache que é adquirida e **não** devolvida:
 quem a encontra tomada segue direto, então a renovação de ninguém espera pela limpeza. Piso de um
-minuto, porque intervalo zero não faz o expurgo rodar sempre — sem validade explícita, a trava
-passa a durar o padrão do driver de cache e a faxina deixa de acontecer.
+minuto, porque intervalo zero não faz o expurgo rodar sempre — sem validade explícita a trava deixa
+de expirar (permanente na maioria dos drivers, um dia no `database`) e a faxina para de vez.
 
 A chamada roda **depois** de a trava do refresh token ter sido solta e o par novo já estar guardado
 na janela de graça. Dentro dessa seção crítica, um expurgo demorado estouraria o TTL da trava com o
