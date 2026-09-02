@@ -324,7 +324,7 @@ class AuthService
 
     private function purgeRetentionHours(): int
     {
-        return (int) config('auth.oauth_purge.retention_hours');
+        return max(0, (int) config('auth.oauth_purge.retention_hours'));
     }
 
     private function graceSeconds(): int

@@ -73,14 +73,35 @@ beforeEach(function (): void {
     ])->assertOk()->json('data');
 });
 
-it('apaga na renovação apenas o que passou da janela de retenção', function (): void {
-    purgeSeedAccessToken('token-alem-da-retencao', now()->subHours(200));
-    purgeSeedAccessToken('token-dentro-da-retencao', now()->subHour());
+describe('janela de retenção', function (): void {
+    it('apaga a linha do lado de fora da janela e retém a de dentro', function (?int $retentionHours, int $expiredMinutes, int $retainedMinutes): void {
+        if ($retentionHours !== null) {
+            config(['auth.oauth_purge.retention_hours' => $retentionHours]);
+        }
 
-    purgeRefresh($this, $this->session['refresh_token'])->assertOk();
+        purgeSeedAccessToken('token-fora-da-janela', now()->subMinutes($expiredMinutes));
+        purgeSeedAccessToken('token-dentro-da-janela', now()->subMinutes($retainedMinutes));
 
-    expect(purgeAccessTokenExists('token-alem-da-retencao'))->toBeFalse()
-        ->and(purgeAccessTokenExists('token-dentro-da-retencao'))->toBeTrue();
+        purgeRefresh($this, $this->session['refresh_token'])->assertOk();
+
+        expect(purgeAccessTokenExists('token-fora-da-janela'))->toBeFalse()
+            ->and(purgeAccessTokenExists('token-dentro-da-janela'))->toBeTrue();
+    })->with([
+        'padrão de 168 horas' => [null, 169 * 60, 167 * 60],
+        'reconfigurada para 1 hora' => [1, 120, 30],
+    ]);
+
+    it('corta em agora, e nunca no futuro, quando a retenção não é positiva', function (int $retentionHours): void {
+        config(['auth.oauth_purge.retention_hours' => $retentionHours]);
+
+        purgeSeedAccessToken('token-vencido', now()->subMinute());
+        purgeSeedAccessToken('token-ainda-valido', now()->addHour());
+
+        purgeRefresh($this, $this->session['refresh_token'])->assertOk();
+
+        expect(purgeAccessTokenExists('token-vencido'))->toBeFalse()
+            ->and(purgeAccessTokenExists('token-ainda-valido'))->toBeTrue();
+    })->with(['zero' => 0, 'negativa' => -24]);
 });
 
 it('expurga com a trava da rotação já liberada', function (): void {
