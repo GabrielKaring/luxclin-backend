@@ -4,19 +4,21 @@ declare(strict_types=1);
 
 use App\Models\Clinic;
 use App\Models\User;
+use App\Repositories\Contracts\RefreshTokenRotationRepositoryInterface;
 use App\Repositories\Contracts\TokenRepositoryInterface;
 use App\Support\RefreshTokenPayload;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Encryption\Encrypter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Mockery\MockInterface;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\AuthenticatedProfile;
+use Tests\Support\HookedRotationRepository;
+use Tests\Support\OAuthTokenRow;
 use Tests\Support\PassportProxyClient;
 
 uses(RefreshDatabase::class);
@@ -28,29 +30,12 @@ function purgeRefresh(object $test, string $refreshToken): TestResponse
 
 function purgeSeedAccessToken(string $id, CarbonInterface $expiresAt): void
 {
-    DB::table('oauth_access_tokens')->insert([
-        'id' => $id,
-        'user_id' => (string) Str::uuid(),
-        'client_id' => (string) Str::uuid(),
-        'name' => null,
-        'scopes' => '[]',
-        'revoked' => false,
-        'created_at' => now(),
-        'updated_at' => now(),
-        'expires_at' => $expiresAt,
-    ]);
+    OAuthTokenRow::insert('oauth_access_tokens', $id, $expiresAt);
 }
 
 function purgeAccessTokenExists(string $id): bool
 {
-    return DB::table('oauth_access_tokens')->where('id', $id)->exists();
-}
-
-function purgeProfileStatus(object $test, string $accessToken): int
-{
-    app('auth')->forgetGuards();
-
-    return $test->withToken($accessToken)->getJson('/api/v1/me')->getStatusCode();
+    return OAuthTokenRow::exists('oauth_access_tokens', $id);
 }
 
 function purgeRotationLockKey(string $refreshToken): string
@@ -122,14 +107,60 @@ it('recusa por reuso e derruba a cadeia inteira depois de o expurgo ter passado'
     app(TokenRepositoryInterface::class)->purgeExpiredBefore(now());
 
     expect(purgeAccessTokenExists('token-vencido'))->toBeFalse()
-        ->and(purgeProfileStatus($this, $second['access_token']))->toBe(200);
+        ->and(AuthenticatedProfile::statusFor($this, $second['access_token']))->toBe(200);
 
     purgeRefresh($this, $this->session['refresh_token'])
         ->assertUnauthorized()
         ->assertJsonPath('code', 'REFRESH_TOKEN_REUSED');
 
-    expect(purgeProfileStatus($this, $second['access_token']))->toBe(401)
+    expect(AuthenticatedProfile::statusFor($this, $second['access_token']))->toBe(401)
         ->and(purgeRefresh($this, $second['refresh_token'])->getStatusCode())->toBe(401);
+});
+
+it('derruba a cadeia inteira no reuso mesmo com o expurgo caindo entre a revogação e a herança da família', function (): void {
+    $purgesDuringRotation = 0;
+
+    app()->instance(RefreshTokenRotationRepositoryInterface::class, new HookedRotationRepository(
+        app(RefreshTokenRotationRepositoryInterface::class),
+        beforeRecord: function () use (&$purgesDuringRotation): void {
+            $purgesDuringRotation++;
+
+            app(TokenRepositoryInterface::class)->purgeExpiredBefore(now());
+        },
+    ));
+
+    $first = purgeRefresh($this, $this->session['refresh_token'])->assertOk()->json('data');
+    $second = purgeRefresh($this, $first['refresh_token'])->assertOk()->json('data');
+
+    $this->travel((int) config('auth.refresh_grace_seconds') + 1)->seconds();
+
+    expect(AuthenticatedProfile::statusFor($this, $second['access_token']))->toBe(200);
+
+    purgeRefresh($this, $this->session['refresh_token'])
+        ->assertUnauthorized()
+        ->assertJsonPath('code', 'REFRESH_TOKEN_REUSED');
+
+    expect(AuthenticatedProfile::statusFor($this, $second['access_token']))->toBe(401)
+        ->and($purgesDuringRotation)->toBe(2);
+});
+
+it('devolve o par novo e registra aviso quando a poda das rotações falha', function (): void {
+    $failure = new RuntimeException('poda das rotações indisponível');
+
+    app()->instance(RefreshTokenRotationRepositoryInterface::class, new HookedRotationRepository(
+        app(RefreshTokenRotationRepositoryInterface::class),
+        beforePrune: fn () => throw $failure,
+    ));
+
+    Log::spy();
+
+    $data = purgeRefresh($this, $this->session['refresh_token'])->assertOk()->json('data');
+
+    expect($data['access_token'])->not->toBe($this->session['access_token']);
+
+    Log::shouldHaveReceived('warning')
+        ->withArgs(fn (string $message, array $context): bool => ($context['exception'] ?? null) === $failure)
+        ->once();
 });
 
 it('expurga com a trava da rotação já liberada', function (): void {

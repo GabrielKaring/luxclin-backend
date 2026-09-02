@@ -3,44 +3,13 @@
 declare(strict_types=1);
 
 use App\Repositories\Contracts\TokenRepositoryInterface;
-use Carbon\CarbonInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Tests\Support\OAuthTokenRow;
 
 uses(RefreshDatabase::class);
-
-/** @return list<string> */
-function purgeTables(): array
-{
-    return ['oauth_access_tokens', 'oauth_refresh_tokens', 'oauth_auth_codes', 'oauth_device_codes'];
-}
-
-/** @return array<string, mixed> */
-function purgeRowAttributes(string $table, string $id, ?CarbonInterface $expiresAt, bool $revoked): array
-{
-    $shared = ['id' => $id, 'revoked' => $revoked, 'expires_at' => $expiresAt];
-    $owner = ['user_id' => (string) Str::uuid(), 'client_id' => (string) Str::uuid(), 'scopes' => '[]'];
-
-    return match ($table) {
-        'oauth_access_tokens' => [...$shared, ...$owner, 'name' => null, 'created_at' => now(), 'updated_at' => now()],
-        'oauth_refresh_tokens' => [...$shared, 'access_token_id' => $id],
-        'oauth_auth_codes' => [...$shared, ...$owner],
-        'oauth_device_codes' => [...$shared, ...$owner, 'user_code' => substr(md5($id), 0, 8), 'user_approved_at' => null, 'last_polled_at' => null],
-    };
-}
-
-function purgeSeedRow(string $table, string $id, ?CarbonInterface $expiresAt, bool $revoked = false): void
-{
-    DB::table($table)->insert(purgeRowAttributes($table, $id, $expiresAt, $revoked));
-}
-
-/** @return list<string> */
-function purgeRemainingIds(string $table): array
-{
-    return DB::table($table)->pluck('id')->map(fn (string $id): string => rtrim($id))->sort()->values()->all();
-}
 
 /** @return list<string> */
 function purgeIndexedColumns(string $table): array
@@ -60,33 +29,33 @@ beforeEach(function (): void {
 
 describe('seleção do que é expurgado', function (): void {
     it('apaga em cada tabela do OAuth apenas o que venceu antes do corte', function (): void {
-        foreach (purgeTables() as $table) {
-            purgeSeedRow($table, "vencido-{$table}", $this->beforeCutoff);
-            purgeSeedRow($table, "retido-{$table}", $this->afterCutoff);
+        foreach (OAuthTokenRow::TABLES as $table) {
+            OAuthTokenRow::insert($table, "vencido-{$table}", $this->beforeCutoff);
+            OAuthTokenRow::insert($table, "retido-{$table}", $this->afterCutoff);
         }
 
         $this->tokens->purgeExpiredBefore($this->cutoff);
 
-        foreach (purgeTables() as $table) {
-            expect(purgeRemainingIds($table))->toBe(["retido-{$table}"]);
+        foreach (OAuthTokenRow::TABLES as $table) {
+            expect(OAuthTokenRow::remainingIds($table))->toBe(["retido-{$table}"]);
         }
     });
 
     it('preserva em cada tabela do OAuth a linha sem vencimento', function (): void {
-        foreach (purgeTables() as $table) {
-            purgeSeedRow($table, "perpetuo-{$table}", null);
-            purgeSeedRow($table, "vencido-{$table}", $this->beforeCutoff);
+        foreach (OAuthTokenRow::TABLES as $table) {
+            OAuthTokenRow::insert($table, "perpetuo-{$table}", null);
+            OAuthTokenRow::insert($table, "vencido-{$table}", $this->beforeCutoff);
         }
 
         $this->tokens->purgeExpiredBefore($this->cutoff);
 
-        foreach (purgeTables() as $table) {
-            expect(purgeRemainingIds($table))->toBe(["perpetuo-{$table}"]);
+        foreach (OAuthTokenRow::TABLES as $table) {
+            expect(OAuthTokenRow::remainingIds($table))->toBe(["perpetuo-{$table}"]);
         }
     });
 
     it('não apaga as rotações de refresh token junto com os tokens vencidos', function (): void {
-        purgeSeedRow('oauth_refresh_tokens', 'refresh-vencido', $this->beforeCutoff);
+        OAuthTokenRow::insert('oauth_refresh_tokens', 'refresh-vencido', $this->beforeCutoff);
 
         DB::table('oauth_refresh_token_rotations')->insert([
             'refresh_token_id' => 'refresh-vencido',
@@ -97,36 +66,36 @@ describe('seleção do que é expurgado', function (): void {
 
         $this->tokens->purgeExpiredBefore($this->cutoff);
 
-        expect(purgeRemainingIds('oauth_refresh_tokens'))->toBe([])
+        expect(OAuthTokenRow::remainingIds('oauth_refresh_tokens'))->toBe([])
             ->and(DB::table('oauth_refresh_token_rotations')->count())->toBe(1);
     });
 });
 
 describe('revogação não decide o expurgo', function (): void {
     it('preserva o par revogado cuja validade ainda não venceu', function (): void {
-        purgeSeedRow('oauth_access_tokens', 'access-revogado-vivo', now()->addHour(), revoked: true);
-        purgeSeedRow('oauth_refresh_tokens', 'refresh-revogado-vivo', now()->addDays(7), revoked: true);
+        OAuthTokenRow::insert('oauth_access_tokens', 'access-revogado-vivo', now()->addHour(), revoked: true);
+        OAuthTokenRow::insert('oauth_refresh_tokens', 'refresh-revogado-vivo', now()->addDays(7), revoked: true);
 
         $this->tokens->purgeExpiredBefore($this->cutoff);
 
-        expect(purgeRemainingIds('oauth_access_tokens'))->toBe(['access-revogado-vivo'])
-            ->and(purgeRemainingIds('oauth_refresh_tokens'))->toBe(['refresh-revogado-vivo']);
+        expect(OAuthTokenRow::remainingIds('oauth_access_tokens'))->toBe(['access-revogado-vivo'])
+            ->and(OAuthTokenRow::remainingIds('oauth_refresh_tokens'))->toBe(['refresh-revogado-vivo']);
     });
 
     it('apaga o par revogado que já venceu antes do corte', function (): void {
-        purgeSeedRow('oauth_access_tokens', 'access-revogado-vencido', $this->beforeCutoff, revoked: true);
-        purgeSeedRow('oauth_refresh_tokens', 'refresh-revogado-vencido', $this->beforeCutoff, revoked: true);
+        OAuthTokenRow::insert('oauth_access_tokens', 'access-revogado-vencido', $this->beforeCutoff, revoked: true);
+        OAuthTokenRow::insert('oauth_refresh_tokens', 'refresh-revogado-vencido', $this->beforeCutoff, revoked: true);
 
         $this->tokens->purgeExpiredBefore($this->cutoff);
 
-        expect(purgeRemainingIds('oauth_access_tokens'))->toBe([])
-            ->and(purgeRemainingIds('oauth_refresh_tokens'))->toBe([]);
+        expect(OAuthTokenRow::remainingIds('oauth_access_tokens'))->toBe([])
+            ->and(OAuthTokenRow::remainingIds('oauth_refresh_tokens'))->toBe([]);
     });
 });
 
 describe('trabalho limitado por chamada', function (): void {
     it('deixa para a execução seguinte o que passar do teto de cinco mil linhas', function (): void {
-        $rows = collect(range(1, 5001))->map(fn (int $index): array => purgeRowAttributes(
+        $rows = collect(range(1, 5001))->map(fn (int $index): array => OAuthTokenRow::attributes(
             'oauth_refresh_tokens',
             sprintf('refresh-%05d', $index),
             $this->beforeCutoff,
@@ -146,7 +115,7 @@ describe('trabalho limitado por chamada', function (): void {
 
     it('não relê a tabela depois de um lote que voltou incompleto', function (): void {
         foreach (range(1, 3) as $index) {
-            purgeSeedRow('oauth_access_tokens', "access-{$index}", $this->beforeCutoff);
+            OAuthTokenRow::insert('oauth_access_tokens', "access-{$index}", $this->beforeCutoff);
         }
 
         DB::enableQueryLog();
@@ -165,7 +134,7 @@ describe('trabalho limitado por chamada', function (): void {
 
 describe('índice de expires_at nas tabelas do OAuth', function (): void {
     it('indexa expires_at nas quatro tabelas varridas pelo expurgo', function (): void {
-        foreach (purgeTables() as $table) {
+        foreach (OAuthTokenRow::TABLES as $table) {
             expect(purgeIndexedColumns($table))->toContain('expires_at');
         }
     });
@@ -175,7 +144,7 @@ describe('índice de expires_at nas tabelas do OAuth', function (): void {
 
         $migration->down();
 
-        foreach (purgeTables() as $table) {
+        foreach (OAuthTokenRow::TABLES as $table) {
             expect(purgeIndexedColumns($table))->not->toContain('expires_at');
         }
     });
