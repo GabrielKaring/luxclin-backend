@@ -20,6 +20,7 @@ use Laravel\Passport\AccessToken;
 use Laravel\Passport\Exceptions\OAuthServerException;
 use Laravel\Passport\Http\Controllers\AccessTokenController;
 use Laravel\Passport\Passport;
+use Throwable;
 
 class AuthService
 {
@@ -30,6 +31,8 @@ class AuthService
     private const LOCK_TTL_SECONDS = 10;
 
     private const LOCK_WAIT_SECONDS = 5;
+
+    private const PURGE_LOCK_KEY = 'auth:oauth:purge';
 
     private const TOKEN_ENDPOINT = '/oauth/token';
 
@@ -146,7 +149,7 @@ class AuthService
         $lock = Cache::lock(self::LOCK_PREFIX.$payload->refreshTokenId, self::LOCK_TTL_SECONDS);
 
         try {
-            return $lock->block(
+            $data = $lock->block(
                 self::LOCK_WAIT_SECONDS,
                 fn (): array => $this->replayGracePeriod($payload->refreshTokenId)
                     ?? $this->rotate($refreshToken, $payload),
@@ -154,6 +157,10 @@ class AuthService
         } catch (LockTimeoutException) {
             return $this->replayGracePeriod($payload->refreshTokenId) ?? $this->throwInvalidCredentials();
         }
+
+        $this->purgeExpiredTokens();
+
+        return $data;
     }
 
     /**
@@ -293,6 +300,31 @@ class AuthService
         );
 
         return $claims['jti'];
+    }
+
+    private function purgeExpiredTokens(): void
+    {
+        $lock = Cache::lock(self::PURGE_LOCK_KEY, $this->purgeIntervalSeconds());
+
+        if (! $lock->get()) {
+            return;
+        }
+
+        try {
+            $this->tokens->purgeExpiredBefore(now()->subHours($this->purgeRetentionHours()));
+        } catch (Throwable $e) {
+            Log::warning('Falha ao expurgar os tokens vencidos do OAuth.', ['exception' => $e]);
+        }
+    }
+
+    private function purgeIntervalSeconds(): int
+    {
+        return max(1, (int) config('auth.oauth_purge.min_interval_minutes')) * 60;
+    }
+
+    private function purgeRetentionHours(): int
+    {
+        return (int) config('auth.oauth_purge.retention_hours');
     }
 
     private function graceSeconds(): int
