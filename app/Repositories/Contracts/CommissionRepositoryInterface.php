@@ -12,15 +12,29 @@ interface CommissionRepositoryInterface
 {
     public function paginate(?string $professionalId = null, ?string $period = null): LengthAwarePaginator;
 
+    /**
+     * Conjunto filtrado inteiro, sem paginar — a exportação descreve o período
+     * completo, e não a página que a tela está mostrando.
+     *
+     * @return Collection<int, Commission>
+     */
+    public function allForPeriod(?string $professionalId = null, ?string $period = null): Collection;
+
+    /**
+     * @return array{commissions_count: int, total_amount: float, open_count: int, last_paid_at: ?string}
+     */
+    public function aggregate(?string $professionalId = null, ?string $period = null): array;
+
     public function findByAppointmentId(string $appointmentId): ?Commission;
 
     public function create(array $data): Commission;
 
-    public function isPeriodClosed(string $clinicId, string $period): bool;
-
-    public function getOpenForPeriod(string $clinicId, string $period): Collection;
+    public function lockOpenForPeriod(string $clinicId, string $period): Collection;
 
     public function closeCommissions(Collection $commissions): void;
 
-    public function getDataForSummary(string $clinicId, string $period): Collection;
+    /**
+     * @return array{total: float, paid: float, open: float}
+     */
+    public function sumAmountsForPeriod(string $clinicId, string $period, ?string $professionalId = null): array;
 }

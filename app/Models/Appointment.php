@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Enums\AppointmentStatus;
 use App\Models\Concerns\HasTenantScope;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -14,7 +15,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Support\Carbon;
 use Spatie\Activitylog\LogOptions;
 use Spatie\Activitylog\Traits\LogsActivity;
 
@@ -34,6 +34,7 @@ class Appointment extends Model
         'status',
         'price',
         'notes',
+        'review_reason',
         'cancelled_at',
         'cancellation_reason',
         'late_cancellation',
@@ -54,7 +55,20 @@ class Appointment extends Model
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()
-            ->logOnly(['status', 'starts_at', 'ends_at', 'professional_id', 'cancelled_at'])
+            ->logOnly([
+                'status',
+                'starts_at',
+                'ends_at',
+                'professional_id',
+                'procedure_id',
+                'room_id',
+                'equipment_id',
+                'price',
+                'review_reason',
+                'cancelled_at',
+                'cancellation_reason',
+                'late_cancellation',
+            ])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs();
     }
@@ -128,6 +142,11 @@ class Appointment extends Model
         return $this->status->isCheckInable();
     }
 
+    public function isMissable(): bool
+    {
+        return $this->status->isMissable();
+    }
+
     /**
      * Restringe a query aos agendamentos que se sobrepõem ao intervalo
      * semiaberto [start, end): colidem quando starts_at < end e ends_at > start.
@@ -135,7 +154,7 @@ class Appointment extends Model
      * @param  Builder<Appointment>  $query
      * @return Builder<Appointment>
      */
-    public function scopeOverlapping(Builder $query, Carbon $start, Carbon $end): Builder
+    public function scopeOverlapping(Builder $query, CarbonInterface $start, CarbonInterface $end): Builder
     {
         return $query
             ->where('starts_at', '<', $end)
@@ -145,7 +164,7 @@ class Appointment extends Model
     /**
      * Indica se este agendamento se sobrepõe ao intervalo semiaberto [start, end).
      */
-    public function overlaps(Carbon $start, Carbon $end): bool
+    public function overlaps(CarbonInterface $start, CarbonInterface $end): bool
     {
         return $this->starts_at->lt($end) && $this->ends_at->gt($start);
     }

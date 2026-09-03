@@ -5,17 +5,34 @@ declare(strict_types=1);
 namespace App\Repositories\Contracts;
 
 use App\Models\User;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Collection;
 
 interface UserRepositoryInterface extends ScopedByClinic
 {
     public function paginate(string $clinicId, ?string $search = null): LengthAwarePaginator;
 
+    public function find(string $id): ?User;
+
+    public function findByEmail(string $email): ?User;
+
     public function emailExistsIncludingTrashed(string $email, ?string $ignoreId = null): bool;
+
+    public function findByRoleInClinic(string $clinicId, string $role): ?User;
+
+    /**
+     * @return Collection<int, User>
+     */
+    public function professionalsForClinic(string $clinicId): Collection;
 
     public function create(array $data): User;
 
     public function update(User $user, array $data): User;
+
+    public function markEmailVerified(User $user): User;
+
+    public function setLoginLock(User $user, ?CarbonInterface $lockedAt): void;
 
     public function countActiveAdmins(string $clinicId): int;
 

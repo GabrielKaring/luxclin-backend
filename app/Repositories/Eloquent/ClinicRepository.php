@@ -19,6 +19,16 @@ class ClinicRepository implements ClinicRepositoryInterface
         return Clinic::query()->whereKey($id)->exists();
     }
 
+    public function findByDocument(string $document): ?Clinic
+    {
+        return Clinic::query()->where('document', $document)->first();
+    }
+
+    public function create(array $data): Clinic
+    {
+        return Clinic::create($data);
+    }
+
     public function update(Clinic $clinic, array $data): Clinic
     {
         $clinic->update($data);

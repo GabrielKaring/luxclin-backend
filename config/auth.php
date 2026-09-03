@@ -126,4 +126,112 @@ return [
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Validade do convite de onboarding de clínica
+    |--------------------------------------------------------------------------
+    |
+    | Horas que o link enviado ao owner recém-provisionado continua válido. Curto
+    | de propósito: é a credencial que dá a primeira sessão da clínica. Quem
+    | perder a janela precisa de um convite novo, emitido pelo provisionamento.
+    |
+    */
+
+    'onboarding_invite_expire_hours' => (int) env('AUTH_ONBOARDING_INVITE_EXPIRE_HOURS', 24),
+
+    'password_reset_expire_minutes' => (int) env('AUTH_PASSWORD_RESET_EXPIRE_MINUTES', 15),
+
+    'password_reset_throttle_seconds' => (int) env('AUTH_PASSWORD_RESET_THROTTLE_SECONDS', 120),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Validade do link enviado ao travar a conta
+    |--------------------------------------------------------------------------
+    |
+    | Mais longo que o link de redefinição comum: quem recebe este não pediu nada
+    | e pode levar horas até abrir a caixa de entrada — e, enquanto não abrir, a
+    | conta não entra. Curto demais transformaria o travamento em porta fechada.
+    |
+    */
+
+    'login_lock_link_expire_minutes' => (int) env('AUTH_LOGIN_LOCK_LINK_EXPIRE_MINUTES', 60),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Janela de graça da rotação do refresh token
+    |--------------------------------------------------------------------------
+    |
+    | O grant de refresh do Passport revoga o token apresentado e emite um par
+    | novo, então duas renovações concorrentes com o mesmo token não empatam.
+    | Dentro desta janela, reapresentar o token devolve o par já emitido em vez
+    | de recusar — é o que impede que uma corrida derrube uma sessão viva.
+    | Fora dela, a reapresentação é sinal de roubo e invalida a cadeia.
+    |
+    | O padrão de 10 segundos cobre uma navegação coincidindo com um refetch de
+    | query sem manter um token roubado utilizável por tempo relevante.
+    |
+    */
+
+    'refresh_grace_seconds' => (int) env('AUTH_REFRESH_GRACE_SECONDS', 10),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Expurgo dos tokens vencidos do OAuth
+    |--------------------------------------------------------------------------
+    |
+    | O Passport grava uma linha a cada login e outra a cada renovação, e nunca
+    | as remove. O corte é pelo vencimento, não pela revogação: o token revogado
+    | na rotação ainda carrega o vencimento original, e é a linha dele que a
+    | herança de família consulta para reconstruir a cadeia. Apagar por revogação
+    | tiraria essa linha da frente no exato instante em que ela é lida.
+    |
+    | O padrão de 168 horas acompanha a validade do refresh token: passada ela,
+    | nada mais no sistema tem o que perguntar àquela linha.
+    |
+    | O expurgo pega carona na renovação em vez de num scheduler, então
+    | `min_interval_minutes` é o que impede a faxina de rodar a cada chamada.
+    |
+    | `failure_backoff_minutes` é a janela curta que substitui o intervalo quando a
+    | faxina falha: sem ela, um erro transitório de banco custaria o intervalo inteiro
+    | sem faxina nenhuma, porque a validade da trava é o próprio intervalo. É o único
+    | dos três sem variável de ambiente — não há cenário em que um deploy precise de
+    | backoff diferente sem também mexer no intervalo, que é quem o limita.
+    |
+    */
+
+    'oauth_purge' => [
+        'retention_hours' => (int) env('AUTH_OAUTH_PURGE_RETENTION_HOURS', 168),
+        'min_interval_minutes' => (int) env('AUTH_OAUTH_PURGE_MIN_INTERVAL_MINUTES', 60),
+        'failure_backoff_minutes' => 5,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Proteção do login contra tentativas em série
+    |--------------------------------------------------------------------------
+    |
+    | Duas camadas. A espera resolve o ataque real, que é volume: passando de
+    | `max_attempts` erros na janela, as tentativas são recusadas por um intervalo
+    | que dobra a cada nova espera, até `max_backoff_seconds`. O usuário legítimo
+    | volta sozinho depois de esperar.
+    |
+    | O travamento responde ao número de erros que já não parece esquecimento:
+    | a conta deixa de autenticar e só volta definindo nova senha por e-mail. O
+    | limiar é alto porque a camada é abusável — quem conhece um e-mail cadastrado
+    | pode travar aquela conta errando a senha de propósito.
+    |
+    | `lock_enabled` existe porque o travamento depende de e-mail entregue: em
+    | ambiente sem worker de fila o aviso não sai, e travar seria irreversível.
+    |
+    */
+
+    'login_throttle' => [
+        'max_attempts' => (int) env('AUTH_LOGIN_MAX_ATTEMPTS', 5),
+        'attempt_window_seconds' => (int) env('AUTH_LOGIN_ATTEMPT_WINDOW_SECONDS', 900),
+        'initial_backoff_seconds' => (int) env('AUTH_LOGIN_INITIAL_BACKOFF_SECONDS', 60),
+        'max_backoff_seconds' => (int) env('AUTH_LOGIN_MAX_BACKOFF_SECONDS', 900),
+        'lock_after_attempts' => (int) env('AUTH_LOGIN_LOCK_AFTER_ATTEMPTS', 20),
+        'lock_enabled' => (bool) env('AUTH_LOGIN_LOCK_ENABLED', false),
+    ],
+
 ];

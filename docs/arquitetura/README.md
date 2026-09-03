@@ -13,7 +13,9 @@ ela funciona por dentro, sempre apontando para os arquivos reais do código.
 | 4 | [Autorização: Spatie Permission com teams](04-autorizacao-spatie-teams.md) | Roles por clínica e o middleware `SetPermissionTeamId` |
 | 5 | [Estratégia de testes (Pest)](05-testes-pest.md) | Como o projeto testa e as armadilhas comuns |
 | 6 | [Concorrência e lock pessimista](06-concorrencia-lock.md) | Transações, race conditions e a base da LUX-108 |
-| 7 | [Privacidade e LGPD: anonimização do titular](07-lgpd-privacidade.md) | Por que anonimizar em vez de apagar o prontuário (LUX-139) |
+| 7 | [Privacidade e LGPD: anonimização do titular](07-lgpd-privacidade.md) | Por que anonimizar em vez de apagar o prontuário |
+| 8 | [Provisionamento de clínica e convite](08-provisionamento-clinica.md) | Como um tenant nasce e como o dono recebe acesso |
+| 9 | [Fila e worker na VPS](09-fila-e-worker.md) | Como o consumidor da fila roda e quem garante que continua rodando |
 
 Os documentos citam caminhos reais (ex.: `app/Models/Concerns/HasTenantScope.php`) — em caso de
 divergência entre a documentação e o código, o código na `develop` é a fonte da verdade e a
@@ -25,6 +27,6 @@ documentação deve ser atualizada.
 - `declare(strict_types=1)` e type hints em todo arquivo PHP.
 - Respostas de sucesso: `{"data": ...}`. Erros padronizados (handlers em `bootstrap/app.php`):
   `{"error": true, "code": "...", "message": "...", "details": {...}}` com os códigos
-  `VALIDATION_ERROR` (422), `RESOURCE_CONFLICT` (409), `NOT_FOUND` (404), `UNAUTHENTICATED` (401)
-  e `FORBIDDEN` (403).
+  `VALIDATION_ERROR` (422), `RESOURCE_CONFLICT` (409), `NOT_FOUND` (404), `UNAUTHENTICATED` (401),
+  `FORBIDDEN` (403), `ONBOARDING_INCOMPLETE` (403) e `TOO_MANY_REQUESTS` (429).
 - Ambiente via Laravel Sail (Docker): `sail up -d` antes de qualquer comando.

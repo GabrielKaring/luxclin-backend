@@ -13,6 +13,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
+use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
@@ -136,7 +137,7 @@ function procedureWithPortableEquipment(): Procedure
     return $procedure;
 }
 
-// ─── CA 01 + CA 03 — caminho feliz e recálculo da troca de procedimento ──────
+// ─── Caminho feliz e recálculo da troca de procedimento ──────────────────────
 
 it('troca procedimento, sala e observações recalculando término, preço e equipamento sem mexer no paciente', function (): void {
     $appointment = bookedAt(10);
@@ -200,7 +201,7 @@ it('não conflita consigo mesmo ao reenviar os mesmos recursos e horário mudand
         ->assertJsonPath('data.notes', 'Confirmado por telefone.');
 });
 
-// ─── CA 04 — estados que não podem ser editados ──────────────────────────────
+// ─── Estados que não podem ser editados ──────────────────────────────────────
 
 it('recusa a edição de agendamento em estado não editável explicando o motivo', function (AppointmentStatus $status, string $reason): void {
     $appointment = bookedAt(10, overrides: ['status' => $status]);
@@ -218,7 +219,7 @@ it('recusa a edição de agendamento em estado não editável explicando o motiv
     'falta' => [AppointmentStatus::NoShow, 'Agendamento marcado como falta não pode ser editado.'],
 ]);
 
-it('recusa a edição de agendamento pendente que já ocorreu', function (): void {
+it('edita o agendamento pendente que já ocorreu, remarcando-o para um horário futuro', function (): void {
     // Ontem às 10:00 local — pendente, mas no passado.
     $startsAt = utcAt(10, date: '2026-09-08');
     $appointment = bookedAt(10, overrides: [
@@ -226,21 +227,17 @@ it('recusa a edição de agendamento pendente que já ocorreu', function (): voi
         'ends_at' => $startsAt->copy()->addHour(),
     ]);
 
-    $response = putAppointment($appointment, [
-        'starts_at' => '2026-09-10T15:00:00',
-    ])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('status', 'details');
-
-    expect($response->json('details.status.0'))->toBe('Agendamento que já ocorreu não pode ser editado.');
+    putAppointment($appointment, [
+        'starts_at' => clinicIso(15),
+    ])->assertOk();
 
     $this->assertDatabaseHas('appointments', [
         'id' => $appointment->id,
-        'starts_at' => $startsAt->format('Y-m-d H:i:s'),
+        'starts_at' => utcAt(15)->format('Y-m-d H:i:s'),
     ]);
 });
 
-// ─── CA 05 — isolamento entre clínicas ───────────────────────────────────────
+// ─── Isolamento entre clínicas ───────────────────────────────────────────────
 
 it('devolve 404 ao editar agendamento de outra clínica', function (): void {
     $otherClinic = Clinic::factory()->create();
@@ -301,7 +298,7 @@ it('devolve para pendente o agendamento confirmado pelo endpoint de confirmaçã
     ]);
 });
 
-// ─── CA 02 — conflito de recursos e sugestões ────────────────────────────────
+// ─── Conflito de recursos e sugestões ────────────────────────────────────────
 
 it('devolve 409 conflict=professional com sugestões ao reagendar sobre outro compromisso do profissional', function (): void {
     $appointment = bookedAt(10);
@@ -483,23 +480,88 @@ it('recusa remarcar para outro horário sem 1h de antecedência mesmo já estand
     ]);
 });
 
-it('continua recusando a edição de agendamento no passado mesmo com o horário reenviado intacto', function (): void {
+it('corrige a observação do agendamento no passado com o horário reenviado intacto', function (): void {
     $startsAt = utcAt(10, date: '2026-09-08');
     $appointment = bookedAt(10, overrides: [
         'starts_at' => $startsAt,
         'ends_at' => $startsAt->copy()->addHour(),
     ]);
 
-    $response = putAppointment($appointment, ['notes' => 'Ajuste retroativo.'])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('status', 'details');
-
-    expect($response->json('details.status.0'))
-        ->toBe('Agendamento que já ocorreu não pode ser editado.');
+    putAppointment($appointment, [
+        'starts_at' => clinicIso(10, date: '2026-09-08'),
+        'notes' => 'Ajuste retroativo.',
+    ])->assertOk();
 
     $this->assertDatabaseHas('appointments', [
         'id' => $appointment->id,
-        'notes' => null,
+        'notes' => 'Ajuste retroativo.',
+        'starts_at' => $startsAt->format('Y-m-d H:i:s'),
+    ]);
+});
+
+it('aceita apontar o agendamento passado para outro horário também passado', function (): void {
+    $startsAt = utcAt(10, date: '2026-09-08');
+    $appointment = bookedAt(10, overrides: [
+        'starts_at' => $startsAt,
+        'ends_at' => $startsAt->copy()->addHour(),
+    ]);
+
+    // O atendimento começou uma hora mais tarde do que fora marcado, e a
+    // recepção corrige o registro depois do fato. A antecedência mínima não se
+    // aplica: ela protege o horário futuro, não o histórico.
+    putAppointment($appointment, [
+        'starts_at' => clinicIso(11, date: '2026-09-08'),
+    ])->assertOk();
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'starts_at' => utcAt(11, date: '2026-09-08')->format('Y-m-d H:i:s'),
+    ]);
+});
+
+it('mantém a janela de funcionamento valendo na correção retroativa', function (): void {
+    $startsAt = utcAt(10, date: '2026-09-08');
+    $appointment = bookedAt(10, overrides: [
+        'starts_at' => $startsAt,
+        'ends_at' => $startsAt->copy()->addHour(),
+    ]);
+
+    // 05:00 local é antes da abertura: passado não significa sem regra.
+    $response = putAppointment($appointment, [
+        'starts_at' => clinicIso(5, date: '2026-09-08'),
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors('starts_at', 'details');
+
+    expect($response->json('details.starts_at.0'))->not->toBeNull();
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'starts_at' => $startsAt->format('Y-m-d H:i:s'),
+    ]);
+});
+
+it('mantém o conflito de recursos valendo na correção retroativa', function (): void {
+    $startsAt = utcAt(10, date: '2026-09-08');
+    $appointment = bookedAt(10, overrides: [
+        'starts_at' => $startsAt,
+        'ends_at' => $startsAt->copy()->addHour(),
+    ]);
+
+    // Outro agendamento ocupa o profissional às 14:00 local de ontem.
+    $occupied = utcAt(14, date: '2026-09-08');
+    bookedAt(14, overrides: [
+        'client_id' => User::factory()->create(['clinic_id' => $this->clinic->id])->id,
+        'starts_at' => $occupied,
+        'ends_at' => $occupied->copy()->addHour(),
+    ]);
+
+    putAppointment($appointment, [
+        'starts_at' => clinicIso(14, date: '2026-09-08'),
+    ])->assertStatus(409);
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'starts_at' => $startsAt->format('Y-m-d H:i:s'),
     ]);
 });
 
@@ -606,4 +668,98 @@ it('mantém client_id obrigatório na criação depois do trait compartilhado', 
     ])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('client_id', 'details');
+});
+
+function latestActivityProperties(Appointment $appointment): array
+{
+    $activity = Activity::query()
+        ->where('subject_id', $appointment->id)
+        ->latest('id')
+        ->first();
+
+    expect($activity)->not->toBeNull();
+
+    return $activity->properties->toArray();
+}
+
+describe('trilha de auditoria da edição do agendamento', function (): void {
+    it('registra procedimento, preço e equipamento antigos e novos ao trocar o procedimento', function (): void {
+        $appointment = bookedAt(10);
+
+        $equipment = Equipment::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'room_id' => null,
+        ]);
+
+        $moreExpensiveProcedure = Procedure::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'duration_minutes' => 60,
+            'price' => 350.00,
+            'equipment_id' => $equipment->id,
+        ]);
+
+        $moreExpensiveProcedure->professionals()->attach($this->professional->id);
+
+        putAppointment($appointment, ['procedure_id' => $moreExpensiveProcedure->id])->assertOk();
+
+        $properties = latestActivityProperties($appointment);
+
+        expect($properties['old']['procedure_id'])->toBe($this->procedure->id)
+            ->and($properties['attributes']['procedure_id'])->toBe($moreExpensiveProcedure->id)
+            ->and((float) $properties['old']['price'])->toBe(200.00)
+            ->and((float) $properties['attributes']['price'])->toBe(350.00)
+            ->and($properties['old']['equipment_id'])->toBeNull()
+            ->and($properties['attributes']['equipment_id'])->toBe($equipment->id);
+    });
+
+    it('registra a sala antiga e a nova ao trocar a sala', function (): void {
+        $appointment = bookedAt(10);
+
+        $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+
+        putAppointment($appointment, ['room_id' => $otherRoom->id])->assertOk();
+
+        $properties = latestActivityProperties($appointment);
+
+        expect($properties['old']['room_id'])->toBe($this->room->id)
+            ->and($properties['attributes']['room_id'])->toBe($otherRoom->id);
+    });
+
+    it('mantém registrando status, horários, profissional e motivo de revisão no reagendamento', function (): void {
+        $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+        $this->procedure->professionals()->attach($otherProfessional->id);
+
+        $appointment = bookedAt(10, 60, [
+            'status' => AppointmentStatus::Confirmed,
+            'review_reason' => 'Cliente pediu confirmação por telefone',
+        ]);
+
+        putAppointment($appointment, [
+            'professional_id' => $otherProfessional->id,
+            'starts_at' => '2026-09-10T15:00:00',
+        ])->assertOk();
+
+        $properties = latestActivityProperties($appointment);
+
+        expect($properties['old']['status'])->toBe(AppointmentStatus::Confirmed->value)
+            ->and($properties['attributes']['status'])->toBe(AppointmentStatus::Pending->value)
+            ->and($properties['old']['professional_id'])->toBe($this->professional->id)
+            ->and($properties['attributes']['professional_id'])->toBe($otherProfessional->id)
+            ->and(Carbon::parse($properties['old']['starts_at'])->eq(utcAt(10)))->toBeTrue()
+            ->and(Carbon::parse($properties['attributes']['starts_at'])->eq(utcAt(15)))->toBeTrue()
+            ->and(Carbon::parse($properties['old']['ends_at'])->eq(utcAt(11)))->toBeTrue()
+            ->and(Carbon::parse($properties['attributes']['ends_at'])->eq(utcAt(16)))->toBeTrue()
+            ->and($properties['old']['review_reason'])->toBe('Cliente pediu confirmação por telefone')
+            ->and($properties['attributes']['review_reason'])->toBeNull();
+    });
+
+    it('não registra nova entrada quando o PUT muda apenas campos fora da trilha', function (): void {
+        $appointment = bookedAt(10);
+
+        $entriesBefore = Activity::query()->where('subject_id', $appointment->id)->count();
+
+        putAppointment($appointment, ['notes' => 'Paciente avisou que chegará mais cedo'])->assertOk();
+
+        expect(Activity::query()->where('subject_id', $appointment->id)->count())->toBe($entriesBefore);
+    });
 });

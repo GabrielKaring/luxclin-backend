@@ -25,6 +25,7 @@ Route::middleware('role:admin|owner|receptionist')->group(function (): void {
     Route::put('/appointments/{id}', [AppointmentController::class, 'update']);
     Route::patch('/appointments/{id}/confirm', [AppointmentController::class, 'confirm']);
     Route::patch('/appointments/{id}/cancel', [AppointmentController::class, 'cancel']);
+    Route::patch('/appointments/{id}/no-show', [AppointmentController::class, 'noShow']);
 });
 
 // Check-in pode ser feito também pelo profissional que inicia o atendimento.

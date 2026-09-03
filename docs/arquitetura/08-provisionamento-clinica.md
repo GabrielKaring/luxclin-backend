@@ -1,0 +1,145 @@
+# 8. Provisionamento de clínica e convite de onboarding
+
+## O problema
+
+Até o provisionamento existir, não havia caminho de código que criasse uma clínica. Ela nascia pelo
+`TestUsersSeeder` ou por `INSERT` manual — não havia endpoint, comando nem serviço. Um SaaS que não
+sabe criar o próprio tenant não tem como receber cliente.
+
+A decisão de produto é onboarding **depois da compra**: o cliente fecha o negócio e recebe um e-mail
+com link para completar o cadastro. O provisionamento cria o tenant e emite o convite; a conclusão
+pelo link é outro assunto, e ganha documento próprio quando for entregue.
+
+## O gatilho é adaptador, o serviço é o que fica
+
+`ClinicProvisioningService` (`app/Services/Clinic/`) não conhece requisição HTTP nem payload de
+gateway. Hoje quem o chama é o comando `clinic:provision`; quando o checkout existir, quem chama é o
+webhook de pagamento aprovado. Os dois são adaptadores finos sobre o mesmo serviço — é o que impede
+que a integração de pagamento vire reescrita.
+
+O gatilho manual não é paliativo. Mesmo com checkout no ar, sobra caso para ele: cliente vendido por
+fora, conta de cortesia, clínica de teste em staging, recuperação de suporte.
+
+## A transação, e o que ela precisa lembrar
+
+Clínica, usuário owner e o vínculo de papel nascem juntos ou não nascem:
+
+```php
+DB::transaction(function () {
+    $clinic = $this->clinics->create([...]);
+
+    app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
+
+    $owner = $this->users->create([... 'clinic_id' => $clinic->id ...]);
+    $owner->assignRole('owner');
+});
+```
+
+A chamada a `setPermissionsTeamId` é o detalhe que não pode faltar. O Spatie está configurado com
+teams e `clinic_id` como chave (documento 4), e quem resolve o team numa requisição é o middleware
+`SetPermissionTeamId` — que **não roda em comando artisan**. Sem a chamada explícita, o vínculo em
+`model_has_roles` nasce com clínica nula, o provisionamento "passa", e o defeito só aparece semanas
+depois, quando a dona da clínica loga e toma 403 em tudo. É falha silenciosa e tardia, o pior par
+possível; por isso existe teste que verifica a coluna `clinic_id` do pivot.
+
+O papel `owner` é global (`clinic_id` nulo em `roles`), produzido pelo `RolesAndPermissionsSeeder` —
+o provisionamento apenas atribui. Se o papel não existir no ambiente, o `RoleDoesNotExist` do Spatie
+é convertido em mensagem própria, dentro da transação, e nada é gravado.
+
+## O convite
+
+O owner nasce **sem senha utilizável**: a coluna é `NOT NULL`, então grava-se um valor aleatório,
+mesmo precedente do convite de usuário interno. Ele não consegue logar até concluir o cadastro.
+
+O convite vive em `invitation_tokens`:
+
+- **Só o hash é guardado.** O valor em claro existe entre a geração e o e-mail, e nunca volta ao banco.
+- **O contexto fica na própria linha.** Um convite emitido para um fim não é aceito no outro, e a
+  garantia está na consulta (`where context = ?`), não na lembrança de quem escreve o endpoint.
+- **A validade vem de configuração** (`auth.onboarding_invite_expire_hours`, padrão 24 horas), e o
+  prazo exibido no e-mail deriva dela — nunca literal no texto.
+
+O convite de **usuário interno** continua no broker `invites` sobre `password_reset_tokens`. Não foi
+migrado de propósito: dois armazenamentos separados já garantem, por construção, que um token não
+abre a porta do outro, e unificar arrastaria o `SetPasswordController` e a tela `/set-password` do
+frontend junto.
+
+### O literal da rota é contrato
+
+`ClinicOnboardingNotification::urlFor()` é o único lugar que monta `/onboarding?token=`. O serviço
+precisa da URL para devolvê-la ao comando, e a notificação precisa dela para o botão do e-mail —
+duplicar o literal significaria quebrar e-mail já enviado ao mudar um dos dois.
+
+A URL leva **só o token**, sem o e-mail. O `/set-password` carrega o e-mail porque o broker do
+Laravel indexa por ele; aqui a tabela é indexada por hash, então o parâmetro extra só vazaria dado.
+
+## Reemissão
+
+A emissão vive em `OnboardingInvitationIssuer`: ela descarta o convite pendente e emite outro, para
+nunca haver dois links válidos. Dois caminhos a usam, com guardas diferentes — o comando, que
+reconvida por CNPJ, e o pedido do próprio owner, por e-mail.
+
+**O que bloqueia a reemissão é a conclusão do cadastro (`onboarding_step`), nunca o consumo do
+convite.** A distinção é o ponto todo: consumido significa que o link virou sessão, não que o
+cadastro terminou. Quem abre o link e fecha o navegador antes de definir a senha fica sem senha, sem
+sessão e com o token gasto — travar aí o deixaria sem caminho de volta, resolvível só por
+intervenção no banco. O guard olhou o consumo enquanto a marca de conclusão não existia; hoje ela
+existe.
+
+### Reenvio pedido pelo owner
+
+`POST /api/v1/onboarding/resend` recebe um e-mail e responde sempre a mesma coisa. Endereço
+desconhecido, usuário que não é owner, conta inativa e cadastro já concluído terminam iguais, em
+silêncio: a resposta não pode virar consulta de quem tem conta no sistema.
+
+É a única rota do projeto com limite de taxa, e o limiter (`onboarding-resend`, definido no
+`AppServiceProvider`) conta em duas chaves. Só por IP não protegeria o alvo real do abuso — a caixa
+de entrada de quem recebe —, porque endereços rotativos furariam o teto; e ainda faria uma clínica
+atrás de NAT gastar a cota coletivamente. O segundo limite é pelo hash do e-mail alvo.
+
+## Por que o comando imprime a URL
+
+A notificação é `ShouldQueue` e a fila é `database`. Sem worker, o e-mail fica na tabela `jobs` e
+dizer "enviado" seria mentira — por isso o comando diz **enfileirado** e imprime o link. É o único
+caminho de recuperação quando o e-mail não chega, e o cenário que ele evita é o mais caro do fluxo:
+cliente pago sem acesso, sem ninguém saber.
+
+## CNPJ
+
+`App\Support\Cnpj` normaliza (remove máscara, aplica caixa alta) e valida pelos dígitos
+verificadores, espelhando o par `Cpf`/`ValidCpf`.
+
+Desde julho de 2026 as doze primeiras posições podem conter letras; só os dois verificadores
+continuam numéricos. No cálculo, cada caractere entra como código ASCII menos 48 — o que dá 0-9 para
+dígitos e 17-42 para letras. Por isso a normalização **preserva letras**: descartá-las, como se faz
+com CPF, reprovaria todo CNPJ novo.
+
+A unicidade de `clinics.document` é comparada sobre o valor normalizado. Gravar às vezes com máscara
+e às vezes sem faria o mesmo CNPJ entrar duas vezes sem o índice único perceber — foi o que motivou
+alinhar o seeder e a factory ao formato sem máscara.
+
+## Clínica com o cadastro pendente
+
+O middleware `onboarding.completed` (alias de `EnsureOnboardingCompleted`) barra, com `403` e o código
+`ONBOARDING_INCOMPLETE`, qualquer rota de negócio de uma clínica que ainda não concluiu o cadastro.
+
+A sessão emitida pelo convite existe para o owner atravessar os passos, não para operar a clínica:
+sem a guarda, quem parou no meio agenda, fatura e convida gente com metade da configuração no lugar.
+Deixar isso a cargo da tela seria delegar autorização a quem não a aplica.
+
+O `GET /api/v1/me` fica **fora** da guarda de propósito — é por ele que o frontend descobre o passo
+pendente e sabe que precisa levar o owner de volta ao cadastro. Os próprios endpoints de onboarding
+também ficam de fora, pelo motivo óbvio.
+
+A resposta inclui `onboarding_step`, para a tela saber onde retomar sem uma segunda chamada.
+
+O portal do cliente é alcançado pela mesma regra: as rotas autenticadas entram na guarda, e o
+registro — que é público e não tem usuário para o middleware inspecionar — recusa no
+`PortalAuthService` com erro em `clinic_id`. Sem isso, saber o UUID de uma clínica parada no meio do
+cadastro bastaria para criar conta de paciente nela.
+
+A ordem dos middlewares é deliberadamente diferente nos dois lados. Nas rotas internas a guarda vem
+**antes** do papel, porque quem está ali é da clínica e a resposta útil é "termine o cadastro". No
+portal ela vem **depois** do `role:client`: um cliente legítimo de clínica pendente recebe
+`ONBOARDING_INCOMPLETE`, mas quem não é cliente daquele portal recebe `FORBIDDEN` e não fica sabendo
+em que passo a clínica parou.

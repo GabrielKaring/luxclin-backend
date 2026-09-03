@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Resource\Concerns;
 
+use App\Enums\CommissionType;
 use App\Repositories\Contracts\EquipmentRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
@@ -32,7 +33,7 @@ trait InteractsWithProcedureRules
             'description' => ['nullable', 'string', 'max:1000'],
             'duration_minutes' => ['required', 'integer', 'min:15', 'max:480'],
             'price' => ['required', 'numeric', 'gt:0'],
-            'commission_type' => ['required', Rule::in(['percentage', 'fixed'])],
+            'commission_type' => ['required', Rule::enum(CommissionType::class)],
             'commission_value' => ['required', 'numeric', 'min:0', new ValidCommissionValue],
             'room_required' => ['boolean'],
             'available_online' => ['boolean'],

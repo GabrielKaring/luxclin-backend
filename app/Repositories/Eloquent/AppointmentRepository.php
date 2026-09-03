@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Repositories\Eloquent;
 
+use App\DTOs\Portal\ClientAppointmentFilters;
 use App\Enums\AppointmentStatus;
+use App\Enums\ClientAppointmentScope;
 use App\Models\Appointment;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 class AppointmentRepository implements AppointmentRepositoryInterface
@@ -17,8 +20,8 @@ class AppointmentRepository implements AppointmentRepositoryInterface
         string $clinicId,
         string $column,
         string $resourceId,
-        Carbon $startsAt,
-        Carbon $endsAt,
+        CarbonInterface $startsAt,
+        CarbonInterface $endsAt,
         bool $lock = false,
         ?string $ignoreId = null,
     ): bool {
@@ -37,7 +40,7 @@ class AppointmentRepository implements AppointmentRepositoryInterface
         return Appointment::create($data)->fresh();
     }
 
-    public function listForRange(string $clinicId, Carbon $from, Carbon $to, ?string $professionalId = null): Collection
+    public function listForRange(string $clinicId, CarbonInterface $from, CarbonInterface $to, ?string $professionalId = null): Collection
     {
         return Appointment::query()
             ->where('clinic_id', $clinicId)
@@ -62,13 +65,20 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->find($id);
     }
 
-    public function listForClient(string $clientId, int $perPage = 15): LengthAwarePaginator
+    public function listForClient(string $clientId, ClientAppointmentFilters $filters): LengthAwarePaginator
     {
         return Appointment::query()
             ->where('client_id', $clientId)
             ->with(['procedure:id,name,duration_minutes', 'professional:id,name'])
-            ->orderByDesc('starts_at')
-            ->paginate($perPage);
+            ->when($filters->procedureId, fn ($q, string $id) => $q->where('procedure_id', $id))
+            ->when($filters->status, fn ($q, AppointmentStatus $status) => $q->where('status', $status))
+            ->tap(match ($filters->scope) {
+                ClientAppointmentScope::Upcoming => fn ($q) => $q->where('starts_at', '>=', now())->orderBy('starts_at'),
+                ClientAppointmentScope::Past => fn ($q) => $q->where('starts_at', '<', now())->orderByDesc('starts_at'),
+                null => fn ($q) => $q->orderByDesc('starts_at'),
+            })
+            ->orderBy('id')
+            ->paginate($filters->perPage);
     }
 
     public function update(Appointment $appointment, array $data): Appointment
@@ -78,12 +88,110 @@ class AppointmentRepository implements AppointmentRepositoryInterface
         return $appointment->fresh();
     }
 
-    public function activeBetween(string $clinicId, Carbon $from, Carbon $to): Collection
+    public function activeBetween(string $clinicId, CarbonInterface $from, CarbonInterface $to): Collection
     {
         return Appointment::query()
             ->where('clinic_id', $clinicId)
             ->whereNotIn('status', AppointmentStatus::valuesFreeingAgenda())
             ->overlapping($from, $to)
             ->get(['id', 'professional_id', 'room_id', 'equipment_id', 'starts_at', 'ends_at']);
+    }
+
+    public function sumCompletedPriceBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): float
+    {
+        return (float) Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->where('status', AppointmentStatus::Completed)
+            ->where('starts_at', '>=', $from)
+            ->where('starts_at', '<', $until)
+            ->when($professionalId, fn (Builder $q) => $q->where('professional_id', $professionalId))
+            ->sum('price');
+    }
+
+    public function countByStatusBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): array
+    {
+        return Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->where('starts_at', '>=', $from)
+            ->where('starts_at', '<', $until)
+            ->when($professionalId, fn (Builder $q) => $q->where('professional_id', $professionalId))
+            ->toBase()
+            ->selectRaw('status, COUNT(*) AS total')
+            ->groupBy('status')
+            ->pluck('total', 'status')
+            ->map(fn ($total): int => (int) $total)
+            ->all();
+    }
+
+    public function sumCompletedPriceByDayBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, string $timezone, ?string $professionalId = null): array
+    {
+        return Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->where('status', AppointmentStatus::Completed)
+            ->where('starts_at', '>=', $from)
+            ->where('starts_at', '<', $until)
+            ->when($professionalId, fn (Builder $q) => $q->where('professional_id', $professionalId))
+            ->toBase()
+            ->selectRaw("DATE(starts_at AT TIME ZONE 'UTC' AT TIME ZONE ?) AS day, SUM(price) AS revenue", [$timezone])
+            ->groupBy('day')
+            ->pluck('revenue', 'day')
+            ->map(fn ($revenue): float => round((float) $revenue, 2))
+            ->all();
+    }
+
+    public function sumCompletedPriceByProcedureBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): array
+    {
+        return Appointment::query()
+            ->where('appointments.clinic_id', $clinicId)
+            ->where('appointments.status', AppointmentStatus::Completed)
+            ->where('appointments.starts_at', '>=', $from)
+            ->where('appointments.starts_at', '<', $until)
+            ->when($professionalId, fn (Builder $q) => $q->where('appointments.professional_id', $professionalId))
+            ->join('procedures', 'procedures.id', '=', 'appointments.procedure_id')
+            ->toBase()
+            ->selectRaw(
+                'procedures.id AS procedure_id,'
+                .' procedures.name AS name,'
+                .' procedures.deleted_at IS NOT NULL AS is_deleted,'
+                .' SUM(appointments.price) AS revenue,'
+                .' COUNT(*) AS appointments_count',
+            )
+            ->groupBy('procedures.id', 'procedures.name')
+            ->orderByDesc('revenue')
+            ->orderBy('procedures.name')
+            ->orderBy('procedures.id')
+            ->get()
+            ->map(fn ($row): array => [
+                'procedure_id' => $row->procedure_id,
+                'name' => $row->name,
+                'is_deleted' => (bool) $row->is_deleted,
+                'revenue' => round((float) $row->revenue, 2),
+                'appointments_count' => (int) $row->appointments_count,
+            ])
+            ->all();
+    }
+
+    public function openStartingAfter(string $clinicId, CarbonInterface $moment): Collection
+    {
+        return Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->whereIn('status', AppointmentStatus::valuesStillOpen())
+            ->where('starts_at', '>', $moment)
+            ->orderBy('starts_at')
+            ->get();
+    }
+
+    public function upcomingOpenForProfessional(string $clinicId, string $professionalId, CarbonInterface $moment, int $limit): Collection
+    {
+        return Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->where('professional_id', $professionalId)
+            ->whereIn('status', AppointmentStatus::valuesStillOpen())
+            ->where('starts_at', '>=', $moment)
+            ->with(['client:id,name', 'procedure:id,name'])
+            ->orderBy('starts_at')
+            ->orderBy('id')
+            ->limit($limit)
+            ->get();
     }
 }

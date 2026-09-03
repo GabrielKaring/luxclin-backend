@@ -7,6 +7,7 @@ namespace App\Http\Requests\Portal;
 use App\Rules\ClinicExists;
 use App\Rules\UniqueEmail;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rules\Password;
 
 class PortalRegisterRequest extends FormRequest
 {
@@ -20,7 +21,7 @@ class PortalRegisterRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', new UniqueEmail],
-            'password' => ['required', 'string', 'min:8', 'confirmed'],
+            'password' => ['required', 'confirmed', Password::defaults()],
             'cpf' => ['required', 'string', 'max:14'],
             'phone' => ['nullable', 'string', 'max:20'],
             'clinic_id' => ['required', 'uuid', new ClinicExists],
@@ -39,12 +40,12 @@ class PortalRegisterRequest extends FormRequest
                 'example' => 'maria.souza@email.com',
             ],
             'password' => [
-                'description' => 'Senha com mínimo de 8 caracteres.',
-                'example' => 'senha@2026',
+                'description' => 'Senha: mínimo 8 caracteres, com maiúscula, minúscula, número e símbolo.',
+                'example' => 'Senha@2026',
             ],
             'password_confirmation' => [
                 'description' => 'Confirmação da senha.',
-                'example' => 'senha@2026',
+                'example' => 'Senha@2026',
             ],
             'cpf' => [
                 'description' => 'CPF do cliente (formato 000.000.000-00). Se já houver cadastro com este CPF na clínica, a conta será vinculada.',

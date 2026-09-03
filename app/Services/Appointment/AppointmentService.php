@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Appointment;
 
+use App\DTOs\Portal\ClientAppointmentFilters;
 use App\Enums\AppointmentStatus;
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
@@ -24,6 +25,7 @@ class AppointmentService
         private readonly ProcedureRepositoryInterface $procedures,
         private readonly ClinicRepositoryInterface $clinics,
         private readonly AppointmentTimeRules $timeRules,
+        private readonly OnlineBookingRules $onlineBooking,
     ) {}
 
     /**
@@ -31,9 +33,9 @@ class AppointmentService
      *
      * @return LengthAwarePaginator<Appointment>
      */
-    public function listForClient(string $clientId): LengthAwarePaginator
+    public function listForClient(string $clientId, ClientAppointmentFilters $filters): LengthAwarePaginator
     {
-        return $this->appointments->listForClient($clientId);
+        return $this->appointments->listForClient($clientId, $filters);
     }
 
     /**
@@ -70,10 +72,7 @@ class AppointmentService
      */
     public function create(string $clinicId, array $data): Appointment
     {
-        $procedure = $this->procedures->findActiveForClinic($clinicId, $data['procedure_id'])
-            ?? throw ValidationException::withMessages([
-                'procedure_id' => ['Procedimento não encontrado ou inativo.'],
-            ]);
+        $procedure = $this->onlineBooking->resolveProcedure($clinicId, $data['procedure_id']);
 
         if (! $this->procedures->hasActiveProfessional($procedure, $data['professional_id'])) {
             throw ValidationException::withMessages([
@@ -138,12 +137,13 @@ class AppointmentService
         return $this->appointments->update($appointment, [
             'status' => AppointmentStatus::Cancelled,
             'cancelled_at' => now(),
+            'review_reason' => null,
         ]);
     }
 
     /**
-     * Resolve a clínica para ler a janela de funcionamento (fuso, abertura e
-     * fechamento).
+     * Resolve a clínica, que dá o fuso em que o horário pedido é interpretado —
+     * a janela de cada dia vem da grade semanal, não mais da clínica.
      *
      * @throws ModelNotFoundException
      */

@@ -28,7 +28,7 @@ beforeEach(function (): void {
     $this->professional->assignRole('professional');
 });
 
-// ─── GET /api/v1/clinic/settings — happy (CA 05) ─────────────────────────────
+// ─── GET /api/v1/clinic/settings — feliz ─────────────────────────────────────
 
 describe('GET /api/v1/clinic/settings', function (): void {
     it('retorna 200 com a configuração da própria clínica para admin', function (): void {
@@ -39,7 +39,8 @@ describe('GET /api/v1/clinic/settings', function (): void {
             ->assertJsonPath('data.id', $this->clinic->id)
             ->assertJsonPath('data.timezone', 'America/Sao_Paulo')
             ->assertJsonPath('data.opening_time', '08:00')
-            ->assertJsonPath('data.closing_time', '18:00');
+            ->assertJsonPath('data.closing_time', '18:00')
+            ->assertJsonPath('data.uses_commission', true);
     });
 
     it('retorna 200 também para owner', function (): void {
@@ -100,7 +101,7 @@ describe('GET /api/v1/clinic/settings', function (): void {
     });
 });
 
-// ─── PUT /api/v1/clinic/settings — happy (CA 02) ─────────────────────────────
+// ─── PUT /api/v1/clinic/settings — feliz ─────────────────────────────────────
 
 describe('PUT /api/v1/clinic/settings — feliz', function (): void {
     it('admin altera abertura, fechamento e fuso → 200, persistido e refletido', function (): void {
@@ -167,9 +168,9 @@ describe('PUT /api/v1/clinic/settings — feliz', function (): void {
     });
 });
 
-// ─── PUT — validação 422 VALIDATION_ERROR (CA 03) ────────────────────────────
+// ─── PUT — validação 422 VALIDATION_ERROR ───────────────────────────────────
 
-describe('PUT /api/v1/clinic/settings — validação (CA 03)', function (): void {
+describe('PUT /api/v1/clinic/settings — validação', function (): void {
     it('rejeita timezone IANA inválido com 422 VALIDATION_ERROR', function (): void {
         Passport::actingAs($this->admin);
 
@@ -181,7 +182,7 @@ describe('PUT /api/v1/clinic/settings — validação (CA 03)', function (): voi
             ->assertUnprocessable()
             ->assertJsonPath('error', true)
             ->assertJsonPath('code', 'VALIDATION_ERROR')
-            ->assertJsonPath('details.timezone.0', fn ($m) => is_string($m));
+            ->assertJsonPath('details.timezone', ['O campo fuso horário deve ser um fuso horário válido.']);
     });
 
     it('rejeita opening_time igual ao closing_time', function (): void {
@@ -193,7 +194,7 @@ describe('PUT /api/v1/clinic/settings — validação (CA 03)', function (): voi
         ])
             ->assertUnprocessable()
             ->assertJsonPath('code', 'VALIDATION_ERROR')
-            ->assertJsonPath('details.closing_time.0', fn ($m) => is_string($m));
+            ->assertJsonPath('details.closing_time', ['O horário de fechamento deve ser posterior ao de abertura.']);
     });
 
     it('rejeita opening_time posterior ao closing_time', function (): void {
@@ -205,7 +206,7 @@ describe('PUT /api/v1/clinic/settings — validação (CA 03)', function (): voi
         ])
             ->assertUnprocessable()
             ->assertJsonPath('code', 'VALIDATION_ERROR')
-            ->assertJsonPath('details.closing_time.0', fn ($m) => is_string($m));
+            ->assertJsonPath('details.closing_time', ['O horário de fechamento deve ser posterior ao de abertura.']);
     });
 
     it('rejeita minuto fora da granularidade de 30 min (08:15)', function (): void {
@@ -217,7 +218,7 @@ describe('PUT /api/v1/clinic/settings — validação (CA 03)', function (): voi
         ])
             ->assertUnprocessable()
             ->assertJsonPath('code', 'VALIDATION_ERROR')
-            ->assertJsonPath('details.opening_time.0', fn ($m) => is_string($m));
+            ->assertJsonPath('details.opening_time', ['O horário deve estar em intervalos de 30 minutos (ex.: 08:00 ou 08:30).']);
     });
 
     it('rejeita ausência dos horários obrigatórios', function (): void {
@@ -226,8 +227,8 @@ describe('PUT /api/v1/clinic/settings — validação (CA 03)', function (): voi
         $this->putJson('/api/v1/clinic/settings', [])
             ->assertUnprocessable()
             ->assertJsonPath('code', 'VALIDATION_ERROR')
-            ->assertJsonPath('details.opening_time.0', fn ($m) => is_string($m))
-            ->assertJsonPath('details.closing_time.0', fn ($m) => is_string($m));
+            ->assertJsonPath('details.opening_time', ['O campo horário de abertura é obrigatório quando grade de funcionamento não é enviado.'])
+            ->assertJsonPath('details.closing_time', ['O campo horário de fechamento é obrigatório quando grade de funcionamento não é enviado.']);
     });
 
     it('rejeita formato de horário inválido (não H:i)', function (): void {
@@ -283,9 +284,121 @@ describe('PUT /api/v1/clinic/settings — gating de papel', function (): void {
     });
 });
 
-// ─── CA 05 — isolamento entre clínicas (tenant/segurança) ────────────────────
+// ─── Remuneração por comissão ────────────────────────────────────────────────
 
-describe('CA 05 — isolamento entre clínicas', function (): void {
+describe('Uso de comissão da clínica', function (): void {
+    it('nasce ligada e o admin desliga e religa pelo PUT, com o valor persistido e relido', function (): void {
+        expect($this->clinic->fresh()->uses_commission)->toBeTrue();
+
+        Passport::actingAs($this->admin);
+
+        $this->putJson('/api/v1/clinic/settings', [
+            'opening_time' => '08:00',
+            'closing_time' => '18:00',
+            'uses_commission' => false,
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.uses_commission', false);
+
+        $this->assertDatabaseHas('clinics', [
+            'id' => $this->clinic->id,
+            'uses_commission' => false,
+        ]);
+
+        $this->getJson('/api/v1/clinic/settings')
+            ->assertOk()
+            ->assertJsonPath('data.uses_commission', false);
+
+        $this->putJson('/api/v1/clinic/settings', [
+            'opening_time' => '08:00',
+            'closing_time' => '18:00',
+            'uses_commission' => true,
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.uses_commission', true);
+
+        $this->assertDatabaseHas('clinics', [
+            'id' => $this->clinic->id,
+            'uses_commission' => true,
+        ]);
+    });
+
+    it('owner desligando a comissão recebe o valor já normalizado como boolean', function (): void {
+        Passport::actingAs($this->owner);
+
+        // `0` é aceito pela regra boolean; o que o contrato promete devolver,
+        // em qualquer caso, é `false`.
+        $this->putJson('/api/v1/clinic/settings', [
+            'opening_time' => '08:00',
+            'closing_time' => '18:00',
+            'uses_commission' => 0,
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.uses_commission', false);
+    });
+
+    it('PUT sem a flag preserva a decisão atual da clínica', function (): void {
+        $this->clinic->update(['uses_commission' => false]);
+
+        Passport::actingAs($this->admin);
+
+        $this->putJson('/api/v1/clinic/settings', [
+            'opening_time' => '09:00',
+            'closing_time' => '17:00',
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.uses_commission', false)
+            ->assertJsonPath('data.opening_time', '09:00');
+
+        $this->assertDatabaseHas('clinics', [
+            'id' => $this->clinic->id,
+            'uses_commission' => false,
+        ]);
+    });
+
+    it('rejeita valor não booleano com 422 e não altera a clínica', function (): void {
+        Passport::actingAs($this->admin);
+
+        $response = $this->putJson('/api/v1/clinic/settings', [
+            'opening_time' => '08:00',
+            'closing_time' => '18:00',
+            'uses_commission' => 'talvez',
+        ])
+            ->assertUnprocessable()
+            ->assertJsonPath('error', true)
+            ->assertJsonPath('code', 'VALIDATION_ERROR');
+
+        expect($response->json('details.uses_commission'))->toBeArray()->not->toBeEmpty();
+
+        $this->assertDatabaseHas('clinics', [
+            'id' => $this->clinic->id,
+            'uses_commission' => true,
+        ]);
+    });
+
+    it('receptionist e professional não conseguem desligar a comissão', function (): void {
+        foreach ([$this->receptionist, $this->professional] as $actor) {
+            Passport::actingAs($actor);
+
+            $this->putJson('/api/v1/clinic/settings', [
+                'opening_time' => '08:00',
+                'closing_time' => '18:00',
+                'uses_commission' => false,
+            ])
+                ->assertForbidden()
+                ->assertJsonPath('code', 'FORBIDDEN');
+        }
+
+        $this->assertDatabaseHas('clinics', [
+            'id' => $this->clinic->id,
+            'uses_commission' => true,
+        ]);
+    });
+});
+
+// ─── Isolamento entre clínicas (tenant/segurança) ────────────────────────────
+
+describe('Isolamento entre clínicas', function (): void {
     it('admin da clínica A só afeta a própria clínica; clínica B permanece intacta', function (): void {
         $clinicB = Clinic::factory()->create([
             'timezone' => 'America/Manaus',

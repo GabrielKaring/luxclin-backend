@@ -7,12 +7,15 @@ namespace App\Repositories\Eloquent;
 use App\Models\Equipment;
 use App\Repositories\Concerns\ChecksExistsInClinic;
 use App\Repositories\Concerns\ChecksUniqueNameInClinic;
+use App\Repositories\Concerns\FindsInactiveWithUpcomingAppointments;
 use App\Repositories\Contracts\EquipmentRepositoryInterface;
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 class EquipmentRepository implements EquipmentRepositoryInterface
 {
-    use ChecksExistsInClinic, ChecksUniqueNameInClinic;
+    use ChecksExistsInClinic, ChecksUniqueNameInClinic, FindsInactiveWithUpcomingAppointments;
 
     public function existsInClinic(string $id, string $clinicId): bool
     {
@@ -58,5 +61,10 @@ class EquipmentRepository implements EquipmentRepositoryInterface
         $equipment->update(['is_active' => false]);
 
         return $equipment->fresh(['room']);
+    }
+
+    public function inactiveWithUpcomingAppointments(string $clinicId, CarbonInterface $moment): Collection
+    {
+        return $this->inactiveWithUpcomingAppointmentsIn(Equipment::class, 'equipment_id', $clinicId, $moment);
     }
 }

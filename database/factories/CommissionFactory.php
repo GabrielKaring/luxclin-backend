@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Database\Factories;
 
+use App\Enums\CommissionStatus;
+use App\Enums\CommissionType;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Commission;
@@ -28,12 +30,12 @@ class CommissionFactory extends Factory
             'appointment_id' => Appointment::factory(),
             'professional_id' => User::factory(),
             'procedure_id' => Procedure::factory(),
-            'commission_type' => 'percentage',
+            'commission_type' => CommissionType::Percentage,
             'commission_value' => $commissionValue,
             'price' => $price,
             'amount' => round($price * ($commissionValue / 100), 2),
             'period' => now()->format('Y-m'),
-            'status' => 'open',
+            'status' => CommissionStatus::Open,
             'paid_at' => null,
         ];
     }

@@ -127,11 +127,13 @@ function useServedClinicalDisk(): string
 
     Storage::fake($disk);
 
+    $root = Storage::disk($disk)->path('');
+
     config([
         'clinical.disk' => $disk,
         "filesystems.disks.{$disk}" => [
             'driver' => 'local',
-            'root' => storage_path("framework/testing/disks/{$disk}"),
+            'root' => $root,
             'throw' => true,
         ],
     ]);
@@ -169,7 +171,7 @@ beforeEach(function (): void {
     $this->recordB = makeCompareSession($this);
 });
 
-// ─── CA 03: formato da resposta ──────────────────────────────────────────────
+// ─── Formato da resposta ─────────────────────────────────────────────────────
 
 it('devolve as duas sessões sob data.session_a e data.session_b com o contrato de campos', function (): void {
     Passport::actingAs($this->admin);
@@ -294,7 +296,7 @@ it('mostra o procedimento de cada lado ao comparar sessões de procedimentos dif
         ->assertJsonPath('data.session_b.procedure_name', 'Peeling de diamante');
 });
 
-// ─── CA 03: URLs assinadas, resolução completa, validade de 1 hora ───────────
+// ─── URLs assinadas, resolução completa, validade de 1 hora ──────────────────
 
 it('entrega a foto em resolução completa, apontando para arquivo distinto da miniatura', function (): void {
     $photo = makeComparePhoto($this->recordA, ClinicalRecordPhoto::TYPE_BEFORE);
@@ -379,7 +381,7 @@ it('a URL assinada da foto vale dentro da hora e deixa de valer depois dela', fu
     $this->get($url)->assertForbidden();
 });
 
-// ─── RN 03: sessão fora do cliente responde 404 indistinguível ───────────────
+// ─── Sessão fora do cliente responde 404 indistinguível ──────────────────────
 
 it('responde 404 quando a sessão pertence a outro cliente da mesma clínica', function (): void {
     $otherClient = makeCompareMember($this->clinic->id, 'client');

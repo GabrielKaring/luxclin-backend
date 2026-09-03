@@ -7,7 +7,10 @@ namespace App\Repositories\Eloquent;
 use App\Models\User;
 use App\Repositories\Concerns\ChecksExistsInClinic;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Support\Email;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Collection;
 
 class UserRepository implements UserRepositoryInterface
 {
@@ -34,9 +37,27 @@ class UserRepository implements UserRepositoryInterface
     public function emailExistsIncludingTrashed(string $email, ?string $ignoreId = null): bool
     {
         return User::withTrashed()
-            ->where('email', $email)
+            ->where('email', Email::normalize($email))
             ->when($ignoreId, fn ($q) => $q->whereKeyNot($ignoreId))
             ->exists();
+    }
+
+    public function findByRoleInClinic(string $clinicId, string $role): ?User
+    {
+        return User::query()
+            ->where('clinic_id', $clinicId)
+            ->role($role)
+            ->first();
+    }
+
+    public function professionalsForClinic(string $clinicId): Collection
+    {
+        return User::query()
+            ->where('clinic_id', $clinicId)
+            ->role('professional')
+            ->orderBy('name')
+            ->orderBy('id')
+            ->get();
     }
 
     public function create(array $data): User
@@ -49,6 +70,28 @@ class UserRepository implements UserRepositoryInterface
         $user->update($data);
 
         return $user->fresh(['roles']);
+    }
+
+    public function find(string $id): ?User
+    {
+        return User::query()->find($id);
+    }
+
+    public function findByEmail(string $email): ?User
+    {
+        return User::query()->where('email', Email::normalize($email))->first();
+    }
+
+    public function markEmailVerified(User $user): User
+    {
+        $user->forceFill(['email_verified_at' => now()])->save();
+
+        return $user->fresh(['roles']);
+    }
+
+    public function setLoginLock(User $user, ?CarbonInterface $lockedAt): void
+    {
+        $user->forceFill(['login_locked_at' => $lockedAt])->save();
     }
 
     public function countActiveAdmins(string $clinicId): int
