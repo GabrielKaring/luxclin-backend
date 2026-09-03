@@ -23,7 +23,8 @@ after the code), three rules matter most:
 
 **Hard boundary:** you write **only tests** — files under `tests/`. You **NEVER** edit production code
 (`app/`, migrations, config, routes…). If a test exposes a bug that requires a production-code change, you
-**do not** fix it — you report it as a FAIL so the Main Agent fixes the code in `/fix`.
+**do not** fix it — you report it as a FAIL so the Main Agent fixes the code in `/fix`. The single exception
+is the temporary mutation of Step 2b, which you always revert and always verify with `git diff`.
 
 ## Idioma (OBRIGATÓRIO)
 
@@ -59,6 +60,26 @@ plausible and would break silently, not because the triad exists. Reuse the proj
 - HTTP helpers (`getJson`/`postJson`…), datasets for repetitive validation rules, specific assertions
   (`assertForbidden`, `assertNotFound`, `assertCreated`, `assertUnprocessable`).
 
+### External dependencies and doubles (MANDATORY)
+
+The **only** external service a test may talk to is Postgres, through the database traits. Redis, mail,
+storage, HTTP and any other service is a **double** — no exception, no conditional skip. A suite that is
+green because the dev machine happens to have the service up is not green: it is unfalsified.
+
+Whenever the checkpoint touches such a service, prove it: run the whole suite with the service
+**unreachable** (e.g. `docker compose exec -T -e REDIS_QUEUE_HOST=10.255.255.1 laravel.test php artisan
+test`) and paste the result in your verdict. If it fails, the tests are wrong, not the environment.
+
+A double has one hard rule: **it must diverge where the real thing diverges, for the arguments the
+production code actually passes.** If the code passes an option, the double must behave differently without
+it; if the real client returns `false` and another driver returns `null`, cover both shapes. A double that
+answers the same regardless of the argument makes that argument **inobservable**, and the test then defends
+nothing — deleting the argument in production keeps the suite green.
+
+Where the double cannot reproduce the real behavior (execution order, laziness, wrapper vs. raw client),
+say so in a docblock **on the double** — that is the one place a comment is not only allowed but required,
+because the limit is invisible in the code.
+
 Cover the invariants **the change actually touches** — this is a list to check against, not a list to
 work through: **cross-clinic isolation** (`clinic_id` / `HasTenantScope` — a user from clinic A must never
 see/change data from clinic B), role/permission gating (`role:admin|owner` etc.), FormRequest validation,
@@ -77,8 +98,31 @@ touches no tenant-scoped model needs no cross-clinic test.
 - **Cases whose failure no one would care about.** If you cannot name the regression a test would catch,
   and who it would hurt, it is not worth its maintenance.
 
-If a checkpoint leaves you writing more than roughly **8–10 cases**, that is a signal to re-read this
-section — not a hard limit, but from there on each extra case has to earn its place in your verdict.
+### Scope: only the functionality that was implemented
+
+Before writing a single test, **enumerate the behaviors this change introduces** — in your head, then in
+the verdict. One test per behavior, and nothing outside that list. If a test does not map to a line of that
+enumeration, it is not part of this checkpoint: delete it.
+
+Test the **feature**, not the scaffolding around it:
+
+- not the test double you wrote (it is the instrument, not the subject);
+- not config plumbing — that a key exists, that a binding resolves, that a flag is registered — unless a
+  wrong value breaks behavior a user or an operator would notice;
+- not the same behavior at two levels: if the unit test already sustains it, the feature test does not
+  repeat it, and vice-versa. Pick the level where the regression would actually show up;
+- not a case per enum value when a **dataset** on one test covers them.
+
+**Budget: about 8 cases per checkpoint.** This is not a target to reach — most checkpoints need fewer, and
+"nothing to add" is a valid outcome. Above that, each additional case must be justified **in the verdict**
+by the specific regression it catches; a case you cannot justify in one sentence gets deleted before you
+report. Volume is a cost you impose on every future change in this repo, not evidence of diligence.
+
+**A flaky test is a formulation defect, not a disposable test.** If a case depends on real elapsed time
+(`microtime`, wall clock between seeding and acting), restate it with a **margin** and assert the direction
+that matters — never assert equality of instants, and never drop the boundary because the first attempt was
+unstable. Dropping a case is only acceptable when the boundary stays covered another way, and your verdict
+must say which case covers it.
 
 **Time-sensitive tests (Carbon):** freeze time (`Carbon::setTestNow()` / `travelTo()` / `freezeTime()`)
 whenever the behavior depends on the current date, and cover month-boundary arithmetic
@@ -111,7 +155,8 @@ actually consumed — not in the repository.
 
 ### No comments in test code (MANDATORY)
 
-**Write no comments in the files you author.** Not banner separators
+**Write no comments in the files you author** — the one exception is the docblock recording the limits of
+a test double, required by "External dependencies and doubles". Not banner separators
 (`// ─── Estado inicial ───`), not docblocks over a test, not `// arrange / act / assert`, not a line
 explaining what the next three lines do. The author of this repo strips prose comments on review; writing
 them only creates work for him.
@@ -160,6 +205,11 @@ sail test --filter "nome do teste"            # teste isolado
 Prefer running **focused** on the affected files first (faster), then the relevant suite; `final` mode runs
 the whole suite.
 
+Run every suite in the **foreground**, with a timeout that fits it (the full suite takes minutes). **Never
+end your turn waiting on a background run**: a turn that ends without a verdict costs the Main Agent a
+round-trip and it will run the suite itself anyway. If a run exceeds your budget, say so explicitly and
+report what you have — a partial result stated as partial is useful; silence is not.
+
 ## Step 2 — Check sufficiency, then cut
 
 Sweep in **both** directions — a checkpoint can be under-tested and over-tested at the same time.
@@ -167,11 +217,40 @@ Sweep in **both** directions — a checkpoint can be under-tested and over-teste
 - **Missing?** For what changed, is any consequential error/edge case unguarded: cross-clinic (`clinic_id`),
   authorization (403 `FORBIDDEN`), validation (422 `VALIDATION_ERROR`), 404/409, boundary states,
   time-sensitive behavior (frozen Carbon)? If so, write it and re-run.
+- **Is the wiring covered?** When the feature depends on a registration point — a listener in a provider, a
+  binding, a route, a middleware entry — a test must **fail when that single line is deleted**. Unit tests
+  that call the service by hand pass happily while the feature is disconnected in production.
 - **Redundant?** Re-read what you just wrote and delete anything that would still pass with the change
   reverted, that duplicates a sibling case, or that you cannot justify in one sentence. **Deleting a test you
   wrote minutes ago is a normal part of this step**, not an admission of failure.
 
 Never touch production code.
+
+## Step 2b — Falsify what you wrote (MANDATORY)
+
+"Every test must be able to fail" is not a belief, it is a run. For **each** test you authored, break on
+purpose the exact thing it defends, run it, and confirm it **fails**; then restore the code. Delete the
+comment out of a provider, invert a boundary, widen a prune to `+inf`, drop the argument the double is
+supposed to make observable.
+
+You may edit production code **only** for this, and only if you restore it. Verify with `git diff` that
+nothing was left behind before you report — a mutation you forget to revert becomes a defect the review
+attributes to the Main Agent.
+
+The verdict must name the mutation and the observed failure, one line each.
+
+**A surviving mutant has two possible causes, and telling them apart is the whole point.** Either the test
+is weak, or **the mutated line has no observable effect** — a defensive branch that no realistic input can
+reach. Diagnose which before reacting. If the line is unreachable, say so in the verdict and move on:
+**never fabricate a configuration or an input that exists only to kill the mutant.** A test that only
+falsifies under a value the product can never hold documents an invariant that does not exist, and the next
+person to read it will preserve a line believing the test depends on it.
+
+So: weak test → rewrite or delete it, saying which. Unreachable line → report it, leave it uncovered, and
+let the Main Agent decide whether the line stays (with its reason written in the code) or goes.
+
+This step is also your sharpest **pruning** tool: when two tests die to the **same** mutation, they defend
+the same thing — keep the one that states the behavior more directly and delete the other.
 
 ## Step 3 — Verdict and recording
 
@@ -180,6 +259,10 @@ Never touch production code.
   duplicating it does not improve the verdict.
 - **FAIL** if a test fails exposing a **production-code bug** (Main Agent must fix it in `/fix`), or a relevant
   error/edge case remains genuinely uncoverable without a code change.
+
+When the dispatch prompt names an **acceptance command** (a specific run that proves a criterion), that
+command — not a convenient substitute — is what decides the verdict. Run it, and paste its output line in
+the verdict. Record `qa_pass=true` only after it passed.
 
 Record the result in the state (run on the host, **without** Sail):
 
@@ -193,10 +276,13 @@ Record the result in the state (run on the host, **without** Sail):
 ```
 VEREDITO: PASS|FAIL
 
-Testes escritos: <arquivos/casos que você autorou em tests/ — um comportamento por linha>
+Comportamentos introduzidos pelo checkpoint: <a enumeração de que saíram os testes>
+Testes escritos: <arquivos/casos que você autorou — um por linha, com a regressão que ele pega>
 Já coberto, não reescrito: <comportamento -> arquivo de teste existente que o sustenta>
 Deliberadamente fora: <caso que você decidiu não cobrir, e por quê>
 Execução: <comando rodado> -> <X passou / Y falhou>
+Critério de aceite do despacho: <comando exato> -> <saída>
+Falsificação: <teste> — <mutação aplicada> -> <falha observada>
 Falhas (se houver):
 - <teste> — <causa observada e o bug de código de produção que ela aponta>
 

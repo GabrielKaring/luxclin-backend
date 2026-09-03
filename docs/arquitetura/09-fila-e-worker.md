@@ -114,7 +114,11 @@ worker:
         options:
             max-size: 10m
             max-file: '3'
-    #     test: ['CMD', 'php', 'artisan', 'queue:heartbeat-check']
+    # Opt-in, desligado por padrão. Só ligue junto de algo que aja sobre o `unhealthy`
+    # (autoheal ou alerta) — ver decisão 3. Cada execução é um bootstrap completo do
+    # Laravel dentro deste container, e o cap de 192M vale para o cgroup inteiro.
+    # healthcheck:
+    #     test: ['CMD', 'php', 'artisan', 'queue:heartbeat-check', '--this-worker']
     #     interval: 60s
     #     timeout: 10s
     #     retries: 3
@@ -177,14 +181,13 @@ Pontos do worker que não são estéticos e precisam ser respeitados:
 - **`image` fixada em variável, não `build`.** O build acontece no CI (LUX-99, CA 01) e a VPS só
   baixa a imagem. Rodar `composer install` e build de assets em VPS de 1 GB a 2 GB compete com
   Postgres e Redis por memória durante a publicação.
-- **`healthcheck` só no bloco de produção.** O worker do Compose local **não** tem `healthcheck`,
-  e a diferença é deliberada: o `queue:heartbeat-check` que o teste invoca ainda não existe no
-  repo — ele é entregue pela própria LUX-194, no checkpoint do heartbeat, junto do listener de
-  `Queue::looping`. Copiar o `healthcheck` antes do comando existir é pior que não tê-lo: o
-  `artisan` sai com código diferente de zero por comando inexistente, o container fica
-  permanentemente `unhealthy` e o falso negativo mora justo no sinal em que toda a recuperação da
-  decisão 3 se apoia — worker saudável marcado como quebrado. **A LUX-99 só adota este
-  `healthcheck` depois que o comando estiver no `main`.**
+- **`healthcheck` só no bloco de produção, e comentado lá.** O worker local não declara
+  `healthcheck` nenhum, e o de produção o traz desligado. O comando `queue:heartbeat-check` existe
+  desde a LUX-194, então a ausência não é mais falta de ferramenta: é que o Compose **não**
+  reinicia container `unhealthy` por si próprio, e sem autoheal nem alerta o estado só existe para
+  quem rodar `docker compose ps` — a mesma audiência do campo `queue` do `/api/health`, que não
+  gasta processo nenhum. Ligar antes disso é pagar um bootstrap de Laravel por minuto dentro do
+  cap de memória do worker em troca de um sinal que ninguém lê.
 - **`image` literal e ausência de `build` no bloco local.** No Compose local o worker declara
   `image: 'sail-8.4/app'` e nenhuma seção `build`, porque reusa a imagem que o `laravel.test`
   constrói — no `sail up` completo a fase de build roda antes da de criação e funciona. O efeito
@@ -229,20 +232,117 @@ timeout, worker esperando por lock). A supervisão tem duas camadas.
 
 **Camada 1, reciclagem preventiva.** `--max-jobs=500`, `--max-time=3600` e `--memory=128` fazem o
 worker terminar por conta própria, e o Compose o recria. Um processo que vive no máximo uma hora
-não acumula vazamento e não fica pendurado indefinidamente em estado ruim. Essa camada é grátis e
-resolve a maior parte dos casos.
+não acumula vazamento. Essa camada é grátis e resolve a maior parte dos casos, mas tem um limite
+que importa para a decisão da camada 2: os três são avaliados **entre** iterações do laço
+(`Worker::stopIfNecessary`), então não resgatam worker pendurado **dentro** de um job. Esse caso é
+do `--timeout`, com o alarme do `pcntl` armado depois que o job é reservado. E, como o alarme só
+entra aí, pendurada no próprio `pop` fica com o `read_timeout` da conexão `queue`: estourado ele,
+o `getNextJob` reporta, dorme 1s e devolve o laço, onde a camada 1 volta a valer.
 
-**Camada 2, heartbeat com healthcheck de container.** O worker grava uma chave no Redis a cada
-iteração do laço (evento `Queue::looping`), com TTL curto. Um comando artisan próprio
-(`queue:heartbeat-check`, a implementar na LUX-194) sai com código diferente de zero quando a
-chave não existe mais, e é ele que roda no `healthcheck` do serviço. Worker vivo e ocioso
-continua batendo o heartbeat, porque o laço segue girando com a fila vazia; worker pendurado para
-de bater. É essa distinção que o tamanho da fila não consegue fazer.
+**Camada 2, heartbeat.** O worker registra a própria batida num conjunto ordenado no Redis da fila
+a cada iteração do laço (evento `Queue::looping`), e é considerado vivo enquanto a batida couber na
+janela de `queue.heartbeat.ttl`. Worker vivo e ocioso continua batendo, porque o laço segue girando
+com a fila vazia; worker pendurado para de bater. É essa distinção que o tamanho da fila não
+consegue fazer.
 
-**Esta camada nasce desligada.** Enquanto o `queue:heartbeat-check` não estiver publicado, o
-`healthcheck` do bloco de produção da decisão 1 fica comentado e nenhum dos dois ambientes o
-declara — só a camada 1 está de pé. Descomentar antes do comando existir é pior que não ter
-healthcheck nenhum, porque marca de `unhealthy` um worker saudável.
+Duas escolhas de custo, porque isto roda numa VPS:
+
+- **Escreve no máximo a cada `queue.heartbeat.interval` (20s), não a cada iteração.** Com a fila
+  vazia o laço gira a cada `--sleep=3`, e com a fila cheia gira **por job** — sem a trava seria um
+  round-trip ao Redis por e-mail enviado, e o custo cresceria junto com o volume. Medido: 3
+  escritas por minuto, independentes da carga. A trava vive na instância, e por isso o serviço é
+  singleton no container.
+- **A invariante é `interval + read_timeout + --timeout < ttl`** (20 + 1,5 + 60 < 90), não
+  `ttl > --timeout`. O pior intervalo entre duas batidas é uma batida no limite da trava, o `pop`
+  seguinte gastando o `read_timeout` da conexão antes de reservar, e então um job ocupando o
+  `--timeout` inteiro — a ordem do laço é `Looping` → `getNextJob` → job. TTL abaixo dessa soma
+  marcaria de parado um worker que está só trabalhando. A invariante está cravada em
+  `tests/Unit/Config/QueueWorkerSupervisionTest.php`.
+- **O `--timeout` depende da `pcntl`.** É ela que arma o alarme que interrompe job estourado; sem
+  a extensão na imagem, um job pode passar dos 60s e o worker aparece parado estando são. A
+  imagem do Sail tem; **a imagem de produção da LUX-99 precisa ter**, junto do `phpredis`.
+
+**Uma entrada por worker, não uma chave global.** O membro do conjunto é o hostname do container e
+o score é o instante da batida, então acrescentar worker não exige mudar nada: o `/api/health`
+reporta quantos estão vivos (`workers_alive`) e a batida mais recente, e o `queue:heartbeat-check
+--this-worker` responde só pelo container onde roda — que é o que um healthcheck precisa, porque
+worker irmão vivo não pode pintar de saudável o processo pendurado que está sendo checado. Sem o
+flag, o comando responde pelo deploy inteiro. A poda das entradas vencidas acontece na própria
+batida, na mesma ida ao Redis, e o conjunto ocupa 128 bytes com um worker.
+
+Duas premissas dessa contagem, para não surpreender quem operar: a janela compara o relógio de
+quem escreve com o de quem lê, e vale porque worker e aplicação são containers do **mesmo host**
+(container não tem relógio próprio) — separá-los em máquinas diferentes exigiria usar o `TIME` do
+Redis, ao custo de um round-trip. E, como o membro é o hostname do container, logo depois de um
+`up -d` a entrada do worker antigo ainda está lá até a primeira poda: o `workers_alive` pode
+mostrar 2 por alguns segundos. O `--this-worker` não é afetado.
+
+O sinal tem **duas saídas, e só uma está ligada**. A ligada é o campo `queue` do `/api/health`
+(`worker`, `workers_alive` e `last_heartbeat_at`), que não custa processo nenhum porque a
+requisição já existe — são 0,22 ms de Redis sobre uma resposta de ~20 ms. A desligada é o
+`healthcheck` do container, que roda `queue:heartbeat-check --this-worker` e sai com código
+diferente de zero quando a batida saiu da janela; ele fica **comentado** no bloco de produção da
+decisão 1, e o Compose local não o declara.
+
+**Por que nasce desligado.** O Compose não reinicia container `unhealthy` por conta própria (isso
+é Swarm), e não há autoheal nem alerta no projeto. Sem alguém que aja sobre o estado, o
+`unhealthy` só é visto por quem rodar `docker compose ps` — a mesma audiência do campo do
+`/api/health` — e cada execução custa um bootstrap completo do Laravel dentro do container do
+worker, disputando o cap de 192M com o próprio worker. Numa VPS de 2 GB isso é gasto recorrente
+sem consumidor. **Ligar o `healthcheck` é a mesma decisão que adotar o autoheal**, e as duas
+pertencem à LUX-99.
+
+**O worker para de bater em manutenção e em pausa.** Em `Worker::daemonShouldRun` o evento
+`Looping` é o último operando de uma cadeia `||`, então com `php artisan down` (sem `--force` no
+`command:`) ou com o worker pausado por SIGUSR2 ele nem chega a ser despachado, e a chave expira
+com o processo vivo e são.
+
+Quem enxerga esse `stale` depende da saída, e as duas **não** são equivalentes aqui:
+
+- pelo `queue:heartbeat-check` (manual hoje, `healthcheck` se for ligado) o `stale` aparece nos
+  dois casos, porque o comando não passa por middleware HTTP. Com `healthcheck` ligado e autoheal,
+  `down` demorado vira ciclo de reinício do worker justamente na janela de publicação — é o
+  segundo motivo de ele nascer desligado;
+- pelo `/api/health` só no caso da pausa. Em manutenção o endpoint sequer chega ao controller: o
+  `PreventRequestsDuringMaintenance` é middleware **global** no Laravel 12 e o `bootstrap/app.php`
+  não exclui `/api/health` dele, então a resposta é o 503 de manutenção, sem campo `queue`
+  nenhum. Verificado com `artisan down` no ambiente local.
+
+A consequência prática para a LUX-99 é maior que o heartbeat: **o `/api/health` inteiro responde
+503 sob `down`**, então a publicação não pode pôr a aplicação em manutenção enquanto o health
+check que decide o rollback estiver rodando. A ordem da decisão 2 (`pull`, `migrate --force`,
+`up -d`) não usa `down`, e é mais um motivo para não introduzi-lo.
+
+Enquanto o `healthcheck` não é adotado, a checagem de dentro do container é manual:
+
+```bash
+# deploy inteiro: 0 se qualquer worker bateu na janela
+docker compose exec worker php artisan queue:heartbeat-check
+
+# só o worker deste container, que é o modo do healthcheck
+docker compose exec worker php artisan queue:heartbeat-check --this-worker
+
+# 1 = parado ou ilegível, nos dois modos
+```
+
+O heartbeat mora no Redis da fila, não no de cache, para que a queda do servidor que guarda os
+jobs derrube o sinal junto.
+
+Falha ao **gravar** o heartbeat é engolida de propósito. O listener de `Queue::looping` roda fora
+do `try` que o `Worker::daemon` usa para atravessar instabilidade da conexão de fila, então
+exceção ali mataria o processo: um blip do Redis derrubaria o worker que o heartbeat existe para
+observar, e em ciclo de reinício o estado `stale` nunca chegaria a aparecer. Sem escrita a chave
+expira sozinha e o estado vira `stale`. A causa não se perde, porque o `getNextJob` falha
+na mesma conexão e reporta a exceção. Falha ao **ler** é diferente: aí o estado é `unknown`, com o
+motivo em `Log::warning`.
+
+O mesmo estado aparece como campo informativo `queue` do `/api/health` (`worker`: `ok`, `stale` ou
+`unknown`, mais `workers_alive` e `last_heartbeat_at`). Ele fica **fora** de `services` e não
+altera o status HTTP: a LUX-99 faz rollback quando o health check falha, e worker parado não pode
+derrubar o deploy de uma aplicação que responde bem. Por isso a conexão `queue` de
+`config/database.php` declara `timeout` e `read_timeout`: sem eles, Redis que some sem recusar a
+conexão penduraria o `/api/health` no timeout de TCP do sistema, e o campo que não pode derrubar
+o deploy pelo status o derrubaria pela latência.
 
 Alternativa avaliada e **descartada como mecanismo principal**: `php artisan queue:monitor`. Ele
 mede o tamanho da fila e dispara `QueueBusy`, o que responde "a fila está atrasada", não "o worker
@@ -259,16 +359,18 @@ recuperação automática precisa de um dos dois:
   aceitar consciente;
 - ou reinício manual (`docker compose restart worker`) a partir do alarme.
 
-**Recomendação:** subir sem o sidecar num primeiro momento, com o healthcheck marcando o estado e
-o alarme chegando por log, e adotar o autoheal se acontecer na prática. A camada 1 já limita o
-tempo máximo de um worker ruim a uma hora, o que torna o risco tolerável para a escala do
-projeto.
+**Recomendação:** subir sem o sidecar e sem o `healthcheck` num primeiro momento, lendo o estado
+pelo campo `queue` do `/api/health`, e adotar os dois juntos se worker pendurado acontecer na
+prática — o `healthcheck` sem autoheal detecta para ninguém, e o autoheal sem `healthcheck` não
+tem o que observar. A camada 1, o `--timeout` e o `read_timeout` da conexão já limitam o tempo
+máximo de um worker ruim a uma hora, o que torna o risco tolerável para a escala do projeto.
 
 **Relação com o `/api/health` da LUX-99 (CA 04):** o estado do worker **não** entra no status HTTP
 do endpoint. A LUX-99 faz rollback automático quando o health check falha (CA 05), e worker parado
-não deve derrubar o deploy de uma aplicação que está respondendo bem. O `HealthController`
-(`app/Http/Controllers/Api/V1/HealthController.php`) pode expor `queue` como campo informativo ao
-lado de `database`, `redis` e `storage`, sem influenciar o código de resposta.
+não deve derrubar o deploy de uma aplicação que está respondendo bem. Por isso o `queue` do
+`HealthController` (`app/Http/Controllers/Api/V1/HealthController.php`) é um campo de topo, **fora
+do `services`**, que é o array de onde sai o código de resposta. Quando a LUX-99 acrescentar os
+checks de `redis` e de `storage` ao CA 04, eles entram em `services`; o `queue` continua de fora.
 
 ## Decisão 4: tetos de recursos e orçamento de memória
 
@@ -297,6 +399,11 @@ Duas ressalvas sobre esses números, para que a LUX-99 não os leia como margem 
   com `memory_get_usage(true)`, então binário, extensões, opcache e buffers do phpredis ficam
   fora da conta. A ordem está certa (128 < 192), só que a folga real até o cap de 192 MB é da
   ordem de 60 MB, e não os 64 MB que a subtração direta sugere.
+- **Se o `healthcheck` da decisão 3 for ligado, ele gasta dessa mesma folga.** Cada execução sobe
+  um segundo processo PHP com bootstrap completo do Laravel **dentro do container do worker**, e o
+  cap de 192 MB vale para o cgroup inteiro, não por processo. É uma das razões de ele nascer
+  desligado. Quem ligar mede de novo com ele de pé e sobe o cap para 256 MB se o pico somado
+  chegar perto do teto.
 
 **Estimativa de consumo em repouso**, para dimensionar o plano (valores de referência, não
 medição):
@@ -308,11 +415,12 @@ medição):
 | 4 GB | confortável, com espaço para um segundo worker ou para o scheduler entrar depois |
 
 **Pendência declarada:** a medição real (aplicação, Postgres, Redis e worker juntos, sob carga
-equivalente) **não foi feita**, porque não existe hoje serviço de Redis nem de worker no Compose
-para medir, e o plano da VPS ainda não foi contratado. A medição fica com a LUX-194, que é quem
-cria esses serviços. Metodologia a executar lá:
+equivalente) **não foi feita**. Quando este documento foi escrito não havia serviço de Redis nem
+de worker no Compose para medir; eles existem desde a LUX-194, e o que falta agora é a medição em
+si, que é dela. O plano da VPS também segue não contratado. Metodologia:
 
-1. Subir o conjunto completo com os limites desta tabela.
+1. Subir o conjunto completo com os limites desta tabela, com o `healthcheck` do worker desligado,
+   que é como ele roda hoje.
 2. `docker stats --no-stream` em repouso, após cinco minutos de aplicação ociosa.
 3. Enfileirar 200 notificações e repetir a coleta com o worker consumindo.
 4. Registrar o pico de `MEM USAGE` por serviço e a soma, e comparar com o plano contratado.
@@ -368,31 +476,40 @@ Gatilhos que fazem revisar o número:
 
 ## Pré-requisitos que a LUX-194 precisa cobrir
 
-Levantados na verificação do código durante este estudo:
+Levantados na verificação do código durante este estudo. O estado descrito em cada um é o de
+**antes** da LUX-194; a marcação no fim diz o que já foi entregue:
 
+- **`pcntl` na imagem.** É ela que arma o alarme do `--timeout`; sem ela job estourado não é
+  interrompido e o heartbeat reporta parado um worker são. Ver a camada 2 da decisão 3.
 - **Cliente Redis na imagem.** `config/database.php` usa `phpredis` por padrão
   (`REDIS_CLIENT=phpredis`) e o `predis/predis` não é dependência direta do projeto: é apenas
   sugestão do framework no `composer.lock`. A imagem de produção precisa da extensão compilada,
   ou o `predis` entra como dependência.
-- **Conexão Redis dedicada à fila.** `config/database.php` define hoje só `default` e `cache`. O
+- **Conexão Redis dedicada à fila.** `config/database.php` definia só `default` e `cache`. O
   Redis exclusivo da fila pede uma conexão própria apontando para o serviço novo, com
-  `REDIS_QUEUE_CONNECTION` referenciando ela.
+  `REDIS_QUEUE_CONNECTION` referenciando ela. **Entregue pela LUX-194.**
 - **`QUEUE_CONNECTION=redis`** no `.env.example` e nos secrets, mais as variáveis de Redis, que
-  hoje não existem no `.env.example`.
-- **Comando `queue:heartbeat-check`** e o listener de `Queue::looping` que grava o heartbeat.
-  Enquanto ele não existir, nem o Compose local nem o de produção declaram `healthcheck` no
-  worker, pelo motivo registrado na decisão 1.
+  não existiam no `.env.example`. **Entregue pela LUX-194**, com a ressalva de que
+  `REDIS_QUEUE_TIMEOUT` e `REDIS_QUEUE_READ_TIMEOUT` ainda não têm entrada lá.
+- **Comando `queue:heartbeat-check`** e o listener de `Queue::looping` que grava o heartbeat,
+  entregues pela LUX-194. É o que alimenta o campo `queue` do `/api/health` e o que torna possível
+  ligar o `healthcheck` do worker quando houver autoheal ou alerta.
 
 ## Resumo executável para a LUX-99
 
 1. Publicar a imagem no registry pelo CI. A VPS nunca faz build.
 2. Adicionar os serviços `redis` e `worker` ao Compose de produção conforme a decisão 1,
    respeitando os desvios ali listados: Redis **sem `ports`** e **com `requirepass`** (e o `-a`
-   no healthcheck), e worker com `image` do registry e `env_file`.
+   no healthcheck), e worker com `image` do registry e `env_file`. Aplicação, worker e Redis
+   precisam compartilhar uma rede interna — os blocos da decisão 1 não declaram `networks:`
+   porque a topologia é definida pela LUX-99.
 3. Publicação: `pull`, `migrate --force`, `up -d --no-deps app worker`. Nunca deixar o worker
    antigo sobreviver ao deploy.
 4. Definir os limites de memória da decisão 4 nos quatro serviços.
 5. Configurar `LOG_STACK=stderr` e a rotação `json-file` da decisão 5.
-6. Manter um worker só e não incluir o worker no status HTTP do `/api/health`. O healthcheck de
-   heartbeat da decisão 3 só entra **depois** que a LUX-194 publicar o `queue:heartbeat-check`;
-   até lá o worker sobe sem `healthcheck`, como no Compose local.
+6. Manter um worker só e não incluir o worker no status HTTP do `/api/health` — o campo `queue`
+   de lá é informativo, e é por ele que o estado do worker é lido hoje. O `healthcheck` de
+   heartbeat vem **comentado** no bloco do worker: ligar é a mesma decisão que adotar o autoheal,
+   porque o Compose não reinicia container `unhealthy` por si próprio, e sem consumidor o
+   `healthcheck` só gasta um bootstrap de Laravel por minuto dentro do cap do worker. Ver a
+   decisão 3.

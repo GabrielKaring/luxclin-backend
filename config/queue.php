@@ -126,4 +126,23 @@ return [
         'table' => 'failed_jobs',
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Worker Heartbeat
+    |--------------------------------------------------------------------------
+    |
+    | Cada worker registra sua batida neste conjunto ordenado, no máximo a cada
+    | `interval` segundos, e é considerado vivo enquanto a batida couber na janela de
+    | `ttl`. A invariante é `interval + read_timeout + --timeout do worker < ttl`: uma
+    | batida no limite do intervalo, o `pop` gastando o `read_timeout` e um job ocupando
+    | o `--timeout` inteiro é o pior intervalo possível entre duas batidas.
+    |
+    */
+
+    'heartbeat' => [
+        'key' => 'queue:worker:heartbeats',
+        'ttl' => 90,
+        'interval' => 20,
+    ],
+
 ];

@@ -179,9 +179,6 @@ return [
             'backoff_cap' => env('REDIS_BACKOFF_CAP', 1000),
         ],
 
-        // A fila tem servidor próprio, separado do de cache: sob pressão de memória ele
-        // recusa a escrita nova em vez de evictar chave, preservando o job já enfileirado.
-        // Cache com essa política pararia de aceitar escrita, então os dois não convivem.
         'queue' => [
             'url' => env('REDIS_QUEUE_URL'),
             'host' => env('REDIS_QUEUE_HOST', '127.0.0.1'),
@@ -189,6 +186,8 @@ return [
             'password' => env('REDIS_QUEUE_PASSWORD'),
             'port' => env('REDIS_QUEUE_PORT', '6379'),
             'database' => env('REDIS_QUEUE_DB', '2'),
+            'timeout' => (float) env('REDIS_QUEUE_TIMEOUT', 1.5),
+            'read_timeout' => (float) env('REDIS_QUEUE_READ_TIMEOUT', 1.5),
             'max_retries' => env('REDIS_MAX_RETRIES', 3),
             'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
             'backoff_base' => env('REDIS_BACKOFF_BASE', 100),
