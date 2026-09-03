@@ -12,7 +12,7 @@ use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
 use Knuckles\Scribe\Attributes\Response;
 
-#[Group('Painel')]
+#[Group('Painel', 'Indicadores consolidados da operação da clínica')]
 class ProfessionalDashboardController extends Controller
 {
     public function __construct(

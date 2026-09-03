@@ -1,27 +1,295 @@
-name: Usuários
-description: 'Gestão de usuários da clínica (RBAC)'
+name: Prontuário
+description: 'Registro da evolução clínica do paciente'
 endpoints:
   -
     custom: []
     httpMethods:
       - GET
-    uri: api/v1/users
+    uri: 'api/v1/clinical/photos/{photo_id}/{variant}'
     metadata:
       custom: []
-      groupName: Usuários
-      groupDescription: 'Gestão de usuários da clínica (RBAC)'
+      groupName: Prontuário
+      groupDescription: 'Registro da evolução clínica do paciente'
       subgroup: ''
       subgroupDescription: ''
-      title: 'Listar usuários'
-      description: 'Lista usuários da clínica com paginação (15/pág) e busca opcional'
+      title: 'Servir foto clínica'
+      description: 'Entrega o binário da foto (original ou thumbnail). Autorizado apenas pela assinatura da URL, com TTL curto — não aceita Bearer e não lista nada.'
+      authenticated: false
+      deprecated: false
+    headers:
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters:
+      photo_id:
+        custom: []
+        name: photo_id
+        description: 'The ID of the photo.'
+        required: true
+        example: architecto
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      variant:
+        custom: []
+        name: variant
+        description: ''
+        required: true
+        example: full|thumb
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+    cleanUrlParameters:
+      photo_id: architecto
+      variant: full|thumb
+    queryParameters: []
+    cleanQueryParameters: []
+    bodyParameters: []
+    cleanBodyParameters: []
+    fileParameters: []
+    responses:
+      -
+        custom: []
+        status: 404
+        content: '{"error":true,"code":"NOT_FOUND","message":"Recurso n\u00e3o encontrado."}'
+        headers:
+          cache-control: 'no-cache, private'
+          content-type: application/json
+          access-control-allow-origin: '*'
+        description: null
+    responseFields: []
+    auth: []
+    controller: null
+    method: null
+    route: null
+  -
+    custom: []
+    httpMethods:
+      - POST
+    uri: 'api/v1/appointments/{appointment_id}/records'
+    metadata:
+      custom: []
+      groupName: Prontuário
+      groupDescription: 'Registro da evolução clínica do paciente'
+      subgroup: ''
+      subgroupDescription: ''
+      title: 'Criar prontuário'
+      description: 'Registra a evolução clínica de um atendimento (in_progress ou completed)'
       authenticated: true
       deprecated: false
     headers:
       Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
       Content-Type: application/json
       Accept: application/json
-    urlParameters: []
-    cleanUrlParameters: []
+    urlParameters:
+      appointment_id:
+        custom: []
+        name: appointment_id
+        description: 'The ID of the appointment.'
+        required: true
+        example: 01a043fe-d396-7129-9f8c-e6c4c50363e6
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+    cleanUrlParameters:
+      appointment_id: 01a043fe-d396-7129-9f8c-e6c4c50363e6
+    queryParameters: []
+    cleanQueryParameters: []
+    bodyParameters:
+      notes:
+        custom: []
+        name: notes
+        description: 'Evolução clínica da sessão (texto livre). O campo value não pode ter mais de 10000 caracteres.'
+        required: true
+        example: 'Paciente evoluiu bem, sem intercorrências.'
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      skin_observations:
+        custom: []
+        name: skin_observations
+        description: 'O campo value não pode ter mais de 255 caracteres.'
+        required: false
+        example:
+          - b
+        type: 'string[]'
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      applied_products:
+        custom: []
+        name: applied_products
+        description: 'O campo value não pode ter mais de 255 caracteres.'
+        required: false
+        example:
+          - 'n'
+        type: 'string[]'
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+    cleanBodyParameters:
+      notes: 'Paciente evoluiu bem, sem intercorrências.'
+      skin_observations:
+        - b
+      applied_products:
+        - 'n'
+    fileParameters: []
+    responses:
+      -
+        custom: []
+        status: 201
+        content: '{"data":[]}'
+        headers: []
+        description: ''
+      -
+        custom: []
+        status: 409
+        content: '{"error":true,"code":"RESOURCE_CONFLICT"}'
+        headers: []
+        description: ''
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null
+  -
+    custom: []
+    httpMethods:
+      - POST
+    uri: 'api/v1/appointments/{appointment_id}/records/{record_id}/photos'
+    metadata:
+      custom: []
+      groupName: Prontuário
+      groupDescription: 'Registro da evolução clínica do paciente'
+      subgroup: ''
+      subgroupDescription: ''
+      title: 'Enviar fotos'
+      description: 'Anexa fotos before/after ao prontuário (até 10 imagens, JPEG/PNG, 5MB cada)'
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: multipart/form-data
+      Accept: application/json
+    urlParameters:
+      appointment_id:
+        custom: []
+        name: appointment_id
+        description: 'The ID of the appointment.'
+        required: true
+        example: 01a043fe-d396-7129-9f8c-e6c4c50363e6
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      record_id:
+        custom: []
+        name: record_id
+        description: 'The ID of the record.'
+        required: true
+        example: architecto
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+    cleanUrlParameters:
+      appointment_id: 01a043fe-d396-7129-9f8c-e6c4c50363e6
+      record_id: architecto
+    queryParameters: []
+    cleanQueryParameters: []
+    bodyParameters:
+      type:
+        custom: []
+        name: type
+        description: 'Momento da foto: before ou after.'
+        required: true
+        example: before
+        type: string
+        enumValues:
+          - before
+          - after
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      photos:
+        custom: []
+        name: photos
+        description: 'Must be a file. O campo value deve ser uma imagem. O arquivo value não pode ter mais de 5120 kilobytes.'
+        required: false
+        example:
+          - null
+        type: 'file[]'
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+    cleanBodyParameters:
+      type: before
+    fileParameters:
+      photos:
+        - null
+    responses:
+      -
+        custom: []
+        status: 201
+        content: '{"data":[]}'
+        headers: []
+        description: ''
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null
+  -
+    custom: []
+    httpMethods:
+      - POST
+    uri: 'api/v1/records/{record_id}/finalize'
+    metadata:
+      custom: []
+      groupName: Prontuário
+      groupDescription: 'Registro da evolução clínica do paciente'
+      subgroup: ''
+      subgroupDescription: ''
+      title: 'Finalizar prontuário'
+      description: 'Torna o prontuário imutável e conclui o atendimento'
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters:
+      record_id:
+        custom: []
+        name: record_id
+        description: 'The ID of the record.'
+        required: true
+        example: architecto
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+    cleanUrlParameters:
+      record_id: architecto
     queryParameters: []
     cleanQueryParameters: []
     bodyParameters: []
@@ -46,66 +314,51 @@ endpoints:
     custom: []
     httpMethods:
       - POST
-    uri: api/v1/users
+    uri: 'api/v1/records/{record_id}/addenda'
     metadata:
       custom: []
-      groupName: Usuários
-      groupDescription: 'Gestão de usuários da clínica (RBAC)'
+      groupName: Prontuário
+      groupDescription: 'Registro da evolução clínica do paciente'
       subgroup: ''
       subgroupDescription: ''
-      title: 'Criar usuário'
-      description: 'Cria usuário e envia e-mail de convite para definição de senha'
+      title: 'Adicionar adendo'
+      description: 'Complementa um prontuário finalizado sem alterar o registro original'
       authenticated: true
       deprecated: false
     headers:
       Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
       Content-Type: application/json
       Accept: application/json
-    urlParameters: []
-    cleanUrlParameters: []
+    urlParameters:
+      record_id:
+        custom: []
+        name: record_id
+        description: 'The ID of the record.'
+        required: true
+        example: architecto
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+    cleanUrlParameters:
+      record_id: architecto
     queryParameters: []
     cleanQueryParameters: []
     bodyParameters:
-      name:
+      notes:
         custom: []
-        name: name
-        description: 'Nome completo do usuário. validation.min validation.max.'
+        name: notes
+        description: 'Texto do adendo ao prontuário finalizado. O campo value não pode ter mais de 10000 caracteres.'
         required: true
-        example: 'Ana Lima'
+        example: 'Complemento: paciente relatou leve vermelhidão após 24h.'
         type: string
         enumValues: []
-        exampleWasSpecified: false
-        nullable: false
-        deprecated: false
-      email:
-        custom: []
-        name: email
-        description: 'E-mail do usuário (único no sistema). validation.email validation.max.'
-        required: true
-        example: ana@luxclin.com
-        type: string
-        enumValues: []
-        exampleWasSpecified: false
-        nullable: false
-        deprecated: false
-      role:
-        custom: []
-        name: role
-        description: 'Papel: admin, professional ou receptionist.'
-        required: true
-        example: professional
-        type: string
-        enumValues:
-          - admin
-          - professional
-          - receptionist
         exampleWasSpecified: false
         nullable: false
         deprecated: false
     cleanBodyParameters:
-      name: 'Ana Lima'
-      email: ana@luxclin.com
-      role: professional
+      notes: 'Complemento: paciente relatou leve vermelhidão após 24h.'
     fileParameters: []
     responses:
       -
@@ -126,15 +379,15 @@ endpoints:
     custom: []
     httpMethods:
       - PUT
-    uri: 'api/v1/users/{user_id}'
+    uri: 'api/v1/records/{record_id}'
     metadata:
       custom: []
-      groupName: Usuários
-      groupDescription: 'Gestão de usuários da clínica (RBAC)'
+      groupName: Prontuário
+      groupDescription: 'Registro da evolução clínica do paciente'
       subgroup: ''
       subgroupDescription: ''
-      title: 'Editar usuário'
-      description: 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário'
+      title: 'Atualizar prontuário'
+      description: 'Atualiza a evolução clínica de um prontuário em rascunho (finalizado é imutável)'
       authenticated: true
       deprecated: false
     headers:
@@ -142,68 +395,252 @@ endpoints:
       Content-Type: application/json
       Accept: application/json
     urlParameters:
-      user_id:
+      record_id:
         custom: []
-        name: user_id
-        description: 'The ID of the user.'
+        name: record_id
+        description: 'The ID of the record.'
         required: true
-        example: 019e4264-cf12-72b1-8132-140929e29300
+        example: architecto
         type: string
         enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
     cleanUrlParameters:
-      user_id: 019e4264-cf12-72b1-8132-140929e29300
+      record_id: architecto
     queryParameters: []
     cleanQueryParameters: []
     bodyParameters:
-      name:
+      notes:
         custom: []
-        name: name
-        description: 'validation.min validation.max.'
+        name: notes
+        description: 'Evolução clínica da sessão (texto livre). O campo value não pode ter mais de 10000 caracteres.'
         required: true
-        example: b
+        example: 'Paciente evoluiu bem, sem intercorrências.'
         type: string
         enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
-      role:
+      skin_observations:
         custom: []
-        name: role
-        description: ''
-        required: true
-        example: receptionist
-        type: string
-        enumValues:
-          - admin
-          - professional
-          - receptionist
+        name: skin_observations
+        description: 'O campo value não pode ter mais de 255 caracteres.'
+        required: false
+        example:
+          - b
+        type: 'string[]'
+        enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
-      is_active:
+      applied_products:
         custom: []
-        name: is_active
-        description: ''
-        required: true
-        example: true
-        type: boolean
+        name: applied_products
+        description: 'O campo value não pode ter mais de 255 caracteres.'
+        required: false
+        example:
+          - 'n'
+        type: 'string[]'
         enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
     cleanBodyParameters:
-      name: b
-      role: receptionist
-      is_active: true
+      notes: 'Paciente evoluiu bem, sem intercorrências.'
+      skin_observations:
+        - b
+      applied_products:
+        - 'n'
     fileParameters: []
     responses:
       -
         custom: []
         status: 200
         content: '{"data":[]}'
+        headers: []
+        description: ''
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null
+  -
+    custom: []
+    httpMethods:
+      - GET
+    uri: 'api/v1/clients/{client_id}/timeline'
+    metadata:
+      custom: []
+      groupName: Prontuário
+      groupDescription: 'Registro da evolução clínica do paciente'
+      subgroup: ''
+      subgroupDescription: ''
+      title: 'Linha do tempo do paciente'
+      description: 'Retorna os prontuários do paciente do mais recente ao mais antigo, com thumbnails. Com appointment_id, devolve apenas o prontuário daquele atendimento'
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters:
+      client_id:
+        custom: []
+        name: client_id
+        description: 'The ID of the client.'
+        required: true
+        example: 01a01a6c-abd9-708a-a5a7-c41115258e8a
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+    cleanUrlParameters:
+      client_id: 01a01a6c-abd9-708a-a5a7-c41115258e8a
+    queryParameters:
+      appointment_id:
+        custom: []
+        name: appointment_id
+        description: 'Restringe a linha do tempo ao prontuário deste atendimento. O campo value deve ser um UUID válido.'
+        required: false
+        example: 9b1f8c2e-4d3a-4c5b-8e7f-1a2b3c4d5e6f
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: true
+        deprecated: false
+    cleanQueryParameters:
+      appointment_id: 9b1f8c2e-4d3a-4c5b-8e7f-1a2b3c4d5e6f
+    bodyParameters: []
+    cleanBodyParameters: []
+    fileParameters: []
+    responses:
+      -
+        custom: []
+        status: 200
+        content: '{"data":[]}'
+        headers: []
+        description: ''
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null
+  -
+    custom: []
+    httpMethods:
+      - GET
+    uri: 'api/v1/clients/{client_id}/compare'
+    metadata:
+      custom: []
+      groupName: Prontuário
+      groupDescription: 'Registro da evolução clínica do paciente'
+      subgroup: ''
+      subgroupDescription: ''
+      title: 'Comparação entre sessões'
+      description: 'Retorna duas sessões do paciente lado a lado, com as fotos before e after em resolução completa'
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters:
+      client_id:
+        custom: []
+        name: client_id
+        description: 'The ID of the client.'
+        required: true
+        example: 01a01a6c-abd9-708a-a5a7-c41115258e8a
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+    cleanUrlParameters:
+      client_id: 01a01a6c-abd9-708a-a5a7-c41115258e8a
+    queryParameters:
+      session_a:
+        custom: []
+        name: session_a
+        description: 'Prontuário exibido do lado esquerdo da comparação. O campo value deve ser um UUID válido.'
+        required: true
+        example: 9b1f8c2e-4d3a-4c5b-8e7f-1a2b3c4d5e6f
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      session_b:
+        custom: []
+        name: session_b
+        description: 'Prontuário exibido do lado direito da comparação. The value and <code>session_a</code> must be different. O campo value deve ser um UUID válido.'
+        required: true
+        example: 7c2e9d4f-5b6a-4d7c-9f8e-2b3c4d5e6f7a
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+    cleanQueryParameters:
+      session_a: 9b1f8c2e-4d3a-4c5b-8e7f-1a2b3c4d5e6f
+      session_b: 7c2e9d4f-5b6a-4d7c-9f8e-2b3c4d5e6f7a
+    bodyParameters: []
+    cleanBodyParameters: []
+    fileParameters: []
+    responses:
+      -
+        custom: []
+        status: 200
+        content: '{"data":{"session_a":{"id":"9b1f8c2e-4d3a-4c5b-8e7f-1a2b3c4d5e6f","date":"2026-05-02T14:00:00.000000Z","procedure_name":"Limpeza de pele","professional_name":"Dra. Helena Prado","before_photos":[],"after_photos":[]},"session_b":{"id":"7c2e9d4f-5b6a-4d7c-9f8e-2b3c4d5e6f7a","date":"2026-06-13T09:30:00.000000Z","procedure_name":"Limpeza de pele","professional_name":"Dra. Helena Prado","before_photos":[],"after_photos":[]}}}'
+        headers: []
+        description: ''
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null
+  -
+    custom: []
+    httpMethods:
+      - GET
+    uri: api/v1/clinical/applied-products
+    metadata:
+      custom: []
+      groupName: Prontuário
+      groupDescription: 'Registro da evolução clínica do paciente'
+      subgroup: ''
+      subgroupDescription: ''
+      title: 'Vocabulário de produtos aplicados'
+      description: 'Retorna os nomes de produto já registrados em prontuários da clínica, sem repetição e do mais usado ao menos usado. Alimenta o autocomplete do prontuário quando o paciente ainda não tem histórico'
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters: []
+    cleanUrlParameters: []
+    queryParameters: []
+    cleanQueryParameters: []
+    bodyParameters: []
+    cleanBodyParameters: []
+    fileParameters: []
+    responses:
+      -
+        custom: []
+        status: 200
+        content: '{"data":[{"name":"\u00c1cido hialur\u00f4nico","uses":12},{"name":"Vitamina C","uses":7}]}'
         headers: []
         description: ''
     responseFields: []
