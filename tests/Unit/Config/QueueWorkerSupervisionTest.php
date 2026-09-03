@@ -105,6 +105,20 @@ it('mantém --timeout do worker abaixo do stop_grace_period, que fica abaixo do 
         ->and($stopGracePeriod)->toBeLessThan($retryAfter);
 });
 
+it('mantém a soma do intervalo de heartbeat, do read_timeout do Redis e do --timeout do worker abaixo do TTL do heartbeat, para não marcar como stale um worker que só está lento para responder', function (): void {
+    $flags = parseWorkerCommand(dockerComposeServices()['worker']['command'])['flags'];
+
+    $timeout = (int) $flags['timeout'];
+    $queueConfig = require base_path('config/queue.php');
+    $databaseConfig = require base_path('config/database.php');
+
+    $heartbeatInterval = (int) $queueConfig['heartbeat']['interval'];
+    $heartbeatTtl = (int) $queueConfig['heartbeat']['ttl'];
+    $readTimeout = (float) $databaseConfig['redis']['queue']['read_timeout'];
+
+    expect($heartbeatInterval + $readTimeout + $timeout)->toBeLessThan($heartbeatTtl);
+});
+
 it('declara uma lista de --backoff com um valor a menos que --tries, porque o último seria inalcançável', function (): void {
     $flags = parseWorkerCommand(dockerComposeServices()['worker']['command'])['flags'];
 
