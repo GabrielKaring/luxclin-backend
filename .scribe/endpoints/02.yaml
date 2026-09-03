@@ -1,19 +1,19 @@
-name: Endpoints
-description: ''
+name: 'Portal do Cliente'
+description: 'Endpoints do portal self-service do paciente'
 endpoints:
   -
     custom: []
     httpMethods:
       - POST
-    uri: api/v1/auth/set-password
+    uri: api/v1/portal/register
     metadata:
       custom: []
-      groupName: Endpoints
-      groupDescription: ''
+      groupName: 'Portal do Cliente'
+      groupDescription: 'Endpoints do portal self-service do paciente'
       subgroup: ''
       subgroupDescription: ''
-      title: ''
-      description: ''
+      title: 'Registro do cliente'
+      description: 'Cria conta do paciente no portal, vinculando ao CPF existente ou criando novo cadastro'
       authenticated: true
       deprecated: false
     headers:
@@ -25,12 +25,12 @@ endpoints:
     queryParameters: []
     cleanQueryParameters: []
     bodyParameters:
-      token:
+      name:
         custom: []
-        name: token
-        description: ''
+        name: name
+        description: 'Nome completo do cliente/paciente. O campo value não pode ter mais de 255 caracteres.'
         required: true
-        example: architecto
+        example: 'Maria Souza'
         type: string
         enumValues: []
         exampleWasSpecified: false
@@ -39,9 +39,9 @@ endpoints:
       email:
         custom: []
         name: email
-        description: validation.email.
+        description: 'E-mail único do cliente para acesso ao portal. O campo value deve ser um e-mail válido. O campo value não pode ter mais de 255 caracteres.'
         required: true
-        example: zbailey@example.net
+        example: maria.souza@email.com
         type: string
         enumValues: []
         exampleWasSpecified: false
@@ -50,7 +50,440 @@ endpoints:
       password:
         custom: []
         name: password
+        description: 'Senha: mínimo 8 caracteres, com maiúscula, minúscula, número e símbolo.'
+        required: true
+        example: Senha@2026
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      cpf:
+        custom: []
+        name: cpf
+        description: 'CPF do cliente (formato 000.000.000-00). Se já houver cadastro com este CPF na clínica, a conta será vinculada. O campo value não pode ter mais de 14 caracteres.'
+        required: true
+        example: 123.456.789-00
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      phone:
+        custom: []
+        name: phone
+        description: 'Telefone/WhatsApp do cliente (opcional). O campo value não pode ter mais de 20 caracteres.'
+        required: false
+        example: '(48) 99999-9999'
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: true
+        deprecated: false
+      clinic_id:
+        custom: []
+        name: clinic_id
+        description: 'UUID da clínica à qual o cliente pertence. O campo value deve ser um UUID válido.'
+        required: true
+        example: 01900000-0000-7000-8000-000000000001
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+    cleanBodyParameters:
+      name: 'Maria Souza'
+      email: maria.souza@email.com
+      password: Senha@2026
+      cpf: 123.456.789-00
+      phone: '(48) 99999-9999'
+      clinic_id: 01900000-0000-7000-8000-000000000001
+    fileParameters: []
+    responses:
+      -
+        custom: []
+        status: 201
+        content: '{"data":{"access_token":"string","refresh_token":"string"}}'
+        headers: []
         description: ''
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null
+  -
+    custom: []
+    httpMethods:
+      - GET
+    uri: api/v1/portal/profile
+    metadata:
+      custom: []
+      groupName: 'Portal do Cliente'
+      groupDescription: 'Endpoints do portal self-service do paciente'
+      subgroup: ''
+      subgroupDescription: ''
+      title: 'Ler meu cadastro'
+      description: 'Devolve o cadastro do próprio cliente para preencher a tela de perfil. O alvo é sempre o usuário autenticado — não há id na entrada, então não existe caminho para ler o cadastro de outra pessoa.'
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters: []
+    cleanUrlParameters: []
+    queryParameters: []
+    cleanQueryParameters: []
+    bodyParameters: []
+    cleanBodyParameters: []
+    fileParameters: []
+    responses:
+      -
+        custom: []
+        status: 200
+        content: '{"data":{"id":"uuid","name":"Carla Nunes","email":"carla@exemplo.com","phone":"(11) 98888-7777"}}'
+        headers: []
+        description: ''
+      -
+        custom: []
+        status: 403
+        content: '{"error":true,"code":"FORBIDDEN","message":"Acesso negado."}'
+        headers: []
+        description: ''
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null
+  -
+    custom: []
+    httpMethods:
+      - PATCH
+    uri: api/v1/portal/profile
+    metadata:
+      custom: []
+      groupName: 'Portal do Cliente'
+      groupDescription: 'Endpoints do portal self-service do paciente'
+      subgroup: ''
+      subgroupDescription: ''
+      title: 'Atualizar meu cadastro'
+      description: 'Atualiza os dados de contato do próprio cliente. O alvo é sempre o usuário autenticado — não há id na entrada. E-mail e senha não passam por aqui: dependem, respectivamente, da confirmação do endereço novo e da prova de posse da senha atual.'
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters: []
+    cleanUrlParameters: []
+    queryParameters: []
+    cleanQueryParameters: []
+    bodyParameters:
+      phone:
+        custom: []
+        name: phone
+        description: 'Telefone de contato do cliente. O campo value não pode ter mais de 20 caracteres.'
+        required: false
+        example: '(11) 98888-7777'
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: true
+        deprecated: false
+    cleanBodyParameters:
+      phone: '(11) 98888-7777'
+    fileParameters: []
+    responses:
+      -
+        custom: []
+        status: 200
+        content: '{"data":{"id":"uuid","name":"Carla Nunes","email":"carla@exemplo.com","phone":"(11) 98888-7777"}}'
+        headers: []
+        description: ''
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null
+  -
+    custom: []
+    httpMethods:
+      - GET
+    uri: api/v1/portal/procedures
+    metadata:
+      custom: []
+      groupName: 'Portal do Cliente'
+      groupDescription: 'Endpoints do portal self-service do paciente'
+      subgroup: ''
+      subgroupDescription: ''
+      title: 'Procedimentos agendáveis'
+      description: 'Lista os procedimentos que o cliente pode agendar pelo portal: ativos e liberados para agendamento online. Clínica sem nenhum devolve lista vazia.'
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters: []
+    cleanUrlParameters: []
+    queryParameters: []
+    cleanQueryParameters: []
+    bodyParameters: []
+    cleanBodyParameters: []
+    fileParameters: []
+    responses:
+      -
+        custom: []
+        status: 200
+        content: '{"data":[{"id":"uuid","name":"Limpeza de Pele","description":null,"duration_minutes":60,"price":"180.00"}]}'
+        headers: []
+        description: ''
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null
+  -
+    custom: []
+    httpMethods:
+      - GET
+    uri: api/v1/portal/availability
+    metadata:
+      custom: []
+      groupName: 'Portal do Cliente'
+      groupDescription: 'Endpoints do portal self-service do paciente'
+      subgroup: ''
+      subgroupDescription: ''
+      title: 'Horários disponíveis'
+      description: 'Lista os horários livres do dia para o procedimento escolhido. O profissional devolvido é quem atenderia o horário; a tela o apresenta como informação, não como escolha, e o devolve ao agendar. Dia fechado na grade da clínica devolve lista vazia.'
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters: []
+    cleanUrlParameters: []
+    queryParameters:
+      procedure_id:
+        custom: []
+        name: procedure_id
+        description: 'UUID do procedimento desejado (define duração e equipamento necessário). O campo value deve ser um UUID válido.'
+        required: true
+        example: 01900000-0000-7000-8000-000000000003
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      date:
+        custom: []
+        name: date
+        description: 'Dia consultado, no fuso da clínica (formato Y-m-d). Must be a valid date in the format <code>Y-m-d</code>.'
+        required: true
+        example: '2026-09-10'
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+    cleanQueryParameters:
+      procedure_id: 01900000-0000-7000-8000-000000000003
+      date: '2026-09-10'
+    bodyParameters: []
+    cleanBodyParameters: []
+    fileParameters: []
+    responses:
+      -
+        custom: []
+        status: 200
+        content: '{"data":[{"starts_at":"2026-09-10T09:00:00-03:00","professional":{"id":"uuid","name":"Ana Lima"}}]}'
+        headers: []
+        description: ''
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null
+  -
+    custom: []
+    httpMethods:
+      - GET
+    uri: api/v1/portal/appointments
+    metadata:
+      custom: []
+      groupName: 'Portal do Cliente'
+      groupDescription: 'Endpoints do portal self-service do paciente'
+      subgroup: ''
+      subgroupDescription: ''
+      title: 'Meus agendamentos'
+      description: 'Lista os agendamentos do cliente autenticado'
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters: []
+    cleanUrlParameters: []
+    queryParameters: []
+    cleanQueryParameters:
+      scope: upcoming
+      status: completed
+      procedure_id: 01900000-0000-7000-8000-000000000003
+      per_page: 15
+    bodyParameters: []
+    cleanBodyParameters: []
+    fileParameters: []
+    responses:
+      -
+        custom: []
+        status: 200
+        content: '{"data":[]}'
+        headers: []
+        description: ''
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null
+  -
+    custom: []
+    httpMethods:
+      - POST
+    uri: api/v1/portal/appointments
+    metadata:
+      custom: []
+      groupName: 'Portal do Cliente'
+      groupDescription: 'Endpoints do portal self-service do paciente'
+      subgroup: ''
+      subgroupDescription: ''
+      title: 'Agendar procedimento'
+      description: 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id.'
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters: []
+    cleanUrlParameters: []
+    queryParameters: []
+    cleanQueryParameters: []
+    bodyParameters:
+      professional_id:
+        custom: []
+        name: professional_id
+        description: 'UUID do profissional que realizará o procedimento. O campo value deve ser um UUID válido.'
+        required: true
+        example: 01900000-0000-7000-8000-000000000002
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      procedure_id:
+        custom: []
+        name: procedure_id
+        description: 'UUID do procedimento desejado (deve ter available_online = true). O campo value deve ser um UUID válido.'
+        required: true
+        example: 01900000-0000-7000-8000-000000000003
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      starts_at:
+        custom: []
+        name: starts_at
+        description: 'Início do agendamento (ISO 8601, mínimo 1h de antecedência). Sem offset, vale o fuso da clínica; deve caber no horário de funcionamento. O campo value deve ser uma data válida.'
+        required: true
+        example: '2026-05-15T14:00:00'
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      notes:
+        custom: []
+        name: notes
+        description: 'Observações adicionais do cliente (opcional, máx. 1000 caracteres). O campo value não pode ter mais de 1000 caracteres.'
+        required: false
+        example: 'Tenho alergia a produtos com parabenos.'
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: true
+        deprecated: false
+    cleanBodyParameters:
+      professional_id: 01900000-0000-7000-8000-000000000002
+      procedure_id: 01900000-0000-7000-8000-000000000003
+      starts_at: '2026-05-15T14:00:00'
+      notes: 'Tenho alergia a produtos com parabenos.'
+    fileParameters: []
+    responses:
+      -
+        custom: []
+        status: 201
+        content: '{"data":[]}'
+        headers: []
+        description: ''
+      -
+        custom: []
+        status: 422
+        content: '{"error":true,"code":"VALIDATION_ERROR","message":"Os dados fornecidos s\u00e3o inv\u00e1lidos.","details":{"procedure_id":["Este procedimento n\u00e3o est\u00e1 dispon\u00edvel para agendamento online."]}}'
+        headers: []
+        description: ''
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null
+  -
+    custom: []
+    httpMethods:
+      - PATCH
+    uri: 'api/v1/portal/appointments/{id}/cancel'
+    metadata:
+      custom: []
+      groupName: 'Portal do Cliente'
+      groupDescription: 'Endpoints do portal self-service do paciente'
+      subgroup: ''
+      subgroupDescription: ''
+      title: 'Cancelar agendamento'
+      description: 'Cancela um agendamento com validação de 24h de antecedência'
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters:
+      id:
+        custom: []
+        name: id
+        description: 'The ID of the appointment.'
         required: true
         example: architecto
         type: string
@@ -58,12 +491,20 @@ endpoints:
         exampleWasSpecified: false
         nullable: false
         deprecated: false
-    cleanBodyParameters:
-      token: architecto
-      email: zbailey@example.net
-      password: architecto
+    cleanUrlParameters:
+      id: architecto
+    queryParameters: []
+    cleanQueryParameters: []
+    bodyParameters: []
+    cleanBodyParameters: []
     fileParameters: []
-    responses: []
+    responses:
+      -
+        custom: []
+        status: 200
+        content: '{"data":[]}'
+        headers: []
+        description: ''
     responseFields: []
     auth:
       - headers
