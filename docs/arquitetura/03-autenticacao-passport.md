@@ -257,6 +257,41 @@ rotações, que segue os mesmos números. O que passar do teto fica para a
 primeira renovação **depois do intervalo**, não para a renovação seguinte, então o passivo drena em
 horas ou em dias, conforme o tamanho, em vez de cair sobre uma única sessão.
 
+### O sinal de faxina parada
+
+As duas faxinas capturam a própria falha, então uma falha permanente — coluna renomeada, permissão
+revogada, índice corrompido — só apareceria no log, e ninguém lê log de aviso todo dia. O
+`/api/health` expõe o campo `oauth_cleanup`, com `consecutive_failures` e `failing_since`: o
+contador sobe a cada janela que termina em falha, e some assim que uma faxina completa.
+
+Ele é informativo e fica **fora** de `services`, pela mesma razão do campo `queue`: faxina parada
+não é indisponibilidade, e a LUX-99 faz rollback quando o health check falha. Um deploy que
+derrubasse por causa de limpeza acessória trocaria um problema que cresce em disco por um que
+derruba o login.
+
+O registro do sinal é acessório como as faxinas: ele roda pelo mesmo caminho protegido, então
+falha de cache ali vira aviso e não interrompe a renovação. A leitura tem a mesma proteção pelo
+motivo oposto: cache fora do ar não pode transformar um campo informativo em 500, que seria a
+faxina derrubando o deploy pela porta dos fundos. Nesse caso o campo devolve
+`consecutive_failures: null` — contagem **desconhecida**, que não é a mesma coisa que zero.
+
+O contador é escrito com `add` mais `increment`, e não lendo para reescrever: o registro acontece
+depois de o backoff ter soltado a trava, então duas janelas podem se sobrepor e um
+read-modify-write perderia incremento justamente na falha permanente que o sinal existe para
+detectar.
+
+Duas consequências da forma escolhida, para quem for ler o campo em monitoramento. A retenção de
+sete dias conta da **primeira** falha, e não da última, porque o `add` não estende validade: numa
+falha que dura mais que isso, as duas chaves vencem juntas e a leitura seguinte mostra zero por
+uma janela antes de recomeçar em um, com `failing_since` novo — o campo continua acusando a falha,
+mas perde a antiguidade. E o sucesso apaga as duas chaves em duas operações, então existe um
+instante em que a leitura pega `consecutive_failures: 0` com o `failing_since` ainda preenchido.
+Nenhuma das duas é corrigível sem transação no cache, e nenhuma esconde falha: no pior caso o
+sinal reaparece uma janela depois.
+
+E, como o contador vive no cache, ele herda a ressalva da seção seguinte — com store que não
+atravessa o processo, cada worker tem o seu.
+
 ### Duas coisas a conferir no ambiente
 
 O intervalo mínimo é global **por store de cache**. Com `CACHE_STORE` compartilhado (`redis`,

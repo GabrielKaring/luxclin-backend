@@ -46,6 +46,7 @@ class AuthService
         private readonly Encrypter $encrypter,
         private readonly LoginThrottleService $loginThrottle,
         private readonly LoginLockService $loginLock,
+        private readonly OAuthCleanupSignal $cleanupSignal,
     ) {}
 
     public function login(string $email, string $password): array
@@ -323,6 +324,13 @@ class AuthService
         if ($pruneFailed || $purgeFailed) {
             $this->backOffCleanUp($lock);
         }
+
+        $this->attempt(
+            fn () => $pruneFailed || $purgeFailed
+                ? $this->cleanupSignal->recordFailure()
+                : $this->cleanupSignal->recordSuccess(),
+            'Falha ao registrar o sinal de faxina do OAuth.',
+        );
     }
 
     private function attempt(callable $cleanUp, string $failureMessage): bool
