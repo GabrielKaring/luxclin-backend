@@ -140,6 +140,26 @@ jobs:
           name: coverage-report-appointment
           path: coverage-appointment.xml
 
+      - name: Run financial module tests with coverage
+        run: |
+          ./vendor/bin/pest --configuration=phpunit.financial.xml \
+            --coverage --coverage-clover=coverage-financial.xml --min=90
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: luxclin_testing
+          DB_USERNAME: sail
+          DB_PASSWORD: secret
+          PASSPORT_PROXY_CLIENT_ID: ${{ secrets.PASSPORT_PROXY_CLIENT_ID }}
+          PASSPORT_PROXY_CLIENT_SECRET: ${{ secrets.PASSPORT_PROXY_CLIENT_SECRET }}
+
+      - name: Upload financial coverage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report-financial
+          path: coverage-financial.xml
+
   sonarcloud:
     name: SonarCloud Analysis
     runs-on: ubuntu-latest

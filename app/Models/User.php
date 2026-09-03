@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Support\Email;
 use Database\Factories\UserFactory;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -55,7 +58,23 @@ class User extends Authenticatable
             'is_active' => 'boolean',
             'birth_date' => 'date',
             'anonymized_at' => 'datetime',
+            'login_locked_at' => 'datetime',
         ];
+    }
+
+    protected function email(): Attribute
+    {
+        return Attribute::set(
+            fn (?string $value): ?string => $value === null ? null : Email::normalize($value),
+        );
+    }
+
+    /**
+     * Gancho que o Passport chama no Password Grant em vez de casar `email` cru.
+     */
+    public function findForPassport(string $username): ?self
+    {
+        return app(UserRepositoryInterface::class)->findByEmail($username);
     }
 
     /**
@@ -86,6 +105,7 @@ class User extends Authenticatable
                 'guardian_name',
                 'guardian_cpf',
                 'anonymized_at',
+                'login_locked_at',
             ])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs();

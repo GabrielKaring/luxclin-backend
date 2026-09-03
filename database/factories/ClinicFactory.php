@@ -18,7 +18,7 @@ class ClinicFactory extends Factory
     {
         return [
             'name' => fake()->company(),
-            'document' => fake()->unique()->numerify('##.###.###/####-##'),
+            'document' => fake()->unique()->cnpj(false),
             'email' => fake()->companyEmail(),
             'phone' => fake()->phoneNumber(),
             'timezone' => 'America/Sao_Paulo',

@@ -20,7 +20,7 @@ class TestUsersSeeder extends Seeder
             ['email' => 'clinica@luxclin.dev'],
             [
                 'name' => 'Clínica Luxclin (Dev)',
-                'document' => '00.000.000/0001-00',
+                'document' => '11222333000181',
                 'phone' => '(11) 99999-0000',
                 'is_active' => true,
             ]

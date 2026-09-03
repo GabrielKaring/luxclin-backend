@@ -20,6 +20,7 @@ class ClientAppointmentResource extends JsonResource
             'procedure' => $this->whenLoaded('procedure', fn () => [
                 'id' => $this->procedure->id,
                 'name' => $this->procedure->name,
+                'duration_minutes' => $this->procedure->duration_minutes,
             ]),
             'professional' => $this->whenLoaded('professional', fn () => [
                 'id' => $this->professional->id,

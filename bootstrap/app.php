@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Exceptions\ResourceConflictException;
+use App\Http\Middleware\EnsureOnboardingCompleted;
 use App\Http\Middleware\ForceJsonResponse;
 use App\Http\Middleware\SetPermissionTeamId;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -10,6 +11,7 @@ use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -39,6 +41,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // Aliases de middleware do Spatie Permission
         $middleware->alias([
+            'onboarding.completed' => EnsureOnboardingCompleted::class,
             'role' => RoleMiddleware::class,
             'permission' => PermissionMiddleware::class,
             'role_or_permission' => RoleOrPermissionMiddleware::class,
@@ -76,6 +79,16 @@ return Application::configure(basePath: dirname(__DIR__))
                     'conflict' => $e->conflict,
                     'suggestions' => $e->suggestions,
                 ], static fn ($value): bool => $value !== null), 409);
+            }
+        });
+
+        $exceptions->render(function (ThrottleRequestsException $e, Request $request) use ($isApi) {
+            if ($isApi($request)) {
+                return response()->json([
+                    'error' => true,
+                    'code' => 'TOO_MANY_REQUESTS',
+                    'message' => 'Muitas tentativas. Aguarde alguns instantes e tente de novo.',
+                ], 429, array_intersect_key($e->getHeaders(), array_flip(['Retry-After'])));
             }
         });
 

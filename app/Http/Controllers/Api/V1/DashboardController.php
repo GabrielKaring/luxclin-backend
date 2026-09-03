@@ -1,0 +1,47 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Services\Dashboard\DashboardService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Knuckles\Scribe\Attributes\Endpoint;
+use Knuckles\Scribe\Attributes\Group;
+use Knuckles\Scribe\Attributes\Response;
+
+#[Group('Painel', 'Indicadores consolidados da operação da clínica')]
+class DashboardController extends Controller
+{
+    public function __construct(
+        private readonly DashboardService $dashboard,
+    ) {}
+
+    #[Endpoint('Painel administrativo', 'Indicadores operacionais da clínica autenticada, com dia e mês no fuso da própria clínica. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. inactive_resources lista sala, equipamento ou procedimento desativado que ainda tem atendimento marcado. Faturamento não vem por aqui: sai dos endpoints do módulo financeiro, que têm gate de permissão próprio')]
+    #[Response(['data' => [
+        'today' => [
+            'date' => '2026-08-28',
+            'total' => 7,
+            'by_status' => [
+                'pending' => 1,
+                'confirmed' => 3,
+                'in_progress' => 0,
+                'completed' => 2,
+                'cancelled' => 1,
+                'no_show' => 0,
+            ],
+        ],
+        'month' => ['period' => '2026-08', 'procedures_completed' => 34],
+        'inactive_resources' => [
+            ['type' => 'room', 'id' => '01900000-0000-7000-8000-000000000003', 'name' => 'Sala 2'],
+        ],
+    ]], status: 200)]
+    public function __invoke(Request $request): JsonResponse
+    {
+        return response()->json([
+            'data' => $this->dashboard->overview($request->user()),
+        ]);
+    }
+}

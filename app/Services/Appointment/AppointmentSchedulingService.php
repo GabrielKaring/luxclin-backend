@@ -14,6 +14,7 @@ use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\RoomRepositoryInterface;
+use App\Support\DayPeriod;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
@@ -44,6 +45,7 @@ class AppointmentSchedulingService
         private readonly ClinicRepositoryInterface $clinics,
         private readonly ProcedureRoomCompatibility $roomCompatibility,
         private readonly AppointmentTimeRules $timeRules,
+        private readonly OnlineBookingRules $onlineBooking,
     ) {}
 
     /**
@@ -131,6 +133,7 @@ class AppointmentSchedulingService
             'price' => $plan->procedure->price,
             'notes' => $data['notes'] ?? null,
             'status' => $rescheduled ? AppointmentStatus::Pending : $appointment->status,
+            'review_reason' => $rescheduled ? null : $appointment->review_reason,
         ]));
     }
 
@@ -148,7 +151,8 @@ class AppointmentSchedulingService
      *     room_id: string,
      *     starts_at: string
      * } $data
-     * @param  Carbon|null  $currentStartsAt  horário que o agendamento já ocupa
+     * @param  Carbon|null  $currentStartsAt  horário que o agendamento já ocupa,
+     *                                        e o que distingue edição de criação
      *                                        — reenviá-lo intacto dispensa a
      *                                        antecedência mínima, senão corrigir
      *                                        uma observação na última hora seria
@@ -174,7 +178,13 @@ class AppointmentSchedulingService
 
         $startsAt = $this->timeRules->parse($clinic, $data['starts_at']);
 
-        if ($currentStartsAt === null || $startsAt->ne($currentStartsAt)) {
+        // Na criação a antecedência vale sempre — inclusive para recusar horário
+        // passado. Na edição ela só protege o horário futuro: reenviar o horário
+        // intacto dispensa a regra, e apontar o registro para um horário que já
+        // passou é o caso de uso de quem corrige o que de fato aconteceu.
+        $editing = $currentStartsAt !== null;
+
+        if (! $editing || ($startsAt->ne($currentStartsAt) && $startsAt->isFuture())) {
             $this->timeRules->assertMinimumAdvance($startsAt);
         }
 
@@ -241,10 +251,12 @@ class AppointmentSchedulingService
      */
     public function list(User $actor, string $from, ?string $to = null, ?string $professionalId = null): Collection
     {
-        $start = Carbon::parse($from)->startOfDay();
-        $end = Carbon::parse($to ?? $from)->endOfDay();
+        $clinic = $this->clinic($actor->clinic_id);
 
-        return $this->appointments->listForRange($actor->clinic_id, $start, $end, $professionalId);
+        $start = DayPeriod::on($from, $clinic->timezone)->start;
+        $end = DayPeriod::on($to ?? $from, $clinic->timezone)->end();
+
+        return $this->appointments->listForRange($clinic->id, $start, $end, $professionalId);
     }
 
     /**
@@ -274,8 +286,58 @@ class AppointmentSchedulingService
     }
 
     /**
-     * Resolve a clínica do ator para ler a janela de funcionamento (fuso,
-     * abertura e fechamento).
+     * Horários livres do dia para o cliente agendar sozinho pelo portal.
+     *
+     * @return list<array{starts_at: string, professional: array{id: string, name: string}}>
+     *
+     * @throws ValidationException
+     */
+    public function availabilityForClient(User $client, string $procedureId, string $date): array
+    {
+        $clinicId = $client->clinic_id;
+
+        $procedure = $this->onlineBooking->resolveProcedure($clinicId, $procedureId);
+
+        $clinic = $this->clinic($clinicId);
+        $day = Carbon::parse($date, $clinic->timezone)->startOfDay();
+
+        $window = $this->timeRules->businessWindowFor($clinic, $day);
+
+        if ($window === null) {
+            return [];
+        }
+
+        $roomIds = $this->rooms->activeIds($clinicId);
+        $busy = $this->busyOn($clinic, $day);
+        $minStart = $this->timeRules->minimumStart();
+
+        /** @var array<string, User> $holderByStart */
+        $holderByStart = [];
+
+        foreach ($this->procedures->activeProfessionals($procedure) as $professional) {
+            foreach ($this->scanFreeSlots($window, $busy, $minStart, $professional->id, $procedure, $roomIds) as $iso) {
+                $holderByStart[$iso] ??= $professional;
+            }
+        }
+
+        uksort($holderByStart, static fn (string $a, string $b): int => Carbon::parse($a) <=> Carbon::parse($b));
+
+        return array_map(
+            static fn (string $iso, User $professional): array => [
+                'starts_at' => $iso,
+                'professional' => [
+                    'id' => $professional->id,
+                    'name' => $professional->name,
+                ],
+            ],
+            array_keys($holderByStart),
+            array_values($holderByStart),
+        );
+    }
+
+    /**
+     * Resolve a clínica do ator, que dá o fuso em que o dia da agenda é lido —
+     * a janela de cada dia vem da grade semanal, não mais da clínica.
      *
      * @throws ModelNotFoundException
      */
@@ -311,7 +373,8 @@ class AppointmentSchedulingService
     /**
      * Varre o dia na granularidade da grade e devolve os horários em que o
      * profissional, o equipamento e ao menos uma das salas informadas estão
-     * livres, respeitando a janela de funcionamento e a antecedência mínima.
+     * livres, respeitando a janela daquele dia na grade semanal e a antecedência
+     * mínima. Dia não atendido não tem slot algum: a varredura nem começa.
      *
      * @param  list<string>  $roomIds  salas candidatas — uma única quando a
      *                                 disponibilidade é restrita à sala escolhida
@@ -322,17 +385,46 @@ class AppointmentSchedulingService
      */
     private function freeSlotsForDay(Clinic $clinic, string $professionalId, Procedure $procedure, Carbon $day, array $roomIds, ?string $ignoreId = null): array
     {
-        $busy = $this->appointments->activeBetween(
+        $window = $this->timeRules->businessWindowFor($clinic, $day);
+
+        if ($window === null) {
+            return [];
+        }
+
+        return $this->scanFreeSlots($window, $this->busyOn($clinic, $day, $ignoreId), $this->timeRules->minimumStart(), $professionalId, $procedure, $roomIds);
+    }
+
+    /**
+     * Agenda ativa do dia na clínica inteira. Não depende do profissional, então
+     * quem varre vários profissionais no mesmo dia lê uma vez só.
+     *
+     * @return Collection<int, Appointment>
+     */
+    private function busyOn(Clinic $clinic, Carbon $day, ?string $ignoreId = null): Collection
+    {
+        return $this->appointments->activeBetween(
             $clinic->id,
             $day->copy()->utc(),
             $day->copy()->endOfDay()->utc(),
         )->reject(fn (Appointment $a): bool => $a->id === $ignoreId);
+    }
+
+    /**
+     * Varredura em memória de um profissional sobre a janela e a agenda já
+     * carregadas.
+     *
+     * @param  array{0: Carbon, 1: Carbon}  $window
+     * @param  Collection<int, Appointment>  $busy
+     * @param  list<string>  $roomIds
+     * @return list<string> horários de início em ISO 8601
+     */
+    private function scanFreeSlots(array $window, Collection $busy, Carbon $minStart, string $professionalId, Procedure $procedure, array $roomIds): array
+    {
+        [$opening, $closing] = $window;
 
         $slots = [];
-        $cursor = $day->copy()->setTimeFromTimeString($clinic->opening_time);
-        $lastStart = $day->copy()->setTimeFromTimeString($clinic->closing_time)
-            ->subMinutes($procedure->duration_minutes);
-        $minStart = $this->timeRules->minimumStart();
+        $cursor = $opening->copy();
+        $lastStart = $closing->copy()->subMinutes($procedure->duration_minutes);
 
         while ($cursor->lte($lastStart)) {
             $slotStart = $cursor->copy();
@@ -372,6 +464,7 @@ class AppointmentSchedulingService
             'cancelled_at' => now(),
             'cancellation_reason' => $reason,
             'late_cancellation' => now()->diffInHours($appointment->starts_at, false) < self::LATE_CANCELLATION_HOURS,
+            'review_reason' => null,
         ]);
     }
 
@@ -392,8 +485,33 @@ class AppointmentSchedulingService
             ]);
         }
 
-        return $this->appointments->update($appointment, ['status' => AppointmentStatus::Confirmed])
-            ->load(['client', 'professional', 'procedure', 'room']);
+        return $this->appointments->update($appointment, [
+            'status' => AppointmentStatus::Confirmed,
+            'review_reason' => null,
+        ])->load(['client', 'professional', 'procedure', 'room']);
+    }
+
+    /**
+     * @throws ModelNotFoundException
+     * @throws ValidationException
+     */
+    public function markNoShow(User $actor, string $id): Appointment
+    {
+        $appointment = $this->appointments->findForClinic($actor->clinic_id, $id)
+            ?? throw new ModelNotFoundException;
+
+        if (! $appointment->isMissable()) {
+            throw ValidationException::withMessages([
+                'status' => ['Apenas agendamentos pendentes ou confirmados podem ser marcados como falta.'],
+            ]);
+        }
+
+        $this->assertStarted($appointment);
+
+        return $this->appointments->update($appointment, [
+            'status' => AppointmentStatus::NoShow,
+            'review_reason' => null,
+        ])->load(['client', 'professional', 'procedure', 'room']);
     }
 
     /**
@@ -414,14 +532,39 @@ class AppointmentSchedulingService
             ]);
         }
 
-        return $this->appointments->update($appointment, ['status' => AppointmentStatus::InProgress])
-            ->load(['client', 'professional', 'procedure', 'room']);
+        return $this->appointments->update($appointment, [
+            'status' => AppointmentStatus::InProgress,
+            'review_reason' => null,
+        ])->load(['client', 'professional', 'procedure', 'room']);
+    }
+
+    /**
+     * Recusa a falta antes da hora. Faltar é constatação, não previsão: enquanto
+     * o atendimento não começou o cliente ainda pode chegar, e quem avisou que
+     * não vem deve ser cancelado — fluxo que já existe e registra o motivo.
+     *
+     * O corte é o início, não o término: a ausência já é fato aos dez minutos
+     * de atraso, e esperar a reserva inteira passar só atrasaria o registro.
+     *
+     * @throws ValidationException
+     */
+    private function assertStarted(Appointment $appointment): void
+    {
+        if (! $appointment->starts_at->isPast()) {
+            throw ValidationException::withMessages([
+                'status' => ['Só é possível marcar falta depois do horário de início do atendimento.'],
+            ]);
+        }
     }
 
     /**
      * Recusa a edição de agendamento que não está mais em estado editável,
-     * dizendo qual é o motivo — o front precisa distinguir "já passou" de
-     * "cancelado" para orientar quem está na recepção.
+     * dizendo qual é o motivo — o front precisa distinguir "cancelado" de
+     * "em atendimento" para orientar quem está na recepção.
+     *
+     * Ter passado não bloqueia: corrigir o registro do que já aconteceu é
+     * justamente o que a recepção precisa fazer com o agendamento que ficou
+     * para trás. O estado é que decide, e o encerrado continua intocável.
      *
      * @throws ValidationException
      */
@@ -437,12 +580,6 @@ class AppointmentSchedulingService
                     'Status em aberto não bloqueia a edição.'
                 ),
             }]]);
-        }
-
-        if ($appointment->starts_at->isPast()) {
-            throw ValidationException::withMessages([
-                'status' => ['Agendamento que já ocorreu não pode ser editado.'],
-            ]);
         }
     }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\CommissionType;
 use App\Models\Concerns\HasTenantScope;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -36,6 +37,7 @@ class Procedure extends Model
     protected function casts(): array
     {
         return [
+            'commission_type' => CommissionType::class,
             'price' => 'decimal:2',
             'commission_value' => 'decimal:2',
             'available_online' => 'boolean',

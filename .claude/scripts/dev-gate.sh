@@ -22,6 +22,40 @@ STATE="$SCRIPT_DIR/dev-state.sh"
 DONE_SENTINEL="STATUS: PRONTO"
 WIP_SENTINEL="STATUS: EM_ANDAMENTO"
 
+TASK_DIR="${DEV_TASK_DIR:-$(cd "$SCRIPT_DIR/../.." && pwd)}"
+
+state() { CLAUDE_PROJECT_DIR="$TASK_DIR" "$STATE" "$@"; }
+
+other_active_tasks() {
+  local wt
+  git -C "$TASK_DIR" worktree list --porcelain 2>/dev/null |
+    awk '/^worktree /{print $2}' |
+    while read -r wt; do
+      [ "$wt" = "$TASK_DIR" ] && continue
+      local_status="$(CLAUDE_PROJECT_DIR="$wt" "$STATE" get status 2>/dev/null)"
+      case "$local_status" in
+        ""|idle|done) continue ;;
+      esac
+      printf '  - %s\n    em %s\n' \
+        "$(CLAUDE_PROJECT_DIR="$wt" "$STATE" get title 2>/dev/null)" "$wt"
+    done
+}
+
+# Bloco de contexto: qual tarefa o gate está cobrando, e quais outras estão vivas.
+gate_context() {
+  printf 'Tarefa cobrada: %s\n' "$(state get title)"
+  printf 'Estado lido em: %s\n' "$(state path)"
+
+  local others
+  others="$(other_active_tasks)"
+  if [ -n "$others" ]; then
+    printf '\nOutras tarefas ativas em worktrees deste repo:\n%s\n' "$others"
+    printf 'Se a tarefa que você trabalhou é uma dessas, o gate está olhando para a\n'
+    printf 'errada: rode o /done numa sessão aberta naquele diretório, ou abra a sessão\n'
+    printf 'com DEV_TASK_DIR=<diretório> para que o hook cobre a tarefa certa.\n'
+  fi
+}
+
 INPUT="$(cat)"
 
 # Extrai campos do payload do hook (jq, fallback python3).
@@ -42,7 +76,7 @@ if [ "$stop_hook_active" = "true" ]; then
   exit 0
 fi
 
-status="$("$STATE" get status)"
+status="$(state get status)"
 
 # Sem tarefa ativa -> não interfere em conversa normal.
 case "$status" in
@@ -54,34 +88,51 @@ last_assistant_text() {
   local path="$1"
   [ -n "$path" ] && [ -f "$path" ] || { printf ''; return 0; }
   python3 - "$path" <<'PY'
-import json, sys
+import json, sys, time
+
 path = sys.argv[1]
-last = ""
-with open(path, errors="ignore") as f:
-    for line in f:
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            obj = json.loads(line)
-        except ValueError:
-            continue
-        if obj.get("type") != "assistant":
-            continue
-        msg = obj.get("message", {})
-        content = msg.get("content", "")
-        if isinstance(content, str):
-            text = content
-        elif isinstance(content, list):
-            text = "".join(
-                b.get("text", "") for b in content
-                if isinstance(b, dict) and b.get("type") == "text"
-            )
-        else:
+DEADLINE = time.monotonic() + 1.5
+
+
+def scan():
+    """Devolve (último texto de assistente, a última linha é esse texto?)."""
+    last_text = ""
+    tail_is_text = False
+    with open(path, errors="ignore") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                tail_is_text = False
+                continue
             text = ""
-        if text.strip():
-            last = text
-print(last)
+            if obj.get("type") == "assistant":
+                content = (obj.get("message") or {}).get("content", "")
+                if isinstance(content, str):
+                    text = content
+                elif isinstance(content, list):
+                    text = "".join(
+                        b.get("text", "") for b in content
+                        if isinstance(b, dict) and b.get("type") == "text"
+                    )
+            if text.strip():
+                last_text = text
+                tail_is_text = True
+            else:
+                tail_is_text = False
+    return last_text, tail_is_text
+
+
+while True:
+    text, settled = scan()
+    if settled or time.monotonic() > DEADLINE:
+        break
+    time.sleep(0.1)
+
+print(text)
 PY
 }
 
@@ -90,11 +141,11 @@ assistant_text="$(last_assistant_text "$transcript_path")"
 # Caminho 1: declarou PRONTO -> exige os dois gates.
 case "$assistant_text" in
   *"$DONE_SENTINEL"*)
-    review_pass="$("$STATE" get review_pass)"
-    qa_pass="$("$STATE" get qa_pass)"
+    review_pass="$(state get review_pass)"
+    qa_pass="$(state get qa_pass)"
 
     if [ "$review_pass" = "true" ] && [ "$qa_pass" = "true" ]; then
-      "$STATE" set status done
+      state set status done
       exit 0
     fi
 
@@ -110,6 +161,8 @@ Não é possível declarar a tarefa pronta. Próximos passos:
   - review_pass pendente  -> rode /review (review final do diff inteiro)
   - qa_pass pendente      -> rode /qa (suíte completa + casos de erro)
 Só rode /done quando ambos forem true. Não declare "pronto" fora desse fluxo.
+
+$(gate_context)
 EOF
     exit 2
     ;;
@@ -129,5 +182,7 @@ Toda mensagem que encerra o turno deve terminar com exatamente uma das tags:
   - "$DONE_SENTINEL"        -> SOMENTE via /done, após review_pass=true E qa_pass=true
 
 Se a tarefa não acabou, encerre com "$WIP_SENTINEL". Não declare a tarefa pronta fora do /done.
+
+$(gate_context)
 EOF
 exit 2

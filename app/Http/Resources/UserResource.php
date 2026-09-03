@@ -19,11 +19,15 @@ class UserResource extends JsonResource
             'clinic' => $this->whenLoaded('clinic', fn () => [
                 'id' => $this->clinic->id,
                 'name' => $this->clinic->name,
+                'document' => $this->clinic->document,
+                'timezone' => $this->clinic->timezone,
+                'uses_commission' => $this->clinic->uses_commission,
+                'onboarding_step' => $this->clinic->onboarding_step,
+                'onboarding_completed' => $this->clinic->onboarding_step->isCompleted(),
             ]),
             'roles' => $this->getRoleNames(),
             'permissions' => $this->getAllPermissions()->pluck('name'),
             'is_active' => $this->is_active,
-            // null email_verified_at = convite enviado, senha ainda não definida
             'pending_activation' => is_null($this->email_verified_at),
             'email_verified_at' => $this->email_verified_at,
             'created_at' => $this->created_at,

@@ -14,6 +14,7 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 
 class ClinicalRecordRepository implements ClinicalRecordRepositoryInterface
 {
@@ -115,10 +116,37 @@ class ClinicalRecordRepository implements ClinicalRecordRepositoryInterface
             ->get();
     }
 
+    public function appliedProductVocabulary(int $limit): array
+    {
+        $trimmedName = 'btrim(product.value, E\' \t\n\r\')';
+
+        $variants = ClinicalRecord::query()
+            ->whereRaw("json_typeof(clinical_records.applied_products) = 'array'")
+            ->toBase()
+            ->crossJoin(DB::raw('json_array_elements_text(clinical_records.applied_products) AS product(value)'))
+            ->whereRaw($trimmedName." <> ''")
+            ->selectRaw("lower({$trimmedName}) AS normalized_name, {$trimmedName} AS name, COUNT(*) AS uses")
+            ->groupByRaw("lower({$trimmedName}), {$trimmedName}");
+
+        $mostUsedSpelling = '(array_agg(name ORDER BY uses DESC, name ASC))[1]';
+
+        return DB::query()
+            ->fromSub($variants, 'variants')
+            ->selectRaw($mostUsedSpelling.' AS name, SUM(uses) AS uses')
+            ->groupBy('normalized_name')
+            ->orderByRaw('SUM(uses) DESC')
+            ->orderByRaw($mostUsedSpelling.' ASC')
+            ->limit($limit)
+            ->get()
+            ->map(fn (object $row): array => [
+                'name' => (string) $row->name,
+                'uses' => (int) $row->uses,
+            ])
+            ->all();
+    }
+
     public function professionalHasAttended(string $professionalId, string $clientId): bool
     {
-        // "Atendeu" = teve atendimento efetivo. Agendamentos apenas pendentes,
-        // confirmados, cancelados ou no-show não concedem acesso ao histórico.
         return Appointment::query()
             ->where('professional_id', $professionalId)
             ->where('client_id', $clientId)

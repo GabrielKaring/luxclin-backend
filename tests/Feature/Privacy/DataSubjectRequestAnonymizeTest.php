@@ -172,7 +172,7 @@ it('POST anonymize apaga a PII do titular e marca anonymized_at', function (): v
         ->and($fresh->anonymized_at)->not->toBeNull();
 });
 
-// ─── Retenção dos registros clínicos (CA 04) ─────────────────────────────────
+// ─── Retenção dos registros clínicos ─────────────────────────────────────────
 
 it('POST anonymize preserva os prontuários e adendos do titular', function (): void {
     $record = makeAnonRecordFor($this->clinic, $this->client, $this->professional);
@@ -222,7 +222,7 @@ it('POST anonymize remove as linhas de foto do titular e os binários do storage
     Storage::disk($disk)->assertMissing($photo->thumbnail_path);
 });
 
-// ─── Atomicidade / sem órfãos (CA 03) ────────────────────────────────────────
+// ─── Atomicidade / sem órfãos ────────────────────────────────────────────────
 
 it('POST anonymize preserva fotos (linhas e binários) e não conclui a solicitação se a anonimização falhar no meio da transação', function (): void {
     $record = makeAnonRecordFor($this->clinic, $this->client, $this->professional);

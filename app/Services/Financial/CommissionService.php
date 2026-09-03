@@ -4,24 +4,105 @@ declare(strict_types=1);
 
 namespace App\Services\Financial;
 
-use App\Exceptions\ResourceConflictException;
+use App\DTOs\Financial\CommissionListData;
+use App\DTOs\Financial\FinancialScope;
+use App\Enums\CommissionStatus;
+use App\Enums\CommissionType;
 use App\Models\Appointment;
 use App\Models\Commission;
+use App\Models\User;
+use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
+use App\Services\Clinic\ClinicProfile;
+use Carbon\CarbonInterface;
 use DomainException;
-use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class CommissionService
 {
     public function __construct(
         private readonly CommissionRepositoryInterface $commissions,
+        private readonly ClinicProfile $clinic,
+        private readonly AppointmentRepositoryInterface $appointments,
     ) {}
 
-    public function list(?string $professionalId = null, ?string $period = null): LengthAwarePaginator
+    /**
+     * Extrato de comissões. Quem não tem a visão de gestão
+     * (financial.view-reports, restrita a owner/admin) enxerga apenas as
+     * próprias comissões: o professional_id recebido é ignorado, e não
+     * recusado, para que a tela do profissional não precise conhecer a regra.
+     *
+     * Sem período informado, o extrato é o do mês corrente — como no resumo —
+     * para que os totais sempre descrevam um mês concreto.
+     */
+    public function list(User $actor, ?string $professionalId = null, ?string $period = null): CommissionListData
     {
-        return $this->commissions->paginate($professionalId, $period);
+        $scope = $this->scopeFor($actor, $professionalId, $period);
+
+        return new CommissionListData(
+            commissions: $this->commissions->paginate($scope->professionalId, $scope->period),
+            totals: $this->totalsFor($actor->clinic_id, $scope->professionalId, $scope->period),
+        );
+    }
+
+    /**
+     * @return Collection<int, Commission>
+     */
+    public function extractForPeriod(User $actor, ?string $professionalId = null, ?string $period = null): Collection
+    {
+        $scope = $this->scopeFor($actor, $professionalId, $period);
+
+        return $this->commissions->allForPeriod($scope->professionalId, $scope->period);
+    }
+
+    /**
+     * Recorte que o domínio concede a este ator, resolvido uma única vez.
+     *
+     * É público porque a exportação monta quatro blocos sobre o mesmo recorte:
+     * se cada um resolvesse o filtro por conta própria, o resumo descreveria a
+     * clínica inteira enquanto o extrato traria só um profissional.
+     */
+    public function scopeFor(User $actor, ?string $professionalId = null, ?string $period = null): FinancialScope
+    {
+        if (! $this->hasFullAccess($actor)) {
+            $professionalId = $actor->id;
+        }
+
+        return new FinancialScope(
+            professionalId: $professionalId,
+            period: $period ?? $this->clinic->monthFor($actor->clinic_id, null)->value,
+        );
+    }
+
+    /**
+     * Totais do conjunto filtrado inteiro. O período só está fechado quando
+     * existe comissão e nenhuma delas continua aberta — período vazio segue
+     * aberto, sem data de pagamento, porque ainda pode receber lançamentos.
+     *
+     * Sem o uses_commission nos totais, o cliente não distingue clínica sem
+     * comissão de mês sem atendimento.
+     *
+     * @return array{period: string, total_amount: float, commissions_count: int, period_status: string, paid_at: ?string, uses_commission: bool}
+     */
+    private function totalsFor(string $clinicId, ?string $professionalId, string $period): array
+    {
+        $aggregates = $this->commissions->aggregate($professionalId, $period);
+
+        $isClosed = $aggregates['commissions_count'] > 0 && $aggregates['open_count'] === 0;
+
+        return [
+            'period' => $period,
+            'total_amount' => $aggregates['total_amount'],
+            'commissions_count' => $aggregates['commissions_count'],
+            'period_status' => ($isClosed ? CommissionStatus::Paid : CommissionStatus::Open)->value,
+            'paid_at' => $isClosed && $aggregates['last_paid_at'] !== null
+                ? Carbon::parse($aggregates['last_paid_at'])->toISOString()
+                : null,
+            'uses_commission' => $this->clinic->usesCommission($clinicId),
+        ];
     }
 
     public function generateForAppointment(Appointment $appointment): Commission
@@ -52,53 +133,82 @@ class CommissionService
             'commission_value' => $procedure->commission_value,
             'price' => $appointment->price,
             'amount' => $amount,
-            'period' => Carbon::parse($appointment->starts_at)->format('Y-m'),
-            'status' => 'open',
+            'period' => $this->monthOf($appointment)->format('Y-m'),
+            'status' => CommissionStatus::Open,
         ]);
     }
 
-    public function calculate(string $type, float $commissionValue, float $price): float
+    public function calculate(CommissionType $type, float $commissionValue, float $price): float
     {
-        if ($type === 'percentage') {
-            return round($price * ($commissionValue / 100), 2);
-        }
-
-        return round($commissionValue, 2);
+        return $type->applyTo($commissionValue, $price);
     }
 
     public function closePeriod(string $clinicId, string $period): array
     {
-        if ($this->commissions->isPeriodClosed($clinicId, $period)) {
-            throw new ResourceConflictException('Period already closed');
+        if (! $this->clinic->usesCommission($clinicId)) {
+            throw ValidationException::withMessages(['period' => 'Esta clínica não trabalha com comissão.']);
         }
 
-        $openCommissions = $this->commissions->getOpenForPeriod($clinicId, $period);
+        return DB::transaction(function () use ($clinicId, $period): array {
+            $openCommissions = $this->commissions->lockOpenForPeriod($clinicId, $period);
 
-        if ($openCommissions->isEmpty()) {
-            throw ValidationException::withMessages(['period' => 'No completed appointments in this period']);
-        }
+            if ($openCommissions->isEmpty()) {
+                throw ValidationException::withMessages(['period' => 'Não há comissão em aberto neste período.']);
+            }
 
-        $this->commissions->closeCommissions($openCommissions);
+            $this->commissions->closeCommissions($openCommissions);
+
+            return [
+                'total_commissions' => $openCommissions->count(),
+                'total_amount' => round((float) $openCommissions->sum('amount'), 2),
+                'professionals_count' => $openCommissions->pluck('professional_id')->unique()->count(),
+            ];
+        });
+    }
+
+    /**
+     * Resumo do período. Assim como o extrato, período ausente é o mês
+     * corrente — o default é do domínio, não da borda HTTP.
+     */
+    public function getSummary(string $clinicId, ?string $period = null, ?string $professionalId = null): array
+    {
+        $month = $this->clinic->monthFor($clinicId, $period);
+
+        $grossRevenue = round(
+            $this->appointments->sumCompletedPriceBetween(
+                $clinicId,
+                $month->start,
+                $month->end(),
+                $professionalId,
+            ),
+            2,
+        );
+        $commissions = $this->commissions->sumAmountsForPeriod($clinicId, $month->value, $professionalId);
 
         return [
-            'total_commissions' => $openCommissions->count(),
-            'total_amount' => round((float) $openCommissions->sum('amount'), 2),
-            'professionals_count' => $openCommissions->pluck('professional_id')->unique()->count(),
+            'period' => $month->value,
+            'gross_revenue' => $grossRevenue,
+            'total_commissions' => $commissions['total'],
+            'paid_commissions' => $commissions['paid'],
+            'open_commissions' => $commissions['open'],
+            'net_profit' => round($grossRevenue - $commissions['total'], 2),
+            'uses_commission' => $this->clinic->usesCommission($clinicId),
         ];
     }
 
-    public function getSummary(string $clinicId, string $period): array
+    /** A competência é o mês em que a clínica viveu o atendimento, não o do relógio UTC. */
+    private function monthOf(Appointment $appointment): CarbonInterface
     {
-        $commissions = $this->commissions->getDataForSummary($clinicId, $period);
+        return Carbon::parse($appointment->starts_at)->setTimezone($this->clinic->timezoneOf($appointment->clinic_id));
+    }
 
-        $grossRevenue = round((float) $commissions->sum('price'), 2);
-        $totalCommissions = round((float) $commissions->sum('amount'), 2);
-
-        return [
-            'period' => $period,
-            'gross_revenue' => $grossRevenue,
-            'total_commissions' => $totalCommissions,
-            'net_profit' => round($grossRevenue - $totalCommissions, 2),
-        ];
+    /**
+     * Só quem enxerga o financeiro da clínica inteira pode filtrar por outro
+     * profissional. A permissão é a mesma que guarda o resumo e o fechamento,
+     * então a lista de papéis vive apenas no RolesAndPermissionsSeeder.
+     */
+    private function hasFullAccess(User $actor): bool
+    {
+        return $actor->can('financial.view-reports');
     }
 }

@@ -119,7 +119,7 @@ beforeEach(function (): void {
     );
 });
 
-// ─── Criação (CA01, RN01) ────────────────────────────────────────────────────
+// ─── Criação ─────────────────────────────────────────────────────────────────
 
 it('profissional cria prontuário quando o atendimento está in_progress', function (): void {
     Passport::actingAs($this->professional);
@@ -140,7 +140,7 @@ it('profissional cria prontuário quando o atendimento está in_progress', funct
     ]);
 });
 
-it('não cria prontuário quando o atendimento ainda está pendente (RN01)', function (): void {
+it('não cria prontuário quando o atendimento ainda está pendente', function (): void {
     $pending = makeAppointment($this->clinic, $this->professional, $this->client, $this->procedure, AppointmentStatus::Pending);
 
     Passport::actingAs($this->professional);
@@ -358,7 +358,7 @@ it('apresenta o mesmo conflito quando a duplicidade só é detectada pelo banco'
         ->assertJsonPath('message', $expectedMessage);
 });
 
-// ─── Fotos (CA02) ────────────────────────────────────────────────────────────
+// ─── Fotos ───────────────────────────────────────────────────────────────────
 
 it('anexa fotos before/after ao prontuário e grava no storage', function (): void {
     $record = ClinicalRecord::factory()->create([
@@ -441,7 +441,7 @@ it('rejeita imagem acima da dimensão máxima (anti image bomb)', function (): v
     ])->assertStatus(422);
 });
 
-// ─── Finalização e imutabilidade (CA05, CA06) ────────────────────────────────
+// ─── Finalização e imutabilidade ─────────────────────────────────────────────
 
 it('finaliza o prontuário e conclui o atendimento', function (): void {
     $record = ClinicalRecord::factory()->create([
@@ -503,7 +503,7 @@ it('adendo só é aceito em prontuário finalizado', function (): void {
     ]);
 });
 
-// ─── Linha do tempo (CA03, CA04) ─────────────────────────────────────────────
+// ─── Linha do tempo ──────────────────────────────────────────────────────────
 
 it('retorna a linha do tempo do paciente ordenada da mais recente para a mais antiga', function (): void {
     $oldAppointment = makeAppointment($this->clinic, $this->professional, $this->client, $this->procedure, AppointmentStatus::Completed);

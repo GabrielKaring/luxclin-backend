@@ -8,6 +8,7 @@ use App\DTOs\Resource\ProcedureData;
 use App\Models\Procedure;
 use App\Models\User;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 
@@ -20,6 +21,14 @@ class ProcedureService
     public function list(User $admin, ?string $search = null, ?bool $active = null): LengthAwarePaginator
     {
         return $this->procedures->list($admin->clinic_id, $search, $active);
+    }
+
+    /**
+     * @return Collection<int, Procedure>
+     */
+    public function listBookableOnline(User $client): Collection
+    {
+        return $this->procedures->bookableOnline($client->clinic_id);
     }
 
     public function create(User $admin, ProcedureData $data): Procedure

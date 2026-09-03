@@ -28,6 +28,9 @@ Route::prefix('v1')->group(function () {
     // Portal do Cliente (registro público + rotas autenticadas com papel 'client')
     Route::prefix('portal')->group(base_path('routes/api/portal.php'));
 
+    // Onboarding da clínica (abertura pública do convite + passos autenticados)
+    Route::prefix('onboarding')->group(base_path('routes/api/onboarding.php'));
+
     // Servir foto clínica via URL assinada (acesso autorizado pela assinatura).
     // Usado apenas por discos sem URL temporária nativa (dev/testes).
     Route::get('/clinical/photos/{photo}/{variant}', ClinicalPhotoController::class)
@@ -37,35 +40,44 @@ Route::prefix('v1')->group(function () {
 
     // Rotas protegidas por Passport
     Route::middleware('auth:api')->group(function () {
-        // Perfil do usuário autenticado
         Route::get('/me', [MeController::class, 'show']);
 
-        // Gestão de Usuários (admin e owner)
-        Route::middleware('role:admin|owner')->group(function (): void {
-            Route::get('/users', [UserController::class, 'index']);
-            Route::post('/users', [UserController::class, 'store']);
-            Route::put('/users/{user}', [UserController::class, 'update']);
+        // O resto da API só atende clínica com o cadastro concluído.
+        Route::middleware('onboarding.completed')->group(function (): void {
+
+            // Gestão de Usuários (admin e owner)
+            Route::middleware('role:admin|owner')->group(function (): void {
+                Route::get('/users', [UserController::class, 'index']);
+                Route::post('/users', [UserController::class, 'store']);
+                Route::put('/users/{user}', [UserController::class, 'update']);
+            });
+
+            // Painel Administrativo (proteção de papéis aplicada dentro do arquivo)
+            require base_path('routes/api/dashboard.php');
+
+            // Profissionais da clínica (proteção de papéis aplicada dentro do arquivo)
+            require base_path('routes/api/professionals.php');
+
+            // Módulo Financeiro (proteção permission:financial.* aplicada dentro do arquivo)
+            require base_path('routes/api/financial.php');
+
+            // Módulo de Recursos Físicos (proteção role:admin|owner aplicada dentro do arquivo)
+            require base_path('routes/api/resources.php');
+
+            // Configuração da Clínica (proteção role:admin|owner aplicada dentro do arquivo)
+            require base_path('routes/api/clinic.php');
+
+            // Módulo de Prontuário (permissões medical-records.*)
+            require base_path('routes/api/clinical.php');
+
+            // Módulo de Agendamentos (proteção de papéis aplicada dentro do arquivo)
+            require base_path('routes/api/appointments.php');
+
+            // Módulo de Clientes/Pacientes (proteção via permissões patients.* aplicada dentro do arquivo)
+            require base_path('routes/api/clients.php');
+
+            // Módulo de Privacidade/LGPD (proteção de papéis aplicada dentro do arquivo)
+            require base_path('routes/api/privacy.php');
         });
-
-        // Módulo Financeiro (proteção role:admin|owner aplicada dentro do arquivo)
-        require base_path('routes/api/financial.php');
-
-        // Módulo de Recursos Físicos (proteção role:admin|owner aplicada dentro do arquivo)
-        require base_path('routes/api/resources.php');
-
-        // Configuração da Clínica (proteção role:admin|owner aplicada dentro do arquivo)
-        require base_path('routes/api/clinic.php');
-
-        // Módulo de Prontuário (permissões medical-records.*)
-        require base_path('routes/api/clinical.php');
-
-        // Módulo de Agendamentos (proteção de papéis aplicada dentro do arquivo)
-        require base_path('routes/api/appointments.php');
-
-        // Módulo de Clientes/Pacientes (proteção via permissões patients.* aplicada dentro do arquivo)
-        require base_path('routes/api/clients.php');
-
-        // Módulo de Privacidade/LGPD (proteção de papéis aplicada dentro do arquivo)
-        require base_path('routes/api/privacy.php');
     });
 });

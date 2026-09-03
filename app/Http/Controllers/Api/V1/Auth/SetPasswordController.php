@@ -5,25 +5,18 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Auth\SetPasswordRequest;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Validation\Rules\Password as PasswordRule;
 use Illuminate\Validation\ValidationException;
 
 class SetPasswordController extends Controller
 {
-    public function __invoke(Request $request): JsonResponse
+    public function __invoke(SetPasswordRequest $request): JsonResponse
     {
-        $data = $request->validate([
-            'token' => ['required', 'string'],
-            'email' => ['required', 'email'],
-            'password' => ['required', 'confirmed', PasswordRule::min(8)],
-        ]);
-
         $status = Password::broker('invites')->reset(
-            $data,
+            $request->validated(),
             function ($user, string $password): void {
                 $user->forceFill([
                     'password' => Hash::make($password),

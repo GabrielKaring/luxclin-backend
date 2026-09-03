@@ -4,8 +4,14 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Portal;
 
+use App\DTOs\Portal\ClientAppointmentFilters;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Portal\PortalAvailabilityRequest;
+use App\Http\Requests\Portal\PortalIndexAppointmentRequest;
 use App\Http\Requests\Portal\PortalStoreAppointmentRequest;
+use App\Http\Resources\ClientAppointmentResource;
+use App\Models\Appointment;
+use App\Services\Appointment\AppointmentSchedulingService;
 use App\Services\Appointment\AppointmentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -18,19 +24,46 @@ class PortalAppointmentController extends Controller
 {
     public function __construct(
         private readonly AppointmentService $appointmentService,
+        private readonly AppointmentSchedulingService $scheduling,
     ) {}
 
-    #[Endpoint('Meus agendamentos', 'Lista os agendamentos do cliente autenticado')]
+    #[Endpoint('Meus agendamentos', 'Lista os agendamentos do cliente autenticado. `scope` recorta por tempo e `status` por situação — os dois eixos são independentes e se combinam.')]
     #[Response(['data' => []], status: 200)]
-    public function index(Request $request): JsonResponse
+    public function index(PortalIndexAppointmentRequest $request): JsonResponse
     {
-        $appointments = $this->appointmentService->listForClient($request->user()->id);
+        $appointments = $this->appointmentService->listForClient(
+            $request->user()->id,
+            ClientAppointmentFilters::fromRequest($request),
+        );
 
-        return response()->json(['data' => $appointments]);
+        return response()->json([
+            'data' => $appointments->through(
+                fn (Appointment $appointment): ClientAppointmentResource => new ClientAppointmentResource($appointment),
+            ),
+        ]);
     }
 
-    #[Endpoint('Agendar procedimento', 'Cria um agendamento online (apenas procedimentos available_online)')]
+    #[Endpoint('Horários disponíveis', 'Lista os horários livres do dia para o procedimento escolhido. O profissional devolvido é quem atenderia o horário; a tela o apresenta como informação, não como escolha, e o devolve ao agendar. Dia fechado na grade da clínica devolve lista vazia.')]
+    #[Response(['data' => [['starts_at' => '2026-09-10T09:00:00-03:00', 'professional' => ['id' => 'uuid', 'name' => 'Ana Lima']]]], status: 200)]
+    public function availability(PortalAvailabilityRequest $request): JsonResponse
+    {
+        $slots = $this->scheduling->availabilityForClient(
+            client: $request->user(),
+            procedureId: $request->validated('procedure_id'),
+            date: $request->validated('date'),
+        );
+
+        return response()->json(['data' => $slots]);
+    }
+
+    #[Endpoint('Agendar procedimento', 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id.')]
     #[Response(['data' => []], status: 201)]
+    #[Response([
+        'error' => true,
+        'code' => 'VALIDATION_ERROR',
+        'message' => 'Os dados fornecidos são inválidos.',
+        'details' => ['procedure_id' => ['Este procedimento não está disponível para agendamento online.']],
+    ], status: 422)]
     public function store(PortalStoreAppointmentRequest $request): JsonResponse
     {
         $appointment = $this->appointmentService->create(
@@ -40,7 +73,9 @@ class PortalAppointmentController extends Controller
             ]),
         );
 
-        return response()->json(['data' => $appointment->load(['procedure', 'professional'])], 201);
+        return response()->json([
+            'data' => new ClientAppointmentResource($appointment->load(['procedure', 'professional'])),
+        ], 201);
     }
 
     #[Endpoint('Cancelar agendamento', 'Cancela um agendamento com validação de 24h de antecedência')]
@@ -49,6 +84,6 @@ class PortalAppointmentController extends Controller
     {
         $appointment = $this->appointmentService->cancelForClient($request->user()->id, $id);
 
-        return response()->json(['data' => $appointment]);
+        return response()->json(['data' => new ClientAppointmentResource($appointment)]);
     }
 }

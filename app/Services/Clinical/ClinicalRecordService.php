@@ -12,6 +12,8 @@ use App\Models\ClinicalRecordAddendum;
 use App\Models\ClinicalRecordPhoto;
 use App\Models\User;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
+use App\Services\Financial\CommissionService;
+use DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\QueryException;
@@ -26,9 +28,12 @@ class ClinicalRecordService
     /** Papéis com acesso irrestrito aos prontuários da clínica. */
     private const FULL_ACCESS_ROLES = ['admin', 'owner'];
 
+    private const APPLIED_PRODUCT_VOCABULARY_LIMIT = 50;
+
     public function __construct(
         private readonly ClinicalRecordRepositoryInterface $records,
         private readonly PhotoStorageService $photos,
+        private readonly CommissionService $commissions,
     ) {}
 
     /**
@@ -122,7 +127,8 @@ class ClinicalRecordService
     }
 
     /**
-     * Finaliza o prontuário: torna-o imutável e conclui o atendimento.
+     * Finaliza o prontuário: torna-o imutável, conclui o atendimento e, quando a
+     * clínica remunera por comissão, gera a comissão do profissional.
      */
     public function finalize(User $actor, string $recordId): ClinicalRecord
     {
@@ -136,7 +142,19 @@ class ClinicalRecordService
                 'finalized_at' => now(),
             ]);
 
-            $record->appointment?->update(['status' => AppointmentStatus::Completed]);
+            $appointment = $record->appointment;
+
+            if ($appointment) {
+                $appointment->update(['status' => AppointmentStatus::Completed]);
+
+                $clinic = $appointment->clinic ?? throw new DomainException(
+                    "Clínica do agendamento {$appointment->id} não encontrada."
+                );
+
+                if ($clinic->uses_commission) {
+                    $this->commissions->generateForAppointment($appointment);
+                }
+            }
 
             return $record->fresh(['photos', 'addenda']);
         });
@@ -180,6 +198,20 @@ class ClinicalRecordService
         $this->ensureCanAccessClient($actor, $client);
 
         return $this->records->timeline($client->id, $perPage, $appointmentId);
+    }
+
+    /**
+     * Vocabulário de produtos aplicados da clínica, do mais usado ao menos.
+     *
+     * É a única leitura do módulo que não passa por ensureCanAccessClient():
+     * o retorno agrega a clínica inteira, mas sem vínculo com paciente, data
+     * ou autor — trafega vocabulário, não histórico.
+     *
+     * @return list<array{name: string, uses: int}>
+     */
+    public function appliedProductVocabulary(): array
+    {
+        return $this->records->appliedProductVocabulary(self::APPLIED_PRODUCT_VOCABULARY_LIMIT);
     }
 
     /**

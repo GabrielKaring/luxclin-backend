@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Financial;
 
+use App\Rules\ValidPeriod;
 use Illuminate\Foundation\Http\FormRequest;
 
 class CloseCommissionRequest extends FormRequest
@@ -16,7 +17,7 @@ class CloseCommissionRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'period' => ['required', 'string', 'regex:/^\d{4}-\d{2}$/'],
+            'period' => ['required', new ValidPeriod],
         ];
     }
 

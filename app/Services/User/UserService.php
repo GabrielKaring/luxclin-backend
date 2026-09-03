@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Notifications\InviteUserNotification;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
@@ -23,6 +24,26 @@ class UserService
     public function list(User $admin, ?string $search = null): LengthAwarePaginator
     {
         return $this->users->paginate($admin->clinic_id, $search);
+    }
+
+    /**
+     * Profissionais da clínica do usuário autenticado, para os filtros da agenda
+     * e do financeiro. Inclui inativos: o financeiro precisa resolver o nome de
+     * quem atendeu no passado e desde então foi desativado.
+     *
+     * @return Collection<int, User>
+     */
+    public function listProfessionals(User $actor): Collection
+    {
+        return $this->users->professionalsForClinic($actor->clinic_id);
+    }
+
+    /**
+     * @param  array{phone: ?string}  $data
+     */
+    public function updateOwnProfile(User $user, array $data): User
+    {
+        return $this->users->update($user, ['phone' => $data['phone']]);
     }
 
     public function create(User $admin, string $name, string $email, string $role): User
@@ -49,7 +70,7 @@ class UserService
         });
 
         $token = Password::broker('invites')->createToken($user);
-        $user->notify(new InviteUserNotification($token, $email, $admin->name));
+        $user->notify(new InviteUserNotification($token, $user->email, $admin->name));
 
         return $user->load('roles');
     }
