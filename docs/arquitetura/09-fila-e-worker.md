@@ -262,9 +262,9 @@ Duas escolhas de custo, porque isto roda numa VPS:
   a extensão na imagem, um job pode passar dos 60s e o worker aparece parado estando são. A
   imagem do Sail tem; **a imagem de produção da LUX-99 precisa ter**, junto do `phpredis`.
 
-**Uma entrada por worker, não uma chave global.** O membro do conjunto é o hostname do container e
-o score é o instante da batida, então acrescentar worker não exige mudar nada: o `/api/health`
-reporta quantos estão vivos (`workers_alive`) e a batida mais recente, e o `queue:heartbeat-check
+**Uma entrada por worker, não uma chave global.** O membro do conjunto é o hostname do container e o
+score é o instante da batida, então acrescentar worker não exige mudar nada: o `/api/health` reporta
+quantos estão vivos (`workers_alive`) e a batida mais recente, e o `queue:heartbeat-check
 --this-worker` responde só pelo container onde roda — que é o que um healthcheck precisa, porque
 worker irmão vivo não pode pintar de saudável o processo pendurado que está sendo checado. Sem o
 flag, o comando responde pelo deploy inteiro. A poda das entradas vencidas acontece na própria
@@ -274,8 +274,13 @@ Duas premissas dessa contagem, para não surpreender quem operar: a janela compa
 quem escreve com o de quem lê, e vale porque worker e aplicação são containers do **mesmo host**
 (container não tem relógio próprio) — separá-los em máquinas diferentes exigiria usar o `TIME` do
 Redis, ao custo de um round-trip. E, como o membro é o hostname do container, logo depois de um
-`up -d` a entrada do worker antigo ainda está lá até a primeira poda: o `workers_alive` pode
-mostrar 2 por alguns segundos. O `--this-worker` não é afetado.
+`up -d` a entrada do container antigo ainda está lá: o `workers_alive` mostra **um a mais por
+container substituído**, e não por "alguns segundos" — a poda só remove o que caiu fora da janela,
+então a entrada órfã sobrevive até `queue.heartbeat.ttl` (90s). Observado na medição do CA 08 da
+LUX-194, com
+dois consumidores efêmeros: o campo reportou `3` — os dois efêmeros mais a entrada órfã do
+persistente, que estava parado mas ainda dentro da janela — e voltou sozinho a `1` quando as
+entradas venceram. O `--this-worker` não é afetado.
 
 O sinal tem **duas saídas, e só uma está ligada**. A ligada é o campo `queue` do `/api/health`
 (`worker`, `workers_alive` e `last_heartbeat_at`), que não custa processo nenhum porque a
@@ -379,7 +384,7 @@ Limites propostos por serviço, para que um worker em fuga não estrangule o Pos
 | Serviço | Limite | Observação |
 |---|---|---|
 | aplicação (nginx + php-fpm) | 512 MB | ajustar `pm.max_children` ao limite, não ao host |
-| pgsql | 512 MB | `shared_buffers` padrão de 128 MB cabe com folga |
+| pgsql | 512 MB | folga menor do que parece: 214 MB ocioso, parte disso cache reclamável |
 | redis (fila) | 128 MB | `maxmemory` em 96 MB, `noeviction`, persistência ligada |
 | worker | 192 MB | `--memory=128` faz o worker sair antes de o container ser morto |
 
@@ -414,16 +419,78 @@ medição):
 | 2 GB | suficiente para o conjunto atual, com folga de cerca de 30 por cento sobre os limites |
 | 4 GB | confortável, com espaço para um segundo worker ou para o scheduler entrar depois |
 
-**Pendência declarada:** a medição real (aplicação, Postgres, Redis e worker juntos, sob carga
-equivalente) **não foi feita**. Quando este documento foi escrito não havia serviço de Redis nem
-de worker no Compose para medir; eles existem desde a LUX-194, e o que falta agora é a medição em
-si, que é dela. O plano da VPS também segue não contratado. Metodologia:
+### Medição executada (LUX-194, 2026-09-03)
 
-1. Subir o conjunto completo com os limites desta tabela, com o `healthcheck` do worker desligado,
-   que é como ele roda hoje.
-2. `docker stats --no-stream` em repouso, após cinco minutos de aplicação ociosa.
-3. Enfileirar 200 notificações e repetir a coleta com o worker consumindo.
-4. Registrar o pico de `MEM USAGE` por serviço e a soma, e comparar com o plano contratado.
+Conjunto completo de pé, `docker stats --no-stream` após cinco minutos ocioso, 200 notificações de
+convite enfileiradas e nova coleta com o worker consumindo. Dois desvios da metodologia prescrita,
+para não serem lidos como cumpridos:
+
+- **os limites da tabela acima não estavam todos aplicados.** No Compose local só `redis` (128M) e
+  `worker` (192M) declaram `deploy.resources.limits`; aplicação e Postgres rodaram sem teto;
+- **quem consumiu foi um container efêmero criado a partir do serviço `worker`** (`docker compose
+  run worker`), com o worker persistente parado e o mailer apontado para o Mailpit — o `.env` local
+  envia pelo Resend, e 200 e-mails reais não são aceitáveis numa medição. O efêmero usa a mesma
+  imagem e os mesmos flags, mais `--stop-when-empty`, e **carrega o cap do serviço**: o
+  `docker inspect` do container mostra `HostConfig.Memory = 201326592`, ou seja, os 192 MiB. A
+  rodada usou mais de um efêmero, em execuções separadas — a da carga, a da verificação de falha
+  e a da linha de base ociosa —, e é daí que vem o `workers_alive` em 3 citado na decisão 3.
+
+| Serviço | Ocioso | Fila cheia, worker parado | Consumindo | Teto no Compose local |
+|---|---|---|---|---|
+| aplicação (`laravel.test`) | 40,8 MB | 40,8 MB | 40,8 MB | sem teto |
+| pgsql | 214,1 MB | 214,1 MB | 212,0 MB | sem teto |
+| redis (fila) | 5,9 MB | 6,0 MB | 6,3 MB | 128 MB |
+| worker (persistente) | 49,9 MB | — (parado) | — | 192 MB |
+| worker (efêmero, o que consumiu) | 50,3 MB | — | **66,0 MB** | 192 MB |
+| **soma dos quatro** | **310,7 MB** | — | **325,1 MB** | — |
+
+O `mailpit` (11,6 MB ocioso, 32,6 MB com as 200 mensagens retidas) fica **fora** da soma: ele não
+existe em produção, onde o envio sai pelo Resend. A queda de 2,0 MB do Postgres entre ocioso e
+consumindo é ruído de coleta, porque o working set inclui cache de página, que é reclamável —
+carga de fila praticamente não toca o banco, que é o que a coluna mostra.
+
+Leitura dos números:
+
+- **O worker não é o gargalo.** Contra o cap de container de 192 MB, o efêmero que consumiu os 200
+  jobs ficou em 66,0 MB — a maior de três amostras de `docker stats --no-stream` colhidas durante o
+  consumo (66,0 / 65,3 / 62,3), não um pico contínuo. Comparado com **ele mesmo ocioso e com a fila
+  vazia** (50,3 MB), consumir os 200 jobs custou 15,7 MB, sem acumular ao longo da execução.
+  Atenção ao que este número **não** diz: o `MEM USAGE` do `docker stats` é o working set do
+  cgroup (inclui parte do cache de página), e o `--memory=128` do worker é medido em
+  `memory_get_usage(true)`, que é só a arena do PHP — grandezas diferentes, pela ressalva acima.
+  A medição valida o cap de container de 192 MB, e **não** a arena de 128 MB.
+- **O serviço mais folgado é o Redis**, com margem larga. É o `used_memory` do `INFO memory` que o
+  `maxmemory` de 96 MB governa, não os 6,0 MB de working set do container: o dataset inteiro vai de
+  **1,51 MB** com a fila vazia a **1,76 MB** com os 200 jobs enfileirados. Ou seja, as duzentas
+  notificações custaram **0,25 MB**, pouco mais de 0,25% do teto do dataset — confirma na prática a
+  previsão da decisão 4 de que o payload é irrelevante nesta carga.
+- **A soma medida é um piso ocioso, não um teto sob carga.** Ela não "confirma" o orçamento de
+  1,3 GB da tabela: nada nela o contradiz, que é coisa diferente. A recomendação de 2 GB continua
+  apoiada na soma dos limites, que é como nasceu.
+
+**O que esta medição não cobre — e a LUX-99 precisa saber antes de contratar.** Dos quatro
+serviços, só o Redis e o worker foram medidos contra **um teto aplicado** — e, no caso do worker,
+apenas o cap de container: a arena de 128 MB do `--memory`, que é o que de fato encerra o processo,
+segue sem validação, e quem quiser validá-la mede `memory_get_usage(true)` dentro do processo, não
+`docker stats`. Os outros dois:
+
+- **aplicação:** medida praticamente ociosa, sem carga HTTP, e na imagem do Sail (volume montado,
+  dependências de desenvolvimento), não na imagem de produção que a linha de 512 MB orçamenta.
+  Quem dimensiona esse serviço é o `pm.max_children` do php-fpm sob tráfego real;
+- **pgsql:** medido ocioso e **sem** o teto de 512 MB aplicado. O pico em produção é função de
+  `max_connections` e de trabalho real, não de um container parado.
+
+Ou seja: o CA 08 da LUX-194 está cumprido como **medição de piso ocioso mais validação de que fila
+e worker
+não são o risco**. Ficam como pendência nominal da LUX-99, que é quem terá imagem de produção e
+tráfego real: a aplicação sob carga HTTP e o Postgres com o teto de 512 MB aplicado e conexões
+de verdade.
+
+**Também verificados nesta rodada**, com o mailer forçado para o Mailpit e o worker persistente
+parado: as 200 notificações saíram do Redis, foram consumidas e entregues (LUX-194, CA 01), e um
+job com
+destino SMTP inválido esgotou as três tentativas, aterrou em `failed_jobs` com a
+`TransportException` como motivo e voltou a ser entregue depois de `queue:retry` (LUX-194, CA 04).
 
 Recomendação de contratação, à luz da estimativa: **2 GB de RAM**, com o build sempre no CI e
 nunca na VPS.
