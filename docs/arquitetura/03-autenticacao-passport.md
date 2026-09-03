@@ -214,17 +214,28 @@ Linha com `expires_at` nulo nunca é candidata: ela não expira por definição.
 
 O projeto não roda scheduler, e criar um exigiria container novo no Compose e mudança nas
 instruções de deploy. O expurgo pega carona na renovação, ao lado do descarte das linhas de
-`oauth_refresh_token_rotations` descrito na seção anterior. As duas compartilham o lugar e o
-tratamento de falha, e mais nada: represamento, trava e teto são só do expurgo — a poda roda em toda
-renovação, num delete sem limite.
+`oauth_refresh_token_rotations` descrito na seção anterior. **As duas rodam sob a mesma trava e com
+o mesmo teto de lotes** (LUX-194): a poda tinha nascido sem nenhum dos dois, rodando um
+`delete ... where rotated_at < ?` sem limite em toda renovação. Enquanto o volume era pequeno isso
+era inofensivo; num passivo acumulado seria um delete sem teto dentro do request de quem só queria
+renovar a sessão, que é exatamente o modo de falha que o teto do expurgo existe para evitar.
 
 Só a renovação limpa. `login()` e a troca do convite de onboarding não disparam nada, então uma
 instância que só receba logins não faz faxina nenhuma.
 
-O `min_interval_minutes` é a validade de uma trava de cache que é adquirida e **não** devolvida:
-quem a encontra tomada segue direto, então a renovação de ninguém espera pela limpeza. Piso de um
-minuto, porque intervalo zero não faz o expurgo rodar sempre — sem validade explícita a trava deixa
-de expirar (permanente na maioria dos drivers, um dia no `database`) e a faxina para de vez.
+O `min_interval_minutes` é a validade de uma trava de cache que é adquirida e **não** devolvida no
+caminho feliz: quem a encontra tomada segue direto, então a renovação de ninguém espera pela
+limpeza. Piso de um minuto, porque intervalo zero não faz o expurgo rodar sempre — sem validade
+explícita a trava deixa de expirar (permanente na maioria dos drivers, um dia no `database`) e a
+faxina para de vez.
+
+**Na falha, a trava é trocada por uma curta** (`failure_backoff_minutes`, cinco minutos, e nunca
+maior que o próprio intervalo). Manter
+a longa faria um erro transitório de banco custar o intervalo inteiro — uma hora, no padrão — sem
+faxina nenhuma, e o `catch` seria o lugar mais silencioso possível para isso acontecer. Soltar a
+trava sem tomar outra teria o problema oposto: falha permanente passaria a registrar aviso em toda
+renovação, inundando o log. O backoff curto fica no meio: a próxima renovação depois dele tenta de
+novo, e uma falha que não passa gera um aviso a cada cinco minutos, não a cada request.
 
 As duas rodam **depois** de a trava do refresh token ter sido solta e o par novo já estar guardado
 na janela de graça, e é a posição que importa. Dentro dessa seção crítica, uma faxina demorada
@@ -233,12 +244,53 @@ concorrente leria isso como reuso e derrubaria a família inteira; uma faxina qu
 devolveria 500 com o token antigo já morto, a rotação já gravada e a graça vazia, e a retentativa do
 usuário seria lida como reuso — a cadeia inteira cairia, com falso positivo de roubo no registro.
 Por isso a falha das duas vira `Log::warning` em vez de subir: limpeza acessória não pode custar a
-sessão de quem estava só renovando.
+sessão de quem estava só renovando. Cada uma tem o **seu** `try`, e não um compartilhado: a poda é
+o componente mais novo, e deixá-la interromper o expurgo faria as tabelas do Passport voltarem a
+crescer sem limite por causa de um erro que só acontece na outra. Basta uma delas falhar para o
+backoff entrar. O próprio backoff também é protegido — exceção vinda dele subiria no mesmo ponto
+crítico e derrubaria a cadeia; falhando, a trava longa fica de pé e o efeito é o comportamento
+anterior, de esperar o intervalo cheio.
 
 O trabalho por execução é limitado a lotes de 500 linhas, com teto de 10 lotes por tabela — 20 mil
-linhas no pior caso de uma execução, com as quatro tabelas cheias. O que passar do teto fica para a
+linhas no pior caso de uma execução, com as quatro tabelas cheias, mais 5 mil da poda das
+rotações, que segue os mesmos números. O que passar do teto fica para a
 primeira renovação **depois do intervalo**, não para a renovação seguinte, então o passivo drena em
 horas ou em dias, conforme o tamanho, em vez de cair sobre uma única sessão.
+
+### O sinal de faxina parada
+
+As duas faxinas capturam a própria falha, então uma falha permanente — coluna renomeada, permissão
+revogada, índice corrompido — só apareceria no log, e ninguém lê log de aviso todo dia. O
+`/api/health` expõe o campo `oauth_cleanup`, com `consecutive_failures` e `failing_since`: o
+contador sobe a cada janela que termina em falha, e some assim que uma faxina completa.
+
+Ele é informativo e fica **fora** de `services`, pela mesma razão do campo `queue`: faxina parada
+não é indisponibilidade, e a LUX-99 faz rollback quando o health check falha. Um deploy que
+derrubasse por causa de limpeza acessória trocaria um problema que cresce em disco por um que
+derruba o login.
+
+O registro do sinal é acessório como as faxinas: ele roda pelo mesmo caminho protegido, então
+falha de cache ali vira aviso e não interrompe a renovação. A leitura tem a mesma proteção pelo
+motivo oposto: cache fora do ar não pode transformar um campo informativo em 500, que seria a
+faxina derrubando o deploy pela porta dos fundos. Nesse caso o campo devolve
+`consecutive_failures: null` — contagem **desconhecida**, que não é a mesma coisa que zero.
+
+O contador é escrito com `add` mais `increment`, e não lendo para reescrever: o registro acontece
+depois de o backoff ter soltado a trava, então duas janelas podem se sobrepor e um
+read-modify-write perderia incremento justamente na falha permanente que o sinal existe para
+detectar.
+
+Duas consequências da forma escolhida, para quem for ler o campo em monitoramento. A retenção de
+sete dias conta da **primeira** falha, e não da última, porque o `add` não estende validade: numa
+falha que dura mais que isso, as duas chaves vencem juntas e a leitura seguinte mostra zero por
+uma janela antes de recomeçar em um, com `failing_since` novo — o campo continua acusando a falha,
+mas perde a antiguidade. E o sucesso apaga as duas chaves em duas operações, então existe um
+instante em que a leitura pega `consecutive_failures: 0` com o `failing_since` ainda preenchido.
+Nenhuma das duas é corrigível sem transação no cache, e nenhuma esconde falha: no pior caso o
+sinal reaparece uma janela depois.
+
+E, como o contador vive no cache, ele herda a ressalva da seção seguinte — com store que não
+atravessa o processo, cada worker tem o seu.
 
 ### Duas coisas a conferir no ambiente
 

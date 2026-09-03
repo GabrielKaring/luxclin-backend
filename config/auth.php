@@ -191,11 +191,18 @@ return [
     | O expurgo pega carona na renovação em vez de num scheduler, então
     | `min_interval_minutes` é o que impede a faxina de rodar a cada chamada.
     |
+    | `failure_backoff_minutes` é a janela curta que substitui o intervalo quando a
+    | faxina falha: sem ela, um erro transitório de banco custaria o intervalo inteiro
+    | sem faxina nenhuma, porque a validade da trava é o próprio intervalo. É o único
+    | dos três sem variável de ambiente — não há cenário em que um deploy precise de
+    | backoff diferente sem também mexer no intervalo, que é quem o limita.
+    |
     */
 
     'oauth_purge' => [
         'retention_hours' => (int) env('AUTH_OAUTH_PURGE_RETENTION_HOURS', 168),
         'min_interval_minutes' => (int) env('AUTH_OAUTH_PURGE_MIN_INTERVAL_MINUTES', 60),
+        'failure_backoff_minutes' => 5,
     ],
 
     /*

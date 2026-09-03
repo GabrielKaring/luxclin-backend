@@ -22,17 +22,10 @@ STATE="$SCRIPT_DIR/dev-state.sh"
 DONE_SENTINEL="STATUS: PRONTO"
 WIP_SENTINEL="STATUS: EM_ANDAMENTO"
 
-# Diretório da tarefa que ESTA sessão possui. Por padrão é o repo onde o hook está
-# instalado. `DEV_TASK_DIR` permite que uma sessão aberta num repo trabalhe a tarefa
-# de um worktree: é env de processo, então fica escopada à sessão e não atravessa
-# para outra sessão do mesmo repo. Sem isso, o gate cobrava os gates da tarefa do
-# repo enquanto o trabalho acontecia no worktree — validava a tarefa errada.
 TASK_DIR="${DEV_TASK_DIR:-$(cd "$SCRIPT_DIR/../.." && pwd)}"
 
 state() { CLAUDE_PROJECT_DIR="$TASK_DIR" "$STATE" "$@"; }
 
-# Tarefas ativas nos OUTROS worktrees do repo. Existir mais de uma é o sinal de que
-# o gate pode estar olhando para a errada.
 other_active_tasks() {
   local wt
   git -C "$TASK_DIR" worktree list --porcelain 2>/dev/null |
@@ -95,34 +88,51 @@ last_assistant_text() {
   local path="$1"
   [ -n "$path" ] && [ -f "$path" ] || { printf ''; return 0; }
   python3 - "$path" <<'PY'
-import json, sys
+import json, sys, time
+
 path = sys.argv[1]
-last = ""
-with open(path, errors="ignore") as f:
-    for line in f:
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            obj = json.loads(line)
-        except ValueError:
-            continue
-        if obj.get("type") != "assistant":
-            continue
-        msg = obj.get("message", {})
-        content = msg.get("content", "")
-        if isinstance(content, str):
-            text = content
-        elif isinstance(content, list):
-            text = "".join(
-                b.get("text", "") for b in content
-                if isinstance(b, dict) and b.get("type") == "text"
-            )
-        else:
+DEADLINE = time.monotonic() + 1.5
+
+
+def scan():
+    """Devolve (último texto de assistente, a última linha é esse texto?)."""
+    last_text = ""
+    tail_is_text = False
+    with open(path, errors="ignore") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                tail_is_text = False
+                continue
             text = ""
-        if text.strip():
-            last = text
-print(last)
+            if obj.get("type") == "assistant":
+                content = (obj.get("message") or {}).get("content", "")
+                if isinstance(content, str):
+                    text = content
+                elif isinstance(content, list):
+                    text = "".join(
+                        b.get("text", "") for b in content
+                        if isinstance(b, dict) and b.get("type") == "text"
+                    )
+            if text.strip():
+                last_text = text
+                tail_is_text = True
+            else:
+                tail_is_text = False
+    return last_text, tail_is_text
+
+
+while True:
+    text, settled = scan()
+    if settled or time.monotonic() > DEADLINE:
+        break
+    time.sleep(0.1)
+
+print(text)
 PY
 }
 

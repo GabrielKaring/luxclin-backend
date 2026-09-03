@@ -8,6 +8,7 @@ use App\Repositories\Contracts\RefreshTokenRotationRepositoryInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Laravel\Passport\Client as PassportClient;
 use Laravel\Passport\Passport;
 
@@ -158,4 +159,25 @@ it('descarta as rotações velhas e preserva as que ainda podem ser reapresentad
 
     expect($this->rotations->findByRefreshToken('old-refresh-0'))->toBeNull()
         ->and($this->rotations->findByRefreshToken('new-refresh-0'))->not->toBeNull();
+});
+
+it('deixa para a execução seguinte a poda que passar do teto de cinco mil linhas', function (): void {
+    $cutoff = now();
+
+    $rows = collect(range(1, 5001))->map(fn (int $index): array => [
+        'refresh_token_id' => sprintf('refresh-velho-%05d', $index),
+        'family_id' => (string) Str::uuid(),
+        'access_token_id' => sprintf('access-velho-%05d', $index),
+        'rotated_at' => now()->subMonth(),
+    ]);
+
+    $rows->chunk(1000)->each(fn ($chunk) => DB::table('oauth_refresh_token_rotations')->insert($chunk->all()));
+
+    $this->rotations->pruneRotatedBefore($cutoff);
+
+    expect(DB::table('oauth_refresh_token_rotations')->count())->toBe(1);
+
+    $this->rotations->pruneRotatedBefore($cutoff);
+
+    expect(DB::table('oauth_refresh_token_rotations')->count())->toBe(0);
 });
