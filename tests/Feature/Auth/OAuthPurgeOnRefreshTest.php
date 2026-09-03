@@ -11,12 +11,15 @@ use Carbon\CarbonInterface;
 use Illuminate\Contracts\Encryption\Encrypter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Mockery\MockInterface;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Support\AuthenticatedProfile;
+use Tests\Support\FailingSecondLockCache;
 use Tests\Support\HookedRotationRepository;
 use Tests\Support\OAuthTokenRow;
 use Tests\Support\PassportProxyClient;
@@ -239,4 +242,98 @@ describe('intervalo mínimo entre expurgos', function (): void {
 
         expect(purgeAccessTokenExists('token-alem-da-retencao'))->toBeFalse();
     })->with(['padrão de uma hora' => [60, 3601], 'zero cai no piso de um minuto' => [0, 61]]);
+
+    it('não refaz a poda das rotações na renovação seguinte, dentro do intervalo mínimo', function (): void {
+        $rotated = purgeRefresh($this, $this->session['refresh_token'])->assertOk()->json('data');
+
+        DB::table('oauth_refresh_token_rotations')->insert([
+            'refresh_token_id' => 'rotacao-alem-da-retencao',
+            'family_id' => (string) Str::uuid(),
+            'access_token_id' => 'access-alem-da-retencao',
+            'rotated_at' => now()->subMonth(),
+        ]);
+
+        purgeRefresh($this, $rotated['refresh_token'])->assertOk();
+
+        expect(DB::table('oauth_refresh_token_rotations')->where('refresh_token_id', 'rotacao-alem-da-retencao')->exists())
+            ->toBeTrue();
+    });
+});
+
+describe('recuo depois de falha na faxina', function (): void {
+    it('não refaz a faxina antes do recuo por falha, e retoma depois dele', function (): void {
+        config(['auth.oauth_purge.failure_backoff_minutes' => 5]);
+
+        $calls = 0;
+
+        $this->mock(TokenRepositoryInterface::class, function (MockInterface $mock) use (&$calls): void {
+            $mock->shouldReceive('purgeExpiredBefore')->andReturnUsing(function () use (&$calls): void {
+                $calls++;
+
+                throw new RuntimeException('banco indisponível');
+            });
+        });
+
+        $first = purgeRefresh($this, $this->session['refresh_token'])->assertOk()->json('data');
+        expect($calls)->toBe(1);
+
+        $this->travel(4)->minutes();
+
+        $second = purgeRefresh($this, $first['refresh_token'])->assertOk()->json('data');
+        expect($calls)->toBe(1);
+
+        $this->travel(2)->minutes();
+
+        purgeRefresh($this, $second['refresh_token'])->assertOk();
+        expect($calls)->toBe(2);
+    });
+});
+
+it('mantém o expurgo funcionando e registra avisos distintos quando só a poda das rotações falha', function (): void {
+    purgeSeedAccessToken('token-alem-da-retencao', now()->subHours(200));
+
+    app()->instance(RefreshTokenRotationRepositoryInterface::class, new HookedRotationRepository(
+        app(RefreshTokenRotationRepositoryInterface::class),
+        beforePrune: fn () => throw new RuntimeException('poda das rotações indisponível'),
+    ));
+
+    Log::spy();
+
+    purgeRefresh($this, $this->session['refresh_token'])->assertOk();
+
+    expect(purgeAccessTokenExists('token-alem-da-retencao'))->toBeFalse();
+
+    Log::shouldHaveReceived('warning')
+        ->withArgs(fn (string $message): bool => $message === 'Falha ao podar as rotações de refresh token.')
+        ->once();
+
+    Log::shouldNotHaveReceived('warning', [
+        'Falha ao expurgar os tokens vencidos do OAuth.',
+        Mockery::type('array'),
+    ]);
+});
+
+it('devolve o par novo e registra os dois avisos quando a faxina falha e o recuo da trava falha junto', function (): void {
+    app()->instance(RefreshTokenRotationRepositoryInterface::class, new HookedRotationRepository(
+        app(RefreshTokenRotationRepositoryInterface::class),
+        beforePrune: fn () => throw new RuntimeException('poda das rotações indisponível'),
+    ));
+
+    $lockDouble = new FailingSecondLockCache(app('cache'), 'auth:oauth:purge');
+    Cache::swap($lockDouble);
+
+    Log::spy();
+
+    $data = purgeRefresh($this, $this->session['refresh_token'])->assertOk()->json('data');
+
+    expect($data['access_token'])->not->toBe($this->session['access_token']);
+
+    Log::shouldHaveReceived('warning')
+        ->withArgs(fn (string $message): bool => $message === 'Falha ao podar as rotações de refresh token.')
+        ->once();
+
+    Log::shouldHaveReceived('warning')
+        ->withArgs(fn (string $message, array $context): bool => $message === 'Falha ao encurtar a trava da faxina do OAuth.'
+            && ($context['exception'] ?? null) === $lockDouble->failure)
+        ->once();
 });
