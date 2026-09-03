@@ -568,8 +568,10 @@ Levantados na verificação do código durante este estudo. O estado descrito em
 - **`timeout` e `read_timeout` na conexão `queue`** de `config/database.php` (1,5s cada), sem os
   quais Redis que some sem recusar a conexão pendura o `/api/health` no timeout de TCP do sistema.
   O `read_timeout` é termo da invariante do heartbeat (`interval + read_timeout + --timeout < ttl`)
-  e teto do `pop` não bloqueante: subi-lo em produção mexe nos dois. Ligar o `block_for` da fila
-  exige mexer nele também — a nota está junto da chave, em `config/queue.php`.
+  e teto do `pop` não bloqueante. Ligar o `block_for` da fila (hoje `null`) exige subi-lo junto:
+  `block_for` maior ou igual ao `read_timeout` faz **todo** `pop` estourar, e o worker gira em erro
+  com o heartbeat ainda batendo, porque o `Queue::looping` roda antes do `pop`. A relação está
+  cravada em `tests/Unit/Config/QueueWorkerSupervisionTest.php`.
 - **Comando `queue:heartbeat-check`** e o listener de `Queue::looping` que grava o heartbeat,
   entregues pela LUX-194. É o que alimenta o campo `queue` do `/api/health` e o que torna possível
   ligar o `healthcheck` do worker quando houver autoheal ou alerta.
