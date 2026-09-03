@@ -1,5 +1,5 @@
 ---
-description: Dispatches the qa-tester subagent — WRITES the tests (spec-driven rigor) and runs the suite. Precondition review_pass=true. Records qa_pass. Does not write production code.
+description: Dispatches the qa-tester subagent — WRITES the tests (spec-driven rigor) and runs the suite. Precondition review_pass=true. Records qa_pass. Skipped on documentation-only checkpoints. Does not write production code.
 argument-hint: "[checkpoint <n> | final]  (default: checkpoint)"
 ---
 
@@ -21,6 +21,24 @@ Sua comunicação com o desenvolvedor é sempre em **pt-BR**. As tags de status 
 ```
 
 If it is not `true`, **stop** and instruct running `/review` before `/qa`.
+
+## Documentation-only checkpoint — do not dispatch
+
+If the checkpoint's diff touches **only** `*.md` (`docs/`, `README.md`, `SETUP.md`, `CLAUDE.md`) and **no**
+executable file — nothing under `app/`, `config/`, `routes/`, `database/`, `tests/`, nor
+`docker-compose.yml`, `composer.json`, `phpunit*.xml`, `.env.example` or `.claude/scripts/` — then **do not
+dispatch the QA Agent**. There is no behavior to test: a test asserting on Markdown prose breaks at the
+first editorial rewrite without catching any regression, and every verifiable claim in the text is already
+owned by a test from the checkpoint that introduced the behavior.
+
+Record the gate with the reason and move on:
+
+```bash
+.claude/scripts/dev-state.sh set qa_pass true   # checkpoint só de documentação, sem comportamento a testar
+```
+
+Say so explicitly to the developer — which claims of the text are covered by which existing test file, if
+any is worth naming. **One executable file in the diff cancels this exception** and QA runs normally.
 
 ## Modes
 

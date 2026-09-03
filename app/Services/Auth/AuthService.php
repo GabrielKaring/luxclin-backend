@@ -11,6 +11,7 @@ use App\Repositories\Contracts\TokenRepositoryInterface;
 use App\Support\RefreshTokenPayload;
 use GuzzleHttp\Psr7\Response as Psr7Response;
 use GuzzleHttp\Psr7\ServerRequest as Psr7Request;
+use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Encryption\Encrypter;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -45,6 +46,7 @@ class AuthService
         private readonly Encrypter $encrypter,
         private readonly LoginThrottleService $loginThrottle,
         private readonly LoginLockService $loginLock,
+        private readonly OAuthCleanupSignal $cleanupSignal,
     ) {}
 
     public function login(string $email, string $password): array
@@ -158,8 +160,7 @@ class AuthService
             return $this->replayGracePeriod($payload->refreshTokenId) ?? $this->throwInvalidCredentials();
         }
 
-        $this->pruneRotations();
-        $this->purgeExpiredTokens();
+        $this->cleanUpOAuthArtifacts();
 
         return $data;
     }
@@ -302,16 +303,7 @@ class AuthService
         return $claims['jti'];
     }
 
-    private function pruneRotations(): void
-    {
-        try {
-            $this->rotations->pruneRotatedBefore(now()->sub(Passport::refreshTokensExpireIn()));
-        } catch (Throwable $e) {
-            Log::warning('Falha ao podar as rotações de refresh token.', ['exception' => $e]);
-        }
-    }
-
-    private function purgeExpiredTokens(): void
+    private function cleanUpOAuthArtifacts(): void
     {
         $lock = Cache::lock(self::PURGE_LOCK_KEY, $this->purgeIntervalSeconds());
 
@@ -319,16 +311,62 @@ class AuthService
             return;
         }
 
+        $pruneFailed = $this->attempt(
+            fn () => $this->rotations->pruneRotatedBefore(now()->sub(Passport::refreshTokensExpireIn())),
+            'Falha ao podar as rotações de refresh token.',
+        );
+
+        $purgeFailed = $this->attempt(
+            fn () => $this->tokens->purgeExpiredBefore(now()->subHours($this->purgeRetentionHours())),
+            'Falha ao expurgar os tokens vencidos do OAuth.',
+        );
+
+        if ($pruneFailed || $purgeFailed) {
+            $this->backOffCleanUp($lock);
+        }
+
+        $this->attempt(
+            fn () => $pruneFailed || $purgeFailed
+                ? $this->cleanupSignal->recordFailure()
+                : $this->cleanupSignal->recordSuccess(),
+            'Falha ao registrar o sinal de faxina do OAuth.',
+        );
+    }
+
+    private function attempt(callable $cleanUp, string $failureMessage): bool
+    {
         try {
-            $this->tokens->purgeExpiredBefore(now()->subHours($this->purgeRetentionHours()));
+            $cleanUp();
+
+            return false;
         } catch (Throwable $e) {
-            Log::warning('Falha ao expurgar os tokens vencidos do OAuth.', ['exception' => $e]);
+            Log::warning($failureMessage, ['exception' => $e]);
+
+            return true;
+        }
+    }
+
+    private function backOffCleanUp(Lock $lock): void
+    {
+        try {
+            $lock->release();
+
+            Cache::lock(self::PURGE_LOCK_KEY, $this->cleanUpBackoffSeconds())->get();
+        } catch (Throwable $e) {
+            Log::warning('Falha ao encurtar a trava da faxina do OAuth.', ['exception' => $e]);
         }
     }
 
     private function purgeIntervalSeconds(): int
     {
         return max(1, (int) config('auth.oauth_purge.min_interval_minutes')) * 60;
+    }
+
+    private function cleanUpBackoffSeconds(): int
+    {
+        $backoff = max(1, (int) config('auth.oauth_purge.failure_backoff_minutes')) * 60;
+
+        return min($backoff, $this->purgeIntervalSeconds());
     }
 
     private function purgeRetentionHours(): int

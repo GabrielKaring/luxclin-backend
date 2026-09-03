@@ -60,18 +60,31 @@ For the current checkpoint `n`:
    **code only** (`app/`, migrations, config, routes…). **Do not write tests and do not run the suite** —
    that is QA's job. Do not pull work forward from later checkpoints.
    Format: `./vendor/bin/pint --dirty` (via Sail se necessário: `sail bin pint --dirty`).
-3. **Mandatory checkpoint `/review`** (`checkpoint` mode — reviews the **uncommitted working tree**, since the
+3. **Is this a documentation-only checkpoint?** Check the working tree: if the diff touches **only**
+   `*.md` (`docs/`, `README.md`, `SETUP.md`, `CLAUDE.md`) and **no** executable file — nothing under
+   `app/`, `config/`, `routes/`, `database/`, `tests/`, nor `docker-compose.yml`, `composer.json`,
+   `phpunit*.xml`, `.env.example` or `.claude/scripts/` — then this checkpoint follows the **doc-only
+   path**: `/review docs` instead of the code review, and **no `/qa` at all** (step 4 is skipped, with
+   the reason recorded). A single executable file in the diff cancels the exception and the checkpoint
+   goes through the normal path.
+4. **Mandatory checkpoint `/review`** (`checkpoint` mode — reviews the **uncommitted working tree**, since the
    commit happens later).
-   - **PASS** → continue to step 4.
-   - **FAIL** → run `/fix` to address the findings, then re-run the checkpoint `/review`. Only continue on PASS.
-4. **Mandatory checkpoint `/qa`** — the QA Agent **writes** this checkpoint's tests and **runs** the suite.
    - **PASS** → continue to step 5.
+   - **FAIL** → run `/fix` to address the findings, then re-run the checkpoint `/review`. Only continue on PASS.
+5. **Mandatory checkpoint `/qa`** — the QA Agent **writes** this checkpoint's tests and **runs** the suite.
+   **Skipped entirely on the doc-only path**: there is no behavior to test, and a test asserting on
+   Markdown prose breaks at the first editorial rewrite without catching any regression. Record the gate
+   with the reason instead:
+   ```bash
+   .claude/scripts/dev-state.sh set qa_pass true   # checkpoint só de documentação, sem comportamento a testar
+   ```
+   - **PASS** → continue to step 6.
    - **FAIL** → run `/fix` (you fix production code); this resets the gates → re-run `/review` → `/qa`.
-5. **Suggest the commit — do NOT touch git.** With both gates green, show a **summary of the diff** for this
+6. **Suggest the commit — do NOT touch git.** With both gates green, show a **summary of the diff** for this
    checkpoint and **suggest a commit message** (pt-BR, no padrão do projeto). Keep commits **small** (one
    checkpoint = one focused commit) and **never** add a `Co-Authored-By` / AI footer. **You never run
    `git add`, `git commit`, or any git write command.**
-6. **HARD STOP — wait for the developer.** After suggesting the commit message, **STOP and yield the turn**
+7. **HARD STOP — wait for the developer.** After suggesting the commit message, **STOP and yield the turn**
    (`STATUS: EM_ANDAMENTO`). Do **NOT** advance to the next checkpoint, do **NOT** start implementing anything
    else. The developer reviews the diff, commits manually, and then **explicitly tells you to continue**
    (e.g. "commitei, segue pro próximo CP"). Only on that explicit go-ahead do you:
