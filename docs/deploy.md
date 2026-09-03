@@ -122,7 +122,7 @@ docker compose ps
 sail artisan migrate --force
 ```
 
-Cria também as tabelas de OAuth do Passport, `cache`, `jobs` e `sessions` — os drivers de cache, fila e sessão são `database`, por decisão de custo (o projeto não usa Redis).
+Cria também as tabelas de OAuth do Passport, `cache` e `sessions` — os drivers de **cache e sessão** são `database`, por decisão de custo. A **fila** roda em Redis desde a [LUX-194](https://gabhenkar.atlassian.net/browse/LUX-194) (`QUEUE_CONNECTION` tem default `redis`), então a tabela `jobs` existe pela migration padrão do Laravel mas não é usada no caminho normal.
 
 ---
 
@@ -173,13 +173,19 @@ Roda `PassportSeeder`, `RolesAndPermissionsSeeder`, `TestUsersSeeder` e `Procedu
 
 ## 9. Processos de apoio
 
-O driver de fila é `database`, então as notificações (convites de acesso) só saem com um worker rodando:
+As notificações (convite de equipe, convite de onboarding, redefinição de senha) são enfileiradas e **só saem com um worker rodando**. A fila usa Redis, que o `docker-compose.yml` já sobe como serviço `redis` (`redis:7-alpine`):
 
 ```bash
 sail artisan queue:work
 ```
 
-Em produção isso precisa de supervisor — é a [LUX-194](https://gabhenkar.atlassian.net/browse/LUX-194), que também troca o driver por Redis. **Não há tarefas agendadas** (`routes/console.php` só tem o `inspire` padrão), portanto nenhum cron é necessário.
+**Um worker parado é uma falha silenciosa:** a tela responde normalmente e o e-mail simplesmente não chega. Para checar se o consumidor está vivo:
+
+```bash
+sail artisan queue:heartbeat-check
+```
+
+Em produção o worker precisa de supervisor — a [LUX-194](https://gabhenkar.atlassian.net/browse/LUX-194) entregou isso, e o desenho está em [`docs/arquitetura/09-fila-e-worker.md`](arquitetura/09-fila-e-worker.md).
 
 ---
 
@@ -220,7 +226,8 @@ Deve retornar `{"data": {...}}` com `access_token` e `refresh_token`. Erro aqui,
 - [ ] `POST /api/v1/auth/login` devolve tokens
 - [ ] `sail artisan migrate:status` não lista migration pendente
 - [ ] Mailpit acessível em `http://localhost:8025` (dev)
-- [ ] `queue:work` rodando, se o envio de convites for exercitado
+- [ ] serviço `redis` de pé e `queue:work` rodando — sem isso nenhum convite ou e-mail de senha é entregue
+- [ ] `queue:heartbeat-check` responde que o worker está vivo
 
 ---
 
@@ -250,7 +257,7 @@ chmod -R 775 storage bootstrap/cache
 
 **Não existe ainda.** O sistema não está em produção; o deploy em nuvem com CI/CD é a [LUX-99](https://gabhenkar.atlassian.net/browse/LUX-99), pendente. Este guia cobre o ambiente reproduzível via Sail, que é o que existe hoje.
 
-Quando a LUX-99 for executada, este arquivo precisa ganhar: build da imagem de produção (sem Xdebug nem pcov), `php artisan config:cache route:cache view:cache`, worker de fila supervisionado, provisionamento do bucket R2, `APP_DEBUG=false`, backup do PostgreSQL e rotação de segredos. Nada disso está escrito aqui porque nada disso foi decidido ou testado.
+Quando a LUX-99 for executada, este arquivo precisa ganhar: build da imagem de produção (sem Xdebug nem pcov), `php artisan config:cache route:cache view:cache`, provisionamento do bucket R2, `APP_DEBUG=false`, backup do PostgreSQL e rotação de segredos. Nada disso está escrito aqui porque nada disso foi decidido ou testado. O worker de fila supervisionado saiu desta lista: a [LUX-194](https://gabhenkar.atlassian.net/browse/LUX-194) já o entregou, e o procedimento está em [`docs/arquitetura/09-fila-e-worker.md`](arquitetura/09-fila-e-worker.md).
 
 ---
 
@@ -259,4 +266,4 @@ Quando a LUX-99 for executada, este arquivo precisa ganhar: build da imagem de p
 - Setup detalhado para desenvolvimento: [`../SETUP.md`](../SETUP.md)
 - Arquitetura em camadas: [`arquitetura/01-camadas.md`](./arquitetura/01-camadas.md)
 - Autenticação Passport: [`arquitetura/03-autenticacao-passport.md`](./arquitetura/03-autenticacao-passport.md)
-- Diagramas C4: [`architecture/c4-context.md`](./architecture/c4-context.md) e [`architecture/c4-container.md`](./architecture/c4-container.md)
+- Diagramas C4: [`arquitetura/10-c4-contexto.md`](arquitetura/10-c4-contexto.md) e [`arquitetura/11-c4-container.md`](arquitetura/11-c4-container.md)

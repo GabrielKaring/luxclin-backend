@@ -7,6 +7,7 @@ ela funciona por dentro, sempre apontando para os arquivos reais do código.
 
 | # | Documento | Tema central |
 |---|-----------|--------------|
+| 0 | [Arquitetura e fluxos em diagramas](00-diagramas.md) | Camada visual: estrutura, fluxos de negócio e processo de desenvolvimento |
 | 1 | [Camadas: Controller → Service → Repository](01-camadas.md) | Onde cada tipo de código vive e por quê |
 | 2 | [Multi-tenancy com HasTenantScope](02-multi-tenancy.md) | Isolamento por `clinic_id` e riscos de vazamento |
 | 3 | [Autenticação: Passport proxy](03-autenticacao-passport.md) | OAuth2 Password Grant sem requisição HTTP interna |
@@ -16,6 +17,8 @@ ela funciona por dentro, sempre apontando para os arquivos reais do código.
 | 7 | [Privacidade e LGPD: anonimização do titular](07-lgpd-privacidade.md) | Por que anonimizar em vez de apagar o prontuário |
 | 8 | [Provisionamento de clínica e convite](08-provisionamento-clinica.md) | Como um tenant nasce e como o dono recebe acesso |
 | 9 | [Fila e worker na VPS](09-fila-e-worker.md) | Como o consumidor da fila roda e quem garante que continua rodando |
+| 10 | [C4 nível 1 — Contexto](10-c4-contexto.md) | Quem usa o sistema e com que sistemas externos ele conversa |
+| 11 | [C4 nível 2 — Container](11-c4-container.md) | As unidades executáveis, suas tecnologias e como se falam |
 
 Os documentos citam caminhos reais (ex.: `app/Models/Concerns/HasTenantScope.php`) — em caso de
 divergência entre a documentação e o código, o código na `develop` é a fonte da verdade e a

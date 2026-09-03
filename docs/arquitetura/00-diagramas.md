@@ -4,7 +4,7 @@ Diagramas em [Mermaid](https://mermaid.js.org/), renderizam nativamente no GitHu
 
 **Escopo deste documento:** apenas o que já está implementado e coberto por testes em `luxclin-backend` e `luxclin-frontend`. Nada de "planejado" ou "em construção" nos diagramas — o que existe pela metade no código está listado em [Pendências conhecidas](#pendências-conhecidas), no fim do arquivo, cada item com a task do Jira que já tem dono.
 
-**Relação com a documentação existente:** `luxclin-backend/docs/arquitetura/` (7 arquivos) e `luxclin-frontend/docs/arquitetura/` (7 arquivos) descrevem as mesmas decisões em prosa e não contêm nenhum diagrama. Este arquivo é a camada visual — não substitui aqueles textos, e quando divergir deles, o código na `develop` é a verdade.
+**Relação com a documentação existente:** `luxclin-backend/docs/arquitetura/` e `luxclin-frontend/docs/arquitetura/` descrevem as mesmas decisões em prosa. Este arquivo é a camada visual — não substitui aqueles textos, e quando divergir deles, o código na `develop` é a verdade. As views C4 formais que o CA 02 da LUX-112 exige estão em [`10-c4-contexto.md`](./10-c4-contexto.md) e [`11-c4-container.md`](./11-c4-container.md); este documento é o material complementar (nível 3, fluxos de negócio e processo).
 
 **Índice**
 
@@ -58,7 +58,7 @@ graph TB
 
 - O browser **nunca** fala direto com o Laravel. Tudo passa pelo proxy BFF, que lê o cookie `httpOnly` e injeta o `Authorization: Bearer`.
 - `client_id`/`client_secret` do Password Grant vivem só no backend (`PASSPORT_PROXY_*`).
-- Sem Redis: cache, queue e session usam driver `database`.
+- Cache e session usam driver `database`; a **fila usa Redis** desde a [LUX-194](https://gabhenkar.atlassian.net/browse/LUX-194), consumida por um worker supervisionado (`queue:work` + `queue:heartbeat-check`). Ver [`09-fila-e-worker.md`](./09-fila-e-worker.md).
 
 ## 1.2 Autenticação (Passport Proxy)
 
@@ -166,7 +166,10 @@ graph LR
 ```mermaid
 graph TB
     subgraph rotas["routes/api/*.php"]
-        r_auth["auth.php<br/>login · register · refresh<br/>logout · set-password"]
+        r_auth["auth.php<br/>login · refresh · logout<br/>set-password · change-password<br/>forgot/reset-password"]
+        r_onb["onboarding.php<br/>session · resend<br/>password · profile<br/>clinic · preferences"]
+        r_dash["dashboard.php<br/>dashboard<br/>dashboard/professional"]
+        r_prof["professionals.php<br/>lookup da equipe"]
         r_portal["portal.php<br/>register · appointments · cancel"]
         r_appt["appointments.php<br/>index · store · update<br/>confirm · cancel · check-in<br/>availability · lookups"]
         r_clients["clients.php<br/>CRUD + appointments"]
@@ -178,14 +181,17 @@ graph TB
     end
 
     subgraph services["app/Services/"]
-        s_auth["Auth/<br/>AuthService<br/>PortalAuthService"]
+        s_auth["Auth/<br/>AuthService · PortalAuthService<br/>LoginLock · LoginThrottle · LoginAudit<br/>PasswordReset · PasswordChange<br/>OAuthCleanupSignal"]
+        s_onb["Clinic/<br/>ClinicProvisioningService<br/>ClinicOnboardingService<br/>OnboardingInvitationIssuer"]
+        s_dash["Dashboard/<br/>DashboardService<br/>ProfessionalDashboardService"]
+        s_queue["Queue/<br/>WorkerHeartbeatService"]
         s_user["User/UserService"]
-        s_appt["Appointment/<br/>AppointmentService<br/>SchedulingService<br/>TimeRules · Plan<br/>ProcedureRoomCompatibility<br/>LookupService"]
+        s_appt["Appointment/<br/>AppointmentService<br/>SchedulingService<br/>TimeRules · Plan · ReviewFlagging<br/>OnlineBookingRules<br/>ProcedureRoomCompatibility<br/>LookupService"]
         s_client["Client/ClientService"]
         s_clinical["Clinical/<br/>ClinicalRecordService<br/>PhotoStorageService"]
         s_clinic["Clinic/ClinicSettingsService"]
         s_res["Resource/<br/>RoomService<br/>EquipmentService<br/>ProcedureService"]
-        s_fin["Financial/CommissionService"]
+        s_fin["Financial/<br/>CommissionService<br/>FinancialReportService<br/>FinancialExportService"]
         s_priv["Privacy/DataSubjectRequestService"]
     end
 
@@ -193,6 +199,9 @@ graph TB
 
     r_auth --> s_auth
     r_auth --> s_user
+    r_onb --> s_onb
+    r_dash --> s_dash
+    r_prof --> s_appt
     r_portal --> s_auth
     r_portal --> s_appt
     r_appt --> s_appt
@@ -204,6 +213,8 @@ graph TB
     r_priv --> s_priv
 
     s_auth --> repos
+    s_onb --> repos
+    s_dash --> repos
     s_user --> repos
     s_appt --> repos
     s_client --> repos
@@ -868,7 +879,8 @@ gitGraph
 
 - Base de toda feature: `develop`. Nomenclatura `feat/lux-NNN-slug`.
 - CI dispara em `push` e `pull_request` para `main` e `develop`.
-- A proteção da `develop` exige o contexto **`E2E (Playwright)`** — por isso existe o job agregador `e2e-gate` com esse nome exato: a matrix de shards reporta `E2E shard 1/3`, `2/3`, `3/3`, e sem o agregador a PR ficaria esperando um check que ninguém reporta.
+- **No frontend**, a proteção da `develop` exige `Lint + Typecheck`, `Build` e o contexto **`E2E (Playwright)`** — por isso existe o job agregador `e2e-gate` com esse nome exato: a matrix de shards reporta `E2E shard 1/3`, `2/3`, `3/3`, e sem o agregador a PR ficaria esperando um check que ninguém reporta.
+- **No backend não há branch protection nenhuma** (`404 Branch not protected` na `develop` e na `main`): o CI roda e passa, mas nada impede merge com ele vermelho. É o CA 06 da [LUX-112](https://gabhenkar.atlassian.net/browse/LUX-112), em aberto.
 - Commits e corpos de PR não levam rastro de IA.
 
 ## 3.3 CI — backend
@@ -881,18 +893,20 @@ flowchart TD
     C --> C1["cp .env.example .env<br/>key:generate<br/>migrate --force<br/>passport:keys --force"]
     C1 --> C2["php artisan test --coverage<br/>--min=75"]
     C2 --> C3["pest --configuration=phpunit.appointment.xml<br/>--min=90"]
-    C3 --> C4["Upload de coverage.xml e<br/>coverage-appointment.xml"]
+    C3 --> C3b["pest --configuration=phpunit.financial.xml<br/>--min=90"]
+    C3b --> C4["Upload de coverage.xml,<br/>coverage-appointment.xml e<br/>coverage-financial.xml"]
 
     C4 --> D{"Evento é<br/>pull_request?"}
     D -->|Não| E(["CI concluída"])
     D -->|Sim| F["Job: SonarCloud<br/>needs: test<br/>fetch-depth: 0"]
     F --> G(["CI concluída"])
+    I["O job do Sonar tem continue-on-error: true,<br/>então o quality gate NÃO reprova a PR.<br/>Removê-lo é o CA 07 da LUX-112."] -.- F
 
-    H["Piso maior no módulo de agendamento:<br/>um bug ali gera overbooking real.<br/>O binário do Pest é chamado direto porque<br/>artisan test descarta --coverage quando<br/>recebe uma configuração."] -.- C3
+    H["Piso maior em agendamento e financeiro:<br/>um bug ali gera overbooking ou<br/>comissão errada.<br/>O binário do Pest é chamado direto porque<br/>artisan test descarta --coverage quando<br/>recebe uma configuração."] -.- C3
 
     classDef gate fill:#ede9fe,stroke:#7c3aed,color:#2e1065
     classDef ok fill:#dcfce7,stroke:#16a34a,color:#14532d
-    class B,C2,C3 gate
+    class B,C2,C3,C3b gate
     class E,G ok
 ```
 
@@ -938,9 +952,13 @@ O que sustenta a afirmação "está finalizado".
 | Prontuário | `Clinical/ClinicalRecordTest`, `ClinicalTimelineTest`, `ClinicalCompareTest` | 7 specs `medical-record*`, `patient-record-access.spec` |
 | Portal do cliente | `Portal/PortalAuthTest`, `PortalAppointmentTest`, `PortalAppointmentSchedulingRulesTest`, `PortalAppointmentConcurrencyTest` | — |
 | LGPD | 6 arquivos em `Privacy/` | `privacy.spec` |
-| Financeiro | `Financial/CommissionTest`, `Services/Financial/CommissionServiceTest` | — |
-| Dashboard | — | `dashboard.spec` |
+| Financeiro | `Financial/CommissionTest`, `Services/Financial/CommissionServiceTest` | 14 specs: `financial-close-period`, `financial-export`, `financial-daily-revenue`, `commissions-*` |
+| Dashboard | `Dashboard/` — clínica e profissional | `dashboard-clinic*.spec`, `dashboard-professional.spec` |
+| Onboarding e provisionamento | `Clinic/` — provisionamento, convite, passos do onboarding | `onboarding*.spec` |
+| Fila e worker | `Queue/` — heartbeat do consumidor | — |
 | Landing | — | `landing.spec` |
+
+Total no frontend: **90 specs Playwright**. Gestão de profissionais é o que ainda não tem spec dedicada — [LUX-152](https://gabhenkar.atlassian.net/browse/LUX-152).
 
 ---
 
@@ -948,60 +966,77 @@ O que sustenta a afirmação "está finalizado".
 
 Coisas que o código revela como incompletas. **Nenhuma aparece nos diagramas acima** — ficam aqui, cada uma com a task que já tem dono no Jira, para não se perderem na próxima vez que este documento for regerado.
 
-| # | Pendência | Task | Status |
+Reconferido item a item contra a `develop` em **2026-09-03**. Quatro dos seis itens do levantamento de 05/08 já foram fechados.
+
+| # | Pendência | Task | Status em 2026-09-03 |
 |---|---|---|---|
-| 1 | Equipamento nunca é reservado no agendamento | [LUX-156](https://gabhenkar.atlassian.net/browse/LUX-156) | Pendente |
-| 2 | Comissão nunca é gerada pelo fluxo real | [LUX-164](https://gabhenkar.atlassian.net/browse/LUX-164) | Pendente |
-| 3 | `no_show` sem transição | [LUX-162](https://gabhenkar.atlassian.net/browse/LUX-162) | Pendente |
-| 4 | Confirmar e marcar falta sem botão na agenda | [LUX-166](https://gabhenkar.atlassian.net/browse/LUX-166) | Pendente |
-| 5 | Horário de funcionamento duplicado em `clinics` | [LUX-157](https://gabhenkar.atlassian.net/browse/LUX-157) → [LUX-167](https://gabhenkar.atlassian.net/browse/LUX-167) | Em andamento → pendente |
-| 6 | Módulos sem E2E | [LUX-92](https://gabhenkar.atlassian.net/browse/LUX-92) · [LUX-93](https://gabhenkar.atlassian.net/browse/LUX-93) · [LUX-94](https://gabhenkar.atlassian.net/browse/LUX-94) · [LUX-152](https://gabhenkar.atlassian.net/browse/LUX-152) | Pendentes |
+| 1 | Equipamento nunca é reservado no agendamento | [LUX-156](https://gabhenkar.atlassian.net/browse/LUX-156) | **Ainda pendente** |
+| 2 | Comissão nunca é gerada pelo fluxo real | [LUX-164](https://gabhenkar.atlassian.net/browse/LUX-164) | ✅ Resolvido |
+| 3 | `no_show` sem transição | [LUX-162](https://gabhenkar.atlassian.net/browse/LUX-162) | ✅ Resolvido |
+| 4 | Confirmar e marcar falta sem botão na agenda | [LUX-166](https://gabhenkar.atlassian.net/browse/LUX-166) | ✅ Resolvido |
+| 5 | Horário de funcionamento duplicado em `clinics` | [LUX-167](https://gabhenkar.atlassian.net/browse/LUX-167) | **Ainda pendente** |
+| 6 | Módulos sem E2E | [LUX-92](https://gabhenkar.atlassian.net/browse/LUX-92) · [LUX-93](https://gabhenkar.atlassian.net/browse/LUX-93) · [LUX-94](https://gabhenkar.atlassian.net/browse/LUX-94) · [LUX-152](https://gabhenkar.atlassian.net/browse/LUX-152) | ✅ Quase fechado — resta a gestão de profissionais |
 
 ## Funcionalidade
 
 **1. O equipamento exigido pelo procedimento nunca é reservado — [LUX-156](https://gabhenkar.atlassian.net/browse/LUX-156).**
 Existem duas modelagens concorrentes de "equipamento do procedimento" que não conversam: o pivot `procedure_equipment` (N:N), que é o que o CRUD escreve e o contrato público da API promete (`equipment_ids[]` na entrada, `equipment[]` na saída), e a coluna `procedures.equipment_id` (1:1), que **ninguém escreve** e é justamente a que o agendamento lê. Todo procedimento cadastrado pela tela fica com `equipment_id` NULL, então `appointments.equipment_id` também fica NULL: o equipamento nunca entra na checagem tríplice sob lock, nunca dispara a constraint `appointments_equipment_no_overlap` e nunca restringe a sala em `roomsForProcedure`. **Dois atendimentos simultâneos que disputam o mesmo aparelho são aceitos hoje.** A lógica existe e está correta — roda sobre NULL. A task decide N:N como verdade e move a constraint para uma tabela `appointment_equipment`.
 
-**2. Comissões nunca são geradas pelo fluxo real — [LUX-164](https://gabhenkar.atlassian.net/browse/LUX-164).**
-`CommissionService::generateForAppointment()` não tem chamador em `app/` — só nos testes. Não há `app/Events/`, `app/Listeners/` nem `app/Observers/`, e nenhum seeder popula `commissions`. O único ponto que grava `completed` é o `ClinicalRecordService::finalize()`, que não chama o serviço de comissão. Consequência: a tabela está **sempre vazia** em uso real, `financial/summary` devolve zeros e `commissions/close` cai sempre na `ValidationException` — implementados e mortos. A história [LUX-85](https://gabhenkar.atlassian.net/browse/LUX-85) está marcada como **Concluída** sem que o CA 01 dela exista no código; a ligação foi absorvida pela LUX-164 (CA 01 e CA 02), que a fecha dentro da transação do `finalize()`.
+**2. Comissões — resolvido pela [LUX-164](https://gabhenkar.atlassian.net/browse/LUX-164).** ✅
+O levantamento de 05/08 registrava que `CommissionService::generateForAppointment()` não tinha chamador em `app/` — só nos testes —, o que deixava a tabela `commissions` sempre vazia em uso real, `financial/summary` devolvendo zeros e `commissions/close` caindo sempre na `ValidationException`. **Fechado:** o `ClinicalRecordService` hoje recebe o `CommissionService` por injeção de construtor e chama `generateForAppointment($appointment)` dentro da transação do `finalize()` (`app/Services/Clinical/ClinicalRecordService.php:155`). Continua não havendo `app/Events/`, `app/Listeners/` nem `app/Observers/` — a ligação é chamada direta, como a task decidiu.
 
-**3. `AppointmentStatus::NoShow` não tem transição — [LUX-162](https://gabhenkar.atlassian.net/browse/LUX-162).**
-O case existe no enum, é tratado no `assertEditable()` e nos filtros de agenda (`valuesFreeingAgenda`), tem cor e rótulo próprios na grade desde a [LUX-140](https://gabhenkar.atlassian.net/browse/LUX-140), mas nenhuma escrita atribui o status. Como nada transiciona agendamento por passagem de tempo (não há job nem command), **agendamento com falta fica em `pending` para sempre** — a maior parte do histórico da agenda é `pending` passado. Pior: a guarda `isPast()` do `assertEditable()` recusa editar agendamento passado, então o registro fica preso sem saída. A task entrega `PATCH /appointments/{id}/no-show` e remove essa guarda.
+**3. `AppointmentStatus::NoShow` — resolvido pela [LUX-162](https://gabhenkar.atlassian.net/browse/LUX-162).** ✅
+O case existia no enum e era tratado nos filtros da agenda, mas nenhuma escrita atribuía o status: agendamento com falta ficava em `pending` para sempre, e a guarda `isPast()` do `assertEditable()` deixava o registro preso sem saída. **Fechado:** `PATCH /appointments/{id}/no-show` existe em `routes/api/appointments.php:28`, apontando para `AppointmentController::noShow`.
 
-**4. Confirmar e marcar falta não existem na agenda — [LUX-166](https://gabhenkar.atlassian.net/browse/LUX-166).**
-O `AppointmentDetailsDrawer` tem cancelar e check-in. `PATCH /confirm` existe no backend desde a [LUX-160](https://gabhenkar.atlassian.net/browse/LUX-160) (Concluída) e tem teste Pest, mas não há chamada a `/confirm` em nenhum hook ou componente do front. A LUX-166 entrega os dois botões e depende da LUX-162.
+**4. Confirmar e marcar falta na agenda — resolvido pela [LUX-166](https://gabhenkar.atlassian.net/browse/LUX-166).** ✅
+O `AppointmentDetailsDrawer` tinha só cancelar e check-in; `PATCH /confirm` existia no backend sem nenhum chamador no front. **Fechado:** os dois hooks existem em `src/features/appointments/hooks/useAppointments.ts` (`/confirm` na linha 175, `/no-show` na 194) e o drawer consome ambos (`useConfirmAppointment` e `useMarkNoShow`).
 
-**5. Horário de funcionamento duplicado — [LUX-157](https://gabhenkar.atlassian.net/browse/LUX-157) (em andamento) e [LUX-167](https://gabhenkar.atlassian.net/browse/LUX-167).**
-Diferente dos itens acima, **esta duplicação é deliberada e tem prazo**. `clinics.opening_time` / `closing_time` permanecem no banco como default que semeia as sete linhas de `clinic_business_hours` na criação da clínica, e o `ClinicSettingsResource` continua devolvendo os dois campos — porque a tela entregue pela LUX-150 os consome, e removê-los antes de a LUX-167 existir quebraria essa tela. É compatibilidade por **ordem de merge dentro da sprint**, não por base instalada. Os campos saem do payload no PR que integra a LUX-167.
-A LUX-157 também está entregando, na branch atual, a revalidação de agendamentos futuros em dia que passou a ser fechado (rebaixamento para `pending` + coluna `review_reason`) — ainda não diagramado aqui de propósito.
+**5. Horário de funcionamento duplicado — [LUX-167](https://gabhenkar.atlassian.net/browse/LUX-167), ainda pendente.**
+Esta duplicação é deliberada e tem prazo. `clinics.opening_time` / `closing_time` permanecem no banco (`2026_07_23_000002_add_business_hours_to_clinics_table.php`) como default que semeia as sete linhas de `clinic_business_hours` na criação da clínica, e o `ClinicSettingsResource` continua devolvendo os dois campos (linha 47) — porque a tela entregue pela LUX-150 os consome, e removê-los antes de a LUX-167 existir quebraria essa tela. Os campos saem do payload no PR que integra a LUX-167.
+
+A LUX-157, que aparecia aqui como "em andamento", **foi concluída**: a revalidação de agendamentos futuros em dia que passou a ser fechado (rebaixamento para `pending` + coluna `review_reason`) está na `develop`, no `AppointmentReviewFlagging`.
 
 ## Cobertura
 
-**6. Módulos sem spec Playwright:** financeiro ([LUX-92](https://gabhenkar.atlassian.net/browse/LUX-92), [LUX-93](https://gabhenkar.atlassian.net/browse/LUX-93), [LUX-192](https://gabhenkar.atlassian.net/browse/LUX-192)), gestão de profissionais ([LUX-152](https://gabhenkar.atlassian.net/browse/LUX-152)) e agendamento pelo portal do cliente ([LUX-94](https://gabhenkar.atlassian.net/browse/LUX-94)). As três áreas têm página no front e teste no back, mas as histórias de frontend correspondentes seguem pendentes — o que existe hoje é base, não a entrega completa.
+**6. Módulos sem spec Playwright — quase fechado.** ✅
+O levantamento de 05/08 apontava três áreas sem E2E: financeiro, gestão de profissionais e agendamento pelo portal. Duas fecharam:
+
+- **Financeiro** ([LUX-92](https://gabhenkar.atlassian.net/browse/LUX-92), [LUX-93](https://gabhenkar.atlassian.net/browse/LUX-93), [LUX-192](https://gabhenkar.atlassian.net/browse/LUX-192)): 14 specs, de `financial-close-period` a `commissions-extract` e `financial-export`.
+- **Portal do cliente** ([LUX-94](https://gabhenkar.atlassian.net/browse/LUX-94)): 16 specs, cobrindo booking, regras, fuso da clínica, histórico e perfil.
+
+**Resta a gestão de profissionais** ([LUX-152](https://gabhenkar.atlassian.net/browse/LUX-152)): a página `src/app/(private)/professionals/page.tsx` existe, e há specs que tocam o profissional por outro ângulo (`agenda-professional-filter`, `dashboard-professional`, `financial-professional-filter`), mas **nenhuma spec exercita o CRUD da equipe em si**.
+
+A suíte E2E do frontend tem hoje **90 specs**. A confiabilidade dela — garantir que o stub responda como o Laravel responde — é a [LUX-205](https://gabhenkar.atlassian.net/browse/LUX-205).
 
 ## Documentação C4 — [LUX-112](https://gabhenkar.atlassian.net/browse/LUX-112), reaberta em 2026-08-05
 
 A LUX-112 ("Revisão de Cobertura Geral ≥75%, Documentação C4 e Instruções de Deploy") estava marcada como **Concluída** desde 2026-04-11 — dois dias após ser criada e antes do desenvolvimento dos módulos, ou seja, fechamento em lote na montagem do backlog, não entrega. **Card reaberto** (Sprint 13 estava com estado `future`, então nenhuma sprint encerrada foi alterada) com a auditoria CA a CA registrada em comentário.
 
+Estado reconferido contra a `develop` em **2026-09-03**:
+
 | CA | Exigência | Estado |
 |---|---|---|
-| CA 01 | Cobertura ≥75% global; agendamento e financeiro ≥90% | **Parcial** — global e agendamento têm piso na CI; **financeiro não tem** (só existe `phpunit.appointment.xml`) |
-| CA 02 | `docs/architecture/c4-context.md` e `c4-container.md`, notação C4 | **Produzido, aguardando merge** — `c4-context.md` e `c4-container.md` escritos em notação C4 do Mermaid; falta mover para `docs/architecture/` no backend e entrar por PR |
-| CA 03 | `docs/deploy.md` reproduzível, validado em ambiente limpo | **Escrito, validação pendente** — `deploy.md` produzido a partir do estado real da `develop`; falta a execução ponta a ponta em ambiente limpo que a RN 02 exige |
-| CA 04 | Badge SonarCloud no `README.md` do backend | **Não atendido** — nenhum badge no README |
-| CA 05 | PR de consolidação com review | Não aplicável enquanto os artefatos acima não existirem |
+| CA 01 | Cobertura ≥75% global; agendamento e financeiro ≥90% | ✅ **Atendido** — a CI cobra os três pisos: `--min=75` global, `phpunit.appointment.xml` e `phpunit.financial.xml` com `--min=90`. O piso do financeiro, que faltava em 05/08, existe. A `develop` está verde |
+| CA 02 | Views C4 de contexto e container, notação C4 | ✅ **Produzido, aguardando merge** — [`10-c4-contexto.md`](./10-c4-contexto.md) e [`11-c4-container.md`](./11-c4-container.md) nesta branch. O caminho mudou: o CA pedia `docs/architecture/` em inglês e foi **emendado em 28/08/2026** para `docs/arquitetura/`, evitando duas pastas de arquitetura no mesmo repositório |
+| CA 03 | `docs/deploy.md` reproduzível, validado em ambiente limpo | ⚠️ **Escrito, validação pendente** — [`../deploy.md`](../deploy.md) produzido a partir do estado real da `develop`; falta a execução ponta a ponta em ambiente limpo que a RN 02 exige |
+| CA 04 | Badge SonarCloud no `README.md` do backend | ❌ **Não atendido** — nenhum badge no README |
+| CA 05 | PR de consolidação com review | Pendente — é o PR desta branch |
+| CA 06 | Branch protection na `develop` e `main` do backend | ❌ **Não atendido** — `gh api .../branches/develop/protection` responde `404 Branch not protected` nas duas branches. O CI roda e passa, mas **nada impede merge com ele vermelho**. CA herdado da LUX-87, que foi fechada sem ele |
+| CA 07 | Gate do Sonar valendo (sem `continue-on-error`) | ❌ **Não atendido** — o job `sonarcloud` do `.github/workflows/ci.yml` ainda tem `continue-on-error: true`, com o comentário "não bloqueia até SONAR_TOKEN e organização estarem configurados". O `SONAR_TOKEN` está cadastrado desde 15/04/2026, ou seja, a condição já foi satisfeita e a linha ficou para trás — o `sonar.qualitygate.wait=true` não tem efeito prático |
 
-**Este arquivo não fecha o CA 02** — não está em notação C4 nem nos caminhos exigidos. Quem fecha são os dois arquivos escritos separadamente:
+**O que falta para fechar o card:** badge no README (CA 04), branch protection (CA 06), remover o `continue-on-error` do Sonar (CA 07) e rodar o `deploy.md` em ambiente limpo (CA 03). Os CA 01 e CA 02 estão prontos.
+
+**Este arquivo não fecha o CA 02** — não está em notação C4 formal. Quem fecha são os dois documentos escritos separadamente:
 
 | Arquivo | Conteúdo | Destino no repositório |
 |---|---|---|
-| `c4-context.md` | C4 nível 1 — Contexto | `luxclin-backend/docs/architecture/c4-context.md` |
-| `c4-container.md` | C4 nível 2 — Container | `luxclin-backend/docs/architecture/c4-container.md` |
+| `10-c4-contexto.md` | C4 nível 1 — Contexto | `luxclin-backend/docs/arquitetura/10-c4-contexto.md` |
+| `11-c4-container.md` | C4 nível 2 — Container | `luxclin-backend/docs/arquitetura/11-c4-container.md` |
 | `deploy.md` | Guia de deploy (CA 03) | `luxclin-backend/docs/deploy.md` |
 
-Este `architecture.md` continua sendo o material complementar: nível 3 (componente), fluxos de negócio e fluxo de desenvolvimento, que o CA 02 não pede.
+Este `00-diagramas.md` continua sendo o material complementar: nível 3 (componente), fluxos de negócio e fluxo de desenvolvimento, que o CA 02 não pede.
 
-Sobre a **RN 01** do card ("documentação não pode ser gerada por IA sem revisão manual"): os três arquivos foram gerados por IA a partir da leitura do código e **revisados manualmente pelo Gabriel** antes de entrarem no repositório.
+Sobre a **RN 01** do card ("documentação não pode ser gerada por IA sem revisão manual"): os arquivos foram gerados a partir da leitura do código e **revisados manualmente pelo Gabriel** antes de entrarem no repositório.
 
 ---
 
@@ -1011,3 +1046,4 @@ Sobre a **RN 01** do card ("documentação não pode ser gerada por IA sem revis
 - Para exportar PNG/SVG: [mermaid.live](https://mermaid.live) ou `npx @mermaid-js/mermaid-cli -i architecture.md -o architecture.png`. Nesta máquina o Chromium do Puppeteer precisa de `-p config.json` com `{"args":["--no-sandbox"]}` — o AppArmor do Ubuntu bloqueia o sandbox.
 - Se precisar de **C4 formal** com views consistentes derivadas de um modelo único, o caminho é [Structurizr DSL](https://structurizr.com/dsl), que exporta para Mermaid/PlantUML.
 - Ao regerar: confira a seção de pendências primeiro — item resolvido sai de lá e entra nos diagramas.
+- As views C4 formais ([`10-c4-contexto.md`](./10-c4-contexto.md) e [`11-c4-container.md`](./11-c4-container.md)) são independentes deste arquivo e precisam ser atualizadas junto: elas são o que o CA 02 valida.
