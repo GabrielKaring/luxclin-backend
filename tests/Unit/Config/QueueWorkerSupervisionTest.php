@@ -119,6 +119,16 @@ it('mantém a soma do intervalo de heartbeat, do read_timeout do Redis e do --ti
     expect($heartbeatInterval + $readTimeout + $timeout)->toBeLessThan($heartbeatTtl);
 });
 
+it('mantém o read_timeout do Redis acima do block_for da fila, para não girar em erro no pop com o heartbeat ainda batendo', function (): void {
+    $queueConfig = require base_path('config/queue.php');
+    $databaseConfig = require base_path('config/database.php');
+
+    $blockFor = $queueConfig['connections']['redis']['block_for'];
+    $readTimeout = (float) $databaseConfig['redis']['queue']['read_timeout'];
+
+    expect($blockFor === null || (float) $blockFor < $readTimeout)->toBeTrue();
+});
+
 it('declara uma lista de --backoff com um valor a menos que --tries, porque o último seria inalcançável', function (): void {
     $flags = parseWorkerCommand(dockerComposeServices()['worker']['command'])['flags'];
 

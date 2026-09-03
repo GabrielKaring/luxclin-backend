@@ -6,8 +6,11 @@ produção e quem garante que ele continua rodando**. Ele existe para que o prov
 
 ## O problema
 
-Nenhum worker de fila roda hoje. O `docker-compose.yml` versionado tem apenas `laravel.test`,
-`pgsql` e `mailpit`, e o `.env.example` traz `QUEUE_CONNECTION=database`. As cinco notificações
+**Esta seção descreve o estado de antes da LUX-194**, que é o que motivou o documento; o que foi
+entregue está nas decisões abaixo e no resumo executável.
+
+Nenhum worker de fila rodava. O `docker-compose.yml` versionado tinha apenas `laravel.test`,
+`pgsql` e `mailpit`, e o `.env.example` trazia `QUEUE_CONNECTION=database`. As cinco notificações
 transacionais do sistema são `ShouldQueue`:
 
 - `app/Notifications/InviteUserNotification.php`
@@ -143,7 +146,11 @@ Pontos do serviço de Redis que **não** podem ser copiados do Compose local:
   e do `--no-auth-warning`: `redis-cli ping` sem credencial responde `NOAUTH` e sai com código
   diferente de zero, o que deixa o serviço permanentemente `unhealthy` e trava o
   `condition: service_healthy` do worker no `depends_on`. É o tipo de detalhe que só aparece na
-  hora do deploy, por isso está registrado aqui.
+  hora do deploy, por isso está registrado aqui. Atenção ao **contexto** em que a variável é
+  resolvida: no bloco do `redis` ela é interpolada pelo Compose, que lê o `.env` ao lado do
+  `docker-compose.yml`, enquanto o worker a recebe pelo `env_file`. São mecanismos diferentes — se
+  ela existir só no `.env` da aplicação, a interpolação vira string vazia e o Redis sobe **sem
+  senha**, com um `WARN` fácil de perder no meio do `up -d`.
 - **`appendonly yes` com `noeviction`.** É o par que garante o que a decisão de broker prometeu:
   restart do serviço não descarta job pendente, e Redis cheio recusa escrita nova em vez de
   apagar job antigo para abrir espaço. Ver a ressalva sobre folga de memória na decisão 4.
@@ -240,10 +247,10 @@ entra aí, pendurada no próprio `pop` fica com o `read_timeout` da conexão `qu
 o `getNextJob` reporta, dorme 1s e devolve o laço, onde a camada 1 volta a valer.
 
 **Camada 2, heartbeat.** O worker registra a própria batida num conjunto ordenado no Redis da fila
-a cada iteração do laço (evento `Queue::looping`), e é considerado vivo enquanto a batida couber na
-janela de `queue.heartbeat.ttl`. Worker vivo e ocioso continua batendo, porque o laço segue girando
-com a fila vazia; worker pendurado para de bater. É essa distinção que o tamanho da fila não
-consegue fazer.
+no evento `Queue::looping`, represado pelo intervalo descrito abaixo, e é considerado vivo enquanto
+a batida couber na janela de `queue.heartbeat.ttl`. Worker vivo e ocioso continua batendo, porque
+o laço segue girando com a fila vazia; worker pendurado para de bater. É essa distinção que o
+tamanho da fila não consegue fazer.
 
 Duas escolhas de custo, porque isto roda numa VPS:
 
@@ -558,6 +565,11 @@ Levantados na verificação do código durante este estudo. O estado descrito em
 - **`QUEUE_CONNECTION=redis`** no `.env.example` e nos secrets, mais as variáveis de Redis, que
   não existiam no `.env.example`. **Entregue pela LUX-194**, com a ressalva de que
   `REDIS_QUEUE_TIMEOUT` e `REDIS_QUEUE_READ_TIMEOUT` ainda não têm entrada lá.
+- **`timeout` e `read_timeout` na conexão `queue`** de `config/database.php` (1,5s cada), sem os
+  quais Redis que some sem recusar a conexão pendura o `/api/health` no timeout de TCP do sistema.
+  O `read_timeout` é termo da invariante do heartbeat (`interval + read_timeout + --timeout < ttl`)
+  e teto do `pop` não bloqueante: subi-lo em produção mexe nos dois. Ligar o `block_for` da fila
+  exige mexer nele também — a nota está junto da chave, em `config/queue.php`.
 - **Comando `queue:heartbeat-check`** e o listener de `Queue::looping` que grava o heartbeat,
   entregues pela LUX-194. É o que alimenta o campo `queue` do `/api/health` e o que torna possível
   ligar o `healthcheck` do worker quando houver autoheal ou alerta.
@@ -575,8 +587,10 @@ Levantados na verificação do código durante este estudo. O estado descrito em
 4. Definir os limites de memória da decisão 4 nos quatro serviços.
 5. Configurar `LOG_STACK=stderr` e a rotação `json-file` da decisão 5.
 6. Manter um worker só e não incluir o worker no status HTTP do `/api/health` — o campo `queue`
-   de lá é informativo, e é por ele que o estado do worker é lido hoje. O `healthcheck` de
-   heartbeat vem **comentado** no bloco do worker: ligar é a mesma decisão que adotar o autoheal,
-   porque o Compose não reinicia container `unhealthy` por si próprio, e sem consumidor o
-   `healthcheck` só gasta um bootstrap de Laravel por minuto dentro do cap do worker. Ver a
-   decisão 3.
+   de lá é informativo, e é por ele que o estado do worker é lido hoje. O endpoint tem um segundo
+   campo informativo de topo, `oauth_cleanup`, descrito em
+   [03-autenticacao-passport.md](03-autenticacao-passport.md); ele também não altera o status.
+   O `healthcheck` de heartbeat vem **comentado** no bloco do worker: ligar é a mesma decisão que
+   adotar o autoheal, porque o Compose não reinicia container `unhealthy` por si próprio, e sem
+   consumidor o `healthcheck` só gasta um bootstrap de Laravel por minuto dentro do cap do worker.
+   Ver a decisão 3.

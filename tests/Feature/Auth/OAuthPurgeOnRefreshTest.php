@@ -313,6 +313,32 @@ it('mantém o expurgo funcionando e registra avisos distintos quando só a poda 
     ]);
 });
 
+it('acende consecutive_failures em /api/health quando a faxina falha na renovação e apaga na renovação seguinte bem-sucedida', function (): void {
+    config(['auth.oauth_purge.failure_backoff_minutes' => 5]);
+
+    $calls = 0;
+
+    $this->mock(TokenRepositoryInterface::class, function (MockInterface $mock) use (&$calls): void {
+        $mock->shouldReceive('purgeExpiredBefore')->andReturnUsing(function () use (&$calls): void {
+            $calls++;
+
+            if ($calls === 1) {
+                throw new RuntimeException('banco indisponível');
+            }
+        });
+    });
+
+    $rotated = purgeRefresh($this, $this->session['refresh_token'])->assertOk()->json('data');
+
+    $this->getJson('/api/health')->assertOk()->assertJsonPath('oauth_cleanup.consecutive_failures', 1);
+
+    $this->travel(6)->minutes();
+
+    purgeRefresh($this, $rotated['refresh_token'])->assertOk();
+
+    $this->getJson('/api/health')->assertOk()->assertJsonPath('oauth_cleanup.consecutive_failures', 0);
+});
+
 it('devolve o par novo e registra os dois avisos quando a faxina falha e o recuo da trava falha junto', function (): void {
     app()->instance(RefreshTokenRotationRepositoryInterface::class, new HookedRotationRepository(
         app(RefreshTokenRotationRepositoryInterface::class),
