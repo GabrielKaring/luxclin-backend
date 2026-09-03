@@ -16,6 +16,10 @@ class RefreshTokenRotationRepository implements RefreshTokenRotationRepositoryIn
 {
     private const TABLE = 'oauth_refresh_token_rotations';
 
+    private const PRUNE_BATCH_SIZE = 500;
+
+    private const PRUNE_MAX_BATCHES = 10;
+
     public function record(string $consumedRefreshTokenId, string $issuedAccessTokenId): void
     {
         DB::table(self::TABLE)->insert([
@@ -34,8 +38,6 @@ class RefreshTokenRotationRepository implements RefreshTokenRotationRepositoryIn
             return null;
         }
 
-        // As colunas espelham o `char(80)` das tabelas do Passport, que o Postgres devolve
-        // preenchido com espaços. O SQL ignora esses brancos ao comparar; o PHP não.
         return new RefreshTokenRotationData(
             refreshTokenId: rtrim($row->refresh_token_id),
             familyId: $row->family_id,
@@ -63,15 +65,24 @@ class RefreshTokenRotationRepository implements RefreshTokenRotationRepositoryIn
 
     public function pruneRotatedBefore(CarbonInterface $cutoff): void
     {
-        DB::table(self::TABLE)->where('rotated_at', '<', $cutoff)->delete();
+        for ($batch = 0; $batch < self::PRUNE_MAX_BATCHES; $batch++) {
+            $ids = DB::table(self::TABLE)
+                ->where('rotated_at', '<', $cutoff)
+                ->limit(self::PRUNE_BATCH_SIZE)
+                ->pluck('refresh_token_id');
+
+            if ($ids->isEmpty()) {
+                return;
+            }
+
+            DB::table(self::TABLE)->whereIn('refresh_token_id', $ids)->delete();
+
+            if ($ids->count() < self::PRUNE_BATCH_SIZE) {
+                return;
+            }
+        }
     }
 
-    /**
-     * A cadeia é reconstruída de trás para frente: o refresh token apresentado acompanha
-     * um access token, e esse access token foi emitido por alguma rotação anterior. A
-     * linha daquela rotação carrega a família. Sem rotação anterior, o token nasceu de um
-     * login e começa uma família nova.
-     */
     private function familyOf(string $refreshTokenId): ?string
     {
         $issuingAccessTokenId = Passport::refreshToken()->newQuery()
