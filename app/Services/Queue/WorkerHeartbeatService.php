@@ -26,13 +26,9 @@ class WorkerHeartbeatService
             return;
         }
 
-        try {
-            $this->write($now);
-        } catch (Throwable) {
+        $this->beatenAt = $now;
 
-        } finally {
-            $this->beatenAt = $now;
-        }
+        rescue(fn () => $this->write($now), report: false);
     }
 
     public function snapshot(): WorkerHeartbeatData
