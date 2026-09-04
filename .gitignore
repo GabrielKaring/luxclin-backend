@@ -6,8 +6,6 @@
 .env.testing
 .phpactor.json
 .phpunit.result.cache
-.scribe
-/.scribe
 /.fleet
 /.idea
 /.nova
@@ -30,10 +28,7 @@ Homestead.json
 Homestead.yaml
 Thumbs.db
 
-# Scribe - gerado automaticamente
-/.scribe/endpoints/
 /.scribe/endpoints.cache/
-/resources/views/scribe/index.blade.php
 
 # Claude assisted-dev workflow state (por sessão)
 /.claude/state/

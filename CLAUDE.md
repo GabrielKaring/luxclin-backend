@@ -66,7 +66,9 @@ Ramificação por estado usa `match` sobre o enum **sem braço `default`** que e
 Vale para **todo código novo**. O que ainda usa `const` string (`ClinicalRecord`, `DataSubjectRequest`, `ClinicalRecordPhoto`, `commission_type`) está sendo migrado gradualmente pela LUX-158 — ao encostar num desses, prefira migrar o conjunto inteiro a acrescentar mais uma const.
 
 ### Roles e permissões
-Cinco papéis definidos em `RolesAndPermissionsSeeder`: `owner`, `admin`, `professional`, `receptionist`, `client` — `owner` e `admin` recebem o conjunto completo de permissões, e as rotas administrativas usam `role:admin|owner`. O `TestCase::setUp` executa o seeder nos testes que declaram trait de banco (`RefreshDatabase`, `DatabaseTruncation`, `DatabaseMigrations` ou `DatabaseTransactions`); teste que não declara nenhuma delas não tem papel semeado — se precisar de papel, declare o trait. Rotas admin usam `middleware('role:admin')`; permissões granulares usam `middleware('permission:<nome>')`.
+Cinco papéis definidos em `RolesAndPermissionsSeeder`: `owner`, `admin`, `professional`, `receptionist`, `client` — `owner` e `admin` recebem o conjunto completo de permissões; os outros três recebem recortes. O `TestCase::setUp` executa o seeder nos testes que declaram trait de banco (`RefreshDatabase`, `DatabaseTruncation`, `DatabaseMigrations` ou `DatabaseTransactions`); teste que não declara nenhuma delas não tem papel semeado — se precisar de papel, declare o trait.
+
+Nenhuma rota usa `role:admin` sozinho — acesso administrativo é sempre `middleware('role:admin|owner')`, porque `owner` é o papel de quem é dono da clínica e não pode ter menos acesso que o administrador que ele cadastrou. Esquecer o `|owner` fecha a porta justamente para quem contratou o sistema. Permissões granulares usam `middleware('permission:<nome>')`.
 
 ### Respostas da API
 Todas as respostas são JSON (middleware `ForceJsonResponse`). Formato de sucesso: `{"data": ...}`. Formato de erro padronizado via handlers em `bootstrap/app.php`:

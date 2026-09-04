@@ -1,10 +1,12 @@
 # Luxclin Backend
 
+[![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=GabrielKaring_luxclin-backend&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=GabrielKaring_luxclin-backend) [![Reliability](https://sonarcloud.io/api/project_badges/measure?project=GabrielKaring_luxclin-backend&metric=reliability_rating)](https://sonarcloud.io/summary/new_code?id=GabrielKaring_luxclin-backend) [![Security](https://sonarcloud.io/api/project_badges/measure?project=GabrielKaring_luxclin-backend&metric=security_rating)](https://sonarcloud.io/summary/new_code?id=GabrielKaring_luxclin-backend) [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=GabrielKaring_luxclin-backend&metric=coverage)](https://sonarcloud.io/summary/new_code?id=GabrielKaring_luxclin-backend)
+
 API REST para gestão de clínicas de estética. Permite que múltiplas clínicas operem de forma isolada na mesma plataforma (multi-tenant), controlando agenda, pacientes, comissões de profissionais e portal de autoatendimento para clientes.
 
 ## O que faz
 
-- **Autenticação** — login, registro, refresh de token e logout via OAuth2 (Passport Password Grant). Convite de novos colaboradores por e-mail com link de definição de senha.
+- **Autenticação** — login, refresh de token e logout via OAuth2 (Passport Password Grant). Não há cadastro público de equipe: a conta de quem opera a clínica nasce por provisionamento (`clinic:provision`) ou por convite do admin, entregue por e-mail com link de definição de senha.
 - **Gestão de usuários** — admins criam e gerenciam a equipe da clínica (profissionais, recepcionistas). Inativação de usuário bloqueia o login.
 - **Agenda** — agendamentos vinculados a profissional, procedimento e cliente, com ciclo de status: `pending → confirmed → completed / cancelled / no_show`.
 - **Financeiro** — cálculo e registro de comissões por atendimento concluído.

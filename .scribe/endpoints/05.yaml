@@ -1,19 +1,19 @@
-name: Financeiro
-description: 'Endpoints do módulo financeiro de comissões'
+name: Usuários
+description: 'Gestão de usuários da clínica (RBAC)'
 endpoints:
   -
     custom: []
     httpMethods:
       - GET
-    uri: api/v1/commissions
+    uri: api/v1/users
     metadata:
       custom: []
-      groupName: Financeiro
-      groupDescription: 'Endpoints do módulo financeiro de comissões'
+      groupName: Usuários
+      groupDescription: 'Gestão de usuários da clínica (RBAC)'
       subgroup: ''
       subgroupDescription: ''
-      title: 'Listar comissões'
-      description: 'Lista comissões com filtro por profissional e período'
+      title: 'Listar usuários'
+      description: 'Lista usuários da clínica com paginação (15/pág) e busca opcional'
       authenticated: true
       deprecated: false
     headers:
@@ -45,16 +45,16 @@ endpoints:
   -
     custom: []
     httpMethods:
-      - GET
-    uri: api/v1/financial/summary
+      - POST
+    uri: api/v1/users
     metadata:
       custom: []
-      groupName: Financeiro
-      groupDescription: 'Endpoints do módulo financeiro de comissões'
+      groupName: Usuários
+      groupDescription: 'Gestão de usuários da clínica (RBAC)'
       subgroup: ''
       subgroupDescription: ''
-      title: 'Resumo financeiro'
-      description: 'Retorna faturamento bruto, comissões e lucro líquido do período'
+      title: 'Criar usuário'
+      description: 'Cria usuário e envia e-mail de convite para definição de senha'
       authenticated: true
       deprecated: false
     headers:
@@ -65,14 +65,53 @@ endpoints:
     cleanUrlParameters: []
     queryParameters: []
     cleanQueryParameters: []
-    bodyParameters: []
-    cleanBodyParameters: []
+    bodyParameters:
+      name:
+        custom: []
+        name: name
+        description: 'Nome completo do usuário. validation.min validation.max.'
+        required: true
+        example: 'Ana Lima'
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      email:
+        custom: []
+        name: email
+        description: 'E-mail do usuário (único no sistema). validation.email validation.max.'
+        required: true
+        example: ana@luxclin.com
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      role:
+        custom: []
+        name: role
+        description: 'Papel: admin, professional ou receptionist.'
+        required: true
+        example: professional
+        type: string
+        enumValues:
+          - admin
+          - professional
+          - receptionist
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+    cleanBodyParameters:
+      name: 'Ana Lima'
+      email: ana@luxclin.com
+      role: professional
     fileParameters: []
     responses:
       -
         custom: []
-        status: 200
-        content: '{"data":{"period":"YYYY-MM","gross_revenue":0,"total_commissions":0,"net_profit":0}}'
+        status: 201
+        content: '{"data":[]}'
         headers: []
         description: ''
     responseFields: []
@@ -86,46 +125,85 @@ endpoints:
   -
     custom: []
     httpMethods:
-      - POST
-    uri: api/v1/commissions/close
+      - PUT
+    uri: 'api/v1/users/{user_id}'
     metadata:
       custom: []
-      groupName: Financeiro
-      groupDescription: 'Endpoints do módulo financeiro de comissões'
+      groupName: Usuários
+      groupDescription: 'Gestão de usuários da clínica (RBAC)'
       subgroup: ''
       subgroupDescription: ''
-      title: 'Fechar período'
-      description: 'Marca comissões do período como pagas (operação irreversível)'
+      title: 'Editar usuário'
+      description: 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário'
       authenticated: true
       deprecated: false
     headers:
       Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
       Content-Type: application/json
       Accept: application/json
-    urlParameters: []
-    cleanUrlParameters: []
-    queryParameters: []
-    cleanQueryParameters: []
-    bodyParameters:
-      period:
+    urlParameters:
+      user_id:
         custom: []
-        name: period
-        description: 'Must match the regex /^\d{4}-\d{2}$/.'
+        name: user_id
+        description: 'The ID of the user.'
         required: true
-        example: 6425-59
+        example: 019e4264-cf12-72b1-8132-140929e29300
         type: string
         enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
+    cleanUrlParameters:
+      user_id: 01a01a6c-abd9-708a-a5a7-c41115258e8a
+    queryParameters: []
+    cleanQueryParameters: []
+    bodyParameters:
+      name:
+        custom: []
+        name: name
+        description: 'validation.min validation.max.'
+        required: true
+        example: b
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      role:
+        custom: []
+        name: role
+        description: ''
+        required: true
+        example: receptionist
+        type: string
+        enumValues:
+          - admin
+          - professional
+          - receptionist
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      is_active:
+        custom: []
+        name: is_active
+        description: ''
+        required: true
+        example: true
+        type: boolean
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
     cleanBodyParameters:
-      period: 6425-59
+      name: 'Ana Lima'
+      role: professional
+      is_active: true
     fileParameters: []
     responses:
       -
         custom: []
         status: 200
-        content: '{"data":{"total_commissions":0,"total_amount":0,"professionals_count":0}}'
+        content: '{"data":[]}'
         headers: []
         description: ''
     responseFields: []
