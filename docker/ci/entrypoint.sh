@@ -10,7 +10,10 @@ set -e
 : "${DB_USERNAME:=sail}"
 : "${DB_PASSWORD:=secret}"
 : "${SEED_DATABASE:=true}"
-export APP_ENV APP_DEBUG DB_CONNECTION DB_HOST DB_PORT DB_DATABASE DB_USERNAME DB_PASSWORD
+# Não há Redis nesta imagem, e a fila do projeto tem default `redis`: sem isto
+# toda rota que dispara notificação responde 500.
+: "${QUEUE_CONNECTION:=sync}"
+export APP_ENV APP_DEBUG DB_CONNECTION DB_HOST DB_PORT DB_DATABASE DB_USERNAME DB_PASSWORD QUEUE_CONNECTION
 
 # Esta imagem migra e semeia contas de teste sem confirmação, contra o banco que
 # lhe apontarem. Recusar qualquer ambiente que não seja descartável é o que impede
@@ -64,4 +67,4 @@ if [ "$SEED_DATABASE" = "true" ]; then
     php artisan db:seed --force
 fi
 
-exec php artisan serve --host=0.0.0.0 --port=8000
+exec "$@"

@@ -1,6 +1,8 @@
-name: Publish CI Image
+name: CI Image
 
 on:
+  pull_request:
+    branches: [develop, main]
   push:
     branches: [develop]
   workflow_dispatch:
@@ -8,12 +10,57 @@ on:
 # Serializar em vez de cancelar: cancelar deixa commits da develop sem a tag
 # `sha-`, e é ela que permite reproduzir uma divergência de contrato depois.
 concurrency:
-  group: publish-ci-image-${{ github.ref }}
+  group: ci-image-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  verify:
+    name: Verify CI Image
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    permissions:
+      contents: read
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: luxclin
+          POSTGRES_USER: sail
+          POSTGRES_PASSWORD: secret
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/ci/Dockerfile
+          load: true
+          push: false
+          provenance: false
+          tags: luxclin-api-ci:pr
+          cache-from: type=gha
+
+      - name: Smoke test the image
+        run: sh docker/ci/smoke.sh luxclin-api-ci:pr
+
   publish:
     name: Publish CI Image
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -74,55 +121,17 @@ jobs:
           cache-to: type=gha,mode=max
 
       # Quem consome esta imagem é outro repositório, e a tag móvel não tem
-      # rollback: subir de verdade aqui é o que impede o frontend de quebrar
-      # com um erro que ninguém de lá consegue diagnosticar.
+      # rollback: subir de verdade antes de publicar é o que impede o consumidor
+      # de quebrar com um erro que ninguém de lá consegue diagnosticar.
       - name: Smoke test the image
-        run: |
-          IMAGE=$(head -n 1 <<< "${{ steps.meta.outputs.tags }}")
-
-          # O job roda direto na VM, então --network host alcança o service
-          # postgres em 127.0.0.1. Containerizar o job quebra esta premissa.
-          docker run -d --name luxclin-api-smoke --network host \
-            -e APP_ENV=ci \
-            -e DB_HOST=127.0.0.1 \
-            -e DB_PORT=5432 \
-            -e DB_DATABASE=luxclin \
-            -e DB_USERNAME=sail \
-            -e DB_PASSWORD=secret \
-            "$IMAGE"
-
-          # Quem lê este log é o dev do frontend, que não tem o backend em mãos.
-          trap 'docker logs luxclin-api-smoke 2>&1 | tail -n 50 || true; docker rm -f luxclin-api-smoke > /dev/null 2>&1 || true' EXIT
-
-          for _ in $(seq 1 60); do
-            status=$(docker inspect -f '{{.State.Health.Status}}' luxclin-api-smoke 2>/dev/null || echo missing)
-            [ "$status" = "healthy" ] && break
-            if [ "$(docker inspect -f '{{.State.Running}}' luxclin-api-smoke 2>/dev/null)" != "true" ]; then
-              echo "O container morreu antes de ficar saudável."
-              exit 1
-            fi
-            sleep 5
-          done
-
-          if [ "$status" != "healthy" ]; then
-            echo "A imagem não ficou saudável dentro do limite."
-            exit 1
-          fi
-
-          curl -fsS http://127.0.0.1:8000/api/health > /dev/null
-
-          login=$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/auth/login \
-            -H 'Content-Type: application/json' \
-            -H 'Accept: application/json' \
-            -d '{"email":"admin@luxclin.dev","password":"password"}')
-
-          if ! grep -q access_token <<< "$login"; then
-            echo "O login não devolveu access_token. Resposta: $login"
-            exit 1
-          fi
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: sh docker/ci/smoke.sh "$(echo "$TAGS" | head -n 1)"
 
       - name: Push
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          echo "${{ steps.meta.outputs.tags }}" | while read -r tag; do
+          echo "$TAGS" | while read -r tag; do
             [ -n "$tag" ] && docker push "$tag"
           done

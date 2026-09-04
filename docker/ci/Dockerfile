@@ -13,7 +13,7 @@ RUN composer dump-autoload --optimize --no-dev
 FROM php:8.4-cli AS runtime
 
 COPY --from=mlocati/php-extension-installer:latest /usr/bin/install-php-extensions /usr/local/bin/
-RUN install-php-extensions pdo_pgsql pgsql sodium zip intl redis
+RUN install-php-extensions pdo_pgsql pgsql sodium zip intl gd redis
 
 # O `migrate` carrega database/schema/pgsql-schema.sql chamando psql por fora do PHP.
 RUN apt-get update \
@@ -35,3 +35,4 @@ HEALTHCHECK --interval=5s --timeout=3s --start-period=90s --retries=30 \
     CMD php -r 'exit(@file_get_contents("http://127.0.0.1:8000/api/health") === false ? 1 : 0);'
 
 ENTRYPOINT ["entrypoint"]
+CMD ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8000", "--no-reload"]
