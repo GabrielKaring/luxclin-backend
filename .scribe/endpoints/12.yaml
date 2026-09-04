@@ -1,0 +1,259 @@
+name: 'Configurações da Clínica'
+description: 'Grade semanal de funcionamento, janela padrão, fuso e uso de comissão da própria clínica (admin/owner)'
+endpoints:
+  -
+    custom: []
+    httpMethods:
+      - GET
+    uri: api/v1/clinic/settings
+    metadata:
+      custom: []
+      groupName: 'Configurações da Clínica'
+      groupDescription: 'Grade semanal de funcionamento, janela padrão, fuso e uso de comissão da própria clínica (admin/owner)'
+      subgroup: ''
+      subgroupDescription: ''
+      title: 'Consultar configuração'
+      description: 'Retorna o fuso, a janela padrão, a grade semanal e se a clínica remunera por comissão'
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters: []
+    cleanUrlParameters: []
+    queryParameters: []
+    cleanQueryParameters: []
+    bodyParameters: []
+    cleanBodyParameters: []
+    fileParameters: []
+    responses:
+      -
+        custom: []
+        status: 200
+        content: '{"data":{"id":"uuid","timezone":"America\/Sao_Paulo","opening_time":"08:00","closing_time":"18:00","uses_commission":true,"business_hours":[{"weekday":0,"is_open":false,"opening_time":null,"closing_time":null},{"weekday":1,"is_open":true,"opening_time":"08:00","closing_time":"18:00"},{"weekday":2,"is_open":true,"opening_time":"08:00","closing_time":"18:00"},{"weekday":3,"is_open":true,"opening_time":"08:00","closing_time":"18:00"},{"weekday":4,"is_open":true,"opening_time":"08:00","closing_time":"18:00"},{"weekday":5,"is_open":true,"opening_time":"08:00","closing_time":"18:00"},{"weekday":6,"is_open":true,"opening_time":"08:00","closing_time":"12:00"}]}}'
+        headers: []
+        description: ''
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null
+  -
+    custom: []
+    httpMethods:
+      - PUT
+    uri: api/v1/clinic/settings
+    metadata:
+      custom: []
+      groupName: 'Configurações da Clínica'
+      groupDescription: 'Grade semanal de funcionamento, janela padrão, fuso e uso de comissão da própria clínica (admin/owner)'
+      subgroup: ''
+      subgroupDescription: ''
+      title: 'Atualizar configuração'
+      description: 'Atualiza a grade semanal, ou a janela padrão, e opcionalmente o fuso e o uso de comissão da clínica. Com o uso de comissão desligado, atendimento concluído deixa de gerar comissão. Agendamento futuro em aberto que cabia no funcionamento anterior e não cabe no novo — dia fechado ou janela encurtada — é marcado para revisão, e `flagged_for_review` diz quantos foram, por dia.'
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters: []
+    cleanUrlParameters: []
+    queryParameters: []
+    cleanQueryParameters: []
+    bodyParameters:
+      timezone:
+        custom: []
+        name: timezone
+        description: 'Fuso horário IANA da clínica (ex.: America/Sao_Paulo). Opcional. Must be a valid time zone, such as <code>Africa/Accra</code>.'
+        required: false
+        example: America/Sao_Paulo
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      uses_commission:
+        custom: []
+        name: uses_commission
+        description: 'Se a clínica remunera o profissional por comissão. Desligada, o atendimento concluído não gera comissão.'
+        required: false
+        example: true
+        type: boolean
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      opening_time:
+        custom: []
+        name: opening_time
+        description: 'Horário de abertura no formato H:i, em intervalos de 30 minutos. This field is required when <code>business_hours</code> is not present. This field is required when <code>closing_time</code> is present. Must be a valid date in the format <code>H:i</code>.'
+        required: false
+        example: '08:00'
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      closing_time:
+        custom: []
+        name: closing_time
+        description: 'Horário de fechamento no formato H:i, posterior à abertura. This field is required when <code>business_hours</code> is not present. This field is required when <code>opening_time</code> is present. Must be a valid date in the format <code>H:i</code>.'
+        required: false
+        example: '18:00'
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      business_hours:
+        custom: []
+        name: business_hours
+        description: 'Grade semanal completa: exatamente sete objetos, um por dia da semana (0 é domingo). Ao menos um dia precisa ser atendido. O campo value deve conter 7 itens.'
+        required: false
+        example:
+          -
+            weekday: 0
+            is_open: false
+            opening_time: null
+            closing_time: null
+          -
+            weekday: 1
+            is_open: true
+            opening_time: '08:00'
+            closing_time: '18:00'
+          -
+            weekday: 2
+            is_open: true
+            opening_time: '08:00'
+            closing_time: '18:00'
+          -
+            weekday: 3
+            is_open: true
+            opening_time: '08:00'
+            closing_time: '18:00'
+          -
+            weekday: 4
+            is_open: true
+            opening_time: '08:00'
+            closing_time: '18:00'
+          -
+            weekday: 5
+            is_open: true
+            opening_time: '08:00'
+            closing_time: '18:00'
+          -
+            weekday: 6
+            is_open: true
+            opening_time: '08:00'
+            closing_time: '12:00'
+        type: 'object[]'
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      'business_hours[].weekday':
+        custom: []
+        name: 'business_hours[].weekday'
+        description: 'Dia da semana, de 0 (domingo) a 6 (sábado), sem repetir. O campo value deve estar entre 0 e 6.'
+        required: true
+        example: 1
+        type: integer
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      'business_hours[].is_open':
+        custom: []
+        name: 'business_hours[].is_open'
+        description: 'Se a clínica atende nesse dia.'
+        required: true
+        example: true
+        type: boolean
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      'business_hours[].opening_time':
+        custom: []
+        name: 'business_hours[].opening_time'
+        description: 'Abertura do dia no formato H:i, em intervalos de 30 minutos. Nulo em dia não atendido. This field is required when <code>business_hours.*.is_open</code> is <code>true</code>. Must be a valid date in the format <code>H:i</code>.'
+        required: false
+        example: '08:00'
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: true
+        deprecated: false
+      'business_hours[].closing_time':
+        custom: []
+        name: 'business_hours[].closing_time'
+        description: 'Fechamento do dia no formato H:i, posterior à abertura. Nulo em dia não atendido. This field is required when <code>business_hours.*.is_open</code> is <code>true</code>. Must be a valid date in the format <code>H:i</code>.'
+        required: false
+        example: '18:00'
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: true
+        deprecated: false
+    cleanBodyParameters:
+      timezone: America/Sao_Paulo
+      uses_commission: true
+      opening_time: '08:00'
+      closing_time: '18:00'
+      business_hours:
+        -
+          weekday: 1
+          is_open: true
+          opening_time: null
+          closing_time: null
+        -
+          weekday: 1
+          is_open: true
+          opening_time: '08:00'
+          closing_time: '18:00'
+        -
+          weekday: 2
+          is_open: true
+          opening_time: '08:00'
+          closing_time: '18:00'
+        -
+          weekday: 3
+          is_open: true
+          opening_time: '08:00'
+          closing_time: '18:00'
+        -
+          weekday: 4
+          is_open: true
+          opening_time: '08:00'
+          closing_time: '18:00'
+        -
+          weekday: 5
+          is_open: true
+          opening_time: '08:00'
+          closing_time: '18:00'
+        -
+          weekday: 6
+          is_open: true
+          opening_time: '08:00'
+          closing_time: '12:00'
+    fileParameters: []
+    responses:
+      -
+        custom: []
+        status: 200
+        content: '{"data":{"id":"uuid","timezone":"America\/Sao_Paulo","opening_time":"09:00","closing_time":"19:00","uses_commission":true,"business_hours":[{"weekday":0,"is_open":false,"opening_time":null,"closing_time":null},{"weekday":1,"is_open":true,"opening_time":"08:00","closing_time":"18:00"},{"weekday":2,"is_open":true,"opening_time":"08:00","closing_time":"18:00"},{"weekday":3,"is_open":true,"opening_time":"08:00","closing_time":"18:00"},{"weekday":4,"is_open":true,"opening_time":"08:00","closing_time":"18:00"},{"weekday":5,"is_open":true,"opening_time":"08:00","closing_time":"18:00"},{"weekday":6,"is_open":true,"opening_time":"08:00","closing_time":"12:00"}],"flagged_for_review":[{"weekday":0,"count":3}]}}'
+        headers: []
+        description: ''
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null

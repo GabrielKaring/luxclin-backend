@@ -1,0 +1,269 @@
+# Guia de Deploy — Luxclin Backend
+
+> **Destino:** `luxclin-backend/docs/deploy.md` (CA 03 da [LUX-112](https://gabhenkar.atlassian.net/browse/LUX-112)).
+>
+> ⚠️ **Este guia ainda não foi validado em ambiente limpo**, como exige a RN 02 do card. Ele foi escrito a partir do estado real da `develop` (`docker-compose.yml`, `.env.example`, `composer.json`, seeders e migrations), mas a execução ponta a ponta em máquina ou container zerado ainda precisa ser feita antes de o CA 03 ser considerado cumprido. Ao validar, corrija aqui qualquer passo que não bata.
+
+---
+
+## 1. Pré-requisitos
+
+| Requisito | Versão | Observação |
+|---|---|---|
+| Docker | Engine 24+ | Com o plugin Compose v2 (`docker compose`) |
+| Git | qualquer recente | — |
+| Bash ou Zsh | — | Os comandos usam `$(id -u)` |
+
+**Não é preciso instalar PHP, Composer, PostgreSQL nem Node na máquina.** Tudo roda na imagem do Laravel Sail (`sail-8.4/app`), que já traz PHP 8.4 com as extensões necessárias — `pgsql`, `gd`, `imagick`, `pcov`. A única exceção é o `composer install` inicial, que precisa rodar antes de o Sail existir e por isso é executado dentro de um container avulso (passo 3).
+
+**Portas ocupadas na máquina host:**
+
+| Porta | Serviço | Variável para trocar |
+|---|---|---|
+| 80 | Aplicação (`laravel.test`) | `APP_PORT` |
+| 5432 | PostgreSQL | `FORWARD_DB_PORT` |
+| 1025 | Mailpit SMTP | `FORWARD_MAILPIT_PORT` |
+| 8025 | Mailpit dashboard | `FORWARD_MAILPIT_DASHBOARD_PORT` |
+| 5173 | Vite | `VITE_PORT` |
+
+> Se outro projeto já usa 80 ou 1025, defina `APP_PORT` e `FORWARD_MAILPIT_PORT` no `.env` antes do `sail up` — subir com a porta ocupada falha o container.
+
+---
+
+## 2. Variáveis de ambiente obrigatórias
+
+O `.env.example` já traz valores funcionais para desenvolvimento. As variáveis abaixo são as que **exigem ação**:
+
+| Variável | Obrigatória | Como obter | Se ficar vazia |
+|---|---|---|---|
+| `APP_KEY` | Sim | `sail artisan key:generate` (passo 5) | A aplicação não sobe |
+| `PASSPORT_PROXY_CLIENT_ID` | Sim | Um UUID que você escolhe — `uuidgen` serve. A coluna `oauth_clients.id` é `uuid` | Login retorna erro; o `PassportSeeder` é pulado com aviso |
+| `PASSPORT_PROXY_CLIENT_SECRET` | Sim | String aleatória — `openssl rand -hex 32` | Idem |
+| `APP_FRONTEND_URL` | Sim em qualquer ambiente que não seja localhost | URL onde o frontend está servido. Vem como `http://localhost:3000` no `.env.example` | Os links de convite de acesso apontam para o host errado. Ver a nota abaixo |
+| `DB_PASSWORD` | Já preenchida | Vem como `password` no `.env.example` | — |
+
+> ⚠️ **`APP_FRONTEND_URL` erra em silêncio.** Ela é lida por `config/app.php` (`app.frontend_url`) e usada pelo `InviteUserNotification` para montar o link de definição de senha. O valor default serve para desenvolvimento, mas em qualquer outro ambiente o esquecimento **não gera erro nenhum**: o e-mail é entregue normalmente e só o link está errado — quem recebe o convite descobre, não quem fez o deploy. Confira essa variável em toda subida de ambiente novo.
+
+### Variáveis relevantes só em produção
+
+| Variável | Valor em dev | Valor em produção |
+|---|---|---|
+| `APP_ENV` | `local` | `production` |
+| `APP_DEBUG` | `true` | `false` |
+| `CLINICAL_DISK` | `local` | `clinical` (Cloudflare R2) |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_ENDPOINT` | vazias | obrigatórias quando `CLINICAL_DISK=clinical` |
+| `MAIL_*` | Mailpit (`mailpit:1025`) | servidor SMTP real |
+
+As fotos clínicas são dado sensível de saúde: o disco `clinical` é declarado com `visibility: private` e o acesso é sempre por URL assinada com TTL de `CLINICAL_PHOTO_URL_TTL` minutos (padrão 60). **Nunca aponte `CLINICAL_DISK` para um disco público.**
+
+### Variáveis que existem e não são usadas
+
+`REVERB_*` e `BROADCAST_CONNECTION=reverb` estão no `.env.example` e o `laravel/reverb` está no `composer.json`, mas **não há nenhum broadcast no código** (`grep` por `ShouldBroadcast` em `app/` não retorna nada). Não é preciso subir o servidor Reverb nem preencher essas variáveis. `SCRIBE_AUTH_KEY` só é usada ao gerar a documentação da API.
+
+---
+
+## 3. Instalar as dependências
+
+O `composer install` roda num container avulso porque o Sail ainda não existe neste ponto:
+
+```bash
+docker run --rm -u "$(id -u):$(id -g)" \
+  -v "$(pwd):/var/www/html" -w /var/www/html \
+  laravelsail/php84-composer:latest \
+  composer install --ignore-platform-reqs
+```
+
+Depois disso o `sail` está disponível em `./vendor/bin/sail`. Os comandos seguintes assumem que ele está no PATH ou que você usa o caminho completo.
+
+---
+
+## 4. Criar o arquivo de ambiente
+
+```bash
+cp .env.example .env
+```
+
+O `.env.example` traz `PASSPORT_PROXY_CLIENT_ID` e `PASSPORT_PROXY_CLIENT_SECRET` **vazias** — preencha as duas linhas com valores gerados agora:
+
+```bash
+uuidgen              # → PASSPORT_PROXY_CLIENT_ID
+openssl rand -hex 32 # → PASSPORT_PROXY_CLIENT_SECRET
+```
+
+Edite as linhas existentes no `.env` em vez de acrescentar duplicatas: o Laravel usa a última ocorrência, o que funciona mas confunde na revisão.
+
+Se o frontend não estiver em `http://localhost:3000`, ajuste também o `APP_FRONTEND_URL`.
+
+> O `client_secret` fica em texto puro só no `.env`; o banco guarda apenas o hash bcrypt.
+
+---
+
+## 5. Subir os containers e gerar a chave
+
+```bash
+export WWWUSER=$(id -u) WWWGROUP=$(id -g)
+sail up -d
+sail artisan key:generate
+```
+
+O `pgsql` tem healthcheck (`pg_isready`); aguarde-o ficar saudável antes do próximo passo:
+
+```bash
+docker compose ps
+```
+
+> **A senha do Postgres é gravada no volume na primeira subida.** Se você mudar `DB_PASSWORD` depois, o container continuará com a senha antiga — é preciso `sail down -v` para descartar o volume `sail-pgsql` e recriar. O `SETUP.md` pede `DB_PASSWORD=secret` enquanto o `.env.example` traz `password`: use o valor do `.env.example` e não mexa depois de subir.
+
+---
+
+## 6. Migrations
+
+```bash
+sail artisan migrate --force
+```
+
+Cria também as tabelas de OAuth do Passport, `cache` e `sessions` — os drivers de **cache e sessão** são `database`, por decisão de custo. A **fila** roda em Redis desde a [LUX-194](https://gabhenkar.atlassian.net/browse/LUX-194) (`QUEUE_CONNECTION` tem default `redis`), então a tabela `jobs` existe pela migration padrão do Laravel mas não é usada no caminho normal.
+
+---
+
+## 7. Configurar o Passport
+
+Gerar as chaves RSA que assinam os tokens:
+
+```bash
+sail artisan passport:keys --force
+```
+
+O client de Password Grant é criado pelo **seeder**, que lê `PASSPORT_PROXY_CLIENT_ID` e `PASSPORT_PROXY_CLIENT_SECRET` do `.env` e faz `upsert` em `oauth_clients` — é idempotente e pode ser reexecutado:
+
+```bash
+sail artisan db:seed --class=PassportSeeder
+```
+
+Saída esperada: `Passport client criado/atualizado: <uuid>`. Se aparecer `PASSPORT_PROXY_CLIENT_ID ou PASSPORT_PROXY_CLIENT_SECRET não definidos no .env. Pulando PassportSeeder.`, volte ao passo 4.
+
+> Há um caminho alternativo no `SETUP.md`: rodar `passport:client --password` e copiar o `client_id`/`client_secret` gerados para o `.env`. Funciona, mas é manual e não reproduzível — para deploy prefira o seeder, que parte do `.env` como fonte da verdade.
+
+---
+
+## 8. Dados iniciais
+
+**Papéis e permissões** (obrigatório em qualquer ambiente — sem isso nenhuma rota autorizada funciona):
+
+```bash
+sail artisan db:seed --class=RolesAndPermissionsSeeder
+```
+
+Cria os papéis `admin`, `owner`, `professional`, `receptionist` e `client`, vinculados à clínica como *team* do Spatie Permission.
+
+**Contas e dados de teste** (só em desenvolvimento — não rodar em produção):
+
+```bash
+sail artisan db:seed
+```
+
+Roda `PassportSeeder`, `RolesAndPermissionsSeeder`, `TestUsersSeeder` e `ProcedureProfessionalSeeder`. Contas criadas:
+
+| E-mail | Senha | Papel |
+|---|---|---|
+| `admin@luxclin.dev` | `password` | admin |
+| `profissional@luxclin.dev` | `password` | professional |
+
+---
+
+## 9. Processos de apoio
+
+As notificações (convite de equipe, convite de onboarding, redefinição de senha) são enfileiradas e **só saem com um worker rodando**. A fila usa Redis, que o `docker-compose.yml` já sobe como serviço `redis` (`redis:7-alpine`):
+
+```bash
+sail artisan queue:work
+```
+
+**Um worker parado é uma falha silenciosa:** a tela responde normalmente e o e-mail simplesmente não chega. Para checar se o consumidor está vivo:
+
+```bash
+sail artisan queue:heartbeat-check
+```
+
+Em produção o worker precisa de supervisor — a [LUX-194](https://gabhenkar.atlassian.net/browse/LUX-194) entregou isso, e o desenho está em [`docs/arquitetura/09-fila-e-worker.md`](arquitetura/09-fila-e-worker.md).
+
+---
+
+## 10. Verificação de saúde
+
+```bash
+curl -i http://localhost/api/health
+```
+
+Resposta esperada — HTTP 200:
+
+```json
+{
+  "status": "ok",
+  "timestamp": "2026-08-05T08:00:00-03:00",
+  "services": { "database": "ok" }
+}
+```
+
+Se o banco estiver inacessível, o endpoint responde **HTTP 503** com `"status": "degraded"` e `"database": "error"`. O check cobre apenas a conexão com o PostgreSQL (`DB::connection()->getPdo()`); não verifica storage nem SMTP.
+
+### Verificação do fluxo de autenticação
+
+O health check não exercita o Passport. Para confirmar que o passo 7 funcionou:
+
+```bash
+curl -s -X POST http://localhost/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"admin@luxclin.dev","password":"password"}'
+```
+
+Deve retornar `{"data": {...}}` com `access_token` e `refresh_token`. Erro aqui, com o health check em `ok`, aponta para o client de Password Grant — confira o `PassportSeeder` e as chaves RSA.
+
+### Checklist final
+
+- [ ] `docker compose ps` mostra `laravel.test`, `pgsql` e `mailpit` de pé
+- [ ] `GET /api/health` responde 200 com `database: ok`
+- [ ] `POST /api/v1/auth/login` devolve tokens
+- [ ] `sail artisan migrate:status` não lista migration pendente
+- [ ] Mailpit acessível em `http://localhost:8025` (dev)
+- [ ] serviço `redis` de pé e `queue:work` rodando — sem isso nenhum convite ou e-mail de senha é entregue
+- [ ] `queue:heartbeat-check` responde que o worker está vivo
+
+---
+
+## 11. Comandos de manutenção
+
+```bash
+sail up -d                          # sobe os containers
+sail down                           # derruba, preservando o volume do banco
+sail down -v                        # derruba e DESCARTA o banco
+sail artisan migrate:fresh --seed    # recria o banco com dados de teste
+sail artisan config:clear            # limpa o cache de configuração
+sail artisan optimize:clear          # limpa config, rotas, views e eventos
+sail test                            # roda a suite Pest
+./vendor/bin/pint --test             # verifica o code style (o que a CI roda)
+```
+
+Se o Laravel não conseguir escrever logs:
+
+```bash
+sudo chown -R $USER:$USER storage bootstrap/cache
+chmod -R 775 storage bootstrap/cache
+```
+
+---
+
+## 12. Deploy em cloud
+
+**Não existe ainda.** O sistema não está em produção; o deploy em nuvem com CI/CD é a [LUX-99](https://gabhenkar.atlassian.net/browse/LUX-99), pendente. Este guia cobre o ambiente reproduzível via Sail, que é o que existe hoje.
+
+Quando a LUX-99 for executada, este arquivo precisa ganhar: build da imagem de produção (sem Xdebug nem pcov), `php artisan config:cache route:cache view:cache`, provisionamento do bucket R2, `APP_DEBUG=false`, backup do PostgreSQL e rotação de segredos. Nada disso está escrito aqui porque nada disso foi decidido ou testado. O worker de fila supervisionado saiu desta lista: a [LUX-194](https://gabhenkar.atlassian.net/browse/LUX-194) já o entregou, e o procedimento está em [`docs/arquitetura/09-fila-e-worker.md`](arquitetura/09-fila-e-worker.md).
+
+---
+
+## Referências
+
+- Setup detalhado para desenvolvimento: [`../SETUP.md`](../SETUP.md)
+- Arquitetura em camadas: [`arquitetura/01-camadas.md`](./arquitetura/01-camadas.md)
+- Autenticação Passport: [`arquitetura/03-autenticacao-passport.md`](./arquitetura/03-autenticacao-passport.md)
+- Diagramas C4: [`arquitetura/10-c4-contexto.md`](arquitetura/10-c4-contexto.md) e [`arquitetura/11-c4-container.md`](arquitetura/11-c4-container.md)

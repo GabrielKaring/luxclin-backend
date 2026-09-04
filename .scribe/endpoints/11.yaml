@@ -1,0 +1,471 @@
+name: Procedimentos
+description: 'Gestão de procedimentos da clínica'
+endpoints:
+  -
+    custom: []
+    httpMethods:
+      - GET
+    uri: api/v1/procedures
+    metadata:
+      custom: []
+      groupName: Procedimentos
+      groupDescription: 'Gestão de procedimentos da clínica'
+      subgroup: ''
+      subgroupDescription: ''
+      title: 'Listar procedimentos'
+      description: 'Retorna procedimentos da clínica com paginação, busca e filtro por ativo'
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters: []
+    cleanUrlParameters: []
+    queryParameters: []
+    cleanQueryParameters: []
+    bodyParameters:
+      search:
+        custom: []
+        name: search
+        description: 'O campo value não pode ter mais de 255 caracteres.'
+        required: false
+        example: b
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: true
+        deprecated: false
+      active:
+        custom: []
+        name: active
+        description: ''
+        required: false
+        example: 'false'
+        type: string
+        enumValues:
+          - 'true'
+          - 'false'
+          - '1'
+          - '0'
+        exampleWasSpecified: false
+        nullable: true
+        deprecated: false
+    cleanBodyParameters:
+      search: b
+      active: 'false'
+    fileParameters: []
+    responses:
+      -
+        custom: []
+        status: 200
+        content: '{"data":[]}'
+        headers: []
+        description: ''
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null
+  -
+    custom: []
+    httpMethods:
+      - POST
+    uri: api/v1/procedures
+    metadata:
+      custom: []
+      groupName: Procedimentos
+      groupDescription: 'Gestão de procedimentos da clínica'
+      subgroup: ''
+      subgroupDescription: ''
+      title: 'Criar procedimento'
+      description: 'Cria novo procedimento na clínica'
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters: []
+    cleanUrlParameters: []
+    queryParameters: []
+    cleanQueryParameters: []
+    bodyParameters:
+      name:
+        custom: []
+        name: name
+        description: 'Nome do procedimento (único por clínica). O campo value não pode ter mais de 255 caracteres.'
+        required: true
+        example: 'Limpeza de Pele'
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      description:
+        custom: []
+        name: description
+        description: 'Descrição opcional do procedimento. O campo value não pode ter mais de 1000 caracteres.'
+        required: false
+        example: 'Limpeza profunda com extração.'
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: true
+        deprecated: false
+      duration_minutes:
+        custom: []
+        name: duration_minutes
+        description: 'Duração em minutos (mín 15, máx 480). O campo value deve ser no mínimo 15. O campo value não pode ser maior que 480.'
+        required: true
+        example: 60
+        type: integer
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      price:
+        custom: []
+        name: price
+        description: 'Preço do procedimento em reais.'
+        required: true
+        example: 150.0
+        type: number
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      commission_type:
+        custom: []
+        name: commission_type
+        description: 'Tipo de comissão: percentage ou fixed.'
+        required: true
+        example: percentage
+        type: string
+        enumValues:
+          - percentage
+          - fixed
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      commission_value:
+        custom: []
+        name: commission_value
+        description: 'Valor da comissão (% ou fixo em reais). O campo value deve ser no mínimo 0.'
+        required: true
+        example: 20.0
+        type: number
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      room_required:
+        custom: []
+        name: room_required
+        description: 'Indica se o procedimento requer sala dedicada.'
+        required: false
+        example: false
+        type: boolean
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      available_online:
+        custom: []
+        name: available_online
+        description: 'Indica se o procedimento é exibido no portal do cliente.'
+        required: false
+        example: true
+        type: boolean
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      equipment_ids:
+        custom: []
+        name: equipment_ids
+        description: 'O campo value deve ser um UUID válido.'
+        required: false
+        example:
+          - 6ff8f7f6-1eb3-3525-be4a-3932c805afed
+        type: 'string[]'
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      professional_ids:
+        custom: []
+        name: professional_ids
+        description: 'O campo value deve ser um UUID válido.'
+        required: false
+        example:
+          - 6b72fe4a-5b40-307c-bc24-f79acf9a1bb9
+        type: 'string[]'
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+    cleanBodyParameters:
+      name: 'Limpeza de Pele'
+      description: 'Limpeza profunda com extração.'
+      duration_minutes: 60
+      price: 150.0
+      commission_type: percentage
+      commission_value: 20.0
+      room_required: false
+      available_online: true
+      equipment_ids:
+        - 6ff8f7f6-1eb3-3525-be4a-3932c805afed
+      professional_ids:
+        - 6b72fe4a-5b40-307c-bc24-f79acf9a1bb9
+    fileParameters: []
+    responses:
+      -
+        custom: []
+        status: 201
+        content: '{"data":[]}'
+        headers: []
+        description: ''
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null
+  -
+    custom: []
+    httpMethods:
+      - PUT
+    uri: 'api/v1/procedures/{procedure_id}'
+    metadata:
+      custom: []
+      groupName: Procedimentos
+      groupDescription: 'Gestão de procedimentos da clínica'
+      subgroup: ''
+      subgroupDescription: ''
+      title: 'Atualizar procedimento'
+      description: 'Atualiza dados do procedimento'
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters:
+      procedure_id:
+        custom: []
+        name: procedure_id
+        description: 'The ID of the procedure.'
+        required: true
+        example: 01a043fa-d247-70b9-99f2-034c490efebf
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+    cleanUrlParameters:
+      procedure_id: 01a043fa-d247-70b9-99f2-034c490efebf
+    queryParameters: []
+    cleanQueryParameters: []
+    bodyParameters:
+      name:
+        custom: []
+        name: name
+        description: 'Nome do procedimento (único por clínica). O campo value não pode ter mais de 255 caracteres.'
+        required: true
+        example: 'Limpeza de Pele'
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      description:
+        custom: []
+        name: description
+        description: 'Descrição opcional do procedimento. O campo value não pode ter mais de 1000 caracteres.'
+        required: false
+        example: 'Limpeza profunda com extração.'
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: true
+        deprecated: false
+      duration_minutes:
+        custom: []
+        name: duration_minutes
+        description: 'Duração em minutos (mín 15, máx 480). O campo value deve ser no mínimo 15. O campo value não pode ser maior que 480.'
+        required: true
+        example: 60
+        type: integer
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      price:
+        custom: []
+        name: price
+        description: 'Preço do procedimento em reais.'
+        required: true
+        example: 150.0
+        type: number
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      commission_type:
+        custom: []
+        name: commission_type
+        description: 'Tipo de comissão: percentage ou fixed.'
+        required: true
+        example: percentage
+        type: string
+        enumValues:
+          - percentage
+          - fixed
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      commission_value:
+        custom: []
+        name: commission_value
+        description: 'Valor da comissão (% ou fixo em reais). O campo value deve ser no mínimo 0.'
+        required: true
+        example: 20.0
+        type: number
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      room_required:
+        custom: []
+        name: room_required
+        description: 'Indica se o procedimento requer sala dedicada.'
+        required: false
+        example: false
+        type: boolean
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      available_online:
+        custom: []
+        name: available_online
+        description: 'Indica se o procedimento é exibido no portal do cliente.'
+        required: false
+        example: true
+        type: boolean
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      equipment_ids:
+        custom: []
+        name: equipment_ids
+        description: 'O campo value deve ser um UUID válido.'
+        required: false
+        example:
+          - 6ff8f7f6-1eb3-3525-be4a-3932c805afed
+        type: 'string[]'
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+      professional_ids:
+        custom: []
+        name: professional_ids
+        description: 'O campo value deve ser um UUID válido.'
+        required: false
+        example:
+          - 6b72fe4a-5b40-307c-bc24-f79acf9a1bb9
+        type: 'string[]'
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+    cleanBodyParameters:
+      name: 'Limpeza de Pele'
+      description: 'Limpeza profunda com extração.'
+      duration_minutes: 60
+      price: 150.0
+      commission_type: percentage
+      commission_value: 20.0
+      room_required: false
+      available_online: true
+      equipment_ids:
+        - 6ff8f7f6-1eb3-3525-be4a-3932c805afed
+      professional_ids:
+        - 6b72fe4a-5b40-307c-bc24-f79acf9a1bb9
+    fileParameters: []
+    responses:
+      -
+        custom: []
+        status: 200
+        content: '{"data":[]}'
+        headers: []
+        description: ''
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null
+  -
+    custom: []
+    httpMethods:
+      - DELETE
+    uri: 'api/v1/procedures/{procedure_id}'
+    metadata:
+      custom: []
+      groupName: Procedimentos
+      groupDescription: 'Gestão de procedimentos da clínica'
+      subgroup: ''
+      subgroupDescription: ''
+      title: 'Inativar procedimento'
+      description: 'Inativa o procedimento (marca is_active=false)'
+      authenticated: true
+      deprecated: false
+    headers:
+      Authorization: 'Bearer {SEU_ACCESS_TOKEN}'
+      Content-Type: application/json
+      Accept: application/json
+    urlParameters:
+      procedure_id:
+        custom: []
+        name: procedure_id
+        description: 'The ID of the procedure.'
+        required: true
+        example: 01a043fa-d247-70b9-99f2-034c490efebf
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: false
+        deprecated: false
+    cleanUrlParameters:
+      procedure_id: 01a043fa-d247-70b9-99f2-034c490efebf
+    queryParameters: []
+    cleanQueryParameters: []
+    bodyParameters: []
+    cleanBodyParameters: []
+    fileParameters: []
+    responses:
+      -
+        custom: []
+        status: 204
+        content: '[]'
+        headers: []
+        description: ''
+    responseFields: []
+    auth:
+      - headers
+      - Authorization
+      - 'Bearer 6g43cv8PD1aE5beadkZfhV6'
+    controller: null
+    method: null
+    route: null

@@ -13,7 +13,7 @@ use Spatie\Permission\PermissionRegistrar;
  * Seed com os papéis e permissões do sistema Luxclin.
  *
  * Baseado na Matriz de Permissões (RBAC) do projeto.
- * Roles: admin, professional, receptionist, client
+ * Roles: owner, admin, professional, receptionist, client
  */
 class RolesAndPermissionsSeeder extends Seeder
 {
