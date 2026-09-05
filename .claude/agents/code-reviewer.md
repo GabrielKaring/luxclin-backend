@@ -84,7 +84,7 @@ Evaluate **bugs, scope drift, and architecture breaks**. Check the project rules
   quando fizer sentido).
 - `config()` in code; `env()` only in `config/` files.
 - Type hints explícitos; sem segredos hardcoded.
-- Comandos via Sail; Pint (`./vendor/bin/pint`) antes de finalizar.
+- Comandos via Sail; Pint (`sail bin pint`) antes de finalizar.
 
 **Testes time-sensitive (Carbon)**
 - Flag tests that depend on the real current time (`now()`, `today()`, relative dates) **without freezing it**

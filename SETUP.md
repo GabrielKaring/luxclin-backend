@@ -18,7 +18,7 @@ cp .env.example .env
 Valores obrigatórios para desenvolvimento local:
 
 ```env
-APP_KEY=          # gerado no passo 3
+APP_KEY=          # gerado no passo 4
 DB_PASSWORD=secret
 
 PASSPORT_PROXY_CLIENT_ID=      # gerado no passo 6
@@ -38,15 +38,7 @@ docker run --rm -u "$(id -u):$(id -g)" \
 
 ---
 
-## 3. Gerar chave da aplicação
-
-```bash
-sail artisan key:generate
-```
-
----
-
-## 4. Subir os containers
+## 3. Subir os containers
 
 ```bash
 export WWWUSER=$(id -u) WWWGROUP=$(id -g)
@@ -57,6 +49,17 @@ Sobem cinco serviços: `laravel.test`, `pgsql`, `redis`, `worker` e `mailpit`. U
 não `docker compose` cru: sem `WWWUSER` no ambiente, o `gosu` do entrypoint toma o `php` do
 `command:` como nome de usuário, e o `worker` entra em ciclo de reinício com
 `unable to find user php`.
+
+---
+
+## 4. Gerar chave da aplicação
+
+```bash
+sail artisan key:generate
+```
+
+Os containers precisam estar de pé antes deste passo: todo comando `sail` roda dentro do
+`laravel.test`, e com nenhum container no ar o Sail responde `Sail is not running.` e aborta.
 
 ---
 

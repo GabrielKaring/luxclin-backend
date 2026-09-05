@@ -5,20 +5,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
-# Setup inicial (instala deps, gera chave, roda migrations, build do frontend)
-composer setup
-
-# Desenvolvimento (server + queue + logs + vite em paralelo)
-composer dev
+# Ambiente
+sail up -d   # sobe laravel.test, pgsql, redis, worker e mailpit
+sail down    # derruba os containers
 
 # Testes
-composer test                              # toda a suite
+sail test                                  # toda a suite
 sail test --filter "nome do teste"         # teste isolado
 sail test tests/Feature/User/UserTest.php  # arquivo específico
 
 # Code style (Laravel Pint)
-./vendor/bin/pint          # corrige automaticamente
-./vendor/bin/pint --test   # só verifica sem alterar
+sail bin pint          # corrige automaticamente
+sail bin pint --test   # só verifica sem alterar
 
 # Banco
 sail artisan migrate:fresh --seed   # recria banco com dados de teste
@@ -26,7 +24,7 @@ sail artisan db:seed                # apenas roda os seeders
 ```
 
 
-**Ambiente:** tudo roda via Laravel Sail (Docker). Suba os containers com `sail up -d` antes de qualquer comando `sail`.
+**Ambiente:** todo o desenvolvimento local roda via Laravel Sail (Docker); o Sail não vai para produção. O setup inicial (instalar dependências, gerar chave, migrations, Passport e seeders) está em [SETUP.md](SETUP.md), que é o caminho único. Suba os containers com `sail up -d` antes de qualquer comando `sail`.
 
 ## Arquitetura
 
@@ -87,7 +85,7 @@ O projeto usa **Pest 3** com `RefreshDatabase` nos testes de Feature. Para auten
 - Sempre verificar se não existe nenhum código morto, sem nenhuma utilidade
 - Evitar duplicidade de lógica, sempre que possivel verificar se ja não existe dentro da feature uma lógica duplicada. Caso uma lógica esteja duplicada em features diferentes, considerar criar Helpers globais, apeas de lógicas que fizerem sentido.
 - Toda nova feature deve ter testes cobrindo.
-- Após toda feature implementada, rodar `sail artisan --pint`
+- Após toda feature implementada, rodar `sail bin pint`
 - Regras de negócio devem ficar somente em Services
 - Acesso ao banco somente via Repositories (exceto migrations/seeders/factories)
 - Resources e requests não devem ter regras, caso for necessário crie Rules e as import

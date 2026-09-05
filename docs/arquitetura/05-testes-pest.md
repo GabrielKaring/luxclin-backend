@@ -78,11 +78,26 @@ depende do relógio real é considerado defeito, não detalhe.
 ## Comandos
 
 ```bash
-composer test                              # suíte completa
+sail test                                  # suíte completa
 sail test tests/Feature/User/UserTest.php  # arquivo específico
 sail test --filter "nome do teste"         # teste isolado
 ```
 
-Tudo roda dentro do Sail (`sail up -d` antes). A cobertura é medida com
-`php artisan test --coverage` — meta geral ≥ 75%, com ≥ 90% nos módulos de agendamento e
+Tudo roda dentro do Sail (`sail up -d` antes).
+
+A cobertura exige o Xdebug em modo de cobertura, e a imagem sobe com ele desligado
+(`docker-compose.yml` define `XDEBUG_MODE: '${SAIL_XDEBUG_MODE:-off}'`). Rodar `sail test --coverage`
+direto não funciona: o Pest escolhe o Xdebug como driver, encontra ele desligado, avisa
+`Unable to get coverage using Xdebug` e não imprime tabela nenhuma. O caminho que funciona liga o
+modo só para aquela execução:
+
+```bash
+sail exec -e XDEBUG_MODE=coverage laravel.test php artisan test --coverage
+```
+
+O número local sai pelo Xdebug, enquanto a CI mede pelo pcov (`.github/workflows/ci.yml`) e é ela
+quem aplica o piso. Os dois drivers dão line coverage equivalente, então divergência de décimos
+entre o local e o gate é esperada.
+
+Meta geral ≥ 75%, com ≥ 90% nos módulos de agendamento e
 financeiro (LUX-87/LUX-108/LUX-110).

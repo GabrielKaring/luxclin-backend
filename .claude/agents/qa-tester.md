@@ -197,7 +197,7 @@ For **`final`** mode: no new authoring is usually needed — run **all** the fea
 Tests run in Docker via **Sail** (containers must be up: `sail up -d`). Default runner:
 
 ```bash
-composer test                                 # toda a suíte
+sail test                                     # toda a suíte
 sail test tests/Feature/<área>/<Arquivo>.php  # arquivo específico (mais rápido)
 sail test --filter "nome do teste"            # teste isolado
 ```
