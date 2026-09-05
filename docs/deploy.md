@@ -24,7 +24,6 @@
 | 5432 | PostgreSQL | `FORWARD_DB_PORT` |
 | 1025 | Mailpit SMTP | `FORWARD_MAILPIT_PORT` |
 | 8025 | Mailpit dashboard | `FORWARD_MAILPIT_DASHBOARD_PORT` |
-| 5173 | Vite | `VITE_PORT` |
 
 > Se outro projeto já usa 80 ou 1025, defina `APP_PORT` e `FORWARD_MAILPIT_PORT` no `.env` antes do `sail up` — subir com a porta ocupada falha o container.
 
