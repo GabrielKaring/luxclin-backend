@@ -563,8 +563,9 @@ Levantados na verificação do código durante este estudo. O estado descrito em
   Redis exclusivo da fila pede uma conexão própria apontando para o serviço novo, com
   `REDIS_QUEUE_CONNECTION` referenciando ela. **Entregue pela LUX-194.**
 - **`QUEUE_CONNECTION=redis`** no `.env.example` e nos secrets, mais as variáveis de Redis, que
-  não existiam no `.env.example`. **Entregue pela LUX-194**, com a ressalva de que
-  `REDIS_QUEUE_TIMEOUT` e `REDIS_QUEUE_READ_TIMEOUT` ainda não têm entrada lá.
+  não existiam no `.env.example`. `REDIS_QUEUE_TIMEOUT` e `REDIS_QUEUE_READ_TIMEOUT` ficaram de
+  fora na época e entraram pela LUX-225, com a restrição do `read_timeout` escrita no próprio
+  arquivo.
 - **`timeout` e `read_timeout` na conexão `queue`** de `config/database.php` (1,5s cada), sem os
   quais Redis que some sem recusar a conexão pendura o `/api/health` no timeout de TCP do sistema.
   O `read_timeout` é termo da invariante do heartbeat (`interval + read_timeout + --timeout < ttl`)

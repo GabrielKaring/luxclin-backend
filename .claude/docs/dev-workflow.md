@@ -76,7 +76,7 @@ The **QA Agent** has `Edit`/`Write` (it authors tests), so its "no production co
 - `dev-gate.sh` — Stop hook. Reads the payload from stdin; no active task or no sentinel → `exit 0`; with
   `STATUS: PRONTO` but incomplete gates → `exit 2` (blocks and returns the task); with both `true` → `exit 0` + `done`.
 
-> The subagents (Reviewer/QA) use **Sail** to run tests (`composer test` / `sail test`). Only the
+> The subagents (Reviewer/QA) use **Sail** to run tests (`sail test`). Only the
 > scripts/hook run directly on the host.
 
 ## The hard lock (Stop hook)

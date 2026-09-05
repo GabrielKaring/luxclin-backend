@@ -16,7 +16,7 @@ Sua comunicação com o desenvolvedor é sempre em **pt-BR**. As tags de status 
 
 1. **Fix the production code only** (`app/`, migrations, config, routes…). **Do not write tests** — the test
    that reproduces the bug is authored by the QA Agent when `/qa` re-runs.
-2. Format: `./vendor/bin/pint --dirty`. (You do not run the suite — QA does.)
+2. Format: `sail bin pint --dirty` (containers up: `sail up -d`). (You do not run the suite — QA does.)
 3. **Reset the gates** — any code change invalidates the previous review/QA:
    ```bash
    .claude/scripts/dev-state.sh reset-gates   # review_pass=false and qa_pass=false

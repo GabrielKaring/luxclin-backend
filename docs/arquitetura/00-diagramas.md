@@ -833,7 +833,7 @@ flowchart TD
     H -->|Não| I["/qa — inline no fluxo principal"]
     I --> J{"Achados?"}
     J -->|Sim| F
-    J -->|Não| K["./vendor/bin/pint<br/>repo inteiro, não só --dirty"]
+    J -->|Não| K["sail bin pint<br/>repo inteiro, não só --dirty"]
     K --> L["/done"]
     L --> M["Comenta as decisões no Jira"]
     M --> N["Abre PR: O que foi feito /<br/>Como testar / Observações"]

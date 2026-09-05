@@ -24,7 +24,6 @@
 | 5432 | PostgreSQL | `FORWARD_DB_PORT` |
 | 1025 | Mailpit SMTP | `FORWARD_MAILPIT_PORT` |
 | 8025 | Mailpit dashboard | `FORWARD_MAILPIT_DASHBOARD_PORT` |
-| 5173 | Vite | `VITE_PORT` |
 
 > Se outro projeto já usa 80 ou 1025, defina `APP_PORT` e `FORWARD_MAILPIT_PORT` no `.env` antes do `sail up` — subir com a porta ocupada falha o container.
 
@@ -173,11 +172,9 @@ Roda `PassportSeeder`, `RolesAndPermissionsSeeder`, `TestUsersSeeder` e `Procedu
 
 ## 9. Processos de apoio
 
-As notificações (convite de equipe, convite de onboarding, redefinição de senha) são enfileiradas e **só saem com um worker rodando**. A fila usa Redis, que o `docker-compose.yml` já sobe como serviço `redis` (`redis:7-alpine`):
+As notificações (convite de equipe, convite de onboarding, redefinição de senha) são enfileiradas e **só saem com um worker rodando**. A fila usa Redis, que o `docker-compose.yml` já sobe como serviço `redis` (`redis:7-alpine`).
 
-```bash
-sail artisan queue:work
-```
+Quem consome é o serviço `worker` do Compose, que sobe junto com `sail up -d` e se mantém de pé por `restart: unless-stopped`. **Não levante um `queue:work` manual ao lado dele:** os dois disputariam a mesma fila, e os flags de supervisão do serviço (`--tries=3`, `--backoff=30,120`, `--timeout=60`) não valeriam para o processo avulso.
 
 **Um worker parado é uma falha silenciosa:** a tela responde normalmente e o e-mail simplesmente não chega. Para checar se o consumidor está vivo:
 
@@ -226,7 +223,7 @@ Deve retornar `{"data": {...}}` com `access_token` e `refresh_token`. Erro aqui,
 - [ ] `POST /api/v1/auth/login` devolve tokens
 - [ ] `sail artisan migrate:status` não lista migration pendente
 - [ ] Mailpit acessível em `http://localhost:8025` (dev)
-- [ ] serviço `redis` de pé e `queue:work` rodando — sem isso nenhum convite ou e-mail de senha é entregue
+- [ ] serviço `redis` de pé e serviço `worker` consumindo — sem isso nenhum convite ou e-mail de senha é entregue
 - [ ] `queue:heartbeat-check` responde que o worker está vivo
 
 ---
@@ -241,7 +238,7 @@ sail artisan migrate:fresh --seed    # recria o banco com dados de teste
 sail artisan config:clear            # limpa o cache de configuração
 sail artisan optimize:clear          # limpa config, rotas, views e eventos
 sail test                            # roda a suite Pest
-./vendor/bin/pint --test             # verifica o code style (o que a CI roda)
+sail bin pint --test                 # verifica o code style (mesma checagem da CI)
 ```
 
 Se o Laravel não conseguir escrever logs:
