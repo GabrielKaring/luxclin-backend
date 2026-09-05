@@ -59,7 +59,7 @@ For the current checkpoint `n`:
 2. **Implement the production code** for **this checkpoint only** following the conventions. You write
    **code only** (`app/`, migrations, config, routes…). **Do not write tests and do not run the suite** —
    that is QA's job. Do not pull work forward from later checkpoints.
-   Format: `./vendor/bin/pint --dirty` (via Sail se necessário: `sail bin pint --dirty`).
+   Format: `sail bin pint --dirty` (containers up: `sail up -d`).
 3. **Is this a documentation-only checkpoint?** Check the working tree: if the diff touches **only**
    `*.md` (`docs/`, `README.md`, `SETUP.md`, `CLAUDE.md`) and **no** executable file — nothing under
    `app/`, `config/`, `routes/`, `database/`, `tests/`, nor `docker-compose.yml`, `composer.json`,
