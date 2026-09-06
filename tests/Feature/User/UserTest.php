@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\Clinic;
+use App\Models\UndeliverableAddress;
 use App\Models\User;
 use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -100,6 +101,26 @@ it('POST /api/v1/users retorna 422 para e-mail duplicado', function (): void {
         'email' => $this->professional->email,
         'role' => 'professional',
     ])->assertUnprocessable();
+});
+
+it('POST /api/v1/users recusa o convite para e-mail devolvido pelo provedor, sem criar o usuário', function (): void {
+    UndeliverableAddress::factory()->create(['address' => 'devolvida@luxclin.com']);
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson('/api/v1/users', [
+        'name' => 'Convidado Inalcançável',
+        'email' => 'Devolvida@Luxclin.com',
+        'role' => 'receptionist',
+    ])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonPath(
+            'details.email',
+            ['Este e-mail foi devolvido pelo provedor e não recebe mensagens. Confirme o endereço com a pessoa.'],
+        );
+
+    expect(User::where('email', 'devolvida@luxclin.com')->exists())->toBeFalse();
 });
 
 it('POST /api/v1/users retorna 403 para não-admin', function (): void {

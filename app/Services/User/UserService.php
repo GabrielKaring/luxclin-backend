@@ -7,6 +7,7 @@ namespace App\Services\User;
 use App\Models\User;
 use App\Notifications\InviteUserNotification;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Services\Mail\DeliverabilityGuard;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +20,7 @@ class UserService
 {
     public function __construct(
         private readonly UserRepositoryInterface $users,
+        private readonly DeliverabilityGuard $deliverability,
     ) {}
 
     public function list(User $admin, ?string $search = null): LengthAwarePaginator
@@ -50,6 +52,17 @@ class UserService
     {
         if ($this->users->emailExistsIncludingTrashed($email)) {
             throw ValidationException::withMessages(['email' => 'E-mail já está em uso.']);
+        }
+
+        // Convite é ação de operador, e operador precisa saber que a mensagem não
+        // vai chegar. Diferente do esqueci-minha-senha, onde a resposta é genérica
+        // de propósito, aqui o silêncio faria o admin acreditar que convidou
+        // alguém. A recusa vem antes de criar o usuário: conta sem convite
+        // entregue é estado pela metade.
+        if ($this->deliverability->blocking($email) !== null) {
+            throw ValidationException::withMessages([
+                'email' => 'Este e-mail foi devolvido pelo provedor e não recebe mensagens. Confirme o endereço com a pessoa.',
+            ]);
         }
 
         app(PermissionRegistrar::class)->setPermissionsTeamId($admin->clinic_id);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Services\Mail\DeliverabilityGuard;
 use App\Support\Email;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -25,7 +26,12 @@ use Spatie\Permission\Traits\HasRoles;
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
-    use HasApiTokens, HasFactory, HasRoles, HasUuids, LogsActivity, Notifiable, SoftDeletes;
+    use HasApiTokens, HasFactory, HasRoles, HasUuids, LogsActivity, SoftDeletes;
+
+    use Notifiable {
+        notify as protected notifyWithoutDeliverabilityGuard;
+        notifyNow as protected notifyNowWithoutDeliverabilityGuard;
+    }
 
     protected string $guard_name = 'api';
 
@@ -88,6 +94,51 @@ class User extends Authenticatable
         }
 
         return Hash::check($password, $this->getAuthPassword());
+    }
+
+    /**
+     * Endereço que o provedor devolveu não recebe despacho novo. A guarda fica
+     * aqui, e não no envio, porque o alvo é não enfileirar: notificação em fila
+     * que só descobre o bloqueio dentro do job já pagou o trabalho.
+     */
+    public function notify($instance): void
+    {
+        if (! $this->acceptsMailOf($instance)) {
+            return;
+        }
+
+        $this->notifyWithoutDeliverabilityGuard($instance);
+    }
+
+    public function notifyNow($instance, ?array $channels = null): void
+    {
+        if (! $this->acceptsMailOf($instance)) {
+            return;
+        }
+
+        $this->notifyNowWithoutDeliverabilityGuard($instance, $channels);
+    }
+
+    /**
+     * Só o canal de e-mail passa pela guarda: notificação que também escreve em
+     * banco ou vai para broadcast não pode ser descartada por causa de uma
+     * caixa devolvida, que não tem relação com esses canais.
+     */
+    private function acceptsMailOf(object $instance): bool
+    {
+        $channels = method_exists($instance, 'via') ? (array) $instance->via($this) : [];
+
+        if (! in_array('mail', $channels, true)) {
+            return true;
+        }
+
+        $address = $this->routeNotificationFor('mail', $instance);
+
+        // Rota que não é string (o framework aceita `[endereço => nome]`) passa
+        // sem guarda, de propósito: o `User` não sobrescreve o roteamento de
+        // e-mail, então o fallback do framework sempre devolve o endereço.
+        return ! is_string($address)
+            || app(DeliverabilityGuard::class)->allows($address, $instance::class);
     }
 
     public function getActivitylogOptions(): LogOptions
