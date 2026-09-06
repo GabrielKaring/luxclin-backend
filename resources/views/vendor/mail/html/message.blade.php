@@ -1,4 +1,5 @@
-<x-mail::layout>
+@props(['preheader' => null])
+<x-mail::layout :preheader="$preheader">
 {{-- Header --}}
 <x-slot:header>
 <x-mail::header :url="config('app.frontend_url')" />

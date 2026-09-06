@@ -47,7 +47,7 @@ it('anuncia o prazo que está na configuração, e não um valor fixo no texto',
 
     $mail = (new ClinicOnboardingNotification('tok', 'Clínica Bem Estar', 'owner@clinica.com'))->toMail();
 
-    expect(implode(' ', $mail->outroLines))->toContain("expira em {$hours} horas");
+    expect($mail->viewData['highlightHeading'])->toContain("expira em {$hours} horas");
 })->with([24, 48, 72]);
 
 it('identifica a clínica na mensagem', function (): void {
