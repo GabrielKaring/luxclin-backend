@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Notifications\LoginLockedNotification;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Services\Mail\DeliverabilityGuard;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -38,6 +39,7 @@ class LoginLockService
         private readonly InvitationTokenRepositoryInterface $invitations,
         private readonly LoginThrottleService $throttle,
         private readonly LoginAuditLog $audit,
+        private readonly DeliverabilityGuard $deliverability,
     ) {}
 
     /**
@@ -102,9 +104,25 @@ class LoginLockService
      *
      * A causa é registrada antes de desfazer, e não depois: desfazimento que também falha
      * deixa a conta travada de verdade, e é caso para subir alto em vez de virar silêncio.
+     *
+     * Pelo mesmo princípio, endereço que o provedor devolveu **impede o travamento**: o
+     * aviso não sairia, e conta travada sem via de recuperação é pior que conta destravada
+     * protegida pela espera, que continua valendo.
      */
     private function lock(User $user): void
     {
+        $undeliverable = $this->deliverability->blocking($user->email);
+
+        if ($undeliverable !== null) {
+            Log::warning('Travamento não aplicado: o aviso não chegaria ao dono da conta.', [
+                'user_id' => $user->id,
+                'classification' => $undeliverable->classification->value,
+                'blocked_until' => $undeliverable->blocked_until?->toIso8601String(),
+            ]);
+
+            return;
+        }
+
         $token = Str::random(64);
         $context = InvitationContext::LOGIN_LOCK;
 

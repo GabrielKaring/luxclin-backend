@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\InvitationContext;
 use App\Models\Clinic;
+use App\Models\UndeliverableAddress;
 use App\Models\User;
 use App\Notifications\LoginLockedNotification;
 use App\Notifications\PasswordResetNotification;
@@ -19,6 +20,9 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Monolog\Handler\TestHandler;
+use Monolog\Level;
+use Monolog\LogRecord;
 use Spatie\Permission\PermissionRegistrar;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 use Tests\Support\FailingMailTransport;
@@ -175,6 +179,22 @@ function refuseLockNoticeDispatch(): Collection
     });
 
     return $tokens;
+}
+
+/** Passa a escrever o log num handler em memória, para inspecionar o que chegaria ao arquivo. */
+function captureLockLog(): TestHandler
+{
+    config([
+        'logging.default' => 'capture',
+        'logging.channels.capture' => ['driver' => 'monolog', 'handler' => TestHandler::class],
+    ]);
+
+    Log::forgetChannel('capture');
+
+    /** @var TestHandler $handler */
+    $handler = Log::channel('capture')->getLogger()->getHandlers()[0];
+
+    return $handler;
 }
 
 /** Devolve o despacho ao dublê de notificações instalado no `beforeEach`. */
@@ -497,6 +517,32 @@ it('recusa a conta desativada como credencial inválida, sem anunciar travamento
     lockingAttempt('inativa@luxclin.com', LOCK_LOGIN_PASSWORD)
         ->assertUnauthorized()
         ->assertJsonPath('code', 'INVALID_CREDENTIALS');
+});
+
+it('não trava a conta cujo e-mail o provedor devolveu, e registra o motivo', function (): void {
+    $handler = captureLockLog();
+    UndeliverableAddress::factory()->create(['address' => LOCK_LOGIN_EMAIL]);
+
+    lockAccount();
+
+    expect(lockedAt($this->user))->toBeNull()
+        ->and(lockingRows($this->user, InvitationContext::LOGIN_LOCK))->toHaveCount(0);
+
+    Notification::assertNothingSent();
+
+    lockingAttempt(LOCK_LOGIN_EMAIL, LOCK_LOGIN_PASSWORD)
+        ->assertOk()
+        ->assertJsonStructure(['data' => ['access_token', 'refresh_token']]);
+
+    $recusa = collect($handler->getRecords())
+        ->first(fn (LogRecord $record): bool => $record->level === Level::Warning);
+
+    expect($recusa)->not->toBeNull()
+        ->and($recusa->context)->toBe([
+            'user_id' => $this->user->id,
+            'classification' => 'permanent',
+            'blocked_until' => null,
+        ]);
 });
 
 // ─── Os contextos de link não se atropelam ────────────────────────────────────
