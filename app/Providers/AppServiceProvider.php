@@ -88,6 +88,7 @@ class AppServiceProvider extends ServiceProvider
         $this->limitLogin();
         $this->limitOnboardingResend();
         $this->limitPasswordReset();
+        $this->limitMailWebhook();
         $this->definePasswordPolicy();
         $this->recordWorkerHeartbeat();
     }
@@ -132,6 +133,17 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('onboarding-resend', fn (Request $request): array => [
             Limit::perMinute(5)->by($request->ip()),
             Limit::perHour(3)->by(self::emailKey($request)),
+        ]);
+    }
+
+    /**
+     * O provedor manda pouco e em rajada curta. O teto existe porque rota
+     * pública sem limite é canal de flood, não porque o Resend seja o risco.
+     */
+    private function limitMailWebhook(): void
+    {
+        RateLimiter::for('mail-webhook', fn (Request $request): array => [
+            Limit::perMinute(60)->by($request->ip()),
         ]);
     }
 
