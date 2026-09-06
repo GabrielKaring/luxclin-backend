@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Notifications\Concerns\LogsDeliveryFailure;
+use App\Notifications\Messages\LuxMailMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 class ClinicOnboardingNotification extends Notification implements ShouldQueue
@@ -30,19 +30,23 @@ class ClinicOnboardingNotification extends Notification implements ShouldQueue
         return ['mail'];
     }
 
-    public function toMail(): MailMessage
+    public function toMail(): LuxMailMessage
     {
         $url = self::urlFor($this->token);
         $hours = (int) config('auth.onboarding_invite_expire_hours');
 
-        return (new MailMessage)
+        return (new LuxMailMessage)
             ->subject('Cadastre sua clínica no Luxclin')
+            ->eyebrow('Acesso seguro')
+            ->preheader('A conta da sua clínica está criada. Defina a senha e conclua o cadastro.')
             ->greeting('Bem-vindo ao Luxclin!')
             ->line("A conta da {$this->clinicName} já está criada e falta pouco para começar a atender.")
             ->line('Clique no botão abaixo para definir sua senha e completar o cadastro da clínica.')
             ->action('Cadastrar minha clínica', $url)
-            ->line("O link expira em {$hours} horas. Depois disso será preciso solicitar um novo.")
-            ->line('Se você não reconhece este cadastro, ignore este e-mail.')
+            ->highlight(
+                "O link expira em {$hours} horas. Depois disso será preciso solicitar um novo.",
+                'Se você não reconhece este cadastro, ignore este e-mail.',
+            )
             ->salutation('Equipe Luxclin');
     }
 

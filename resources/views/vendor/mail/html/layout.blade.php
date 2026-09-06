@@ -1,3 +1,4 @@
+@props(['preheader' => null])
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
 <html xmlns="http://www.w3.org/1999/xhtml" lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
@@ -36,6 +37,10 @@ width: 100% !important;
 {!! $head ?? '' !!}
 </head>
 <body>
+
+@isset($preheader)
+<span style="display: none !important; visibility: hidden; opacity: 0; height: 0; width: 0; overflow: hidden; mso-hide: all;">{{ $preheader }}</span>
+@endisset
 
 <table class="wrapper" width="100%" cellpadding="0" cellspacing="0" role="presentation">
 <tr>

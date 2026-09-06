@@ -6,9 +6,9 @@ namespace App\Notifications;
 
 use App\Enums\InvitationContext;
 use App\Notifications\Concerns\LogsDeliveryFailure;
+use App\Notifications\Messages\LuxMailMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 class PasswordResetNotification extends Notification implements ShouldQueue
@@ -30,17 +30,21 @@ class PasswordResetNotification extends Notification implements ShouldQueue
         return ['mail'];
     }
 
-    public function toMail(): MailMessage
+    public function toMail(): LuxMailMessage
     {
         $minutes = InvitationContext::PASSWORD_RESET->expiresInMinutes();
 
-        return (new MailMessage)
+        return (new LuxMailMessage)
             ->subject('Redefinição de senha do Luxclin')
+            ->eyebrow('Senha')
+            ->preheader('Crie uma nova senha para a sua conta Luxclin. O link vale uma única vez.')
             ->greeting('Olá!')
             ->line('Recebemos um pedido para redefinir a senha da sua conta no Luxclin.')
             ->action('Definir nova senha', self::urlFor($this->token))
-            ->line("O link expira em {$minutes} minutos e vale uma única vez.")
-            ->line('Se não foi você que pediu, ignore este e-mail — sua senha atual continua valendo.')
+            ->highlight(
+                "O link expira em {$minutes} minutos e vale uma única vez.",
+                'Se não foi você que pediu, ignore este e-mail — sua senha atual continua valendo.',
+            )
             ->salutation('Equipe Luxclin');
     }
 
