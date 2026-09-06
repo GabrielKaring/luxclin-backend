@@ -148,4 +148,19 @@ return [
         'legal_line' => env('MAIL_LEGAL_LINE'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Entregabilidade
+    |--------------------------------------------------------------------------
+    |
+    | Por quantas horas uma devolução transitória (caixa cheia, autorresposta)
+    | segura o endereço. Devolução permanente e reclamação de spam não usam
+    | prazo: bloqueiam até alguém desfazer.
+    |
+    */
+
+    'deliverability' => [
+        'transient_block_hours' => (int) env('MAIL_TRANSIENT_BLOCK_HOURS', 72),
+    ],
+
 ];
