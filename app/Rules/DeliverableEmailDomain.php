@@ -12,18 +12,6 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Recusa endereço cujo domínio não publica servidor de e-mail.
- *
- * Age **antes** do despacho, e é a metade que falta à defesa que age depois: o
- * registro de endereço não entregável só aprende com a devolução, e devolução
- * acumulada é justamente o que queima a reputação do domínio. Aqui o erro de
- * digitação morre no formulário, com o operador ainda olhando para o campo.
- *
- * Não substitui aquela defesa nem é substituída por ela: domínio válido com
- * caixa inexistente passa por aqui e só se revela na devolução.
- *
- * Consulta que não conclui **aceita** o endereço. Recusar por instabilidade de
- * rede alheia derrubaria o convite de quem digitou certo, e o custo de aceitar
- * é uma devolução que a outra metade da defesa já sabe tratar.
  */
 class DeliverableEmailDomain implements ValidationRule
 {

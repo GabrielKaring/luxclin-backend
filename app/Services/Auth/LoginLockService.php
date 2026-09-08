@@ -17,17 +17,6 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Throwable;
 
-/**
- * Travamento da conta: a conta deixa de autenticar e só volta definindo nova senha pelo
- * link enviado ao dono.
- *
- * O estado mora em coluna, e não em cache, porque exige ação do dono para sair — não pode
- * evaporar num `cache:clear`. E é distinto de `is_active`, que significa outra coisa:
- * conta desativada pelo admin continua recusada como sempre foi.
- *
- * A camada nasce desligável porque depende de e-mail entregue. Em ambiente sem worker de
- * fila o aviso não sai, e travar viraria porta sem chave.
- */
 class LoginLockService
 {
     private const LOCKING_PREFIX = 'auth:login:locking:';
@@ -42,9 +31,6 @@ class LoginLockService
         private readonly DeliverabilityGuard $deliverability,
     ) {}
 
-    /**
-     * @throws HttpResponseException quando a conta está travada
-     */
     public function ensureNotLocked(string $email): void
     {
         if ($this->isLocked($this->users->findByEmail($email))) {
@@ -52,13 +38,6 @@ class LoginLockService
         }
     }
 
-    /**
-     * Trava a conta ao passar do limiar e recusa a tentativa com o estado declarado. O
-     * código no corpo só é dito depois de o travamento ter gravado e o aviso ter saído:
-     * se qualquer um dos dois não aconteceu, a recusa volta a ser a genérica.
-     *
-     * @throws HttpResponseException quando a conta terminou travada
-     */
     public function registerFailures(string $email, int $failuresInWindow): void
     {
         if (! $this->enabled() || $failuresInWindow < $this->threshold()) {
@@ -93,27 +72,6 @@ class LoginLockService
             });
     }
 
-    /**
-     * O link tem contexto próprio: o descarte de pendentes de um fluxo não pode apagar o
-     * link do outro, e o aviso não passa pelo intervalo mínimo da redefinição comum, que
-     * engoliria justamente o e-mail que o dono precisa receber agora.
-     *
-     * Aviso que não sai desfaz o travamento. Conta travada sem o caminho de volta é porta
-     * sem chave, e a camada de espera sozinha ainda segura o volume.
-     *
-     * A causa é registrada antes de desfazer, e não depois: desfazimento que também falha
-     * deixa a conta travada de verdade, e é caso para subir alto em vez de virar silêncio.
-     *
-     * Pelo mesmo princípio, endereço que o provedor devolveu **impede o travamento**: o
-     * aviso não sairia, e conta travada sem via de recuperação é pior que conta destravada
-     * protegida pela espera, que continua valendo.
-     *
-     * Essa guarda tem duas pontas, e a segunda existe por causa de uma janela: a consulta
-     * do topo evita o trabalho no caso comum, mas o webhook pode bloquear o endereço entre
-     * ela e o despacho. Por isso o descarte que o `notify()` reporta desfaz o travamento
-     * pelo mesmo caminho da exceção — só a consulta do topo deixaria a conta travada e
-     * muda em silêncio dentro dessa janela.
-     */
     private function lock(User $user): void
     {
         $undeliverable = $this->deliverability->blocking($user->email);

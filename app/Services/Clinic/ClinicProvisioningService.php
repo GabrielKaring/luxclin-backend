@@ -85,17 +85,6 @@ class ClinicProvisioningService
         return new ProvisionedClinicData($clinic, $owner, $this->invitationIssuer->issueFor($clinic, $owner));
     }
 
-    /**
-     * Provisionamento também é ponto onde alguém digita o e-mail de outra
-     * pessoa, e ele enfileira o convite de onboarding — então erro de domínio
-     * aqui produz exatamente a devolução que a defesa de entregabilidade quer
-     * evitar, e a defesa só aprende depois da primeira. Imprimir o link no
-     * terminal torna o convite recuperável para o operador, não evita o bounce.
-     *
-     * A guarda **não** vale para o reenvio por CNPJ: lá o endereço vem do banco,
-     * não do teclado, e a reemissão para endereço problemático é desejada,
-     * porque o comando devolve o link fora do e-mail.
-     */
     private function refuseOwnerEmailWithoutMx(string $ownerEmail): void
     {
         $domain = Email::domain($ownerEmail);

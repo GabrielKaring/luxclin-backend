@@ -54,11 +54,6 @@ class UserService
             throw ValidationException::withMessages(['email' => 'E-mail já está em uso.']);
         }
 
-        // Convite é ação de operador, e operador precisa saber que a mensagem não
-        // vai chegar. Diferente do esqueci-minha-senha, onde a resposta é genérica
-        // de propósito, aqui o silêncio faria o admin acreditar que convidou
-        // alguém. A recusa vem antes de criar o usuário: conta sem convite
-        // entregue é estado pela metade.
         if ($this->deliverability->blocking($email) !== null) {
             throw ValidationException::withMessages([
                 'email' => 'Este e-mail foi devolvido pelo provedor e não recebe mensagens. Confirme o endereço com a pessoa.',

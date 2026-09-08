@@ -14,21 +14,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
-/**
- * Traduz o evento do provedor em bloqueio de endereço.
- *
- * Três decisões moram aqui. O **prazo**: devolução permanente e reclamação de
- * spam bloqueiam sem prazo, porque caixa inexistente não volta a existir e quem
- * marcou como spam não deve voltar a receber; transitória e indeterminada
- * bloqueiam com prazo, porque caixa cheia volta a receber. A **precedência**:
- * bloqueio sem prazo nunca é rebaixado por evento com prazo, e prazo só é
- * estendido, nunca encurtado. A **idempotência**: o provedor reentrega o evento
- * que não recebeu 200, e a marca de visto é reivindicada antes de gravar e
- * devolvida quando a gravação falha, senão a falha perde o bloqueio para sempre.
- */
+
 class BounceRecorder
 {
-    /** Precisa cobrir a janela de reentrega do provedor, que é de horas. */
     private const SEEN_EVENT_TTL_HOURS = 24;
 
     public function __construct(
@@ -56,20 +44,12 @@ class BounceRecorder
         }
 
         try {
-            // Uma transação para o evento inteiro, com leitura travada por
-            // endereço: dois eventos em rajada para o mesmo endereço não são
-            // deduplicados pela marca, que é por evento, e sem o lock o
-            // transitório sobrescreveria o permanente que acabou de entrar.
-            // A transação também evita deixar metade dos destinatários gravada
-            // quando a escrita falha no meio do laço.
             DB::transaction(function () use ($eventId, $type, $recipients, $classification): void {
                 foreach ($recipients as $recipient) {
                     $this->block($eventId, $type, $recipient, $classification);
                 }
             });
         } catch (Throwable $e) {
-            // A marca é devolvida para que a reentrega do provedor tenha efeito:
-            // sem isso o evento vira "visto" sem nunca ter bloqueado nada.
             $this->releaseEvent($eventId);
 
             throw $e;
