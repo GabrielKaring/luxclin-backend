@@ -63,9 +63,17 @@ chave daria acesso a um bucket com foto clínica, que é dado sensível de saúd
 
 Por isso o entrypoint assume `CLINICAL_DISK=local` e impõe duas regras:
 
-- **Só `local` ou `clinical` são aceitos.** O disco `s3` genérico está fora de propósito porque tem
-  `throw => false`, ou seja, falha em silêncio; disco público está fora porque a foto clínica
-  nunca pode ser servida sem URL assinada. Qualquer outro valor aborta a subida.
+- **Só `local` ou `clinical` são aceitos.** O disco `s3` genérico não declara `visibility`
+  nenhuma, então a privacidade não fica presa ao disco e passa a depender de cada escrita. Ele
+  ainda tem bucket, credencial e endpoint sem default e escapa da exigência abaixo, que cobre as
+  `R2_*`. Disco público fica de fora pelo que declara, e qualquer outro valor porque a imagem não
+  tem como saber o que ele é. A allow-list é curta de propósito.
+
+  Vale registrar o que **não** é motivo, porque parece ser: o `Visibility::PUBLIC` que o
+  `FilesystemManager::createS3Driver` passa ao `PortableVisibilityConverter` é o
+  `$defaultForDirectories`, e vale para marcador de diretório. A ACL do arquivo sai de
+  `AwsS3V3Adapter::determineAcl`, cujo default é `private`. Um arquivo escrito sem visibilidade
+  explícita, como faz o `PhotoStorageService`, sai privado mesmo no disco `s3`.
 - **`CLINICAL_DISK=clinical` exige `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` e
   `R2_SECRET_ACCESS_KEY`** (as duas chaves aceitam o fallback `AWS_*`, como o config faz). O
   `R2_BUCKET` é exigido mesmo tendo default no config, porque esse nome está **reservado ao bucket

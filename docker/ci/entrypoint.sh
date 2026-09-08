@@ -29,9 +29,10 @@ case "$APP_ENV" in
         ;;
 esac
 
-# Disco desconhecido, ou o disco `s3` (que tem `throw => false`), só falha no
-# primeiro upload e em silêncio. Recusar na subida troca esse 500 tardio por erro aqui.
-# Foto clínica é dado sensível de saúde: disco público está fora da lista de propósito.
+# Foto clínica é dado sensível de saúde, e só o disco `clinical` prende
+# `visibility: private` na configuração. O `s3` genérico não prende nada, tem bucket,
+# credencial e endpoint sem default, e escapa da checagem de `R2_*` abaixo. Público,
+# pelo que declara; qualquer outro valor, porque a imagem não sabe o que ele é.
 case "$CLINICAL_DISK" in
     local | clinical) ;;
     *)
