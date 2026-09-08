@@ -57,6 +57,14 @@ O `.env.example` já traz valores funcionais para desenvolvimento. As variáveis
 
 As fotos clínicas são dado sensível de saúde: o disco `clinical` é declarado com `visibility: private` e o acesso é sempre por URL assinada com TTL de `CLINICAL_PHOTO_URL_TTL` minutos (padrão 60). **Nunca aponte `CLINICAL_DISK` para um disco público.**
 
+> **`R2_BUCKET` precisa ser preenchida, mesmo tendo default.** `config/filesystems.php` cai em `luxclin-clinical` quando ela vem vazia, e esse nome está reservado ao bucket de produção. Qualquer ambiente que aponte para o R2 sem declarar o próprio bucket grava junto com os dados reais.
+
+> **O disco `clinical` depende do pacote `league/flysystem-aws-s3-v3`**, que é quem fornece o driver `s3` ao Flysystem. Ele está declarado no `composer.json`; se for removido, o upload de foto volta a responder 500 com `Class "League\Flysystem\AwsS3V3\PortableVisibilityConverter" not found`, e apenas em runtime, porque nenhuma verificação de subida cobre isso. O teste `tests/Unit/Config/ClinicalDiskDriverTest.php` existe para transformar essa remoção em suíte vermelha.
+
+### A imagem de CI usa `local`
+
+A imagem `docker/ci/` (publicada para o harness de contrato do frontend) não tem credencial de R2 e assume `CLINICAL_DISK=local`. Ela aceita **só** `local` ou `clinical`, e com `clinical` exige `R2_ENDPOINT`, `R2_BUCKET` e as chaves: faltando qualquer uma, o container **morre na subida** com a mensagem em `stderr`. Um `exit 1` nesse ponto é recusa de configuração, não falha de build. Ver [`arquitetura/13-imagem-ci.md`](arquitetura/13-imagem-ci.md).
+
 ### Variáveis que existem e não são usadas
 
 `REVERB_*` e `BROADCAST_CONNECTION=reverb` estão no `.env.example` e o `laravel/reverb` está no `composer.json`, mas **não há nenhum broadcast no código** (`grep` por `ShouldBroadcast` em `app/` não retorna nada). Não é preciso subir o servidor Reverb nem preencher essas variáveis. `SCRIBE_AUTH_KEY` só é usada ao gerar a documentação da API.
@@ -267,3 +275,4 @@ Quando a LUX-99 for executada, este arquivo precisa ganhar: build da imagem de p
 - Arquitetura em camadas: [`arquitetura/01-camadas.md`](./arquitetura/01-camadas.md)
 - Autenticação Passport: [`arquitetura/03-autenticacao-passport.md`](./arquitetura/03-autenticacao-passport.md)
 - Diagramas C4: [`arquitetura/10-c4-contexto.md`](arquitetura/10-c4-contexto.md) e [`arquitetura/11-c4-container.md`](arquitetura/11-c4-container.md)
+- Imagem de CI da API: [`arquitetura/13-imagem-ci.md`](arquitetura/13-imagem-ci.md)
