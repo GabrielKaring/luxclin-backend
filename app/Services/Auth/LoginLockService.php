@@ -99,8 +99,7 @@ class LoginLockService
      * engoliria justamente o e-mail que o dono precisa receber agora.
      *
      * Aviso que não sai desfaz o travamento. Conta travada sem o caminho de volta é porta
-     * sem chave, e a camada de espera sozinha ainda segura o volume. O desfazimento leva
-     * junto o convite recém-gravado: link que ninguém recebeu não deve continuar de pé.
+     * sem chave, e a camada de espera sozinha ainda segura o volume.
      *
      * A causa é registrada antes de desfazer, e não depois: desfazimento que também falha
      * deixa a conta travada de verdade, e é caso para subir alto em vez de virar silêncio.
@@ -108,6 +107,12 @@ class LoginLockService
      * Pelo mesmo princípio, endereço que o provedor devolveu **impede o travamento**: o
      * aviso não sairia, e conta travada sem via de recuperação é pior que conta destravada
      * protegida pela espera, que continua valendo.
+     *
+     * Essa guarda tem duas pontas, e a segunda existe por causa de uma janela: a consulta
+     * do topo evita o trabalho no caso comum, mas o webhook pode bloquear o endereço entre
+     * ela e o despacho. Por isso o descarte que o `notify()` reporta desfaz o travamento
+     * pelo mesmo caminho da exceção — só a consulta do topo deixaria a conta travada e
+     * muda em silêncio dentro dessa janela.
      */
     private function lock(User $user): void
     {
@@ -138,23 +143,44 @@ class LoginLockService
         });
 
         try {
-            $user->notify(new LoginLockedNotification($token, $user->email));
+            $dispatched = $user->notify(new LoginLockedNotification($token, $user->email));
         } catch (Throwable $e) {
             Log::error('Aviso de conta travada não pôde ser despachado; desfazendo o travamento.', [
                 'user_id' => $user->id,
                 'exception' => $e,
             ]);
 
-            DB::transaction(function () use ($user, $context): void {
-                $this->users->setLoginLock($user, null);
-                $this->invitations->discardPending($user->id, $context);
-            });
+            $this->undoLock($user, $context);
+
+            return;
+        }
+
+        // O endereço foi bloqueado entre a consulta do topo e o despacho: a
+        // guarda descartou o aviso, e travar sem avisar é o que não pode ficar.
+        if (! $dispatched) {
+            Log::warning('Aviso de conta travada descartado pela guarda de entregabilidade; desfazendo o travamento.', [
+                'user_id' => $user->id,
+            ]);
+
+            $this->undoLock($user, $context);
 
             return;
         }
 
         $this->audit->locked($user);
         $this->throttle->clear($user->email);
+    }
+
+    /**
+     * Leva junto o convite recém-gravado: link que ninguém recebeu não deve
+     * continuar de pé.
+     */
+    private function undoLock(User $user, InvitationContext $context): void
+    {
+        DB::transaction(function () use ($user, $context): void {
+            $this->users->setLoginLock($user, null);
+            $this->invitations->discardPending($user->id, $context);
+        });
     }
 
     private function throwAccountLocked(): never

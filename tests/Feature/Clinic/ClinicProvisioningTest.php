@@ -6,6 +6,7 @@ use App\Enums\InvitationContext;
 use App\Enums\OnboardingStep;
 use App\Exceptions\ClinicProvisioningException;
 use App\Models\Clinic;
+use App\Models\UndeliverableAddress;
 use App\Models\User;
 use App\Notifications\ClinicOnboardingNotification;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
@@ -154,6 +155,17 @@ it('semeia a grade semanal dos sete dias sem chamada extra', function (): void {
 it('reemite o convite invalidando o link anterior', function (): void {
     $result = provisionClinic($this);
     $primeiraUrl = $result->invitationUrl;
+
+    $reenvio = $this->provisioning->resendInvitation($result->clinic->document);
+
+    expect($reenvio->invitationUrl)->not->toBe($primeiraUrl)
+        ->and(DB::table('invitation_tokens')->where('user_id', $result->owner->id)->count())->toBe(1);
+});
+
+it('reemite o convite mesmo com o e-mail do owner bloqueado pelo provedor', function (): void {
+    $result = provisionClinic($this);
+    $primeiraUrl = $result->invitationUrl;
+    UndeliverableAddress::factory()->create(['address' => $result->owner->email]);
 
     $reenvio = $this->provisioning->resendInvitation($result->clinic->document);
 

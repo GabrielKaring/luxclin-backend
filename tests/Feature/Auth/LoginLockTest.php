@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\BounceClassification;
 use App\Enums\InvitationContext;
 use App\Models\Clinic;
 use App\Models\UndeliverableAddress;
@@ -9,6 +10,7 @@ use App\Models\User;
 use App\Notifications\LoginLockedNotification;
 use App\Notifications\PasswordResetNotification;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
+use App\Repositories\Contracts\UndeliverableAddressRepositoryInterface;
 use Illuminate\Contracts\Notifications\Dispatcher as NotificationDispatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\ChannelManager;
@@ -23,6 +25,7 @@ use Illuminate\Testing\TestResponse;
 use Monolog\Handler\TestHandler;
 use Monolog\Level;
 use Monolog\LogRecord;
+use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\PermissionRegistrar;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 use Tests\Support\FailingMailTransport;
@@ -201,6 +204,45 @@ function captureLockLog(): TestHandler
 function restoreLockNoticeDispatch(): void
 {
     app()->instance(NotificationDispatcher::class, Notification::getFacadeRoot());
+}
+
+/**
+ * Faz o endereço aparecer livre na primeira consulta e bloqueado a partir da
+ * segunda, simulando o webhook do provedor registrando o bloqueio entre a
+ * consulta do topo de `lock()` e o despacho do aviso dentro de `notify()`.
+ */
+function blockAddressStartingOnSecondQuery(string $email): void
+{
+    app()->instance(
+        UndeliverableAddressRepositoryInterface::class,
+        new class($email) implements UndeliverableAddressRepositoryInterface
+        {
+            private int $calls = 0;
+
+            public function __construct(private readonly string $email) {}
+
+            public function blocking(string $address): ?UndeliverableAddress
+            {
+                if ($address !== $this->email) {
+                    return null;
+                }
+
+                $this->calls++;
+
+                return $this->calls === 1 ? null : UndeliverableAddress::factory()->make(['address' => $this->email]);
+            }
+
+            public function find(string $address, bool $lock = false): ?UndeliverableAddress
+            {
+                throw new LogicException('não usado neste teste');
+            }
+
+            public function record(string $address, BounceClassification $classification, ?Carbon $blockedUntil): UndeliverableAddress
+            {
+                throw new LogicException('não usado neste teste');
+            }
+        },
+    );
 }
 
 beforeEach(function (): void {
@@ -772,4 +814,44 @@ it('registra a causa original da falha do despacho do aviso', function (): void 
         ->withArgs(fn (string $message, array $context): bool => ($context['user_id'] ?? null) === $this->user->id
             && ($context['exception'] ?? null) instanceof RuntimeException)
         ->atLeast()->once();
+});
+
+// ─── O bloqueio chega entre a consulta do topo e o despacho do aviso ──────────
+
+it('não deixa a conta travada, com convite de pé ou entrada de auditoria quando o endereço é bloqueado na janela do travamento', function (): void {
+    blockAddressStartingOnSecondQuery(LOCK_LOGIN_EMAIL);
+
+    lockAccount();
+
+    expect(lockedAt($this->user))->toBeNull()
+        ->and(lockingRows($this->user, InvitationContext::LOGIN_LOCK))->toHaveCount(0)
+        ->and(Activity::query()->where('log_name', 'auth')->where('description', 'login.locked')->count())->toBe(0);
+});
+
+it('preserva o contador de espera quando o endereço é bloqueado na janela do travamento', function (): void {
+    config([
+        'auth.login_throttle.lock_after_attempts' => 2,
+        'auth.login_throttle.max_attempts' => 5,
+    ]);
+    blockAddressStartingOnSecondQuery(LOCK_LOGIN_EMAIL);
+
+    lockingAttempts(2);
+
+    expect(lockedAt($this->user))->toBeNull();
+
+    lockingAttempts(3);
+
+    lockingAttempt()
+        ->assertStatus(429)
+        ->assertJsonPath('code', 'TOO_MANY_REQUESTS');
+});
+
+it('trava a conta normalmente quando o único registro do endereço já está com o prazo vencido', function (): void {
+    UndeliverableAddress::factory()->expired()->create(['address' => LOCK_LOGIN_EMAIL]);
+
+    lockAccount();
+
+    expect(lockedAt($this->user))->not->toBeNull();
+
+    Notification::assertSentTo($this->user, LoginLockedNotification::class);
 });

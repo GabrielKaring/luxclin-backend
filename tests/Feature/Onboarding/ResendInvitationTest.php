@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\OnboardingStep;
 use App\Models\Clinic;
+use App\Models\UndeliverableAddress;
 use App\Models\User;
 use App\Notifications\ClinicOnboardingNotification;
 use App\Services\Clinic\ClinicProvisioningService;
@@ -75,6 +76,11 @@ function resendFrom(string $ip, string $email): TestResponse
 function pendingInvitationsOf(User $user): int
 {
     return DB::table('invitation_tokens')->where('user_id', $user->id)->whereNull('used_at')->count();
+}
+
+function pendingInvitationRowOf(User $user): ?object
+{
+    return DB::table('invitation_tokens')->where('user_id', $user->id)->whereNull('used_at')->first();
 }
 
 beforeEach(function (): void {
@@ -185,6 +191,44 @@ it('deixa apenas um convite pendente depois de dois reenvios seguidos', function
     $this->postJson(RESEND_URL, ['email' => 'ana@clinica.com'])->assertOk();
     $this->postJson(RESEND_URL, ['email' => 'ana@clinica.com'])->assertOk();
 
+    expect(pendingInvitationsOf($this->owner))->toBe(1);
+});
+
+// ─── Endereço que o provedor devolveu ─────────────────────────────────────────
+
+it('preserva o convite pendente idêntico ao pedir reenvio com o endereço bloqueado', function (): void {
+    $this->postJson(RESEND_URL, ['email' => 'ana@clinica.com'])->assertOk();
+    $antes = pendingInvitationRowOf($this->owner);
+
+    UndeliverableAddress::factory()->create(['address' => 'ana@clinica.com']);
+
+    $bloqueado = $this->postJson(RESEND_URL, ['email' => 'ana@clinica.com']);
+    $semEfeito = $this->postJson(RESEND_URL, ['email' => 'ninguem@clinica.com']);
+
+    expect($bloqueado->getStatusCode())->toBe($semEfeito->getStatusCode())
+        ->and($bloqueado->json())->toBe($semEfeito->json());
+
+    $depois = pendingInvitationRowOf($this->owner);
+
+    expect($depois->token_hash)->toBe($antes->token_hash)
+        ->and($depois->expires_at)->toBe($antes->expires_at)
+        ->and(pendingInvitationsOf($this->owner))->toBe(1);
+});
+
+it('não notifica o owner cujo endereço está bloqueado', function (): void {
+    UndeliverableAddress::factory()->create(['address' => 'ana@clinica.com']);
+
+    $this->postJson(RESEND_URL, ['email' => 'ana@clinica.com'])->assertOk();
+
+    Notification::assertNothingSent();
+});
+
+it('reenvia normalmente quando o único registro do endereço já está com o prazo vencido', function (): void {
+    UndeliverableAddress::factory()->expired()->create(['address' => 'ana@clinica.com']);
+
+    $this->postJson(RESEND_URL, ['email' => 'ana@clinica.com'])->assertOk();
+
+    Notification::assertSentTo($this->owner, ClinicOnboardingNotification::class);
     expect(pendingInvitationsOf($this->owner))->toBe(1);
 });
 

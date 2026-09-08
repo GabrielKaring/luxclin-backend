@@ -130,7 +130,7 @@ class BounceRecorder
             return null;
         }
 
-        return now()->addHours((int) config('mail.deliverability.transient_block_hours'));
+        return now()->addHours(config('mail.deliverability.transient_block_hours'));
     }
 
     /**
