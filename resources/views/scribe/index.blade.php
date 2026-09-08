@@ -2226,7 +2226,7 @@ You can check the Dev Tools console for debugging information.</code></pre>
     --header "Content-Type: application/json" \
     --header "Accept: application/json" \
     --data "{
-    \"email\": \"admin@luxclin.com.br\",
+    \"email\": \"admin@luxclin.app.br\",
     \"password\": \"senha@123\"
 }"
 </code></pre></div>
@@ -2244,7 +2244,7 @@ const headers = {
 };
 
 let body = {
-    "email": "admin@luxclin.com.br",
+    "email": "admin@luxclin.app.br",
     "password": "senha@123"
 };
 
@@ -2361,10 +2361,10 @@ You can check the Dev Tools console for debugging information.</code></pre>
  &nbsp;
                 <input type="text" style="display: none"
                               name="email"                data-endpoint="POSTapi-v1-auth-login"
-               value="admin@luxclin.com.br"
+               value="admin@luxclin.app.br"
                data-component="body">
     <br>
-<p>E-mail do usuário cadastrado. O campo value deve ser um e-mail válido. Example: <code>admin@luxclin.com.br</code></p>
+<p>E-mail do usuário cadastrado. O campo value deve ser um e-mail válido. Example: <code>admin@luxclin.app.br</code></p>
         </div>
                 <div style=" padding-left: 28px;  clear: unset;">
             <b style="line-height: 2;"><code>password</code></b>&nbsp;&nbsp;
@@ -2545,7 +2545,7 @@ You can check the Dev Tools console for debugging information.</code></pre>
     --header "Accept: application/json" \
     --data "{
     \"token\": \"Hn3kQ...\",
-    \"email\": \"ana@luxclin.com\",
+    \"email\": \"ana@luxclin.app.br\",
     \"password\": \"SenhaNova@123\"
 }"
 </code></pre></div>
@@ -2563,7 +2563,7 @@ const headers = {
 
 let body = {
     "token": "Hn3kQ...",
-    "email": "ana@luxclin.com",
+    "email": "ana@luxclin.app.br",
     "password": "SenhaNova@123"
 };
 
@@ -2693,10 +2693,10 @@ You can check the Dev Tools console for debugging information.</code></pre>
  &nbsp;
                 <input type="text" style="display: none"
                               name="email"                data-endpoint="POSTapi-v1-auth-set-password"
-               value="ana@luxclin.com"
+               value="ana@luxclin.app.br"
                data-component="body">
     <br>
-<p>E-mail do convidado, como veio no link. O campo value deve ser um e-mail válido. Example: <code>ana@luxclin.com</code></p>
+<p>E-mail do convidado, como veio no link. O campo value deve ser um e-mail válido. Example: <code>ana@luxclin.app.br</code></p>
         </div>
                 <div style=" padding-left: 28px;  clear: unset;">
             <b style="line-height: 2;"><code>password</code></b>&nbsp;&nbsp;
@@ -14164,7 +14164,7 @@ You can check the Dev Tools console for debugging information.</code></pre>
     --header "Accept: application/json" \
     --data "{
     \"name\": \"Ana Lima\",
-    \"email\": \"ana@luxclin.com\",
+    \"email\": \"ana@luxclin.app.br\",
     \"role\": \"professional\"
 }"
 </code></pre></div>
@@ -14183,7 +14183,7 @@ const headers = {
 
 let body = {
     "name": "Ana Lima",
-    "email": "ana@luxclin.com",
+    "email": "ana@luxclin.app.br",
     "role": "professional"
 };
 
@@ -14309,10 +14309,10 @@ You can check the Dev Tools console for debugging information.</code></pre>
  &nbsp;
                 <input type="text" style="display: none"
                               name="email"                data-endpoint="POSTapi-v1-users"
-               value="ana@luxclin.com"
+               value="ana@luxclin.app.br"
                data-component="body">
     <br>
-<p>E-mail do usuário (único no sistema). validation.email validation.max. Example: <code>ana@luxclin.com</code></p>
+<p>E-mail do usuário (único no sistema). validation.email validation.max. Example: <code>ana@luxclin.app.br</code></p>
         </div>
                 <div style=" padding-left: 28px;  clear: unset;">
             <b style="line-height: 2;"><code>role</code></b>&nbsp;&nbsp;

@@ -18,7 +18,7 @@ use Tests\Support\PassportProxyClient;
 
 uses(RefreshDatabase::class);
 
-const TRAIL_EMAIL = 'vitima@luxclin.com';
+const TRAIL_EMAIL = 'vitima@luxclin.app.br';
 
 const TRAIL_PASSWORD = 'SenhaCerta@2026';
 
@@ -102,7 +102,7 @@ it('registra uma entrada por tentativa recusada', function (): void {
 });
 
 it('registra também a tentativa contra e-mail que não existe no banco', function (): void {
-    trailAttempt('ninguem@luxclin.com');
+    trailAttempt('ninguem@luxclin.app.br');
 
     expect(trailEntries('login.failed'))->toHaveCount(1);
 });
@@ -225,16 +225,16 @@ it('chaveia a entrada da trilha pelo resumo do e-mail apresentado', function ():
 
 it('usa resumos diferentes para contas diferentes', function (): void {
     trailAttempt();
-    trailAttempt('outra@luxclin.com');
+    trailAttempt('outra@luxclin.app.br');
 
     expect(trailEntries('login.failed')->pluck('properties.email_fingerprint')->unique())
         ->toHaveCount(2);
 });
 
 it('usa o mesmo resumo para o e-mail escrito com outra caixa', function (): void {
-    trailAttempt('Vitima@Luxclin.com');
-    trailAttempt('VITIMA@LUXCLIN.COM');
-    trailAttempt('vItImA@luxclin.com');
+    trailAttempt('Vitima@Luxclin.app.br');
+    trailAttempt('VITIMA@LUXCLIN.APP.BR');
+    trailAttempt('vItImA@luxclin.app.br');
 
     expect(trailEntries('login.failed')->pluck('properties.email_fingerprint')->unique()->all())
         ->toBe([Email::fingerprint(TRAIL_EMAIL)]);

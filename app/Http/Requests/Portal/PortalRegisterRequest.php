@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Portal;
 
 use App\Rules\ClinicExists;
+use App\Rules\DeliverableEmailDomain;
 use App\Rules\UniqueEmail;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rules\Password;
@@ -20,7 +21,7 @@ class PortalRegisterRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:255', new UniqueEmail],
+            'email' => ['bail', 'required', 'email', 'max:255', new UniqueEmail, new DeliverableEmailDomain],
             'password' => ['required', 'confirmed', Password::defaults()],
             'cpf' => ['required', 'string', 'max:14'],
             'phone' => ['nullable', 'string', 'max:20'],

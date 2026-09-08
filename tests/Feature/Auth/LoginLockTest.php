@@ -39,7 +39,7 @@ const LOCK_LOGIN_PASSWORD = 'Password123';
 
 const LOCK_LOGIN_WRONG_PASSWORD = 'SenhaErrada123';
 
-const LOCK_LOGIN_EMAIL = 'vitima@luxclin.com';
+const LOCK_LOGIN_EMAIL = 'vitima@luxclin.app.br';
 
 /** Número de erros que trava a conta nestes testes; o valor real vem da configuração. */
 const LOCK_LOGIN_THRESHOLD = 3;
@@ -305,19 +305,19 @@ it('não emite tokens de sessão para a conta travada', function (): void {
 });
 
 it('conta na mesma conta os erros escritos com caixa diferente no e-mail', function (): void {
-    lockingAttempt('Vitima@Luxclin.com');
-    lockingAttempt('VITIMA@LUXCLIN.COM');
-    lockingAttempt('vItImA@luxclin.com');
+    lockingAttempt('Vitima@Luxclin.app.br');
+    lockingAttempt('VITIMA@LUXCLIN.APP.BR');
+    lockingAttempt('vItImA@luxclin.app.br');
 
     expect(lockedAt($this->user))->not->toBeNull();
 });
 
 it('não trava outra conta ao travar a primeira', function (): void {
-    $outro = lockingUser('outra@luxclin.com');
+    $outro = lockingUser('outra@luxclin.app.br');
 
     lockAccount();
 
-    lockingAttempt('outra@luxclin.com', LOCK_LOGIN_PASSWORD)
+    lockingAttempt('outra@luxclin.app.br', LOCK_LOGIN_PASSWORD)
         ->assertOk()
         ->assertJsonStructure(['data' => ['access_token', 'refresh_token']]);
 
@@ -403,12 +403,12 @@ it('responde à conta travada com corpo próprio e status 401', function (): voi
 });
 
 it('distingue a conta travada da recusa por credencial inválida', function (): void {
-    lockingUser('outra@luxclin.com');
+    lockingUser('outra@luxclin.app.br');
 
     lockAccount();
 
     $travada = lockingAttempt(LOCK_LOGIN_EMAIL, LOCK_LOGIN_PASSWORD);
-    $credencial = lockingAttempt('outra@luxclin.com');
+    $credencial = lockingAttempt('outra@luxclin.app.br');
 
     expect($travada->json('code'))->toBe('ACCOUNT_LOCKED')
         ->and($credencial->json('code'))->toBe('INVALID_CREDENTIALS')
@@ -526,7 +526,7 @@ it('deixa a espera pendente evaporar quando o cache é limpo', function (): void
 // ─── Quem não deve travar ─────────────────────────────────────────────────────
 
 it('não trava e-mail que não existe no banco', function (): void {
-    lockingAttempts(LOCK_LOGIN_THRESHOLD * 2, 'ninguem@luxclin.com');
+    lockingAttempts(LOCK_LOGIN_THRESHOLD * 2, 'ninguem@luxclin.app.br');
 
     expect(DB::table('invitation_tokens')->count())->toBe(0);
 
@@ -534,17 +534,17 @@ it('não trava e-mail que não existe no banco', function (): void {
 });
 
 it('mantém a recusa genérica ao e-mail inexistente que acumula erros', function (): void {
-    lockingAttempts(LOCK_LOGIN_THRESHOLD * 2, 'ninguem@luxclin.com');
+    lockingAttempts(LOCK_LOGIN_THRESHOLD * 2, 'ninguem@luxclin.app.br');
 
-    lockingAttempt('ninguem@luxclin.com')
+    lockingAttempt('ninguem@luxclin.app.br')
         ->assertUnauthorized()
         ->assertJsonPath('code', 'INVALID_CREDENTIALS');
 });
 
 it('não trava a conta desativada pelo admin', function (): void {
-    $inativo = lockingUser('inativa@luxclin.com', ['is_active' => false]);
+    $inativo = lockingUser('inativa@luxclin.app.br', ['is_active' => false]);
 
-    lockingAttempts(LOCK_LOGIN_THRESHOLD * 2, 'inativa@luxclin.com');
+    lockingAttempts(LOCK_LOGIN_THRESHOLD * 2, 'inativa@luxclin.app.br');
 
     expect(lockedAt($inativo))->toBeNull();
 
@@ -552,11 +552,11 @@ it('não trava a conta desativada pelo admin', function (): void {
 });
 
 it('recusa a conta desativada como credencial inválida, sem anunciar travamento', function (): void {
-    lockingUser('inativa@luxclin.com', ['is_active' => false]);
+    lockingUser('inativa@luxclin.app.br', ['is_active' => false]);
 
-    lockingAttempts(LOCK_LOGIN_THRESHOLD * 2, 'inativa@luxclin.com');
+    lockingAttempts(LOCK_LOGIN_THRESHOLD * 2, 'inativa@luxclin.app.br');
 
-    lockingAttempt('inativa@luxclin.com', LOCK_LOGIN_PASSWORD)
+    lockingAttempt('inativa@luxclin.app.br', LOCK_LOGIN_PASSWORD)
         ->assertUnauthorized()
         ->assertJsonPath('code', 'INVALID_CREDENTIALS');
 });

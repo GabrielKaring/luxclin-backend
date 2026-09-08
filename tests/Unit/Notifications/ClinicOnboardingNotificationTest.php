@@ -6,7 +6,7 @@ use App\Notifications\ClinicOnboardingNotification;
 use Illuminate\Contracts\Queue\ShouldQueue;
 
 beforeEach(function (): void {
-    config(['app.frontend_url' => 'https://app.luxclin.com']);
+    config(['app.frontend_url' => 'https://app.luxclin.app.br']);
 });
 
 it('envia por e-mail e é enfileirada', function (): void {
@@ -19,7 +19,7 @@ it('envia por e-mail e é enfileirada', function (): void {
 it('leva o convidado para o onboarding com o token', function (): void {
     $mail = (new ClinicOnboardingNotification('tok-abc-123', 'Clínica Bem Estar', 'owner@clinica.com'))->toMail();
 
-    expect($mail->actionUrl)->toBe('https://app.luxclin.com/onboarding?token=tok-abc-123');
+    expect($mail->actionUrl)->toBe('https://app.luxclin.app.br/onboarding?token=tok-abc-123');
 });
 
 it('não carrega o e-mail do convidado na URL', function (): void {
@@ -31,15 +31,15 @@ it('não carrega o e-mail do convidado na URL', function (): void {
 it('escapa token com caractere especial', function (): void {
     $mail = (new ClinicOnboardingNotification('a+b/c=', 'Clínica Bem Estar', 'owner@clinica.com'))->toMail();
 
-    expect($mail->actionUrl)->toBe('https://app.luxclin.com/onboarding?token='.urlencode('a+b/c='));
+    expect($mail->actionUrl)->toBe('https://app.luxclin.app.br/onboarding?token='.urlencode('a+b/c='));
 });
 
 it('não duplica a barra quando a URL do frontend termina em barra', function (): void {
-    config(['app.frontend_url' => 'https://app.luxclin.com/']);
+    config(['app.frontend_url' => 'https://app.luxclin.app.br/']);
 
     $mail = (new ClinicOnboardingNotification('tok', 'Clínica Bem Estar', 'owner@clinica.com'))->toMail();
 
-    expect($mail->actionUrl)->toBe('https://app.luxclin.com/onboarding?token=tok');
+    expect($mail->actionUrl)->toBe('https://app.luxclin.app.br/onboarding?token=tok');
 });
 
 it('anuncia o prazo que está na configuração, e não um valor fixo no texto', function (int $hours): void {

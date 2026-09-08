@@ -19,7 +19,7 @@ use Tests\Support\PassportProxyClient;
 
 uses(RefreshDatabase::class);
 
-const RECOVERY_EMAIL = 'vitima@luxclin.com';
+const RECOVERY_EMAIL = 'vitima@luxclin.app.br';
 
 const RECOVERY_OLD_PASSWORD = 'SenhaAntiga@2026';
 
@@ -225,7 +225,7 @@ it('devolve a cota cheia de tentativas depois da redefinição concluída', func
 // ─── Conta desativada pelo admin segue recusada ───────────────────────────────
 
 it('recusa o link na conta desativada pelo admin', function (InvitationContext $context): void {
-    $user = recoveryForceLock(recoveryUser(['email' => 'inativa@luxclin.com', 'is_active' => false]));
+    $user = recoveryForceLock(recoveryUser(['email' => 'inativa@luxclin.app.br', 'is_active' => false]));
     recoveryStoreToken($user, 'token-da-conta-inativa', $context);
 
     recoveryReset('token-da-conta-inativa')
@@ -237,7 +237,7 @@ it('recusa o link na conta desativada pelo admin', function (InvitationContext $
 ]);
 
 it('não destrava a conta desativada pelo admin', function (): void {
-    $user = recoveryForceLock(recoveryUser(['email' => 'inativa@luxclin.com', 'is_active' => false]));
+    $user = recoveryForceLock(recoveryUser(['email' => 'inativa@luxclin.app.br', 'is_active' => false]));
     recoveryStoreToken($user, 'token-da-conta-inativa', InvitationContext::LOGIN_LOCK);
 
     recoveryReset('token-da-conta-inativa')->assertUnprocessable();
@@ -246,7 +246,7 @@ it('não destrava a conta desativada pelo admin', function (): void {
 });
 
 it('não grava a senha nova na conta desativada pelo admin', function (): void {
-    $user = recoveryForceLock(recoveryUser(['email' => 'inativa@luxclin.com', 'is_active' => false]));
+    $user = recoveryForceLock(recoveryUser(['email' => 'inativa@luxclin.app.br', 'is_active' => false]));
     recoveryStoreToken($user, 'token-da-conta-inativa', InvitationContext::LOGIN_LOCK);
 
     recoveryReset('token-da-conta-inativa')->assertUnprocessable();
@@ -255,7 +255,7 @@ it('não grava a senha nova na conta desativada pelo admin', function (): void {
 });
 
 it('preserva o link da conta desativada por não tê-lo consumido', function (): void {
-    $user = recoveryForceLock(recoveryUser(['email' => 'inativa@luxclin.com', 'is_active' => false]));
+    $user = recoveryForceLock(recoveryUser(['email' => 'inativa@luxclin.app.br', 'is_active' => false]));
     recoveryStoreToken($user, 'token-da-conta-inativa', InvitationContext::LOGIN_LOCK);
 
     recoveryReset('token-da-conta-inativa')->assertUnprocessable();

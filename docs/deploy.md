@@ -167,8 +167,9 @@ Roda `PassportSeeder`, `RolesAndPermissionsSeeder`, `TestUsersSeeder` e `Procedu
 
 | E-mail | Senha | Papel |
 |---|---|---|
-| `admin@luxclin.dev` | `password` | admin |
-| `profissional@luxclin.dev` | `password` | professional |
+| `owner@luxclin.app.br` | `password` | owner |
+| `admin@luxclin.app.br` | `password` | admin |
+| `profissional@luxclin.app.br` | `password` | professional |
 
 ---
 
@@ -213,7 +214,7 @@ O health check não exercita o Passport. Para confirmar que o passo 7 funcionou:
 ```bash
 curl -s -X POST http://localhost/api/v1/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"email":"admin@luxclin.dev","password":"password"}'
+  -d '{"email":"admin@luxclin.app.br","password":"password"}'
 ```
 
 Deve retornar `{"data": {...}}` com `access_token` e `refresh_token`. Erro aqui, com o health check em `ok`, aponta para o client de Password Grant — confira o `PassportSeeder` e as chaves RSA.

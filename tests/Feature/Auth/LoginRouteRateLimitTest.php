@@ -112,14 +112,14 @@ it('não gasta o teto de uma origem com as requisições de outra', function ():
 });
 
 it('ainda autentica credenciais válidas vindas de origem diferente da que estourou o teto', function (): void {
-    routeLimitUser('ana@luxclin.com');
+    routeLimitUser('ana@luxclin.app.br');
 
     foreach (range(1, ROUTE_LIMIT_PER_IP + 1) as $_) {
         loginWithoutEmail('203.0.113.1');
     }
 
     loginFrom('198.51.100.7', [
-        'email' => 'ana@luxclin.com',
+        'email' => 'ana@luxclin.app.br',
         'password' => ROUTE_LIMIT_PASSWORD,
     ])->assertOk()->assertJsonStructure(['data' => ['access_token', 'refresh_token']]);
 });
@@ -131,7 +131,7 @@ it('deixa passar as tentativas contra o mesmo e-mail até o teto, mesmo espalhad
 
     foreach (range(1, ROUTE_LIMIT_PER_EMAIL) as $i) {
         loginFrom("203.0.113.{$i}", [
-            'email' => 'alvo@luxclin.com',
+            'email' => 'alvo@luxclin.app.br',
             'password' => 'SenhaErrada123',
         ])->assertUnauthorized();
     }
@@ -142,13 +142,13 @@ it('recusa com 429 a tentativa que passa do teto do e-mail alvo, ainda que venha
 
     foreach (range(1, ROUTE_LIMIT_PER_EMAIL) as $i) {
         loginFrom("203.0.113.{$i}", [
-            'email' => 'alvo@luxclin.com',
+            'email' => 'alvo@luxclin.app.br',
             'password' => 'SenhaErrada123',
         ]);
     }
 
     loginFrom('198.51.100.7', [
-        'email' => 'alvo@luxclin.com',
+        'email' => 'alvo@luxclin.app.br',
         'password' => 'SenhaErrada123',
     ])
         ->assertStatus(429)
@@ -160,13 +160,13 @@ it('conta no mesmo teto as tentativas que escrevem o e-mail alvo com outra caixa
 
     foreach (range(1, ROUTE_LIMIT_PER_EMAIL) as $i) {
         loginFrom("203.0.113.{$i}", [
-            'email' => $i % 2 === 0 ? 'ALVO@Luxclin.COM' : 'alvo@luxclin.com',
+            'email' => $i % 2 === 0 ? 'ALVO@Luxclin.APP.BR' : 'alvo@luxclin.app.br',
             'password' => 'SenhaErrada123',
         ]);
     }
 
     loginFrom('198.51.100.7', [
-        'email' => 'AlVo@LuxClin.com',
+        'email' => 'AlVo@LuxClin.app.br',
         'password' => 'SenhaErrada123',
     ])
         ->assertStatus(429)
@@ -175,17 +175,17 @@ it('conta no mesmo teto as tentativas que escrevem o e-mail alvo com outra caixa
 
 it('não gasta o teto de um e-mail alvo com as tentativas contra outro', function (): void {
     disableAccountWait();
-    routeLimitUser('ana@luxclin.com');
+    routeLimitUser('ana@luxclin.app.br');
 
     foreach (range(1, ROUTE_LIMIT_PER_EMAIL + 1) as $i) {
         loginFrom("203.0.113.{$i}", [
-            'email' => 'alvo@luxclin.com',
+            'email' => 'alvo@luxclin.app.br',
             'password' => 'SenhaErrada123',
         ]);
     }
 
     loginFrom('198.51.100.7', [
-        'email' => 'ana@luxclin.com',
+        'email' => 'ana@luxclin.app.br',
         'password' => ROUTE_LIMIT_PASSWORD,
     ])->assertOk();
 });
@@ -201,21 +201,21 @@ it('não junta num teto só as requisições sem e-mail vindas de origens difere
 });
 
 it('ainda autentica credenciais válidas depois de muitas requisições sem e-mail', function (): void {
-    routeLimitUser('ana@luxclin.com');
+    routeLimitUser('ana@luxclin.app.br');
 
     foreach (range(1, ROUTE_LIMIT_PER_EMAIL + 10) as $i) {
         loginWithoutEmail("203.0.113.{$i}");
     }
 
     loginFrom('198.51.100.7', [
-        'email' => 'ana@luxclin.com',
+        'email' => 'ana@luxclin.app.br',
         'password' => ROUTE_LIMIT_PASSWORD,
     ])->assertOk();
 });
 
 it('recusa por validação, e não com erro de servidor, o e-mail enviado como lista', function (): void {
     loginFrom('203.0.113.1', [
-        'email' => ['ana@luxclin.com'],
+        'email' => ['ana@luxclin.app.br'],
         'password' => ROUTE_LIMIT_PASSWORD,
     ])
         ->assertUnprocessable()
@@ -223,17 +223,17 @@ it('recusa por validação, e não com erro de servidor, o e-mail enviado como l
 });
 
 it('não deixa o e-mail enviado como lista gastar o teto de um e-mail real', function (): void {
-    routeLimitUser('ana@luxclin.com');
+    routeLimitUser('ana@luxclin.app.br');
 
     foreach (range(1, ROUTE_LIMIT_PER_EMAIL + 10) as $i) {
         loginFrom("203.0.113.{$i}", [
-            'email' => ['ana@luxclin.com'],
+            'email' => ['ana@luxclin.app.br'],
             'password' => ROUTE_LIMIT_PASSWORD,
         ])->assertUnprocessable();
     }
 
     loginFrom('198.51.100.7', [
-        'email' => 'ana@luxclin.com',
+        'email' => 'ana@luxclin.app.br',
         'password' => ROUTE_LIMIT_PASSWORD,
     ])->assertOk();
 });

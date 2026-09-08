@@ -27,6 +27,14 @@ class ClinicProvisioningException extends RuntimeException
         return new self("O e-mail {$email} já está em uso por outro usuário.");
     }
 
+    public static function ownerEmailDomainWithoutMx(string $email, string $domain): self
+    {
+        return new self(
+            "O domínio {$domain}, do e-mail {$email}, não publica servidor de e-mail. ".
+            'O convite de onboarding não chegaria, e a devolução queimaria a reputação do domínio de envio.'
+        );
+    }
+
     public static function ownerRoleMissing(): self
     {
         return new self('O papel owner não existe neste ambiente. Rode o RolesAndPermissionsSeeder antes de provisionar.');

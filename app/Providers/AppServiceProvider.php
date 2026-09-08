@@ -38,6 +38,8 @@ use App\Repositories\Eloquent\TokenRepository;
 use App\Repositories\Eloquent\UndeliverableAddressRepository;
 use App\Repositories\Eloquent\UserRepository;
 use App\Rules\BcryptSafeLength;
+use App\Services\Mail\Contracts\MxResolverInterface;
+use App\Services\Mail\DnsMxResolver;
 use App\Services\Queue\WorkerHeartbeatService;
 use App\Support\Email;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -72,6 +74,9 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(InvitationTokenRepositoryInterface::class, InvitationTokenRepository::class);
         $this->app->bind(LoginAuditLogRepositoryInterface::class, LoginAuditLogRepository::class);
 
+        // Sai de interface para o teste não depender de DNS real.
+        $this->app->bind(MxResolverInterface::class, DnsMxResolver::class);
+
         $this->app->singleton(WorkerHeartbeatService::class);
     }
 
@@ -89,6 +94,7 @@ class AppServiceProvider extends ServiceProvider
         $this->limitOnboardingResend();
         $this->limitPasswordReset();
         $this->limitMailWebhook();
+        $this->limitPortalRegister();
         $this->definePasswordPolicy();
         $this->recordWorkerHeartbeat();
     }
@@ -144,6 +150,38 @@ class AppServiceProvider extends ServiceProvider
     {
         RateLimiter::for('mail-webhook', fn (Request $request): array => [
             Limit::perMinute(60)->by($request->ip()),
+        ]);
+    }
+
+    /**
+     * Registro no portal é a única rota pública de escrita, e desde a validação
+     * de MX ela faz consulta de DNS com domínio escolhido por quem chama. O
+     * cache do resolvedor desduplica repetição, mas não a rajada de domínios
+     * distintos: cada domínio novo é chave nova e paga o prazo do resolvedor do
+     * sistema, que não aceita timeout. O teto por IP é o freio dessa rajada.
+     *
+     * Só por IP, e não também por e-mail como no `login` e no
+     * `password-reset`: naqueles a segunda dimensão protege conta que já
+     * existe, e aqui o endereço é novo por definição, então chavear por ele não
+     * limitaria nada.
+     *
+     * **O piso do teto por minuto é o harness de contrato do frontend**, que
+     * executa treze casos desta rota em laço sequencial, sem pausa e sem tratar
+     * 429. Abaixar daqui faz o harness divergir com `TOO_MANY_REQUESTS` onde o
+     * stub responde 422 — quem mexer nesse número precisa mexer no harness
+     * junto. Trinta por minuto ainda limita o trabalho de DNS por IP a algo
+     * pequeno, e cadastro é ação que ninguém repete de verdade.
+     *
+     * O teto por hora tem o mesmo piso, e mais apertado: 60 contra treze casos
+     * dá quatro execuções do harness por hora no mesmo IP. No CI não morde,
+     * porque cada execução sobe container e banco novos e o contador não
+     * atravessa, mas morde em quem roda o harness em série depurando local.
+     */
+    private function limitPortalRegister(): void
+    {
+        RateLimiter::for('portal-register', fn (Request $request): array => [
+            Limit::perMinute(30)->by($request->ip()),
+            Limit::perHour(60)->by($request->ip()),
         ]);
     }
 

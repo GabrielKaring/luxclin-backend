@@ -50,17 +50,17 @@ beforeEach(function (): void {
 it('conta como tentativa a recusa por credencial inválida', function (): void {
     oauthRefusesWith('invalid_grant');
 
-    refusedLogins('conta@luxclin.com');
+    refusedLogins('conta@luxclin.app.br');
 
-    expect(waitOf('conta@luxclin.com'))->toBeGreaterThan(0);
+    expect(waitOf('conta@luxclin.app.br'))->toBeGreaterThan(0);
 });
 
 it('conta como tentativa a recusa que o servidor OAuth não identifica', function (): void {
     oauthRefusesWith('erro_desconhecido');
 
-    refusedLogins('conta@luxclin.com');
+    refusedLogins('conta@luxclin.app.br');
 
-    expect(waitOf('conta@luxclin.com'))->toBeGreaterThan(0);
+    expect(waitOf('conta@luxclin.app.br'))->toBeGreaterThan(0);
 });
 
 // ─── Erro de configuração não custa tentativa ao usuário ──────────────────────
@@ -68,9 +68,9 @@ it('conta como tentativa a recusa que o servidor OAuth não identifica', functio
 it('não conta como tentativa o erro de configuração do servidor OAuth', function (string $error): void {
     oauthRefusesWith($error);
 
-    refusedLogins('conta@luxclin.com', 10);
+    refusedLogins('conta@luxclin.app.br', 10);
 
-    expect(waitOf('conta@luxclin.com'))->toBe(0);
+    expect(waitOf('conta@luxclin.app.br'))->toBe(0);
 })->with(['invalid_client', 'unsupported_grant_type', 'server_error']);
 
 // ─── A recusa é sempre a mesma para quem está do outro lado ───────────────────
@@ -79,7 +79,7 @@ it('responde credencial inválida seja qual for o erro do servidor OAuth', funct
     oauthRefusesWith($error);
 
     try {
-        app(AuthService::class)->login('conta@luxclin.com', 'qualquer-senha');
+        app(AuthService::class)->login('conta@luxclin.app.br', 'qualquer-senha');
     } catch (HttpResponseException $e) {
         expect($e->getResponse()->getStatusCode())->toBe(401)
             ->and(json_decode($e->getResponse()->getContent(), true)['code'])->toBe('INVALID_CREDENTIALS');
