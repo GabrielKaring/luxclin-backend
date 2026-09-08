@@ -11,11 +11,13 @@ use App\Exceptions\ClinicOnboardingException;
 use App\Exceptions\InvalidInvitationException;
 use App\Models\Clinic;
 use App\Models\User;
+use App\Notifications\ClinicOnboardingNotification;
 use App\Repositories\Contracts\ClinicBusinessHourRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Auth\AuthService;
+use App\Services\Mail\DeliverabilityGuard;
 use App\Support\Cpf;
 use App\Support\Zip;
 use Closure;
@@ -42,6 +44,7 @@ class ClinicOnboardingService
         private readonly InvitationTokenRepositoryInterface $invitations,
         private readonly AuthService $auth,
         private readonly OnboardingInvitationIssuer $invitationIssuer,
+        private readonly DeliverabilityGuard $deliverability,
     ) {}
 
     /**
@@ -50,6 +53,11 @@ class ClinicOnboardingService
      * Nunca revela se o e-mail existe: endereço desconhecido, usuário que não é
      * owner e cadastro já concluído terminam iguais, em silêncio. Quem tem o
      * endereço recebe o link; quem está sondando não aprende nada.
+     *
+     * Endereço que o provedor devolveu para aqui **antes** da emissão, e não no
+     * despacho. A emissão descarta o convite pendente para pôr outro no lugar;
+     * descartar e não entregar tiraria do owner o link válido que ele ainda
+     * tinha, sem dar nada em troca. Recusar antes preserva o que existe.
      */
     public function resendInvitation(string $email): void
     {
@@ -66,6 +74,10 @@ class ClinicOnboardingService
         $clinic = $this->clinics->find($owner->clinic_id);
 
         if ($clinic === null || $clinic->onboarding_step->isCompleted()) {
+            return;
+        }
+
+        if (! $this->deliverability->allows($owner->email, ClinicOnboardingNotification::class)) {
             return;
         }
 

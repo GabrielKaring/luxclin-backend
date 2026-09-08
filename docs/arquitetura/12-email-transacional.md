@@ -80,11 +80,17 @@ o único produtor é o webhook, e o webhook autentica a origem por assinatura.
 `User::notify()` e o `User::notifyNow()`, que apelidam o método do trait `Notifiable` e passam pela
 guarda antes de delegar.
 
+Os dois **devolvem `bool`**, e não `void` como no framework: `false` quer dizer que a guarda
+descartou. Isso existe porque consultar a guarda antes de agir não basta — o webhook pode bloquear o
+endereço entre a consulta e o despacho, e nessa janela o descarte silencioso deixaria estado gravado
+sem o aviso que o justificava. O `Notifiable` não declara tipo de retorno, então o override é
+válido; quem não se importa com a entrega ignora o valor, e cinco dos seis chamadores fazem isso.
+
 A guarda fica **antes de enfileirar**, e não no envio, de propósito: `NotificationSending` só
 dispara dentro do job, ou seja depois de a fila já ter pago o trabalho. O teste que prova isso conta
 jobs (`Queue::fake()` sobre `SendQueuedNotifications`), não e-mails.
 
-Duas consequências que valem saber, porque mudam comportamento de outros módulos:
+Três consequências que valem saber, porque mudam comportamento de outros módulos:
 
 - **O convite de colaborador recusa** com `VALIDATION_ERROR` no campo `email`, antes de criar o
   usuário. Convite é ação de operador, e silêncio faria o admin acreditar que convidou alguém. O
@@ -93,6 +99,24 @@ Duas consequências que valem saber, porque mudam comportamento de outros módul
   depende de um aviso com link de recuperação, e não existe destravamento independente do e-mail:
   travar sem conseguir avisar deixaria a conta sem via de volta. A camada de espera por IP e por
   e-mail continua valendo.
+
+  Essa guarda tem **duas pontas**. A consulta do topo é caminho rápido: evita a transação, as três
+  escritas e o token de 64 caracteres que seriam descartados em seguida, e registra a classificação
+  e o prazo do bloqueio. A segunda ponta trata a janela: quando o `notify()` devolve `false`, o
+  travamento **já gravado é desfeito** — `login_locked_at` volta a nulo e o convite recém-emitido é
+  descartado, porque link que ninguém recebeu não deve continuar de pé. Os dois ramos logam
+  mensagens distintas, o que permite medir em produção se a janela acontece de verdade.
+- **O reenvio do convite de onboarding recusa antes de emitir**
+  (`ClinicOnboardingService::resendInvitation`). A emissão descarta o convite pendente para pôr
+  outro no lugar; descartar e não entregar tiraria do owner o link válido que ele ainda tinha, sem
+  dar nada em troca. A recusa entra como mais um retorno silencioso, indistinguível dos que já
+  existiam na resposta, pela mesma anti-enumeração.
+
+  Há uma **assimetria deliberada** aqui: o `clinic:provision --resend`, que passa pelo
+  `ClinicProvisioningService`, reemite mesmo com o endereço bloqueado, porque devolve o link no DTO
+  e o comando o imprime — a entrega acontece fora do e-mail. É por isso que a guarda mora nos
+  chamadores e não no `OnboardingInvitationIssuer`, cujo desenho é justamente deixar cada chamador
+  decidir se a emissão pode acontecer. Existe teste travando essa diferença nos dois lados.
 
 Alcance da guarda: ela cobre `notify()` e `notifyNow()` do `User`, que são os caminhos que o projeto
 usa. Despacho pela fachada `Notification::send()` ou por rota anônima **não** passa por ela. Não há
@@ -107,6 +131,27 @@ Dentro desses dois caminhos, duas notificações passam de propósito sem consul
 - **rota de e-mail que não é string** também segue, porque o framework aceita a forma
   `[endereço => nome]` e o `User` não sobrescreve o roteamento — o fallback sempre devolve string, e
   a alternativa seria adivinhar o endereço dentro de uma forma que este projeto não produz.
+
+Sobra uma **janela residual**, e ela é conhecida: só o `LoginLockService` consome o retorno do
+`notify()`. Os outros dois pontos que consultam a guarda antes de agir seguem no padrão que esse
+retorno existe para superar, cada um por um motivo diferente. O `UserService::create` despacha ele
+mesmo e **descarta** o `bool`. O `ClinicOnboardingService::resendInvitation` nunca o recebe: quem
+despacha é o `OnboardingInvitationIssuer`, e o que ele devolve é a URL do convite. O Issuer, por sua
+vez, não consulta a guarda — ele só emite, e é isso que permite aos dois chamadores dele decidirem
+diferente. A janela exige o webhook bloquear o endereço exatamente entre a consulta e o despacho,
+dentro da mesma requisição, mas as duas consequências não são simétricas:
+
+- **No reenvio de onboarding** o pendente é descartado e o link novo não é entregue. Tem saída: o
+  `clinic:provision --resend` reemite e imprime o link, e funciona justamente **porque** esse caminho
+  não consulta a guarda.
+- **No convite de colaborador** o usuário fica criado sem aviso entregue, e aí **não há saída pelo
+  produto**. Um `POST /users` novo morre antes da guarda, em `UserService::create`, com "E-mail já
+  está em uso."; não existe rota de reenvio de convite de colaborador; e o esqueci-minha-senha é
+  silencioso e também barrado pela guarda. Hoje a saída é manual: apagar a linha de
+  `undeliverable_addresses` no banco, que é o mesmo buraco do desbloqueio que ainda não existe.
+
+Fechar as duas pontas pede o desfazimento simétrico ao do travamento, com o cuidado de não desfazer
+no caminho por CNPJ, onde a emissão para endereço bloqueado é desejada.
 
 ## O webhook do provedor
 

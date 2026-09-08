@@ -100,23 +100,34 @@ class User extends Authenticatable
      * Endereço que o provedor devolveu não recebe despacho novo. A guarda fica
      * aqui, e não no envio, porque o alvo é não enfileirar: notificação em fila
      * que só descobre o bloqueio dentro do job já pagou o trabalho.
+     *
+     * Devolve **falso quando a guarda descartou**, e é isso que permite ao
+     * chamador desfazer o que só fazia sentido com o aviso entregue. Consultar
+     * a guarda antes de agir não basta: o webhook pode bloquear o endereço
+     * entre a consulta e o despacho, e nessa janela o descarte silencioso
+     * deixaria, por exemplo, conta travada sem via de volta. Quem não se
+     * importa com a entrega simplesmente ignora o retorno.
      */
-    public function notify($instance): void
+    public function notify($instance): bool
     {
         if (! $this->acceptsMailOf($instance)) {
-            return;
+            return false;
         }
 
         $this->notifyWithoutDeliverabilityGuard($instance);
+
+        return true;
     }
 
-    public function notifyNow($instance, ?array $channels = null): void
+    public function notifyNow($instance, ?array $channels = null): bool
     {
         if (! $this->acceptsMailOf($instance)) {
-            return;
+            return false;
         }
 
         $this->notifyNowWithoutDeliverabilityGuard($instance, $channels);
+
+        return true;
     }
 
     /**
