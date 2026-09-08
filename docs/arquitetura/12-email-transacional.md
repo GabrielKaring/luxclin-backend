@@ -153,6 +153,66 @@ dentro da mesma requisição, mas as duas consequências não são simétricas:
 Fechar as duas pontas pede o desfazimento simétrico ao do travamento, com o cuidado de não desfazer
 no caminho por CNPJ, onde a emissão para endereço bloqueado é desejada.
 
+### 3. A recusa antes de existir devolução
+
+`App\Rules\DeliverableEmailDomain` recusa, no ponto de entrada, endereço cujo domínio não publica
+servidor de e-mail. É a metade que falta às duas anteriores: elas só aprendem **com** a devolução, e
+devolução acumulada é justamente o que queima a reputação. Aqui o erro de digitação morre no
+formulário, com o operador ainda olhando para o campo.
+
+As três não são redundantes. Domínio válido com caixa inexistente passa pela Rule e só se revela na
+devolução; endereço já devolvido nunca chega a ser despachado de novo.
+
+A Rule está em quatro pontos, que são os lugares onde alguém digita endereço que vai receber
+despacho: `CreateUserRequest`, `PortalRegisterRequest`, `ResendInvitationRequest` e o
+`ClinicProvisioningService::provision`, este último com exceção de domínio em vez de 422, porque
+comando não tem resposta HTTP. **O reenvio por CNPJ não tem a guarda**: ali o endereço vem do banco,
+não do teclado, e a reemissão é desejada, porque o comando devolve o link fora do e-mail.
+
+Recusar na rota pública de registro tem um custo que não é óbvio: passa a existir consulta de DNS
+com domínio escolhido por quem chama, e o `dns_get_record` do PHP **não aceita prazo** — só vale o do
+`/etc/resolv.conf`. São dois freios, para dois abusos diferentes, e nenhum dos dois substitui o
+outro:
+
+- **O cache fecha a repetição.** Todo resultado é cacheado, inclusive a falha de consulta. Sem
+  cachear a falha, um domínio que responde SERVFAIL pagaria o prazo do resolvedor a cada requisição
+  e prenderia worker de PHP-FPM. Os prazos diferem pelo custo do erro: uma hora para "tem MX", cinco
+  minutos para "não tem" (é a resposta que pode virar boa, e quem publica MX depois de ser recusado
+  precisa ser aceito logo), e um minuto para "não deu para consultar".
+- **O teto por IP fecha a rajada de domínios distintos**, que o cache não alcança: domínio novo é
+  chave nova e paga o prazo integral. É o `throttle:portal-register`, 30 por minuto e 60 por hora, e
+  ele existe pelo mesmo motivo que o do webhook — rota pública sem limite é canal de flood. Sem ele,
+  uma sequência de domínios inventados prende um worker por requisição e ainda empurra pressão de
+  memória no cache, porque cada domínio inventado grava uma chave. O piso do teto por minuto não é
+  arbitrário: o harness de contrato do frontend roda treze casos desta rota em laço sequencial e não
+  trata 429, então abaixar o número quebra o harness.
+
+O `bail` na regra do campo é parte da mesma defesa: sem ele o Laravel roda todas as regras do
+atributo, e `foo@bar` — que a regra `email` já reprovou — chegaria ao DNS com domínio `bar`.
+
+O resolvedor devolve **três estados**, e a diferença entre os dois últimos é o ponto: `true` tem MX,
+`false` respondeu que não tem, `null` a consulta não concluiu. Um booleano forçaria "não sei" a
+virar "não tem", e aí instabilidade de rede alheia derrubaria o convite de quem digitou certo. A
+decisão deste projeto é **aceitar no `null`**, com registro em log: o custo de aceitar é uma
+devolução, que as outras duas pontas já sabem tratar.
+
+Dois detalhes de DNS que o código trata e que não são óbvios:
+
+- **MX nulo (RFC 7505).** Domínio pode publicar um registro cujo alvo é a raiz (`.`) exatamente para
+  declarar que não recebe e-mail — o `example.com` faz isso. Contar registros sem olhar o alvo leria
+  essa declaração como o contrário do que ela diz, então o alvo vazio ou `.` é filtrado.
+- **Não há fallback para A/AAAA.** Pela RFC 5321, domínio sem MX mas com registro A recebe e-mail
+  por MX implícito, e esse caso é recusado aqui. É o que o critério de aceite pede, e é a origem
+  provável do primeiro falso positivo em cliente de domínio pequeno.
+
+A interface do resolvedor mora em `app/Services/Mail/Contracts/`, e é o primeiro contrato de
+serviço do projeto fora de `app/Repositories/Contracts/`. A separação é proposital: aquela pasta é
+contrato de repositório, e resolvedor de DNS não é repositório. O padrão para os próximos é
+`app/Services/<Domínio>/Contracts/`.
+
+Nenhum teste consulta DNS de verdade: o `TestCase` liga o `Tests\Support\FakeMxResolver` por
+padrão, aceitando todo domínio, e quem exercita a recusa declara o domínio.
+
 ## O webhook do provedor
 
 `POST /api/webhooks/resend`, pública e **fora do `/v1`**: o `/v1` versiona o contrato com o cliente

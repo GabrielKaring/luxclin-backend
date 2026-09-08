@@ -8,6 +8,7 @@ use App\Models\UndeliverableAddress;
 use App\Models\User;
 use App\Notifications\ClinicOnboardingNotification;
 use App\Services\Clinic\ClinicProvisioningService;
+use App\Services\Mail\Contracts\MxResolverInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -90,6 +91,16 @@ beforeEach(function (): void {
 
     $this->clinic = resendClinic();
     $this->owner = resendUserOf($this->clinic, 'ana@clinica.com');
+});
+
+it('recusa e-mail cujo domínio não publica servidor de e-mail, sem consultar o owner nem notificar', function (): void {
+    app(MxResolverInterface::class)->withoutMx('semmx.app.br');
+
+    $this->postJson(RESEND_URL, ['email' => 'dono@semmx.app.br'])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR');
+
+    Notification::assertNothingSent();
 });
 
 // ─── Reenvio pedido por quem tem o cadastro pendente ─────────────────────────

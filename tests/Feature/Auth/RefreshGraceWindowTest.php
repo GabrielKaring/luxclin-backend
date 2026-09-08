@@ -40,14 +40,14 @@ beforeEach(function (): void {
 
     $user = User::factory()->create([
         'clinic_id' => $clinic->id,
-        'email' => 'grace@luxclin.com',
+        'email' => 'grace@luxclin.app.br',
         'password' => 'Password123',
         'is_active' => true,
     ]);
     $user->assignRole('admin');
 
     $this->session = $this->postJson('/api/v1/auth/login', [
-        'email' => 'grace@luxclin.com',
+        'email' => 'grace@luxclin.app.br',
         'password' => 'Password123',
     ])->assertOk()->json('data');
 });
@@ -114,7 +114,7 @@ it('invalida a cadeia inteira quando o token é reapresentado depois da janela',
 
 it('preserva as outras sessões do usuário ao invalidar a cadeia comprometida', function (): void {
     $other = $this->postJson('/api/v1/auth/login', [
-        'email' => 'grace@luxclin.com',
+        'email' => 'grace@luxclin.app.br',
         'password' => 'Password123',
     ])->assertOk()->json('data');
 

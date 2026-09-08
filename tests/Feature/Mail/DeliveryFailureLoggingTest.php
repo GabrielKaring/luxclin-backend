@@ -270,7 +270,7 @@ it('responde ao convite de colaborador mesmo com o provedor de e-mail recusando 
 
     $this->postJson('/api/v1/users', [
         'name' => 'Novo Colaborador',
-        'email' => 'novo@luxclin.com',
+        'email' => 'novo@luxclin.app.br',
         'role' => 'receptionist',
     ])->assertCreated();
 
@@ -290,7 +290,7 @@ it('deixa o envio recusado como job falho, sem apagá-lo silenciosamente', funct
 
     $this->postJson('/api/v1/users', [
         'name' => 'Novo Colaborador',
-        'email' => 'novo@luxclin.com',
+        'email' => 'novo@luxclin.app.br',
         'role' => 'receptionist',
     ])->assertCreated();
 
@@ -300,5 +300,5 @@ it('deixa o envio recusado como job falho, sem apagá-lo silenciosamente', funct
 
     expect(DB::table('failed_jobs')->count())->toBe(1)
         ->and(loggedLines($handler))->toContain(InviteUserNotification::class)
-        ->and(loggedLines($handler))->toContain('novo@luxclin.com');
+        ->and(loggedLines($handler))->toContain('novo@luxclin.app.br');
 });

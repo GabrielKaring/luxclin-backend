@@ -109,8 +109,9 @@ Contas criadas:
 
 | E-mail | Senha | Papel |
 |---|---|---|
-| `admin@luxclin.dev` | `password` | admin |
-| `profissional@luxclin.dev` | `password` | professional |
+| `owner@luxclin.app.br` | `password` | owner |
+| `admin@luxclin.app.br` | `password` | admin |
+| `profissional@luxclin.app.br` | `password` | professional |
 
 ---
 

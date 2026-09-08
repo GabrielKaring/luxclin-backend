@@ -57,13 +57,13 @@ beforeEach(function (): void {
 
     User::factory()->create([
         'clinic_id' => $clinic->id,
-        'email' => 'purge@luxclin.com',
+        'email' => 'purge@luxclin.app.br',
         'password' => 'Password123',
         'is_active' => true,
     ])->assignRole('admin');
 
     $this->session = $this->postJson('/api/v1/auth/login', [
-        'email' => 'purge@luxclin.com',
+        'email' => 'purge@luxclin.app.br',
         'password' => 'Password123',
     ])->assertOk()->json('data');
 });
