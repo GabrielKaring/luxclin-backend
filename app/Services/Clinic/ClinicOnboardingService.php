@@ -47,18 +47,6 @@ class ClinicOnboardingService
         private readonly DeliverabilityGuard $deliverability,
     ) {}
 
-    /**
-     * Reemite o convite a pedido de quem diz ser o owner.
-     *
-     * Nunca revela se o e-mail existe: endereço desconhecido, usuário que não é
-     * owner e cadastro já concluído terminam iguais, em silêncio. Quem tem o
-     * endereço recebe o link; quem está sondando não aprende nada.
-     *
-     * Endereço que o provedor devolveu para aqui **antes** da emissão, e não no
-     * despacho. A emissão descarta o convite pendente para pôr outro no lugar;
-     * descartar e não entregar tiraria do owner o link válido que ele ainda
-     * tinha, sem dar nada em troca. Recusar antes preserva o que existe.
-     */
     public function resendInvitation(string $email): void
     {
         $owner = $this->users->findByEmail($email);

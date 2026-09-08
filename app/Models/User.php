@@ -75,18 +75,11 @@ class User extends Authenticatable
         );
     }
 
-    /**
-     * Gancho que o Passport chama no Password Grant em vez de casar `email` cru.
-     */
     public function findForPassport(string $username): ?self
     {
         return app(UserRepositoryInterface::class)->findByEmail($username);
     }
 
-    /**
-     * Impede login de usuários inativados pelo admin.
-     * Chamado pelo Passport no Password Grant.
-     */
     public function validateForPassportPasswordGrant(string $password): bool
     {
         if (! $this->is_active) {
@@ -96,18 +89,6 @@ class User extends Authenticatable
         return Hash::check($password, $this->getAuthPassword());
     }
 
-    /**
-     * Endereço que o provedor devolveu não recebe despacho novo. A guarda fica
-     * aqui, e não no envio, porque o alvo é não enfileirar: notificação em fila
-     * que só descobre o bloqueio dentro do job já pagou o trabalho.
-     *
-     * Devolve **falso quando a guarda descartou**, e é isso que permite ao
-     * chamador desfazer o que só fazia sentido com o aviso entregue. Consultar
-     * a guarda antes de agir não basta: o webhook pode bloquear o endereço
-     * entre a consulta e o despacho, e nessa janela o descarte silencioso
-     * deixaria, por exemplo, conta travada sem via de volta. Quem não se
-     * importa com a entrega simplesmente ignora o retorno.
-     */
     public function notify($instance): bool
     {
         if (! $this->acceptsMailOf($instance)) {
@@ -130,11 +111,6 @@ class User extends Authenticatable
         return true;
     }
 
-    /**
-     * Só o canal de e-mail passa pela guarda: notificação que também escreve em
-     * banco ou vai para broadcast não pode ser descartada por causa de uma
-     * caixa devolvida, que não tem relação com esses canais.
-     */
     private function acceptsMailOf(object $instance): bool
     {
         $channels = method_exists($instance, 'via') ? (array) $instance->via($this) : [];
@@ -145,9 +121,6 @@ class User extends Authenticatable
 
         $address = $this->routeNotificationFor('mail', $instance);
 
-        // Rota que não é string (o framework aceita `[endereço => nome]`) passa
-        // sem guarda, de propósito: o `User` não sobrescreve o roteamento de
-        // e-mail, então o fallback do framework sempre devolve o endereço.
         return ! is_string($address)
             || app(DeliverabilityGuard::class)->allows($address, $instance::class);
     }

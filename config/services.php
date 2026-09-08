@@ -20,8 +20,6 @@ return [
 
     'resend' => [
         'key' => env('RESEND_API_KEY'),
-        // Segredo do webhook, entregue pelo provedor com o prefixo `whsec_`.
-        // Sem ele a rota recusa todo evento: falha fechado.
         'webhook_secret' => env('RESEND_WEBHOOK_SECRET'),
     ],
 

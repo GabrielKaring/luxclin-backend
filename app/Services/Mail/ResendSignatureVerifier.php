@@ -7,26 +7,12 @@ namespace App\Services\Mail;
 use App\Enums\WebhookSignatureVerdict;
 use Illuminate\Support\Carbon;
 
-/**
- * Verifica a assinatura que o Resend põe nos webhooks, no esquema do Svix.
- *
- * São três cabeçalhos e o corpo **bruto**: o resumo é calculado sobre
- * `{id}.{timestamp}.{corpo}`, então reserializar o JSON muda bytes e invalida a
- * assinatura. A verificação vive aqui, e não no controller, para poder ser
- * exercitada sem rede e sem rota.
- */
 class ResendSignatureVerifier
 {
-    /** Prefixo do segredo entregue pelo provedor; o material da chave vem depois dele. */
     private const SECRET_PREFIX = 'whsec_';
 
-    /** Cada assinatura vem como `v1,<resumo em base64>`, e podem vir várias separadas por espaço. */
     private const SUPPORTED_VERSION = 'v1';
 
-    /**
-     * Janela de tolerância do carimbo de tempo. Sem ela, uma requisição legítima
-     * capturada uma vez continua sendo aceita para sempre.
-     */
     private const TOLERANCE_SECONDS = 300;
 
     public function verify(string $id, string $timestamp, string $signature, string $payload): WebhookSignatureVerdict
@@ -37,8 +23,6 @@ class ResendSignatureVerifier
             return WebhookSignatureVerdict::SecretMissing;
         }
 
-        // Segredo colado sem o prefixo perderia os seis primeiros bytes da
-        // chave em silêncio, e a recusa pareceria assinatura errada.
         if (! str_starts_with($secret, self::SECRET_PREFIX)) {
             return WebhookSignatureVerdict::SecretMalformed;
         }
