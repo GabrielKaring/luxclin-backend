@@ -13,7 +13,10 @@ set -e
 # Não há Redis nesta imagem, e a fila do projeto tem default `redis`: sem isto
 # toda rota que dispara notificação responde 500.
 : "${QUEUE_CONNECTION:=sync}"
-export APP_ENV APP_DEBUG DB_CONNECTION DB_HOST DB_PORT DB_DATABASE DB_USERNAME DB_PASSWORD QUEUE_CONNECTION
+# O disco `clinical` é s3 e exige credencial de R2, que esta imagem não tem:
+# sem isto o upload de foto clínica responde 500.
+: "${CLINICAL_DISK:=local}"
+export APP_ENV APP_DEBUG DB_CONNECTION DB_HOST DB_PORT DB_DATABASE DB_USERNAME DB_PASSWORD QUEUE_CONNECTION CLINICAL_DISK
 
 # Esta imagem migra e semeia contas de teste sem confirmação, contra o banco que
 # lhe apontarem. Recusar qualquer ambiente que não seja descartável é o que impede
@@ -25,6 +28,33 @@ case "$APP_ENV" in
         exit 1
         ;;
 esac
+
+# Disco desconhecido, ou o disco `s3` (que tem `throw => false`), só falha no
+# primeiro upload e em silêncio. Recusar na subida troca esse 500 tardio por erro aqui.
+# Foto clínica é dado sensível de saúde: disco público está fora da lista de propósito.
+case "$CLINICAL_DISK" in
+    local | clinical) ;;
+    *)
+        echo "CLINICAL_DISK=${CLINICAL_DISK} não é aceito: use local ou clinical." >&2
+        exit 1
+        ;;
+esac
+
+# O bucket tem default de produção em config/filesystems.php: exigi-lo aqui impede
+# que uma imagem descartável apontada para o R2 real grave no bucket de verdade.
+if [ "$CLINICAL_DISK" = "clinical" ]; then
+    : "${R2_ACCESS_KEY_ID:=${AWS_ACCESS_KEY_ID:-}}"
+    : "${R2_SECRET_ACCESS_KEY:=${AWS_SECRET_ACCESS_KEY:-}}"
+    export R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY
+
+    for required in R2_ENDPOINT R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; do
+        value=$(printenv "$required" || true)
+        if [ -z "$value" ]; then
+            echo "CLINICAL_DISK=clinical exige ${required}: sem ela o upload de foto clínica falha em runtime." >&2
+            exit 1
+        fi
+    done
+fi
 
 if [ -z "${APP_KEY:-}" ]; then
     APP_KEY="base64:$(head -c 32 /dev/urandom | base64)"
