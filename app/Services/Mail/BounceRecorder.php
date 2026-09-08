@@ -14,7 +14,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
-
 class BounceRecorder
 {
     private const SEEN_EVENT_TTL_HOURS = 24;

@@ -6,13 +6,11 @@ namespace App\Models;
 
 use App\Enums\BounceClassification;
 use App\Support\Email;
-use Database\Factories\UndeliverableAddressFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-
 
 class UndeliverableAddress extends Model
 {
