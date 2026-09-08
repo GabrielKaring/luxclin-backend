@@ -23,8 +23,8 @@ use Throwable;
  * bloqueiam com prazo, porque caixa cheia volta a receber. A **precedência**:
  * bloqueio sem prazo nunca é rebaixado por evento com prazo, e prazo só é
  * estendido, nunca encurtado. A **idempotência**: o provedor reentrega o evento
- * que não recebeu 200, e a marca de visto só vale depois de o efeito ter
- * acontecido, senão falha de escrita perde o bloqueio para sempre.
+ * que não recebeu 200, e a marca de visto é reivindicada antes de gravar e
+ * devolvida quando a gravação falha, senão a falha perde o bloqueio para sempre.
  */
 class BounceRecorder
 {

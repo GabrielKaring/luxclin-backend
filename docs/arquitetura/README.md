@@ -19,6 +19,7 @@ ela funciona por dentro, sempre apontando para os arquivos reais do código.
 | 9 | [Fila e worker na VPS](09-fila-e-worker.md) | Como o consumidor da fila roda e quem garante que continua rodando |
 | 10 | [C4 nível 1 — Contexto](10-c4-contexto.md) | Quem usa o sistema e com que sistemas externos ele conversa |
 | 11 | [C4 nível 2 — Container](11-c4-container.md) | As unidades executáveis, suas tecnologias e como se falam |
+| 12 | [E-mail transacional e entregabilidade](12-email-transacional.md) | Como o e-mail se parece e o que impede o sistema de insistir com caixa devolvida |
 
 Os documentos citam caminhos reais (ex.: `app/Models/Concerns/HasTenantScope.php`) — em caso de
 divergência entre a documentação e o código, o código na `develop` é a fonte da verdade e a

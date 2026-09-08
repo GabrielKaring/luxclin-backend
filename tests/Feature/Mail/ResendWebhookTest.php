@@ -144,6 +144,32 @@ it('distingue no log o segredo não configurado da assinatura inválida', functi
         ->and($aviso->context['event_id'])->toBe('msg_forjado');
 });
 
+it('recusa com 401 e loga como erro, sem gravar nada, o segredo malformado no ambiente', function (): void {
+    $payload = bounceEvent(['devolvida@clinica.com']);
+    $handler = captureWebhookLog();
+
+    $segredoMalformado = base64_encode(WEBHOOK_KEY);
+    config(['services.resend.webhook_secret' => $segredoMalformado]);
+
+    $response = deliverWebhook($payload, signedHeaders('msg_segredo_malformado', $payload, key: WEBHOOK_KEY));
+
+    $response->assertStatus(401)->assertExactJson([
+        'error' => true,
+        'code' => 'INVALID_SIGNATURE',
+        'message' => 'Assinatura do webhook inválida.',
+    ]);
+
+    expect(UndeliverableAddress::query()->count())->toBe(0);
+
+    $erro = collect($handler->getRecords())->first(fn (LogRecord $r): bool => $r->level === Level::Error);
+
+    expect($erro)->not->toBeNull()
+        ->and($erro->message)->toContain('segredo do provedor malformado')
+        ->and($erro->context['event_id'])->toBe('msg_segredo_malformado')
+        ->and(json_encode($erro->context))->not->toContain($segredoMalformado)
+        ->and(collect($handler->getRecords())->contains(fn (LogRecord $r): bool => $r->level === Level::Warning))->toBeFalse();
+});
+
 it('recusa com 422 no envelope padrão o corpo que não pode ser um evento', function (): void {
     $corpos = [
         'objeto sem tipo' => json_encode(['data' => ['to' => ['devolvida@clinica.com']]]),

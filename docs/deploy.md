@@ -51,7 +51,9 @@ O `.env.example` já traz valores funcionais para desenvolvimento. As variáveis
 | `APP_DEBUG` | `true` | `false` |
 | `CLINICAL_DISK` | `local` | `clinical` (Cloudflare R2) |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_ENDPOINT` | vazias | obrigatórias quando `CLINICAL_DISK=clinical` |
-| `MAIL_*` | Mailpit (`mailpit:1025`) | servidor SMTP real |
+| `MAIL_MAILER`, `MAIL_HOST`, `MAIL_PORT` | `smtp` para o Mailpit (`mailpit:1025`) | `resend`; `MAIL_HOST` e `MAIL_PORT` deixam de ser usados |
+| `RESEND_API_KEY` | vazia | obrigatória quando `MAIL_MAILER=resend`, e o `MAIL_FROM_ADDRESS` precisa estar no domínio verificado |
+| `RESEND_WEBHOOK_SECRET` | vazia | obrigatória: sem ela a rota de webhook recusa **todo** evento de devolução, e o sistema para de aprender quais endereços não recebem mais |
 
 As fotos clínicas são dado sensível de saúde: o disco `clinical` é declarado com `visibility: private` e o acesso é sempre por URL assinada com TTL de `CLINICAL_PHOTO_URL_TTL` minutos (padrão 60). **Nunca aponte `CLINICAL_DISK` para um disco público.**
 
@@ -202,7 +204,7 @@ Resposta esperada — HTTP 200:
 }
 ```
 
-Se o banco estiver inacessível, o endpoint responde **HTTP 503** com `"status": "degraded"` e `"database": "error"`. O check cobre apenas a conexão com o PostgreSQL (`DB::connection()->getPdo()`); não verifica storage nem SMTP.
+Se o banco estiver inacessível, o endpoint responde **HTTP 503** com `"status": "degraded"` e `"database": "error"`. O check cobre apenas a conexão com o PostgreSQL (`DB::connection()->getPdo()`); não verifica storage nem o provedor de e-mail.
 
 ### Verificação do fluxo de autenticação
 

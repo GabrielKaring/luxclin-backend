@@ -114,7 +114,7 @@ class ResendWebhookController extends Controller
             WebhookSignatureVerdict::SecretMissing => Log::error(
                 'Webhook de entregabilidade recusado: segredo do provedor não configurado.', $context),
             WebhookSignatureVerdict::SecretMalformed => Log::error(
-                'Webhook de entregabilidade recusado: segredo do provedor sem o prefixo esperado.', $context),
+                'Webhook de entregabilidade recusado: segredo do provedor malformado.', $context),
             default => Log::warning(
                 'Webhook de entregabilidade recusado: assinatura inválida.', $context),
         };
