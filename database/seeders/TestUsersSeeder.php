@@ -17,7 +17,7 @@ class TestUsersSeeder extends Seeder
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
         $clinic = Clinic::firstOrCreate(
-            ['email' => 'clinica@luxclin.dev'],
+            ['email' => 'clinica@luxclin.app.br'],
             [
                 'name' => 'Clínica Luxclin (Dev)',
                 'document' => '11222333000181',
@@ -35,7 +35,7 @@ class TestUsersSeeder extends Seeder
 
         // Conta 1 — Owner (dono da clínica, admin master)
         $owner = User::updateOrCreate(
-            ['email' => 'owner@luxclin.dev'],
+            ['email' => 'owner@luxclin.app.br'],
             [
                 'name' => 'Owner Teste',
                 'password' => 'password',
@@ -48,7 +48,7 @@ class TestUsersSeeder extends Seeder
 
         // Conta 2 — Admin
         $admin = User::updateOrCreate(
-            ['email' => 'admin@luxclin.dev'],
+            ['email' => 'admin@luxclin.app.br'],
             [
                 'name' => 'Admin Teste',
                 'password' => 'password',
@@ -61,7 +61,7 @@ class TestUsersSeeder extends Seeder
 
         // Conta 3 — Profissional
         $professional = User::updateOrCreate(
-            ['email' => 'profissional@luxclin.dev'],
+            ['email' => 'profissional@luxclin.app.br'],
             [
                 'name' => 'Ana Lima',
                 'password' => 'password',
@@ -78,9 +78,9 @@ class TestUsersSeeder extends Seeder
         $this->command->table(
             ['E-mail', 'Senha', 'Papel'],
             [
-                ['owner@luxclin.dev', 'password', 'owner'],
-                ['admin@luxclin.dev', 'password', 'admin'],
-                ['profissional@luxclin.dev', 'password', 'professional'],
+                ['owner@luxclin.app.br', 'password', 'owner'],
+                ['admin@luxclin.app.br', 'password', 'admin'],
+                ['profissional@luxclin.app.br', 'password', 'professional'],
             ]
         );
     }

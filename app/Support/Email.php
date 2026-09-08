@@ -9,16 +9,24 @@ namespace App\Support;
  */
 class Email
 {
-    /**
-     * Forma canônica do endereço: sem espaço nas pontas e em minúsculas.
-     *
-     * A parte local é sensível a caixa pela RFC, e nenhum provedor relevante a
-     * trata assim. Canonizar é o que permite comparar por igualdade — e usar o
-     * índice único da coluna — em vez de espalhar busca insensível a caixa.
-     */
     public static function normalize(string $email): string
     {
         return mb_strtolower(trim($email));
+    }
+
+    /**
+     * Domínio do endereço, em minúsculas, ou nulo quando não há exatamente uma
+     * arroba com texto dos dois lados.
+     */
+    public static function domain(string $email): ?string
+    {
+        $parts = explode('@', self::normalize($email));
+
+        if (count($parts) !== 2 || $parts[0] === '' || $parts[1] === '') {
+            return null;
+        }
+
+        return $parts[1];
     }
 
     public static function fingerprint(string $email): string

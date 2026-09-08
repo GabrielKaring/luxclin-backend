@@ -2,12 +2,15 @@
 
 declare(strict_types=1);
 
+use App\Enums\BounceClassification;
 use App\Enums\InvitationContext;
 use App\Models\Clinic;
+use App\Models\UndeliverableAddress;
 use App\Models\User;
 use App\Notifications\LoginLockedNotification;
 use App\Notifications\PasswordResetNotification;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
+use App\Repositories\Contracts\UndeliverableAddressRepositoryInterface;
 use Illuminate\Contracts\Notifications\Dispatcher as NotificationDispatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\ChannelManager;
@@ -19,6 +22,10 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Monolog\Handler\TestHandler;
+use Monolog\Level;
+use Monolog\LogRecord;
+use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\PermissionRegistrar;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 use Tests\Support\FailingMailTransport;
@@ -32,7 +39,7 @@ const LOCK_LOGIN_PASSWORD = 'Password123';
 
 const LOCK_LOGIN_WRONG_PASSWORD = 'SenhaErrada123';
 
-const LOCK_LOGIN_EMAIL = 'vitima@luxclin.com';
+const LOCK_LOGIN_EMAIL = 'vitima@luxclin.app.br';
 
 /** Número de erros que trava a conta nestes testes; o valor real vem da configuração. */
 const LOCK_LOGIN_THRESHOLD = 3;
@@ -177,10 +184,65 @@ function refuseLockNoticeDispatch(): Collection
     return $tokens;
 }
 
+/** Passa a escrever o log num handler em memória, para inspecionar o que chegaria ao arquivo. */
+function captureLockLog(): TestHandler
+{
+    config([
+        'logging.default' => 'capture',
+        'logging.channels.capture' => ['driver' => 'monolog', 'handler' => TestHandler::class],
+    ]);
+
+    Log::forgetChannel('capture');
+
+    /** @var TestHandler $handler */
+    $handler = Log::channel('capture')->getLogger()->getHandlers()[0];
+
+    return $handler;
+}
+
 /** Devolve o despacho ao dublê de notificações instalado no `beforeEach`. */
 function restoreLockNoticeDispatch(): void
 {
     app()->instance(NotificationDispatcher::class, Notification::getFacadeRoot());
+}
+
+/**
+ * Faz o endereço aparecer livre na primeira consulta e bloqueado a partir da
+ * segunda, simulando o webhook do provedor registrando o bloqueio entre a
+ * consulta do topo de `lock()` e o despacho do aviso dentro de `notify()`.
+ */
+function blockAddressStartingOnSecondQuery(string $email): void
+{
+    app()->instance(
+        UndeliverableAddressRepositoryInterface::class,
+        new class($email) implements UndeliverableAddressRepositoryInterface
+        {
+            private int $calls = 0;
+
+            public function __construct(private readonly string $email) {}
+
+            public function blocking(string $address): ?UndeliverableAddress
+            {
+                if ($address !== $this->email) {
+                    return null;
+                }
+
+                $this->calls++;
+
+                return $this->calls === 1 ? null : UndeliverableAddress::factory()->make(['address' => $this->email]);
+            }
+
+            public function find(string $address, bool $lock = false): ?UndeliverableAddress
+            {
+                throw new LogicException('não usado neste teste');
+            }
+
+            public function record(string $address, BounceClassification $classification, ?Carbon $blockedUntil): UndeliverableAddress
+            {
+                throw new LogicException('não usado neste teste');
+            }
+        },
+    );
 }
 
 beforeEach(function (): void {
@@ -243,19 +305,19 @@ it('não emite tokens de sessão para a conta travada', function (): void {
 });
 
 it('conta na mesma conta os erros escritos com caixa diferente no e-mail', function (): void {
-    lockingAttempt('Vitima@Luxclin.com');
-    lockingAttempt('VITIMA@LUXCLIN.COM');
-    lockingAttempt('vItImA@luxclin.com');
+    lockingAttempt('Vitima@Luxclin.app.br');
+    lockingAttempt('VITIMA@LUXCLIN.APP.BR');
+    lockingAttempt('vItImA@luxclin.app.br');
 
     expect(lockedAt($this->user))->not->toBeNull();
 });
 
 it('não trava outra conta ao travar a primeira', function (): void {
-    $outro = lockingUser('outra@luxclin.com');
+    $outro = lockingUser('outra@luxclin.app.br');
 
     lockAccount();
 
-    lockingAttempt('outra@luxclin.com', LOCK_LOGIN_PASSWORD)
+    lockingAttempt('outra@luxclin.app.br', LOCK_LOGIN_PASSWORD)
         ->assertOk()
         ->assertJsonStructure(['data' => ['access_token', 'refresh_token']]);
 
@@ -341,12 +403,12 @@ it('responde à conta travada com corpo próprio e status 401', function (): voi
 });
 
 it('distingue a conta travada da recusa por credencial inválida', function (): void {
-    lockingUser('outra@luxclin.com');
+    lockingUser('outra@luxclin.app.br');
 
     lockAccount();
 
     $travada = lockingAttempt(LOCK_LOGIN_EMAIL, LOCK_LOGIN_PASSWORD);
-    $credencial = lockingAttempt('outra@luxclin.com');
+    $credencial = lockingAttempt('outra@luxclin.app.br');
 
     expect($travada->json('code'))->toBe('ACCOUNT_LOCKED')
         ->and($credencial->json('code'))->toBe('INVALID_CREDENTIALS')
@@ -464,7 +526,7 @@ it('deixa a espera pendente evaporar quando o cache é limpo', function (): void
 // ─── Quem não deve travar ─────────────────────────────────────────────────────
 
 it('não trava e-mail que não existe no banco', function (): void {
-    lockingAttempts(LOCK_LOGIN_THRESHOLD * 2, 'ninguem@luxclin.com');
+    lockingAttempts(LOCK_LOGIN_THRESHOLD * 2, 'ninguem@luxclin.app.br');
 
     expect(DB::table('invitation_tokens')->count())->toBe(0);
 
@@ -472,17 +534,17 @@ it('não trava e-mail que não existe no banco', function (): void {
 });
 
 it('mantém a recusa genérica ao e-mail inexistente que acumula erros', function (): void {
-    lockingAttempts(LOCK_LOGIN_THRESHOLD * 2, 'ninguem@luxclin.com');
+    lockingAttempts(LOCK_LOGIN_THRESHOLD * 2, 'ninguem@luxclin.app.br');
 
-    lockingAttempt('ninguem@luxclin.com')
+    lockingAttempt('ninguem@luxclin.app.br')
         ->assertUnauthorized()
         ->assertJsonPath('code', 'INVALID_CREDENTIALS');
 });
 
 it('não trava a conta desativada pelo admin', function (): void {
-    $inativo = lockingUser('inativa@luxclin.com', ['is_active' => false]);
+    $inativo = lockingUser('inativa@luxclin.app.br', ['is_active' => false]);
 
-    lockingAttempts(LOCK_LOGIN_THRESHOLD * 2, 'inativa@luxclin.com');
+    lockingAttempts(LOCK_LOGIN_THRESHOLD * 2, 'inativa@luxclin.app.br');
 
     expect(lockedAt($inativo))->toBeNull();
 
@@ -490,13 +552,39 @@ it('não trava a conta desativada pelo admin', function (): void {
 });
 
 it('recusa a conta desativada como credencial inválida, sem anunciar travamento', function (): void {
-    lockingUser('inativa@luxclin.com', ['is_active' => false]);
+    lockingUser('inativa@luxclin.app.br', ['is_active' => false]);
 
-    lockingAttempts(LOCK_LOGIN_THRESHOLD * 2, 'inativa@luxclin.com');
+    lockingAttempts(LOCK_LOGIN_THRESHOLD * 2, 'inativa@luxclin.app.br');
 
-    lockingAttempt('inativa@luxclin.com', LOCK_LOGIN_PASSWORD)
+    lockingAttempt('inativa@luxclin.app.br', LOCK_LOGIN_PASSWORD)
         ->assertUnauthorized()
         ->assertJsonPath('code', 'INVALID_CREDENTIALS');
+});
+
+it('não trava a conta cujo e-mail o provedor devolveu, e registra o motivo', function (): void {
+    $handler = captureLockLog();
+    UndeliverableAddress::factory()->create(['address' => LOCK_LOGIN_EMAIL]);
+
+    lockAccount();
+
+    expect(lockedAt($this->user))->toBeNull()
+        ->and(lockingRows($this->user, InvitationContext::LOGIN_LOCK))->toHaveCount(0);
+
+    Notification::assertNothingSent();
+
+    lockingAttempt(LOCK_LOGIN_EMAIL, LOCK_LOGIN_PASSWORD)
+        ->assertOk()
+        ->assertJsonStructure(['data' => ['access_token', 'refresh_token']]);
+
+    $recusa = collect($handler->getRecords())
+        ->first(fn (LogRecord $record): bool => $record->level === Level::Warning);
+
+    expect($recusa)->not->toBeNull()
+        ->and($recusa->context)->toBe([
+            'user_id' => $this->user->id,
+            'classification' => 'permanent',
+            'blocked_until' => null,
+        ]);
 });
 
 // ─── Os contextos de link não se atropelam ────────────────────────────────────
@@ -726,4 +814,44 @@ it('registra a causa original da falha do despacho do aviso', function (): void 
         ->withArgs(fn (string $message, array $context): bool => ($context['user_id'] ?? null) === $this->user->id
             && ($context['exception'] ?? null) instanceof RuntimeException)
         ->atLeast()->once();
+});
+
+// ─── O bloqueio chega entre a consulta do topo e o despacho do aviso ──────────
+
+it('não deixa a conta travada, com convite de pé ou entrada de auditoria quando o endereço é bloqueado na janela do travamento', function (): void {
+    blockAddressStartingOnSecondQuery(LOCK_LOGIN_EMAIL);
+
+    lockAccount();
+
+    expect(lockedAt($this->user))->toBeNull()
+        ->and(lockingRows($this->user, InvitationContext::LOGIN_LOCK))->toHaveCount(0)
+        ->and(Activity::query()->where('log_name', 'auth')->where('description', 'login.locked')->count())->toBe(0);
+});
+
+it('preserva o contador de espera quando o endereço é bloqueado na janela do travamento', function (): void {
+    config([
+        'auth.login_throttle.lock_after_attempts' => 2,
+        'auth.login_throttle.max_attempts' => 5,
+    ]);
+    blockAddressStartingOnSecondQuery(LOCK_LOGIN_EMAIL);
+
+    lockingAttempts(2);
+
+    expect(lockedAt($this->user))->toBeNull();
+
+    lockingAttempts(3);
+
+    lockingAttempt()
+        ->assertStatus(429)
+        ->assertJsonPath('code', 'TOO_MANY_REQUESTS');
+});
+
+it('trava a conta normalmente quando o único registro do endereço já está com o prazo vencido', function (): void {
+    UndeliverableAddress::factory()->expired()->create(['address' => LOCK_LOGIN_EMAIL]);
+
+    lockAccount();
+
+    expect(lockedAt($this->user))->not->toBeNull();
+
+    Notification::assertSentTo($this->user, LoginLockedNotification::class);
 });

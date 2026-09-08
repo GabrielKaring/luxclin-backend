@@ -23,7 +23,7 @@ C4Container
     }
 
     System_Ext(objectstore, "Object storage", "Cloudflare R2, bucket privado")
-    System_Ext(smtp, "Servidor de e-mail", "SMTP")
+    System_Ext(mail, "Provedor de e-mail", "Resend: envio por API e webhook de devolução")
 
     Rel(staff, web, "Usa")
     Rel(client, web, "Usa o portal")
@@ -33,7 +33,8 @@ C4Container
     Rel(api, redis, "Enfileira job")
     Rel(redis, worker, "Entrega job")
     Rel(worker, db, "Lê e escreve")
-    Rel(worker, smtp, "Envia convite")
+    Rel(worker, mail, "Envia e-mail transacional")
+    Rel(mail, api, "Webhook de devolução e reclamação", "HTTPS assinado")
     Rel(api, objectstore, "Grava e assina")
     Rel(web, objectstore, "URL assinada")
 ```
@@ -61,7 +62,9 @@ O BFF Proxy é modelado como container próprio por ser uma fronteira de confian
 
 **A integridade da agenda é garantida pelo banco.** A verificação de conflito em PHP existe para produzir mensagem boa e sugerir horários alternativos; quem impede o overbooking sob concorrência é a exclusion constraint GiST, porque o `FOR UPDATE` da verificação não trava nada quando o horário está livre — não há linha para travar.
 
-**O que sai por e-mail sai por fila, não na requisição.** Convite de equipe, convite de onboarding e redefinição de senha são enfileirados no Redis e entregues por um worker supervisionado — quem faz o request não espera o SMTP. O preço é que **um worker parado é uma falha silenciosa**: nada quebra na tela, o e-mail simplesmente não chega. Por isso existe o `queue:heartbeat-check`. Detalhes em [`09-fila-e-worker.md`](./09-fila-e-worker.md).
+**O que sai por e-mail sai por fila, não na requisição.** Os cinco e-mails transacionais — convite de equipe, convite de onboarding, redefinição de senha, aviso de senha alterada e aviso de conta travada — são enfileirados no Redis e entregues por um worker supervisionado, então quem faz o request não espera o provedor. O preço é que **um worker parado é uma falha silenciosa**: nada quebra na tela, o e-mail simplesmente não chega. Por isso existe o `queue:heartbeat-check`. Detalhes em [`09-fila-e-worker.md`](./09-fila-e-worker.md).
+
+**O provedor de e-mail também chama de volta.** A devolução e a reclamação de spam chegam por webhook assinado direto na API, fora do `/v1`, e viram bloqueio de endereço: a partir daí o sistema para de despachar para aquela caixa. Detalhes em [`12-email-transacional.md`](./12-email-transacional.md).
 
 **Fotos clínicas nunca são servidas pela API.** Ficam em bucket privado e são entregues por URL assinada com TTL curto, lida direto pelo browser. É dado sensível de saúde sob a LGPD.
 

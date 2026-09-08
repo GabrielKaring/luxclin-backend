@@ -9,7 +9,9 @@ use App\Enums\OnboardingStep;
 use App\Exceptions\ClinicProvisioningException;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Services\Mail\Contracts\MxResolverInterface;
 use App\Support\Cnpj;
+use App\Support\Email;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Spatie\Permission\Exceptions\RoleDoesNotExist;
@@ -29,6 +31,7 @@ class ClinicProvisioningService
         private readonly ClinicRepositoryInterface $clinics,
         private readonly UserRepositoryInterface $users,
         private readonly OnboardingInvitationIssuer $invitationIssuer,
+        private readonly MxResolverInterface $mx,
     ) {}
 
     public function provision(string $clinicName, string $document, string $ownerName, string $ownerEmail): ProvisionedClinicData
@@ -48,6 +51,8 @@ class ClinicProvisioningService
         if ($this->users->emailExistsIncludingTrashed($ownerEmail)) {
             throw ClinicProvisioningException::emailAlreadyUsed($ownerEmail);
         }
+
+        $this->refuseOwnerEmailWithoutMx($ownerEmail);
 
         [$clinic, $owner] = DB::transaction(function () use ($clinicName, $document, $ownerName, $ownerEmail): array {
             $clinic = $this->clinics->create([
@@ -78,6 +83,19 @@ class ClinicProvisioningService
         });
 
         return new ProvisionedClinicData($clinic, $owner, $this->invitationIssuer->issueFor($clinic, $owner));
+    }
+
+    private function refuseOwnerEmailWithoutMx(string $ownerEmail): void
+    {
+        $domain = Email::domain($ownerEmail);
+
+        if ($domain === null) {
+            return;
+        }
+
+        if ($this->mx->hasMailExchanger($domain) === false) {
+            throw ClinicProvisioningException::ownerEmailDomainWithoutMx($ownerEmail, $domain);
+        }
     }
 
     public function resendInvitation(string $document): ProvisionedClinicData

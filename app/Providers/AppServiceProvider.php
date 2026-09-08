@@ -19,6 +19,7 @@ use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\RefreshTokenRotationRepositoryInterface;
 use App\Repositories\Contracts\RoomRepositoryInterface;
 use App\Repositories\Contracts\TokenRepositoryInterface;
+use App\Repositories\Contracts\UndeliverableAddressRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Repositories\Eloquent\AppointmentRepository;
 use App\Repositories\Eloquent\ClientRepository;
@@ -34,8 +35,11 @@ use App\Repositories\Eloquent\ProcedureRepository;
 use App\Repositories\Eloquent\RefreshTokenRotationRepository;
 use App\Repositories\Eloquent\RoomRepository;
 use App\Repositories\Eloquent\TokenRepository;
+use App\Repositories\Eloquent\UndeliverableAddressRepository;
 use App\Repositories\Eloquent\UserRepository;
 use App\Rules\BcryptSafeLength;
+use App\Services\Mail\Contracts\MxResolverInterface;
+use App\Services\Mail\DnsMxResolver;
 use App\Services\Queue\WorkerHeartbeatService;
 use App\Support\Email;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -64,10 +68,13 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(ClinicRepositoryInterface::class, ClinicRepository::class);
         $this->app->bind(ClinicBusinessHourRepositoryInterface::class, ClinicBusinessHourRepository::class);
         $this->app->bind(DataSubjectRequestRepositoryInterface::class, DataSubjectRequestRepository::class);
+        $this->app->bind(UndeliverableAddressRepositoryInterface::class, UndeliverableAddressRepository::class);
         $this->app->bind(TokenRepositoryInterface::class, TokenRepository::class);
         $this->app->bind(RefreshTokenRotationRepositoryInterface::class, RefreshTokenRotationRepository::class);
         $this->app->bind(InvitationTokenRepositoryInterface::class, InvitationTokenRepository::class);
         $this->app->bind(LoginAuditLogRepositoryInterface::class, LoginAuditLogRepository::class);
+
+        $this->app->bind(MxResolverInterface::class, DnsMxResolver::class);
 
         $this->app->singleton(WorkerHeartbeatService::class);
     }
@@ -85,6 +92,8 @@ class AppServiceProvider extends ServiceProvider
         $this->limitLogin();
         $this->limitOnboardingResend();
         $this->limitPasswordReset();
+        $this->limitMailWebhook();
+        $this->limitPortalRegister();
         $this->definePasswordPolicy();
         $this->recordWorkerHeartbeat();
     }
@@ -129,6 +138,21 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('onboarding-resend', fn (Request $request): array => [
             Limit::perMinute(5)->by($request->ip()),
             Limit::perHour(3)->by(self::emailKey($request)),
+        ]);
+    }
+
+    private function limitMailWebhook(): void
+    {
+        RateLimiter::for('mail-webhook', fn (Request $request): array => [
+            Limit::perMinute(60)->by($request->ip()),
+        ]);
+    }
+
+    private function limitPortalRegister(): void
+    {
+        RateLimiter::for('portal-register', fn (Request $request): array => [
+            Limit::perMinute(30)->by($request->ip()),
+            Limit::perHour(60)->by($request->ip()),
         ]);
     }
 

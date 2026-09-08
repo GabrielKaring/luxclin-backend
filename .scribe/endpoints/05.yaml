@@ -82,7 +82,7 @@ endpoints:
         name: email
         description: 'E-mail do usuário (único no sistema). validation.email validation.max.'
         required: true
-        example: ana@luxclin.com
+        example: ana@luxclin.app.br
         type: string
         enumValues: []
         exampleWasSpecified: false
@@ -104,7 +104,7 @@ endpoints:
         deprecated: false
     cleanBodyParameters:
       name: 'Ana Lima'
-      email: ana@luxclin.com
+      email: ana@luxclin.app.br
       role: professional
     fileParameters: []
     responses:

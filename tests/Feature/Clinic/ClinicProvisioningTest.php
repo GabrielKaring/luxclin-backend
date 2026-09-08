@@ -6,10 +6,12 @@ use App\Enums\InvitationContext;
 use App\Enums\OnboardingStep;
 use App\Exceptions\ClinicProvisioningException;
 use App\Models\Clinic;
+use App\Models\UndeliverableAddress;
 use App\Models\User;
 use App\Notifications\ClinicOnboardingNotification;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
 use App\Services\Clinic\ClinicProvisioningService;
+use App\Services\Mail\Contracts\MxResolverInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -108,6 +110,18 @@ it('recusa e-mail já usado, inclusive por usuário removido', function (): void
         ->toThrow(ClinicProvisioningException::class, 'já está em uso');
 });
 
+it('recusa provisionar quando o domínio do e-mail do owner não publica servidor de e-mail, sem criar clínica nem usuário', function (): void {
+    app(MxResolverInterface::class)->withoutMx('semmx.app.br');
+
+    expect(fn () => provisionClinic($this, ['ownerEmail' => 'ana@semmx.app.br']))
+        ->toThrow(ClinicProvisioningException::class, 'semmx.app.br');
+
+    expect(Clinic::query()->where('document', VALID_CNPJ)->exists())->toBeFalse()
+        ->and(User::query()->where('email', 'ana@semmx.app.br')->exists())->toBeFalse();
+
+    Notification::assertNothingSent();
+});
+
 it('deixa o owner sem senha utilizável, incapaz de logar antes do cadastro', function (): void {
     $result = provisionClinic($this);
 
@@ -154,6 +168,17 @@ it('semeia a grade semanal dos sete dias sem chamada extra', function (): void {
 it('reemite o convite invalidando o link anterior', function (): void {
     $result = provisionClinic($this);
     $primeiraUrl = $result->invitationUrl;
+
+    $reenvio = $this->provisioning->resendInvitation($result->clinic->document);
+
+    expect($reenvio->invitationUrl)->not->toBe($primeiraUrl)
+        ->and(DB::table('invitation_tokens')->where('user_id', $result->owner->id)->count())->toBe(1);
+});
+
+it('reemite o convite mesmo com o e-mail do owner bloqueado pelo provedor', function (): void {
+    $result = provisionClinic($this);
+    $primeiraUrl = $result->invitationUrl;
+    UndeliverableAddress::factory()->create(['address' => $result->owner->email]);
 
     $reenvio = $this->provisioning->resendInvitation($result->clinic->document);
 

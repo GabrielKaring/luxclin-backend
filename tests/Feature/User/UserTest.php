@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 use App\Models\Clinic;
+use App\Models\UndeliverableAddress;
 use App\Models\User;
+use App\Services\Mail\Contracts\MxResolverInterface;
 use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
@@ -84,11 +86,11 @@ it('POST /api/v1/users cria usuário e retorna 201', function (): void {
 
     $this->postJson('/api/v1/users', [
         'name' => 'Novo Colaborador',
-        'email' => 'novo@luxclin.com',
+        'email' => 'novo@luxclin.app.br',
         'role' => 'receptionist',
     ])
         ->assertCreated()
-        ->assertJsonPath('data.email', 'novo@luxclin.com')
+        ->assertJsonPath('data.email', 'novo@luxclin.app.br')
         ->assertJsonPath('data.pending_activation', true);
 });
 
@@ -102,12 +104,63 @@ it('POST /api/v1/users retorna 422 para e-mail duplicado', function (): void {
     ])->assertUnprocessable();
 });
 
+it('POST /api/v1/users recusa o convite para e-mail devolvido pelo provedor, sem criar o usuário', function (): void {
+    UndeliverableAddress::factory()->create(['address' => 'devolvida@luxclin.app.br']);
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson('/api/v1/users', [
+        'name' => 'Convidado Inalcançável',
+        'email' => 'Devolvida@Luxclin.app.br',
+        'role' => 'receptionist',
+    ])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonPath(
+            'details.email',
+            ['Este e-mail foi devolvido pelo provedor e não recebe mensagens. Confirme o endereço com a pessoa.'],
+        );
+
+    expect(User::where('email', 'devolvida@luxclin.app.br')->exists())->toBeFalse();
+});
+
+it('POST /api/v1/users recusa o convite para domínio sem servidor de e-mail, sem criar nem notificar', function (): void {
+    app(MxResolverInterface::class)->withoutMx('semmx.app.br');
+
+    Notification::fake();
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson('/api/v1/users', [
+        'name' => 'Sem Entrega',
+        'email' => 'novo@semmx.app.br',
+        'role' => 'receptionist',
+    ])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR');
+
+    expect(User::where('email', 'novo@semmx.app.br')->exists())->toBeFalse();
+    Notification::assertNothingSent();
+});
+
+it('POST /api/v1/users não consulta o resolvedor de MX quando o e-mail já é inválido antes da checagem de domínio', function (): void {
+    Passport::actingAs($this->admin);
+
+    $this->postJson('/api/v1/users', [
+        'name' => 'Formato Inválido',
+        'email' => 'ana..maria@dominio.app.br',
+        'role' => 'receptionist',
+    ])->assertUnprocessable();
+
+    expect(app(MxResolverInterface::class)->callsFor('dominio.app.br'))->toBe(0);
+});
+
 it('POST /api/v1/users retorna 403 para não-admin', function (): void {
     Passport::actingAs($this->professional);
 
     $this->postJson('/api/v1/users', [
         'name' => 'Alguém',
-        'email' => 'alguem@luxclin.com',
+        'email' => 'alguem@luxclin.app.br',
         'role' => 'receptionist',
     ])->assertForbidden();
 });
@@ -196,7 +249,7 @@ it('POST /api/v1/users admin não pode criar usuário com role owner', function 
 
     $this->postJson('/api/v1/users', [
         'name' => 'Novo Owner',
-        'email' => 'novo-owner@luxclin.com',
+        'email' => 'novo-owner@luxclin.app.br',
         'role' => 'owner',
     ])->assertForbidden();
 });
@@ -215,7 +268,7 @@ it('POST /api/v1/users owner pode criar outro owner', function (): void {
 
     $this->postJson('/api/v1/users', [
         'name' => 'Segundo Owner',
-        'email' => 'segundo-owner@luxclin.com',
+        'email' => 'segundo-owner@luxclin.app.br',
         'role' => 'owner',
     ])->assertCreated();
 });

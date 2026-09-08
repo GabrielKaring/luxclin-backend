@@ -1,0 +1,44 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Mail;
+
+use App\Models\UndeliverableAddress;
+use App\Repositories\Contracts\UndeliverableAddressRepositoryInterface;
+use App\Support\Email;
+use Illuminate\Support\Facades\Log;
+
+class DeliverabilityGuard
+{
+    public function __construct(
+        private readonly UndeliverableAddressRepositoryInterface $addresses,
+    ) {}
+
+    public function blocking(string $address): ?UndeliverableAddress
+    {
+        return $this->addresses->blocking($address);
+    }
+
+    /**
+     * Recusa registra o motivo no log e devolve falso. O chamador não recebe
+     * exceção: e-mail bloqueado não pode derrubar a operação que o originou.
+     */
+    public function allows(string $address, string $notification): bool
+    {
+        $record = $this->blocking($address);
+
+        if ($record === null) {
+            return true;
+        }
+
+        Log::warning('E-mail transacional não despachado: endereço não entregável.', [
+            'notification' => $notification,
+            'recipient' => Email::normalize($address),
+            'classification' => $record->classification->value,
+            'blocked_until' => $record->blocked_until?->toIso8601String(),
+        ]);
+
+        return false;
+    }
+}

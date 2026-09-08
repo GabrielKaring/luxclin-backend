@@ -30,7 +30,7 @@ endpoints:
         name: email
         description: 'E-mail do usuário cadastrado. O campo value deve ser um e-mail válido.'
         required: true
-        example: admin@luxclin.com.br
+        example: admin@luxclin.app.br
         type: string
         enumValues: []
         exampleWasSpecified: false
@@ -48,7 +48,7 @@ endpoints:
         nullable: false
         deprecated: false
     cleanBodyParameters:
-      email: admin@luxclin.com.br
+      email: admin@luxclin.app.br
       password: senha@123
     fileParameters: []
     responses:
@@ -146,7 +146,7 @@ endpoints:
         name: email
         description: 'E-mail do convidado, como veio no link. O campo value deve ser um e-mail válido.'
         required: true
-        example: ana@luxclin.com
+        example: ana@luxclin.app.br
         type: string
         enumValues: []
         exampleWasSpecified: false
@@ -165,7 +165,7 @@ endpoints:
         deprecated: false
     cleanBodyParameters:
       token: Hn3kQ...
-      email: ana@luxclin.com
+      email: ana@luxclin.app.br
       password: SenhaNova@123
     fileParameters: []
     responses:

@@ -46,7 +46,7 @@ it('enfileira o convite de usuário em vez de enviá-lo durante a requisição',
 
     $this->postJson('/api/v1/users', [
         'name' => 'Novo Colaborador',
-        'email' => 'novo@luxclin.com',
+        'email' => 'novo@luxclin.app.br',
         'role' => 'receptionist',
     ])->assertCreated();
 
