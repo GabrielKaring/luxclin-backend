@@ -30,3 +30,16 @@ it('mantém distintos dois endereços que diferem fora da caixa', function (): v
         ->and(Email::normalize('ana@clinica.com'))->not->toBe(Email::normalize('ana@clinica.com.br'))
         ->and(Email::normalize('an a@clinica.com'))->toBe('an a@clinica.com');
 });
+
+it('extrai o domínio em minúsculas, ou nulo quando não há exatamente uma arroba com texto dos dois lados', function (string $email, ?string $expected): void {
+    expect(Email::domain($email))->toBe($expected);
+})->with([
+    'sem arroba' => ['naoehemail.com', null],
+    'duas arrobas' => ['ana@dominio@extra.com', null],
+    'três arrobas' => ['ana@dominio@extra@mais.com', null],
+    'lado esquerdo vazio' => ['@dominio.com', null],
+    'lado direito vazio' => ['ana@', null],
+    'caixa alta normalizada' => ['Ana@DOMINIO.COM.BR', 'dominio.com.br'],
+    'espaços nas pontas' => ['  ana@dominio.com  ', 'dominio.com'],
+    'padrão' => ['ana@dominio.com', 'dominio.com'],
+]);

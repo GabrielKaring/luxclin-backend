@@ -11,11 +11,13 @@ use App\Exceptions\ClinicOnboardingException;
 use App\Exceptions\InvalidInvitationException;
 use App\Models\Clinic;
 use App\Models\User;
+use App\Notifications\ClinicOnboardingNotification;
 use App\Repositories\Contracts\ClinicBusinessHourRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Auth\AuthService;
+use App\Services\Mail\DeliverabilityGuard;
 use App\Support\Cpf;
 use App\Support\Zip;
 use Closure;
@@ -42,15 +44,9 @@ class ClinicOnboardingService
         private readonly InvitationTokenRepositoryInterface $invitations,
         private readonly AuthService $auth,
         private readonly OnboardingInvitationIssuer $invitationIssuer,
+        private readonly DeliverabilityGuard $deliverability,
     ) {}
 
-    /**
-     * Reemite o convite a pedido de quem diz ser o owner.
-     *
-     * Nunca revela se o e-mail existe: endereço desconhecido, usuário que não é
-     * owner e cadastro já concluído terminam iguais, em silêncio. Quem tem o
-     * endereço recebe o link; quem está sondando não aprende nada.
-     */
     public function resendInvitation(string $email): void
     {
         $owner = $this->users->findByEmail($email);
@@ -66,6 +62,10 @@ class ClinicOnboardingService
         $clinic = $this->clinics->find($owner->clinic_id);
 
         if ($clinic === null || $clinic->onboarding_step->isCompleted()) {
+            return;
+        }
+
+        if (! $this->deliverability->allows($owner->email, ClinicOnboardingNotification::class)) {
             return;
         }
 

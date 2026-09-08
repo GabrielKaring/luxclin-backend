@@ -19,9 +19,9 @@ it('InviteUserNotification é enfileirada, para não segurar a resposta do convi
 });
 
 it('InviteUserNotification toMail retorna MailMessage com URL correta', function (): void {
-    config(['app.frontend_url' => 'https://app.luxclin.com']);
+    config(['app.frontend_url' => 'https://app.luxclin.app.br']);
 
-    $notification = new InviteUserNotification('mytoken', 'user@luxclin.com', 'João Admin');
+    $notification = new InviteUserNotification('mytoken', 'user@luxclin.app.br', 'João Admin');
 
     $mail = $notification->toMail();
 
@@ -34,7 +34,7 @@ it('InviteUserNotification toMail retorna MailMessage com URL correta', function
 });
 
 it('InviteUserNotification toMail constrói URL com frontend_url sem barra final', function (): void {
-    config(['app.frontend_url' => 'https://clinic.luxclin.com/']);
+    config(['app.frontend_url' => 'https://clinic.luxclin.app.br/']);
 
     $notification = new InviteUserNotification('abc123', 'invite@example.com', 'Convidador');
 
@@ -46,7 +46,7 @@ it('InviteUserNotification toMail constrói URL com frontend_url sem barra final
 });
 
 it('InviteUserNotification toMail inclui nome do convidador na mensagem', function (): void {
-    config(['app.frontend_url' => 'https://app.luxclin.com']);
+    config(['app.frontend_url' => 'https://app.luxclin.app.br']);
 
     $notification = new InviteUserNotification('tok', 'u@test.com', 'Maria Admin');
 

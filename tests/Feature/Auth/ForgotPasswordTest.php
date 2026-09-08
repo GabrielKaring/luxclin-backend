@@ -76,7 +76,10 @@ function forgotMailBody(User $user): string
         PasswordResetNotification::class,
         function (PasswordResetNotification $notification) use (&$lines): bool {
             $mail = $notification->toMail();
-            $lines = array_merge($lines, $mail->introLines, $mail->outroLines);
+            $lines = array_merge($lines, $mail->introLines, $mail->outroLines, [
+                $mail->viewData['highlightHeading'] ?? '',
+                $mail->viewData['highlightBody'] ?? '',
+            ]);
 
             return true;
         },

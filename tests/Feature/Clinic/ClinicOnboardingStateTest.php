@@ -84,7 +84,7 @@ describe('Estado de onboarding no nascimento da clínica', function (): void {
     it('semeia a clínica de desenvolvimento já operando', function (): void {
         $this->seed(TestUsersSeeder::class);
 
-        $clinic = Clinic::where('email', 'clinica@luxclin.dev')->firstOrFail();
+        $clinic = Clinic::where('email', 'clinica@luxclin.app.br')->firstOrFail();
 
         expect($clinic->onboarding_step)->toBe(OnboardingStep::Completed);
     });

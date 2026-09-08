@@ -16,7 +16,7 @@ uses(RefreshDatabase::class);
 
 const SETPWD_URL = '/api/v1/auth/set-password';
 
-const SETPWD_EMAIL = 'convidado@luxclin.com';
+const SETPWD_EMAIL = 'convidado@luxclin.app.br';
 
 const SETPWD_PASSWORD = 'senhaEscolhida@2026';
 
@@ -88,7 +88,7 @@ it('recusa o payload inválido do convite sem consumir o token nem tocar a senha
         ['email'],
     ],
     'e-mail sem arroba' => [
-        ['email' => 'convidado.luxclin.com', 'password' => SETPWD_PASSWORD, 'password_confirmation' => SETPWD_PASSWORD],
+        ['email' => 'convidado.luxclin.app.br', 'password' => SETPWD_PASSWORD, 'password_confirmation' => SETPWD_PASSWORD],
         ['email'],
     ],
     'e-mail vazio' => [
@@ -122,14 +122,14 @@ it('não deixa o convite servir duas vezes', function (): void {
 it('não aceita o convite de um e-mail para definir a senha de outra conta', function (): void {
     $outro = User::factory()->create([
         'clinic_id' => $this->clinic->id,
-        'email' => 'outro@luxclin.com',
+        'email' => 'outro@luxclin.app.br',
         'email_verified_at' => null,
         'is_active' => true,
     ]);
 
     $senhaDoOutro = (string) $outro->password;
 
-    setPwdWith('outro@luxclin.com')
+    setPwdWith('outro@luxclin.app.br')
         ->assertUnprocessable()
         ->assertJsonPath('details.token', ['Link inválido ou expirado. Solicite um novo convite.']);
 
@@ -138,7 +138,7 @@ it('não aceita o convite de um e-mail para definir a senha de outra conta', fun
 });
 
 it('recusa o convite de um e-mail que não tem conta', function (): void {
-    setPwdWith('ninguem@luxclin.com')
+    setPwdWith('ninguem@luxclin.app.br')
         ->assertUnprocessable()
         ->assertJsonPath('details.token', ['Link inválido ou expirado. Solicite um novo convite.']);
 

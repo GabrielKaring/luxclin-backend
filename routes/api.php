@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\Auth\MeController;
 use App\Http\Controllers\Api\V1\Clinical\ClinicalPhotoController;
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\UserController;
+use App\Http\Controllers\Api\Webhooks\ResendWebhookController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -20,6 +21,12 @@ use Illuminate\Support\Facades\Route;
 
 // Health Check (público)
 Route::get('/health', HealthController::class);
+
+// Webhook de entregabilidade do provedor de e-mail. Público por natureza: quem
+// autentica é a assinatura, verificada no corpo bruto. Fica fora do `/v1`
+// porque a versão do payload é do provedor, não do contrato desta API.
+Route::post('/webhooks/resend', ResendWebhookController::class)
+    ->middleware('throttle:mail-webhook');
 
 Route::prefix('v1')->group(function () {
     // Autenticação (pública)

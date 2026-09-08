@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests;
 
+use App\Services\Mail\Contracts\MxResolverInterface;
 use Database\Factories\AppointmentFactory;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
@@ -12,6 +13,7 @@ use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Arr;
+use Tests\Support\FakeMxResolver;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -28,6 +30,11 @@ abstract class TestCase extends BaseTestCase
         parent::setUp();
 
         AppointmentFactory::resetSlots();
+
+        // Nenhum teste consulta DNS de verdade: a resolução de MX é I/O de rede
+        // e faria a suíte falhar por instabilidade alheia. Quem exercita a
+        // recusa por domínio pega este duplo e declara o domínio.
+        $this->app->instance(MxResolverInterface::class, new FakeMxResolver);
 
         if ($this->hasIsolatedDatabase()) {
             $this->seed(RolesAndPermissionsSeeder::class);

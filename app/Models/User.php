@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Services\Mail\DeliverabilityGuard;
 use App\Support\Email;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -25,7 +26,12 @@ use Spatie\Permission\Traits\HasRoles;
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
-    use HasApiTokens, HasFactory, HasRoles, HasUuids, LogsActivity, Notifiable, SoftDeletes;
+    use HasApiTokens, HasFactory, HasRoles, HasUuids, LogsActivity, SoftDeletes;
+
+    use Notifiable {
+        notify as protected notifyWithoutDeliverabilityGuard;
+        notifyNow as protected notifyNowWithoutDeliverabilityGuard;
+    }
 
     protected string $guard_name = 'api';
 
@@ -69,18 +75,11 @@ class User extends Authenticatable
         );
     }
 
-    /**
-     * Gancho que o Passport chama no Password Grant em vez de casar `email` cru.
-     */
     public function findForPassport(string $username): ?self
     {
         return app(UserRepositoryInterface::class)->findByEmail($username);
     }
 
-    /**
-     * Impede login de usuários inativados pelo admin.
-     * Chamado pelo Passport no Password Grant.
-     */
     public function validateForPassportPasswordGrant(string $password): bool
     {
         if (! $this->is_active) {
@@ -88,6 +87,42 @@ class User extends Authenticatable
         }
 
         return Hash::check($password, $this->getAuthPassword());
+    }
+
+    public function notify($instance): bool
+    {
+        if (! $this->acceptsMailOf($instance)) {
+            return false;
+        }
+
+        $this->notifyWithoutDeliverabilityGuard($instance);
+
+        return true;
+    }
+
+    public function notifyNow($instance, ?array $channels = null): bool
+    {
+        if (! $this->acceptsMailOf($instance)) {
+            return false;
+        }
+
+        $this->notifyNowWithoutDeliverabilityGuard($instance, $channels);
+
+        return true;
+    }
+
+    private function acceptsMailOf(object $instance): bool
+    {
+        $channels = method_exists($instance, 'via') ? (array) $instance->via($this) : [];
+
+        if (! in_array('mail', $channels, true)) {
+            return true;
+        }
+
+        $address = $this->routeNotificationFor('mail', $instance);
+
+        return ! is_string($address)
+            || app(DeliverabilityGuard::class)->allows($address, $instance::class);
     }
 
     public function getActivitylogOptions(): LogOptions

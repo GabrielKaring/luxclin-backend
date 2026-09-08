@@ -43,7 +43,7 @@ it('descreve em português o campo obrigatório que faltou no login', function (
 });
 
 it('aponta só a senha quando o login traz e-mail mas não traz senha', function (): void {
-    loginContractAttempt(['email' => 'alguem@luxclin.com'])
+    loginContractAttempt(['email' => 'alguem@luxclin.app.br'])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('password', 'details')
         ->assertJsonMissingValidationErrors('email', 'details');
@@ -64,13 +64,13 @@ it('recusa por validação, e não como credencial inválida, o e-mail malformad
 it('anuncia no login a validade de 1 hora do access token', function (): void {
     User::factory()->create([
         'clinic_id' => $this->clinic->id,
-        'email' => 'validade-access@luxclin.com',
+        'email' => 'validade-access@luxclin.app.br',
         'password' => LOGIN_CONTRACT_PASSWORD,
         'is_active' => true,
     ]);
 
     loginContractAttempt([
-        'email' => 'validade-access@luxclin.com',
+        'email' => 'validade-access@luxclin.app.br',
         'password' => LOGIN_CONTRACT_PASSWORD,
     ])
         ->assertOk()

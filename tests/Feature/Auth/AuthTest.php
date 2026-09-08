@@ -56,13 +56,13 @@ beforeEach(function (): void {
 it('POST /api/v1/auth/login retorna tokens para credenciais válidas', function (): void {
     User::factory()->create([
         'clinic_id' => $this->clinic->id,
-        'email' => 'login@luxclin.com',
+        'email' => 'login@luxclin.app.br',
         'password' => 'password',
         'is_active' => true,
     ]);
 
     $this->postJson('/api/v1/auth/login', [
-        'email' => 'login@luxclin.com',
+        'email' => 'login@luxclin.app.br',
         'password' => 'password',
     ])
         ->assertOk()
@@ -72,13 +72,13 @@ it('POST /api/v1/auth/login retorna tokens para credenciais válidas', function 
 it('POST /api/v1/auth/login retorna 401 para credenciais inválidas', function (): void {
     User::factory()->create([
         'clinic_id' => $this->clinic->id,
-        'email' => 'login@luxclin.com',
+        'email' => 'login@luxclin.app.br',
         'password' => 'Password123',
         'is_active' => true,
     ]);
 
     $this->postJson('/api/v1/auth/login', [
-        'email' => 'login@luxclin.com',
+        'email' => 'login@luxclin.app.br',
         'password' => 'wrong-password',
     ])->assertUnauthorized()->assertJsonPath('code', 'INVALID_CREDENTIALS');
 });
@@ -86,13 +86,13 @@ it('POST /api/v1/auth/login retorna 401 para credenciais inválidas', function (
 it('POST /api/v1/auth/login retorna 401 para usuário inativo', function (): void {
     User::factory()->create([
         'clinic_id' => $this->clinic->id,
-        'email' => 'inactive@luxclin.com',
+        'email' => 'inactive@luxclin.app.br',
         'password' => 'Password123',
         'is_active' => false,
     ]);
 
     $this->postJson('/api/v1/auth/login', [
-        'email' => 'inactive@luxclin.com',
+        'email' => 'inactive@luxclin.app.br',
         'password' => 'Password123',
     ])->assertUnauthorized()->assertJsonPath('code', 'INVALID_CREDENTIALS');
 });
@@ -102,12 +102,12 @@ it('POST /api/v1/auth/login retorna 401 para usuário inativo', function (): voi
 it('não expõe cadastro público: a conta nasce pelo provisionamento ou pelo convite', function (): void {
     $this->postJson('/api/v1/auth/register', [
         'name' => 'Novo Usuário',
-        'email' => 'novo@luxclin.com',
+        'email' => 'novo@luxclin.app.br',
         'password' => 'Password123',
         'password_confirmation' => 'Password123',
     ])->assertNotFound();
 
-    $this->assertDatabaseMissing('users', ['email' => 'novo@luxclin.com']);
+    $this->assertDatabaseMissing('users', ['email' => 'novo@luxclin.app.br']);
 });
 
 // ─── POST /api/v1/auth/refresh ────────────────────────────────────────────────
@@ -115,13 +115,13 @@ it('não expõe cadastro público: a conta nasce pelo provisionamento ou pelo co
 it('POST /api/v1/auth/refresh retorna novos tokens com refresh_token válido', function (): void {
     User::factory()->create([
         'clinic_id' => $this->clinic->id,
-        'email' => 'refresh@luxclin.com',
+        'email' => 'refresh@luxclin.app.br',
         'password' => 'Password123',
         'is_active' => true,
     ]);
 
     $loginResponse = $this->postJson('/api/v1/auth/login', [
-        'email' => 'refresh@luxclin.com',
+        'email' => 'refresh@luxclin.app.br',
         'password' => 'Password123',
     ])->assertOk();
 
@@ -151,12 +151,12 @@ it('POST /api/v1/auth/refresh retorna 401 para refresh_token inválido', functio
 it('POST /api/v1/auth/logout confirma o encerramento da sessão', function (): void {
     User::factory()->create([
         'clinic_id' => $this->clinic->id,
-        'email' => 'logout@luxclin.com',
+        'email' => 'logout@luxclin.app.br',
         'password' => 'Password123',
         'is_active' => true,
     ]);
 
-    $session = authLogin($this, 'logout@luxclin.com');
+    $session = authLogin($this, 'logout@luxclin.app.br');
 
     $this->withToken($session['access_token'])
         ->postJson('/api/v1/auth/logout')
@@ -167,12 +167,12 @@ it('POST /api/v1/auth/logout confirma o encerramento da sessão', function (): v
 it('POST /api/v1/auth/logout revoga o access token e o refresh token da sessão', function (): void {
     User::factory()->create([
         'clinic_id' => $this->clinic->id,
-        'email' => 'logout@luxclin.com',
+        'email' => 'logout@luxclin.app.br',
         'password' => 'Password123',
         'is_active' => true,
     ]);
 
-    $session = authLogin($this, 'logout@luxclin.com');
+    $session = authLogin($this, 'logout@luxclin.app.br');
 
     $this->assertDatabaseHas('oauth_access_tokens', [
         'id' => $session['access_token_id'],
@@ -197,12 +197,12 @@ it('POST /api/v1/auth/logout revoga o access token e o refresh token da sessão'
 it('POST /api/v1/auth/refresh retorna 401 com o refresh token de uma sessão encerrada', function (): void {
     User::factory()->create([
         'clinic_id' => $this->clinic->id,
-        'email' => 'logout@luxclin.com',
+        'email' => 'logout@luxclin.app.br',
         'password' => 'Password123',
         'is_active' => true,
     ]);
 
-    $session = authLogin($this, 'logout@luxclin.com');
+    $session = authLogin($this, 'logout@luxclin.app.br');
 
     $this->withToken($session['access_token'])
         ->postJson('/api/v1/auth/logout')
@@ -218,13 +218,13 @@ it('POST /api/v1/auth/refresh retorna 401 com o refresh token de uma sessão enc
 it('POST /api/v1/auth/logout preserva as demais sessões do mesmo usuário', function (): void {
     User::factory()->create([
         'clinic_id' => $this->clinic->id,
-        'email' => 'multi@luxclin.com',
+        'email' => 'multi@luxclin.app.br',
         'password' => 'Password123',
         'is_active' => true,
     ]);
 
-    $deviceA = authLogin($this, 'multi@luxclin.com');
-    $deviceB = authLogin($this, 'multi@luxclin.com');
+    $deviceA = authLogin($this, 'multi@luxclin.app.br');
+    $deviceB = authLogin($this, 'multi@luxclin.app.br');
 
     $this->withToken($deviceA['access_token'])
         ->postJson('/api/v1/auth/logout')
@@ -248,12 +248,12 @@ it('POST /api/v1/auth/logout preserva as demais sessões do mesmo usuário', fun
 it('POST /api/v1/auth/logout revoga o par de tokens gerado pelo refresh', function (): void {
     User::factory()->create([
         'clinic_id' => $this->clinic->id,
-        'email' => 'rotacao@luxclin.com',
+        'email' => 'rotacao@luxclin.app.br',
         'password' => 'Password123',
         'is_active' => true,
     ]);
 
-    $session = authLogin($this, 'rotacao@luxclin.com');
+    $session = authLogin($this, 'rotacao@luxclin.app.br');
 
     $rotated = $this->postJson('/api/v1/auth/refresh', [
         'refresh_token' => $session['refresh_token'],
@@ -281,12 +281,12 @@ it('POST /api/v1/auth/logout revoga o par de tokens gerado pelo refresh', functi
 it('POST /api/v1/auth/logout retorna 401 quando repetido com o token já revogado', function (): void {
     User::factory()->create([
         'clinic_id' => $this->clinic->id,
-        'email' => 'repetido@luxclin.com',
+        'email' => 'repetido@luxclin.app.br',
         'password' => 'Password123',
         'is_active' => true,
     ]);
 
-    $session = authLogin($this, 'repetido@luxclin.com');
+    $session = authLogin($this, 'repetido@luxclin.app.br');
 
     $this->withToken($session['access_token'])
         ->postJson('/api/v1/auth/logout')
@@ -313,13 +313,13 @@ it('POST /api/v1/auth/login anuncia a validade de 7 dias do refresh token', func
 
     User::factory()->create([
         'clinic_id' => $this->clinic->id,
-        'email' => 'validade@luxclin.com',
+        'email' => 'validade@luxclin.app.br',
         'password' => 'Password123',
         'is_active' => true,
     ]);
 
     $this->postJson('/api/v1/auth/login', [
-        'email' => 'validade@luxclin.com',
+        'email' => 'validade@luxclin.app.br',
         'password' => 'Password123',
     ])
         ->assertOk()
@@ -331,12 +331,12 @@ it('POST /api/v1/auth/refresh anuncia a validade de 7 dias do refresh token', fu
 
     User::factory()->create([
         'clinic_id' => $this->clinic->id,
-        'email' => 'validade-refresh@luxclin.com',
+        'email' => 'validade-refresh@luxclin.app.br',
         'password' => 'Password123',
         'is_active' => true,
     ]);
 
-    $session = authLogin($this, 'validade-refresh@luxclin.com');
+    $session = authLogin($this, 'validade-refresh@luxclin.app.br');
 
     $this->postJson('/api/v1/auth/refresh', [
         'refresh_token' => $session['refresh_token'],

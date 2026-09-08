@@ -115,4 +115,52 @@ return [
         'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Markdown Mail Settings
+    |--------------------------------------------------------------------------
+    |
+    | O tema vive junto das views publicadas, em
+    | resources/views/vendor/mail/html/themes.
+    |
+    */
+
+    'markdown' => [
+        'theme' => 'luxclin',
+
+        'paths' => [
+            resource_path('views/vendor/mail'),
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Identidade nos e-mails
+    |--------------------------------------------------------------------------
+    |
+    | O que varia por ambiente fica aqui; o nome e a assinatura da marca ficam
+    | na view. A linha legal só é impressa quando preenchida.
+    |
+    */
+
+    'brand' => [
+        'support_address' => env('MAIL_SUPPORT_ADDRESS', 'suporte@luxclin.app.br'),
+        'legal_line' => env('MAIL_LEGAL_LINE'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Entregabilidade
+    |--------------------------------------------------------------------------
+    |
+    | Por quantas horas uma devolução transitória (caixa cheia, autorresposta)
+    | segura o endereço. Devolução permanente e reclamação de spam não usam
+    | prazo: bloqueiam até alguém desfazer.
+    |
+    */
+
+    'deliverability' => [
+        'transient_block_hours' => (int) env('MAIL_TRANSIENT_BLOCK_HOURS', 72),
+    ],
+
 ];

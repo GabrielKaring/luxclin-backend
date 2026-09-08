@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\Weekday;
 use App\Models\Clinic;
 use App\Models\User;
+use App\Services\Mail\Contracts\MxResolverInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
@@ -290,6 +291,22 @@ describe('regras de app/Rules mantêm o texto exato', function (): void {
         ])
             ->assertUnprocessable()
             ->assertJsonPath('details.cpf', ['O cpf informado não é um CPF válido.']);
+    });
+
+    it('mantém o texto do domínio de e-mail sem servidor de e-mail, nomeando o domínio', function (): void {
+        app(MxResolverInterface::class)->withoutMx('semmx.app.br');
+
+        Passport::actingAs($this->admin);
+
+        $this->postJson('/api/v1/users', [
+            'name' => 'Sem Entrega',
+            'email' => 'novo@semmx.app.br',
+            'role' => 'receptionist',
+        ])
+            ->assertUnprocessable()
+            ->assertJsonPath('details.email', [
+                'O domínio semmx.app.br não recebe e-mail. Confira se o endereço está escrito corretamente.',
+            ]);
     });
 
     it('mantém o texto do e-mail já em uso', function (): void {

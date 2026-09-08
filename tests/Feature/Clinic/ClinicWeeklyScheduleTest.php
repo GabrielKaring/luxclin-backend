@@ -86,12 +86,12 @@ describe('Clínica — grade semanal semeada no nascimento', function () use ($h
 
     it('mantém uma única grade quando a criação é idempotente via firstOrCreate', function (): void {
         $first = Clinic::firstOrCreate(
-            ['email' => 'idempotente@luxclin.dev'],
+            ['email' => 'idempotente@luxclin.app.br'],
             ['name' => 'Clínica Idempotente'],
         );
 
         $second = Clinic::firstOrCreate(
-            ['email' => 'idempotente@luxclin.dev'],
+            ['email' => 'idempotente@luxclin.app.br'],
             ['name' => 'Clínica Idempotente'],
         );
 

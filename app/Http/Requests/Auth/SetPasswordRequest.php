@@ -53,7 +53,7 @@ class SetPasswordRequest extends FormRequest
             ],
             'email' => [
                 'description' => 'E-mail do convidado, como veio no link.',
-                'example' => 'ana@luxclin.com',
+                'example' => 'ana@luxclin.app.br',
             ],
             'password' => [
                 'description' => 'Senha escolhida: mínimo 8 caracteres, com maiúscula, minúscula, número e símbolo.',

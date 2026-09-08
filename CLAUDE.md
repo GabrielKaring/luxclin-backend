@@ -56,6 +56,8 @@ Controllers são finos: validam entrada via `FormRequest`, delegam para o `Servi
 
 **Acesso ao banco é exclusivo dos Repositories** (`app/Repositories/`). Services nunca chamam Eloquent diretamente — eles dependem de interfaces (`Repositories/Contracts/`) injetadas via `AppServiceProvider`. Cada Repository concreto fica em `Repositories/Eloquent/` e deve usar a trait `HasTenantScope` no model correspondente para garantir isolamento de tenant. A trait falha fechado: usuário autenticado sem `clinic_id` não lê nem grava nada (403), enquanto requisição **sem** usuário autenticado segue sem escopo — é o que mantém vivas a URL assinada de foto clínica, os serviços por evento e os comandos. Ver `docs/arquitetura/02-multi-tenancy.md`. A estrutura de binding `Interface → Implementação` já está preparada em `AppServiceProvider::register()`.
 
+Contrato de **serviço** (não de repositório) fica em `app/Services/<Domínio>/Contracts/` — é o caso do `MxResolverInterface`, que sai de interface para o teste não depender de DNS real. `app/Repositories/Contracts/` é só para repositório.
+
 ### Estados e tipos de domínio: enums
 Todo conjunto fechado de valores de domínio (status, tipo, modalidade) é um **backed enum de string** em `app/Enums/`, com o `value` igual à string persistida no banco — nunca `const` string solta no model nem literal cru espalhado pelo código. A exceção é o conjunto cujo valor persistido e de contrato já é numérico por alinhamento com uma semântica externa: aí o enum é int-backed, como o `Weekday`, cujos valores seguem o `Carbon::dayOfWeek` (domingo é 0) e trafegam assim no payload. O model faz o cast em `casts()` (`'status' => AppointmentStatus::class`), e Services, Repositories, Requests, Resources e Controllers trabalham com o enum, não com a string.
 
@@ -73,7 +75,7 @@ Todas as respostas são JSON (middleware `ForceJsonResponse`). Formato de sucess
 ```json
 {"error": true, "code": "VALIDATION_ERROR", "message": "...", "details": {...}}
 ```
-Códigos usados: `VALIDATION_ERROR` (422), `RESOURCE_CONFLICT` (409), `NOT_FOUND` (404), `UNAUTHENTICATED` (401), `INVALID_CREDENTIALS` (401), `ACCOUNT_LOCKED` (401), `REFRESH_TOKEN_REUSED` (401), `FORBIDDEN` (403), `ONBOARDING_INCOMPLETE` (403), `TOO_MANY_REQUESTS` (429).
+Códigos usados: `VALIDATION_ERROR` (422), `RESOURCE_CONFLICT` (409), `NOT_FOUND` (404), `UNAUTHENTICATED` (401), `INVALID_CREDENTIALS` (401), `ACCOUNT_LOCKED` (401), `REFRESH_TOKEN_REUSED` (401), `INVALID_SIGNATURE` (401), `FORBIDDEN` (403), `ONBOARDING_INCOMPLETE` (403), `TOO_MANY_REQUESTS` (429).
 
 ### Testes
 O projeto usa **Pest 3** com `RefreshDatabase` nos testes de Feature. Para autenticar nas asserções HTTP, use `Passport::actingAs($user)` — não crie tokens reais. O `RolesAndPermissionsSeeder` roda no `setUp` base para quem declara trait de banco; não é preciso chamá-lo manualmente, mas lembre de setar o `PermissionsTeamId` quando criar usuários com roles. Teste de unidade sem trait de banco não é semeado — é o que permite o `--parallel`, já que só quem declara o trait recebe banco próprio por processo.

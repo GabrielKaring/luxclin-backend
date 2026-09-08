@@ -41,7 +41,7 @@ curl -fsS "$API/api/health" > /dev/null
 login=$(curl -fsS -X POST "$API/api/v1/auth/login" \
     -H 'Content-Type: application/json' \
     -H 'Accept: application/json' \
-    -d '{"email":"admin@luxclin.dev","password":"password"}')
+    -d '{"email":"admin@luxclin.app.br","password":"password"}')
 
 if ! echo "$login" | grep -q access_token; then
     echo "O login não devolveu access_token. Resposta: $login"
@@ -53,11 +53,11 @@ fi
 curl -fsS -X POST "$API/api/v1/auth/forgot-password" \
     -H 'Content-Type: application/json' \
     -H 'Accept: application/json' \
-    -d '{"email":"admin@luxclin.dev"}' > /dev/null
+    -d '{"email":"admin@luxclin.app.br"}' > /dev/null
 
 # A rota responde 200 mesmo sem notificar (é assim que ela evita enumeração de
 # contas), então o que prova a fila é o rastro que a notificação deixa.
-if ! docker exec "$CONTAINER" grep -q "To: admin@luxclin.dev" storage/logs/laravel.log 2>/dev/null; then
+if ! docker exec "$CONTAINER" grep -q "To: admin@luxclin.app.br" storage/logs/laravel.log 2>/dev/null; then
     echo "A rota respondeu, mas a notificação não foi processada."
     exit 1
 fi

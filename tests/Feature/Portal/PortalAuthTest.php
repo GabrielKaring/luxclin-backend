@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\Clinic;
 use App\Models\User;
+use App\Services\Mail\Contracts\MxResolverInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Support\PassportProxyClient;
@@ -38,6 +39,24 @@ it('POST /api/v1/portal/register cria novo cliente e retorna tokens', function (
         'cpf' => '123.456.789-00',
         'clinic_id' => $this->clinic->id,
     ]);
+});
+
+it('POST /api/v1/portal/register recusa e-mail cujo domínio não publica servidor de e-mail, sem criar o cliente', function (): void {
+    app(MxResolverInterface::class)->withoutMx('semmx.app.br');
+
+    $this->postJson('/api/v1/portal/register', [
+        'name' => 'Sem Entrega',
+        'email' => 'paciente@semmx.app.br',
+        'password' => 'Senha@2026',
+        'password_confirmation' => 'Senha@2026',
+        'cpf' => '321.654.987-00',
+        'phone' => '(48) 99999-0009',
+        'clinic_id' => $this->clinic->id,
+    ])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR');
+
+    expect(User::where('email', 'paciente@semmx.app.br')->exists())->toBeFalse();
 });
 
 it('POST /api/v1/portal/register atribui role client ao novo usuário', function (): void {

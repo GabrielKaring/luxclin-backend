@@ -49,13 +49,13 @@ function policySetPassword(string $password): TestResponse
 {
     $convidado = User::factory()->create([
         'clinic_id' => test()->clinic->id,
-        'email' => 'convidado@luxclin.com',
+        'email' => 'convidado@luxclin.app.br',
         'email_verified_at' => null,
     ]);
 
     return test()->postJson('/api/v1/auth/set-password', [
         'token' => Password::broker('invites')->createToken($convidado),
-        'email' => 'convidado@luxclin.com',
+        'email' => 'convidado@luxclin.app.br',
         'password' => $password,
         'password_confirmation' => $password,
     ]);
@@ -213,7 +213,7 @@ it('recusa a senha fraca na definição de senha do convite', function (): void 
     $resposta = policySetPassword(POLICY_WEAK_PASSWORD)->assertUnprocessable();
 
     expect($resposta->json('details.password'))->toContain(POLICY_MIXED_CASE_MESSAGE)
-        ->and(User::where('email', 'convidado@luxclin.com')->first()->email_verified_at)->toBeNull();
+        ->and(User::where('email', 'convidado@luxclin.app.br')->first()->email_verified_at)->toBeNull();
 });
 
 it('recusa a senha fraca na troca feita pela conta autenticada', function (): void {
