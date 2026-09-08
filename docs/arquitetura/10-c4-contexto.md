@@ -17,7 +17,7 @@ C4Context
 
     System(luxclin, "Luxclin", "Gestão de clínicas de estética: agenda, prontuário eletrônico, comissões e portal do cliente")
 
-    System_Ext(smtp, "Servidor de e-mail", "SMTP: convites de acesso")
+    System_Ext(mail, "Provedor de e-mail", "Resend: e-mail transacional e devolução")
     System_Ext(objectstore, "Object storage", "Cloudflare R2: fotos clínicas")
 
     Rel(owner, luxclin, "Administra a clínica")
@@ -25,7 +25,8 @@ C4Context
     Rel(professional, luxclin, "Registra prontuários")
     Rel(client, luxclin, "Usa o portal")
 
-    Rel(luxclin, smtp, "Envia convite de acesso", "SMTP")
+    Rel(luxclin, mail, "Envia e-mail transacional", "API HTTPS")
+    Rel(mail, luxclin, "Devolve bounce e reclamação", "Webhook assinado")
     Rel(luxclin, objectstore, "Grava fotos e emite URLs assinadas", "API S3 / HTTPS")
 ```
 
@@ -44,17 +45,17 @@ Os cinco papéis (`owner`, `admin`, `professional`, `receptionist`, `client`) s�
 
 | Sistema | Por que existe | Onde aparece no código |
 |---|---|---|
-| Servidor SMTP | Entrega do `InviteUserNotification` (convite de equipe), do convite de onboarding do `owner` e da redefinição de senha. É o que permite definir a senha no primeiro acesso | `UserService::create()`, `OnboardingInvitationIssuer`, `PasswordResetService` |
+| Provedor de e-mail (Resend) | Entrega os cinco e-mails transacionais: convite de equipe, convite de onboarding do `owner`, redefinição de senha, aviso de senha alterada e aviso de conta travada. É o que permite definir a senha no primeiro acesso. E é o único sistema externo que **chama de volta**: devolução e reclamação de spam entram por webhook assinado e viram bloqueio de endereço | `UserService::create()`, `OnboardingInvitationIssuer`, `PasswordResetService`, `PasswordChangeService`, `LoginLockService`, `ResendWebhookController` |
 | Object storage S3-compatible (Cloudflare R2) | Fotos clínicas são dado sensível de saúde: ficam em bucket privado (`visibility: private`) e nunca são servidas diretamente pela API — só por URL assinada com TTL curto | `config/clinical.php`, `config/filesystems.php` (disco `clinical`), `PhotoStorageService` |
 
-Em desenvolvimento o SMTP é o Mailpit do Sail (`mailpit:1025`) e o disco pode cair para `local`; a decisão de arquitetura — bucket privado com URL assinada — é a mesma nos dois ambientes. O `config/mail.php` já declara o transporte `resend` ao lado do `smtp`, mas o default continua sendo `MAIL_MAILER` (`log` se a variável não existir): a troca efetiva é a LUX-193.
+Em desenvolvimento o e-mail sai por SMTP para o Mailpit do Sail (`mailpit:1025`) e nada deixa a máquina; em staging e produção o transporte é a API do Resend, sobre o domínio verificado. Quem decide é o `MAIL_MAILER` (`log` se a variável não existir). O disco em desenvolvimento pode cair para `local`, mas a decisão de arquitetura — bucket privado com URL assinada — é a mesma nos dois ambientes. Detalhes do e-mail em [`12-email-transacional.md`](./12-email-transacional.md).
 
 ## Fora do contexto hoje
 
-Não há integração de pagamento, gateway de assinatura, agenda externa (Google Calendar), WhatsApp ou SMS. O envio transacional é SMTP genérico — a troca por Resend é a [LUX-193](https://gabhenkar.atlassian.net/browse/LUX-193), e o checkout com provisionamento automático é a [LUX-200](https://gabhenkar.atlassian.net/browse/LUX-200); ambas pendentes. Hoje a clínica nasce por comando (`clinic:provision`), e não por compra.
+Não há integração de pagamento, gateway de assinatura, agenda externa (Google Calendar), WhatsApp ou SMS. O checkout com provisionamento automático é a [LUX-200](https://gabhenkar.atlassian.net/browse/LUX-200), pendente: hoje a clínica nasce por comando (`clinic:provision`), e não por compra.
 
 O sistema também **não está em produção**: não há deploy em cloud (é a [LUX-99](https://gabhenkar.atlassian.net/browse/LUX-99)).
 
 ---
 
-_Reconferido contra a `develop` em 2026-09-03._
+_Reconferido contra a `develop` em 2026-09-03; e-mail reconferido na LUX-226 em 2026-09-08._
