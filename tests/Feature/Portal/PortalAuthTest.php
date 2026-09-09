@@ -223,6 +223,73 @@ it('POST /api/v1/portal/register retorna 422 para e-mail duplicado', function ()
         ->assertJsonValidationErrors('email', 'details');
 });
 
+it('recusa com 422 o registro com o CPF de uma ficha removida (soft-deleted) na mesma clínica, sem criar usuário nem ressuscitar a ficha', function (): void {
+    $deleted = User::factory()->create([
+        'cpf' => '98765432100',
+        'clinic_id' => $this->clinic->id,
+        'email' => null,
+        'password' => null,
+        'is_active' => true,
+    ]);
+    $deleted->delete();
+
+    $usersBefore = User::withTrashed()->count();
+
+    $this->postJson('/api/v1/portal/register', [
+        'name' => 'Novo Paciente',
+        'email' => 'novo.softdeleted@email.com',
+        'password' => 'Senha@2026',
+        'password_confirmation' => 'Senha@2026',
+        'cpf' => '987.654.321-00',
+        'clinic_id' => $this->clinic->id,
+    ])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonPath('details.cpf.0', 'Não foi possível concluir o cadastro com estes dados. Se você já tem acesso ao portal, entre com sua senha ou use a recuperação de senha.');
+
+    expect(User::withTrashed()->count())->toBe($usersBefore);
+
+    $deleted->refresh();
+
+    expect($deleted->trashed())->toBeTrue()
+        ->and($deleted->email)->toBeNull()
+        ->and($deleted->password)->toBeNull();
+});
+
+it('não reivindica nem vaza a ficha de outra clínica que compartilha o mesmo CPF, criando uma ficha nova na clínica do registro', function (): void {
+    $otherClinic = Clinic::factory()->create();
+    $existingOther = User::factory()->create([
+        'name' => 'Dono Da Outra Clínica',
+        'cpf' => '98765432100',
+        'clinic_id' => $otherClinic->id,
+        'email' => null,
+        'password' => null,
+        'is_active' => true,
+    ]);
+
+    $this->postJson('/api/v1/portal/register', [
+        'name' => 'Paciente Da Clínica Local',
+        'email' => 'cross.clinic@email.com',
+        'password' => 'Senha@2026',
+        'password_confirmation' => 'Senha@2026',
+        'cpf' => '987.654.321-00',
+        'clinic_id' => $this->clinic->id,
+    ])->assertCreated();
+
+    $created = User::where('email', 'cross.clinic@email.com')->sole();
+
+    expect($created->id)->not->toBe($existingOther->id)
+        ->and($created->clinic_id)->toBe($this->clinic->id)
+        ->and($created->name)->toBe('Paciente Da Clínica Local');
+
+    $this->assertDatabaseHas('users', [
+        'id' => $existingOther->id,
+        'clinic_id' => $otherClinic->id,
+        'name' => 'Dono Da Outra Clínica',
+        'email' => null,
+    ]);
+});
+
 it('POST /api/v1/portal/register retorna 422 para CPF com dígito verificador errado', function (): void {
     $this->postJson('/api/v1/portal/register', [
         'name' => 'Paciente',

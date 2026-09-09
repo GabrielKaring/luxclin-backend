@@ -71,7 +71,7 @@ class PortalAuthService
      */
     private function claim(User $user, array $data): User
     {
-        if ($user->password !== null || $user->email !== null || ! $user->is_active) {
+        if ($user->trashed() || $user->password !== null || $user->email !== null || ! $user->is_active) {
             $this->refuseClaim();
         }
 

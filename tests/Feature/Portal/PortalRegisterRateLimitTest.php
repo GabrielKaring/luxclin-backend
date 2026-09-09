@@ -34,3 +34,22 @@ it('recusa com 429, no envelope padronizado, a tentativa de registro que passa d
         ->assertJsonPath('code', 'TOO_MANY_REQUESTS')
         ->assertJsonStructure(['error', 'code', 'message']);
 });
+
+it('acumula o teto por hora entre minutos distintos, mesmo respeitando o teto por minuto em cada um deles', function (): void {
+    $ip = '203.0.113.6';
+    test()->travelTo(now());
+
+    foreach (range(1, PORTAL_REGISTER_LIMIT_PER_MINUTE) as $_) {
+        registerAttemptFrom($ip)->assertUnprocessable();
+    }
+
+    test()->travelTo(now()->addSeconds(61));
+
+    foreach (range(1, PORTAL_REGISTER_LIMIT_PER_MINUTE) as $_) {
+        registerAttemptFrom($ip)->assertUnprocessable();
+    }
+
+    test()->travelTo(now()->addSeconds(61));
+
+    registerAttemptFrom($ip)->assertStatus(429);
+});
