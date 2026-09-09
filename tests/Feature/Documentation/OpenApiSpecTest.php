@@ -46,28 +46,32 @@ function normalizedSpecPaths(): array
     return array_values(array_unique(array_map(normalizedApiPath(...), array_keys(openApiSpec()['paths']))));
 }
 
-const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'options', 'head', 'trace'];
+const OPEN_API_SPEC_TEST_HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'options', 'head', 'trace'];
+
+/**
+ * @return list<array<string, mixed>>
+ */
+function specOperations(): array
+{
+    $operations = [];
+
+    foreach (openApiSpec()['paths'] as $pathItem) {
+        foreach ($pathItem as $key => $operation) {
+            if (in_array($key, OPEN_API_SPEC_TEST_HTTP_METHODS, true)) {
+                $operations[] = $operation;
+            }
+        }
+    }
+
+    return $operations;
+}
 
 /**
  * @return list<string>
  */
 function specOperationIds(): array
 {
-    $operationIds = [];
-
-    foreach (openApiSpec()['paths'] as $pathItem) {
-        foreach ($pathItem as $key => $operation) {
-            if (! in_array($key, HTTP_METHODS, true)) {
-                continue;
-            }
-
-            if (array_key_exists('operationId', $operation)) {
-                $operationIds[] = $operation['operationId'];
-            }
-        }
-    }
-
-    return $operationIds;
+    return array_column(specOperations(), 'operationId');
 }
 
 describe('vazamento de detalhes internos na spec versionada', function (): void {
@@ -99,6 +103,10 @@ describe('cobertura das rotas da API pela spec', function (): void {
 });
 
 describe('unicidade do operationId na spec versionada', function (): void {
+    it('atribui operationId a todas as operações documentadas', function (): void {
+        expect(specOperationIds())->toHaveCount(count(specOperations()));
+    });
+
     it('não repete operationId entre operações documentadas', function (): void {
         $operationIds = specOperationIds();
 
@@ -118,6 +126,8 @@ describe('filtro de listagem de procedimentos documentado como query', function 
         expect($parameterNames)->toContain('search', 'active')
             ->and($parametersByName['search']['in'])->toBe('query')
             ->and($parametersByName['active']['in'])->toBe('query')
+            ->and($parametersByName['search']['example'])->toBe('Limpeza')
+            ->and($parametersByName['active']['example'])->toBe('true')
             ->and($get)->not->toHaveKey('requestBody');
     });
 });
