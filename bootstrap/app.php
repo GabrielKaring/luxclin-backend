@@ -6,6 +6,7 @@ use App\Exceptions\ResourceConflictException;
 use App\Http\Middleware\EnsureOnboardingCompleted;
 use App\Http\Middleware\ForceJsonResponse;
 use App\Http\Middleware\SetPermissionTeamId;
+use App\Services\Observability\RateLimitReporter;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
@@ -83,6 +84,8 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $exceptions->render(function (ThrottleRequestsException $e, Request $request) use ($isApi) {
             if ($isApi($request)) {
+                app(RateLimitReporter::class)->report($request);
+
                 return response()->json([
                     'error' => true,
                     'code' => 'TOO_MANY_REQUESTS',

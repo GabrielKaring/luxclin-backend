@@ -265,8 +265,8 @@ return [
     | por hora, que mordem depois de uns seis minutos no ritmo máximo, é que barram
     | a varredura sistemática da base.
     |
-    | Estes valores são revisados com dado real depois do go-live, pelo sinal que
-    | o 429 manda ao APM.
+    | Estes valores são revisados com dado real depois do go-live, pelo sinal que o
+    | 429 registra no canal de log `throttle`, que a LUX-100 aponta ao APM.
     |
     */
 
