@@ -24,13 +24,13 @@ Ela precisa estar acessível sem clonar nem rodar este projeto, e é isso que es
 | `config/scribe.php` | `type => 'static'`, saída em `docs/api`, chamada viva desligada |
 | `docs/api/openapi.yaml` | A spec, único artefato versionado |
 | `.gitignore` | Allow-list: `/docs/api/*` com exceção da spec |
-| `.github/workflows/ci.yml`, job `docs` | Regenera e falha se a spec commitada estiver atrasada |
+| `.github/workflows/ci.yml`, job `docs` | Dois gates: falha se a spec estiver atrasada e se for inválida |
 | `tests/Unit/Config/ScribeConfigTest.php` | Trava a config: tipo, caminho, chamada viva e o default do `base_url` |
 | `tests/Feature/Documentation/OpenApiSpecTest.php` | Trava a spec: cobre todo path `api/*` e não carrega vazamento |
 
 ## Por que a spec tem que sair igual em toda máquina
 
-O gate de deriva compara a spec regerada com a commitada. Se a geração depender do ambiente de
+O gate de deriva compara a spec regenerada com a commitada. Se a geração depender do ambiente de
 quem gerou, o gate acusa mudança que não existe no contrato, e um gate que acusa à toa é pior que
 gate nenhum: ele treina todo mundo a ignorar job vermelho.
 
@@ -86,12 +86,49 @@ Consequência aceita: o exemplo de resposta passa a vir só dos atributos `#[Res
 controllers. Hoje 9 operações não têm atributo e publicam o bloco `responses` vazio, sem nenhum
 status, e isso é dívida de contrato conhecida.
 
-## O gate de deriva
+## Os dois gates do CI
 
-O job `docs` do CI regenera a spec e falha se `git diff --quiet -- docs/api/openapi.yaml` acusar
-diferença, imprimindo o diff e a instrução de correção. Roda em paralelo com `lint` e `test`, e
+O job `docs` tem dois gates, de eixos diferentes: o primeiro cobra que a spec esteja **em dia** com
+as rotas, o segundo que ela seja **válida**. Spec atualizada pode ser spec inválida, e cliente
+gerado a partir dela quebra.
+
+**Deriva.** Regenera a spec e falha se `git diff --quiet -- docs/api/openapi.yaml` acusar diferença,
+imprimindo o diff e a instrução de correção. Roda em paralelo com o job `lint` (Pint) e o `test`, e
 dispensa Postgres, mas não por não tocar o banco: a leitura descrita acima falha e o Scribe engole
 a exceção, caindo no exemplo do Faker. É isso que faz a variante de banco vazio ser a canônica.
+
+**Validade.** `redocly lint` sobre a spec, depois do gate de deriva, para o linter analisar o
+arquivo canônico: com a deriva verde, o regenerado e o commitado são o mesmo arquivo. Lintar antes
+apontaria linhas que não existem no arquivo do PR. A versão do linter e a do Node estão fixadas no
+workflow de propósito, senão regra nova ou bump da imagem do runner deixariam o build vermelho sem
+ninguém ter tocado no repositório, que é o jeito mais rápido de ensinar todo mundo a ignorar o gate.
+
+Só erro falha o job. Hoje a spec passa com zero erro e 81 avisos, assim distribuídos:
+
+| Regra | Avisos | O que é |
+|---|---|---|
+| `operation-4xx-response` | 67 | Operação sem resposta de erro declarada |
+| `operation-2xx-response` | 9 | As 9 sem `#[Response]` registradas acima, subconjunto das 67 |
+| `no-ambiguous-paths` | 2 | Desenho de rota em `privacy/requests` |
+| `info-license` | 1 | Metadado ausente |
+| `no-server-example.com` | 1 | O `servers[0].url` é `http://localhost` |
+| `no-illogical-composition-keywords` | 1 | Composição de schema |
+
+Os dois primeiros se sobrepõem: são 67 operações distintas sem 4xx, das quais 58 têm 2xx e 9 não
+têm resposta nenhuma. Somar 67 e 9 superestima a dívida.
+
+Com `redocly.yaml` estrito (`extends: [recommended-strict]`) os 81 viram erro e o build quebra sem
+nenhuma mudança de código. Antes de apertar o ruleset, note que a dívida não é toda de conteúdo: o
+`no-server-example.com` dispara justamente pelo `base_url` fixo em `http://localhost`, que é decisão
+deliberada desta task, e não se paga escrevendo documentação. Ou se abre mão do `localhost` fixo, ou
+se configura exceção para essa regra.
+
+O `operationId` da spec vem do título do `#[Endpoint]`, e OpenAPI exige que ele seja único. O gate
+de validade expôs 2 erros de `operation-operationId-unique` logo ao ser ligado: 'Cancelar
+agendamento' do `PortalAppointmentController` colidia com o do `AppointmentController` (recepção), e
+'Definir senha' do `OnboardingStepController` com o do `SetPasswordController`. Os títulos do portal
+e do onboarding foram qualificados ('Cancelar meu agendamento' e 'Definir senha do owner'). Título
+repetido entre grupos volta a produzir esse erro.
 
 Antes do CI, a config é defendida por teste: reverter para `only: []`, para `config('app.url')` ou
 para outro `output_path` quebra `ScribeConfigTest` na suíte, e o `OpenApiSpecTest` falha se a spec
@@ -100,11 +137,12 @@ testes pegam a volta atrás na decisão. Duas lacunas conhecidas: o `title` não
 prenda ao literal, e a cobertura de path não distingue verbo, então método novo em path já
 documentado passa pelo teste (mas não pelo gate, que compara o arquivo inteiro).
 
-O que o gate pega: rota nova, rota removida, mensagem de validação alterada, qualquer mudança de
-contrato que não tenha vindo acompanhada da regeração. É o que impede o custo de regenerar de
-crescer com o tempo em que ninguém regenera, que era o ciclo que garantia que ninguém regenerasse:
-o `POST /api/webhooks/resend` existia no código e não aparecia na documentação versionada, e
-regenerar passou a despejar num diff alheio a deriva acumulada de outras entregas.
+O que o gate de deriva pega: rota nova, rota removida, mensagem de validação alterada, qualquer
+mudança de contrato que não tenha vindo acompanhada da regeneração. É o que impede o custo de
+regenerar de crescer com o tempo em que ninguém regenera, que era o ciclo que garantia que
+ninguém regenerasse: o `POST /api/webhooks/resend` existia no código e não aparecia na
+documentação versionada, e regenerar passou a despejar num diff alheio a deriva acumulada de
+outras entregas.
 
 Para regenerar localmente, com o `SCRIBE_BASE_URL` vazio nos dois casos:
 

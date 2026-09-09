@@ -34,7 +34,7 @@ jobs:
         run: ./vendor/bin/pint --test
 
   docs:
-    name: Documentação da API (deriva)
+    name: Documentação da API (deriva + lint)
     runs-on: ubuntu-latest
 
     steps:
@@ -45,6 +45,13 @@ jobs:
         with:
           php-version: '8.4'
           tools: composer:v2
+
+      # O Node é fixado junto com a versão do linter: sem isso, um bump da imagem
+      # do runner mudaria o comportamento do gate sem ninguém tocar no repositório.
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
 
       - name: Cache Composer
         uses: actions/cache@v4
@@ -80,6 +87,14 @@ jobs:
             exit 1
           fi
           echo "Spec em dia com as rotas."
+
+      # O gate acima garante que a spec está em dia com as rotas; este garante que
+      # ela é válida. São eixos distintos: spec atualizada pode ser spec inválida,
+      # e cliente gerado a partir dela quebra. Só erro falha o job, porque os avisos
+      # de hoje são 81, dos quais 67 são operação sem resposta de erro declarada. Um
+      # deles decorre do base_url fixo em localhost, que é decisão desta task.
+      - name: Lint the spec
+        run: npx --yes @redocly/cli@2.51.2 lint docs/api/openapi.yaml
 
       - name: Upload API docs page
         if: always()

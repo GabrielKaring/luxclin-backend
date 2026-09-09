@@ -46,6 +46,30 @@ function normalizedSpecPaths(): array
     return array_values(array_unique(array_map(normalizedApiPath(...), array_keys(openApiSpec()['paths']))));
 }
 
+const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'options', 'head', 'trace'];
+
+/**
+ * @return list<string>
+ */
+function specOperationIds(): array
+{
+    $operationIds = [];
+
+    foreach (openApiSpec()['paths'] as $pathItem) {
+        foreach ($pathItem as $key => $operation) {
+            if (! in_array($key, HTTP_METHODS, true)) {
+                continue;
+            }
+
+            if (array_key_exists('operationId', $operation)) {
+                $operationIds[] = $operation['operationId'];
+            }
+        }
+    }
+
+    return $operationIds;
+}
+
 describe('vazamento de detalhes internos na spec versionada', function (): void {
     it('não expõe stack trace, SQL ou caminho de servidor na spec publicada', function (): void {
         $raw = file_get_contents(base_path('docs/api/openapi.yaml'));
@@ -71,6 +95,16 @@ describe('cobertura das rotas da API pela spec', function (): void {
 
     it('documenta o path estático de listagem de procedimentos', function (): void {
         expect(openApiSpec()['paths'])->toHaveKey('/api/v1/procedures');
+    });
+});
+
+describe('unicidade do operationId na spec versionada', function (): void {
+    it('não repete operationId entre operações documentadas', function (): void {
+        $operationIds = specOperationIds();
+
+        $duplicados = array_keys(array_filter(array_count_values($operationIds), fn (int $ocorrencias): bool => $ocorrencias > 1));
+
+        expect($duplicados)->toBe([]);
     });
 });
 

@@ -2301,8 +2301,8 @@ paths:
       security: []
   /api/v1/onboarding/password:
     post:
-      summary: 'Definir senha'
-      operationId: definirSenha
+      summary: 'Definir senha do owner'
+      operationId: definirSenhaDoOwner
       description: 'Primeiro passo do cadastro: a senha do owner'
       parameters: []
       responses: {  }
@@ -3128,8 +3128,8 @@ paths:
                 - starts_at
   '/api/v1/portal/appointments/{id}/cancel':
     patch:
-      summary: 'Cancelar agendamento'
-      operationId: cancelarAgendamento
+      summary: 'Cancelar meu agendamento'
+      operationId: cancelarMeuAgendamento
       description: 'Cancela um agendamento com validação de 24h de antecedência'
       parameters: []
       responses:
