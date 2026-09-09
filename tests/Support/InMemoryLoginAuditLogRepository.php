@@ -16,15 +16,16 @@ use App\Repositories\Contracts\LoginAuditLogRepositoryInterface;
  */
 final class InMemoryLoginAuditLogRepository implements LoginAuditLogRepositoryInterface
 {
-    /** @var list<array{description: string, properties: array<string, mixed>, subject: ?User}> */
+    /** @var list<array{description: string, properties: array<string, mixed>, subject: ?User, causer: ?User}> */
     public array $entries = [];
 
-    public function record(string $description, array $properties, ?User $subject = null): void
+    public function record(string $description, array $properties, ?User $subject = null, ?User $causer = null): void
     {
         $this->entries[] = [
             'description' => $description,
             'properties' => $properties,
             'subject' => $subject,
+            'causer' => $causer,
         ];
     }
 }
