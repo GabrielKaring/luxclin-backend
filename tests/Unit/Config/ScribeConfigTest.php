@@ -103,4 +103,10 @@ describe('title e base_url independem do ambiente', function (): void {
 
         expect($config['base_url'])->toBe('https://docs.luxclin.example');
     });
+
+    it('cai no default quando SCRIBE_BASE_URL está declarada mas vazia, como no .env.example', function (): void {
+        $config = shippedScribeConfig(['SCRIBE_BASE_URL' => '']);
+
+        expect($config['base_url'])->toBe('http://localhost');
+    });
 });
