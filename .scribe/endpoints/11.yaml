@@ -22,15 +22,13 @@ endpoints:
       Accept: application/json
     urlParameters: []
     cleanUrlParameters: []
-    queryParameters: []
-    cleanQueryParameters: []
-    bodyParameters:
+    queryParameters:
       search:
         custom: []
         name: search
-        description: 'O campo value não pode ter mais de 255 caracteres.'
+        description: 'Busca por nome do procedimento. O campo value não pode ter mais de 255 caracteres.'
         required: false
-        example: b
+        example: Limpeza
         type: string
         enumValues: []
         exampleWasSpecified: false
@@ -39,9 +37,9 @@ endpoints:
       active:
         custom: []
         name: active
-        description: ''
+        description: 'Filtra por ativo: true, false, 1 ou 0.'
         required: false
-        example: 'false'
+        example: 'true'
         type: string
         enumValues:
           - 'true'
@@ -51,9 +49,11 @@ endpoints:
         exampleWasSpecified: false
         nullable: true
         deprecated: false
-    cleanBodyParameters:
-      search: b
-      active: 'false'
+    cleanQueryParameters:
+      search: Limpeza
+      active: 'true'
+    bodyParameters: []
+    cleanBodyParameters: []
     fileParameters: []
     responses:
       -
@@ -262,14 +262,14 @@ endpoints:
         name: procedure_id
         description: 'The ID of the procedure.'
         required: true
-        example: 01a043fa-d247-70b9-99f2-034c490efebf
+        example: architecto
         type: string
         enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
     cleanUrlParameters:
-      procedure_id: 01a043fa-d247-70b9-99f2-034c490efebf
+      procedure_id: architecto
     queryParameters: []
     cleanQueryParameters: []
     bodyParameters:
@@ -441,14 +441,14 @@ endpoints:
         name: procedure_id
         description: 'The ID of the procedure.'
         required: true
-        example: 01a043fa-d247-70b9-99f2-034c490efebf
+        example: architecto
         type: string
         enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
     cleanUrlParameters:
-      procedure_id: 01a043fa-d247-70b9-99f2-034c490efebf
+      procedure_id: architecto
     queryParameters: []
     cleanQueryParameters: []
     bodyParameters: []

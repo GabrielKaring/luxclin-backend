@@ -28,6 +28,14 @@ Thumbs.db
 
 /.scribe/endpoints.cache/
 
+# Documentação da API: só a spec é versionada. Página, coleção e assets são
+# gerados por quem precisar deles, e no CI como artefato de build.
+/docs/api/index.html
+/docs/api/collection.json
+/docs/api/css/
+/docs/api/js/
+/docs/api/images/
+
 # Claude assisted-dev workflow state (por sessão)
 /.claude/state/
 

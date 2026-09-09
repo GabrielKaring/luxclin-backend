@@ -69,7 +69,7 @@ endpoints:
       name:
         custom: []
         name: name
-        description: 'Nome completo do usuário. validation.min validation.max.'
+        description: 'Nome completo do usuário. O campo value deve ter ao menos 2 caracteres. O campo value não pode ter mais de 255 caracteres.'
         required: true
         example: 'Ana Lima'
         type: string
@@ -80,7 +80,7 @@ endpoints:
       email:
         custom: []
         name: email
-        description: 'E-mail do usuário (único no sistema). validation.email validation.max.'
+        description: 'E-mail do usuário (único no sistema). O campo value deve ser um e-mail válido. O campo value não pode ter mais de 255 caracteres.'
         required: true
         example: ana@luxclin.app.br
         type: string
@@ -91,11 +91,12 @@ endpoints:
       role:
         custom: []
         name: role
-        description: 'Papel: admin, professional ou receptionist.'
+        description: 'Papel: owner, admin, professional ou receptionist.'
         required: true
         example: professional
         type: string
         enumValues:
+          - owner
           - admin
           - professional
           - receptionist
@@ -147,23 +148,23 @@ endpoints:
         name: user_id
         description: 'The ID of the user.'
         required: true
-        example: 019e4264-cf12-72b1-8132-140929e29300
+        example: architecto
         type: string
         enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
     cleanUrlParameters:
-      user_id: 01a01a6c-abd9-708a-a5a7-c41115258e8a
+      user_id: architecto
     queryParameters: []
     cleanQueryParameters: []
     bodyParameters:
       name:
         custom: []
         name: name
-        description: 'validation.min validation.max.'
+        description: 'Nome completo do usuário. O campo value deve ter ao menos 2 caracteres. O campo value não pode ter mais de 255 caracteres.'
         required: true
-        example: b
+        example: 'Ana Lima'
         type: string
         enumValues: []
         exampleWasSpecified: false
@@ -172,11 +173,12 @@ endpoints:
       role:
         custom: []
         name: role
-        description: ''
+        description: 'Papel: owner, admin, professional ou receptionist.'
         required: true
-        example: receptionist
+        example: professional
         type: string
         enumValues:
+          - owner
           - admin
           - professional
           - receptionist
@@ -186,7 +188,7 @@ endpoints:
       is_active:
         custom: []
         name: is_active
-        description: ''
+        description: 'Status do usuário (true = ativo, false = inativo).'
         required: true
         example: true
         type: boolean

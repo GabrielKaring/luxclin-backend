@@ -332,7 +332,7 @@ endpoints:
       subgroup: ''
       subgroupDescription: ''
       title: 'Meus agendamentos'
-      description: 'Lista os agendamentos do cliente autenticado'
+      description: 'Lista os agendamentos do cliente autenticado. `scope` recorta por tempo e `status` por situação — os dois eixos são independentes e se combinam.'
       authenticated: true
       deprecated: false
     headers:
@@ -341,7 +341,59 @@ endpoints:
       Accept: application/json
     urlParameters: []
     cleanUrlParameters: []
-    queryParameters: []
+    queryParameters:
+      scope:
+        custom: []
+        name: scope
+        description: 'Recorte temporal: `upcoming` (futuros, do próximo em diante) ou `past` (passados, do mais recente). Ausente devolve todos, do mais recente.'
+        required: false
+        example: upcoming
+        type: string
+        enumValues:
+          - upcoming
+          - past
+        exampleWasSpecified: false
+        nullable: true
+        deprecated: false
+      status:
+        custom: []
+        name: status
+        description: 'Filtra por situação do agendamento. Eixo independente do recorte temporal.'
+        required: false
+        example: completed
+        type: string
+        enumValues:
+          - pending
+          - confirmed
+          - in_progress
+          - completed
+          - cancelled
+          - no_show
+        exampleWasSpecified: false
+        nullable: true
+        deprecated: false
+      procedure_id:
+        custom: []
+        name: procedure_id
+        description: 'Restringe a um procedimento. O campo value deve ser um UUID válido.'
+        required: false
+        example: 01900000-0000-7000-8000-000000000003
+        type: string
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: true
+        deprecated: false
+      per_page:
+        custom: []
+        name: per_page
+        description: 'Itens por página (1 a 50). O campo value deve ser no mínimo 1. O campo value não pode ser maior que 50.'
+        required: false
+        example: 15
+        type: integer
+        enumValues: []
+        exampleWasSpecified: false
+        nullable: true
+        deprecated: false
     cleanQueryParameters:
       scope: upcoming
       status: completed
