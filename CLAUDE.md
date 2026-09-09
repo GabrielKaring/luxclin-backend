@@ -33,7 +33,9 @@ sail artisan db:seed                # apenas roda os seeders
 - **Laravel Passport** (OAuth2 Password Grant) para autenticação
 - **Spatie Permission** com *teams* ativado — cada clínica é um team
 - **Spatie ActivityLog** — auditoria automática de mudanças nos models
-- **Scribe** — documentação de API gerada a partir dos atributos PHP
+- **Scribe** — documentação de API gerada a partir dos atributos PHP. O repositório versiona só a
+  spec (`docs/api/openapi.yaml`); página, coleção e assets são gerados e ficam fora do git, e o job
+  `docs` do CI falha se a spec commitada estiver atrasada. Ver `docs/arquitetura/14-documentacao-da-api.md`.
 
 ### Fluxo de autenticação (Passport Proxy)
 O `AuthService` chama o `AccessTokenController` do Passport **diretamente via PSR-7**, sem fazer requisição HTTP interna. Isso evita problemas de resolução de hostname no Docker/Sail. O `client_id` e `client_secret` do Password Grant ficam nas variáveis `PASSPORT_PROXY_CLIENT_ID` / `PASSPORT_PROXY_CLIENT_SECRET` e nunca são expostos ao frontend. Tokens expiram em 1 hora; refresh tokens em 7 dias. A rotação do refresh token tem uma janela de graça (`auth.refresh_grace_seconds`, padrão 10s) em que reapresentar o mesmo token devolve o par já emitido, para que renovações concorrentes não derrubem uma sessão viva; reuso fora da janela invalida a cadeia. Além do password grant, existe o grant próprio `clinic_onboarding` (`app/OAuth/Grants/`), que troca o convite de onboarding por sessão para o owner que ainda não tem senha — grant novo exige a entrada correspondente em `oauth_clients.grant_types`, feita pelo `PassportSeeder`. Ver `docs/arquitetura/03-autenticacao-passport.md`.

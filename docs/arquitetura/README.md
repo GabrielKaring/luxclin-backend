@@ -21,6 +21,7 @@ ela funciona por dentro, sempre apontando para os arquivos reais do código.
 | 11 | [C4 nível 2 — Container](11-c4-container.md) | As unidades executáveis, suas tecnologias e como se falam |
 | 12 | [E-mail transacional e entregabilidade](12-email-transacional.md) | Como o e-mail se parece e o que impede o sistema de insistir com caixa devolvida |
 | 13 | [Imagem de CI da API](13-imagem-ci.md) | A API empacotada para outro repositório testar contra ela, e o que a imagem recusa na subida |
+| 14 | [Documentação da API: a spec versionada](14-documentacao-da-api.md) | Por que o repositório versiona o `openapi.yaml` e não a página, e o que mantém a spec igual em toda máquina |
 
 Os documentos citam caminhos reais (ex.: `app/Models/Concerns/HasTenantScope.php`) — em caso de
 divergência entre a documentação e o código, o código na `develop` é a fonte da verdade e a
