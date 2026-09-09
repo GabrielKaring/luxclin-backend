@@ -94,6 +94,9 @@ class AppServiceProvider extends ServiceProvider
         $this->limitPasswordReset();
         $this->limitMailWebhook();
         $this->limitPortalRegister();
+        $this->limitAuthenticatedRoutes();
+        $this->limitClinicalUpload();
+        $this->limitFinancialExport();
         $this->definePasswordPolicy();
         $this->recordWorkerHeartbeat();
     }
@@ -162,6 +165,45 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(5)->by($request->ip()),
             Limit::perHour(10)->by(self::emailKey($request)),
         ]);
+    }
+
+    private function limitAuthenticatedRoutes(): void
+    {
+        RateLimiter::for('authenticated', function (Request $request): array {
+            $isRead = $request->isMethodSafe();
+
+            $perMinute = (int) config($isRead
+                ? 'auth.route_throttle.read_per_minute'
+                : 'auth.route_throttle.write_per_minute');
+
+            return [
+                Limit::perMinute($perMinute)->by(self::userKey($request, $isRead ? 'read' : 'write')),
+            ];
+        });
+    }
+
+    private function limitClinicalUpload(): void
+    {
+        RateLimiter::for('clinical-upload', fn (Request $request): array => [
+            Limit::perMinute((int) config('auth.route_throttle.upload_per_minute'))
+                ->by(self::userKey($request, 'clinical-upload')),
+        ]);
+    }
+
+    private function limitFinancialExport(): void
+    {
+        RateLimiter::for('financial-export', fn (Request $request): array => [
+            Limit::perMinute((int) config('auth.route_throttle.export_per_minute'))
+                ->by(self::userKey($request, 'financial-export:minute')),
+            Limit::perHour((int) config('auth.route_throttle.export_per_hour'))
+                ->by(self::userKey($request, 'financial-export:hour')),
+        ]);
+    }
+
+    /** Prefixo por balde: estourar um limiter não pode consumir o orçamento de outro. */
+    private static function userKey(Request $request, string $bucket): string
+    {
+        return $bucket.':'.$request->user()->getAuthIdentifier();
     }
 
     private static function emailKey(Request $request): string
