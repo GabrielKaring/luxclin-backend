@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 use Knuckles\Scribe\Extracting\Strategies\Responses\ResponseCalls;
 
+/**
+ * @param  array<string, string>  $overrides
+ * @return array<string, mixed>
+ */
 function shippedScribeConfig(array $overrides = []): array
 {
     $envKeys = ['APP_NAME', 'APP_URL', 'SCRIBE_BASE_URL'];
@@ -49,9 +53,10 @@ function shippedScribeConfig(array $overrides = []): array
 }
 
 /**
- * @return array{string, array<string, mixed>}
+ * @param  array<string, mixed>  $config
+ * @return string|array{0: string, 1: array<string, mixed>}
  */
-function responsesStrategyTuple(array $config): array
+function responsesStrategyTuple(array $config): string|array
 {
     foreach ($config['strategies']['responses'] as $strategy) {
         $name = is_string($strategy) ? $strategy : $strategy[0];

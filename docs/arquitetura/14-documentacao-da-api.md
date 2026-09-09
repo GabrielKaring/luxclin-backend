@@ -25,8 +25,10 @@ Ela precisa estar acessível sem clonar nem rodar este projeto, e é isso que es
 | `docs/api/openapi.yaml` | A spec, único artefato versionado |
 | `.gitignore` | Allow-list: `/docs/api/*` com exceção da spec |
 | `.github/workflows/ci.yml`, job `docs` | Dois gates: falha se a spec estiver atrasada e se for inválida |
+| `config/app.php` | `locale` com default `pt_BR`, para a descrição não variar com o locale de quem gera |
 | `tests/Unit/Config/ScribeConfigTest.php` | Trava a config: tipo, caminho, chamada viva e o default do `base_url` |
-| `tests/Feature/Documentation/OpenApiSpecTest.php` | Trava a spec: cobre todo path `api/*` e não carrega vazamento |
+| `tests/Unit/Config/AppLocaleConfigTest.php` | Trava o default do locale |
+| `tests/Feature/Documentation/OpenApiSpecTest.php` | Trava a spec: todo path `api/*`, `operationId` único, sem vazamento |
 
 ## Por que a spec tem que sair igual em toda máquina
 
@@ -101,7 +103,8 @@ a exceção, caindo no exemplo do Faker. É isso que faz a variante de banco vaz
 arquivo canônico: com a deriva verde, o regenerado e o commitado são o mesmo arquivo. Lintar antes
 apontaria linhas que não existem no arquivo do PR. A versão do linter e a do Node estão fixadas no
 workflow de propósito, senão regra nova ou bump da imagem do runner deixariam o build vermelho sem
-ninguém ter tocado no repositório, que é o jeito mais rápido de ensinar todo mundo a ignorar o gate.
+ninguém ter tocado no repositório, que é o jeito mais rápido de ensinar todo mundo a ignorar um
+gate.
 
 Só erro falha o job. Hoje a spec passa com zero erro e 81 avisos, assim distribuídos:
 
@@ -158,9 +161,16 @@ sail bash -c 'DB_CONNECTION=sqlite DB_DATABASE=:memory: php artisan scribe:gener
 
 ## Detalhes que economizam tempo
 
-- Nada em `.scribe/` é escrito à mão: `intro.md` e `auth.md` derivam de `intro_text`/`auth` do
-  config, e `endpoints/custom.0.yaml` é o exemplo de fábrica, todo comentado. Desversionar não
-  perdeu conteúdo.
+- Antes de mandar o PR, o lint local evita descobrir o erro no CI:
+  `npx --yes @redocly/cli@2.51.2 lint docs/api/openapi.yaml`, o mesmo comando que o CI roda.
+- Nada em `.scribe/` era escrito à mão quando ele saiu do git: `intro.md` e `auth.md` derivam de
+  `intro_text`/`auth` do config, e `endpoints/custom.0.yaml` era o exemplo de fábrica, todo
+  comentado. Mas o `.gitignore` ignora a pasta inteira, e o `endpoints/custom.*.yaml` é o mecanismo
+  do Scribe para documentar endpoint que ele não enxerga. Quem escrever um vai gerar a spec com ele
+  localmente e ver o CI regenerar sem ele: gate vermelho com causa invisível, porque o arquivo não
+  aparece no `git status`. Nesse dia, desversionar o `.scribe/` precisa ser revisto.
+- Quem gerou documentação antes desta mudança tem um `public/docs/` local que deixou de ser
+  ignorado. Apague: a saída agora é `docs/api/`.
 - O bloco `laravel` de `config/scribe.php` fica inerte com `type => 'static'`, e a rota `/docs`
   deixa de existir na aplicação. Ele permanece no arquivo porque é template do vendor e voltaria a
   valer se o tipo mudasse.

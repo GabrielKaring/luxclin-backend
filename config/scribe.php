@@ -68,7 +68,7 @@ return [
 
     'static' => [
         // A spec fica versionada aqui; a página HTML e a coleção do Postman caem no
-        // mesmo diretório, mas são ignoradas pelo git e regeradas quando alguém precisa.
+        // mesmo diretório, mas são ignoradas pelo git e regeneradas quando alguém precisa.
         'output_path' => 'docs/api',
     ],
 

@@ -92,7 +92,7 @@ jobs:
       # ela é válida. São eixos distintos: spec atualizada pode ser spec inválida,
       # e cliente gerado a partir dela quebra. Só erro falha o job, porque os avisos
       # de hoje são 81, dos quais 67 são operação sem resposta de erro declarada. Um
-      # deles decorre do base_url fixo em localhost, que é decisão desta task.
+      # dos 81 decorre do base_url fixo em localhost, que é decisão desta task.
       - name: Lint the spec
         run: npx --yes @redocly/cli@2.51.2 lint docs/api/openapi.yaml
 
