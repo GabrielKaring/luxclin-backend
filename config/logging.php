@@ -58,6 +58,15 @@ return [
             'ignore_exceptions' => false,
         ],
 
+        // Sinal de estouro de teto das rotas autenticadas, em canal próprio para que
+        'throttle' => [
+            'driver' => 'stack',
+            'channels' => explode(',', (string) env('LOG_THROTTLE_STACK', 'daily')),
+            // Ao contrário do `stack`, este canal fica no caminho de uma resposta de
+            // proteção: falha de escrita não pode virar 500 em cima do 429.
+            'ignore_exceptions' => true,
+        ],
+
         'single' => [
             'driver' => 'single',
             'path' => storage_path('logs/laravel.log'),
