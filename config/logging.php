@@ -58,7 +58,6 @@ return [
             'ignore_exceptions' => false,
         ],
 
-        // Sinal de estouro de teto das rotas autenticadas, em canal próprio para que
         'throttle' => [
             'driver' => 'stack',
             'channels' => explode(',', (string) env('LOG_THROTTLE_STACK', 'daily')),

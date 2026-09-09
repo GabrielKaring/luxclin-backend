@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Route;
 |
 */
 
-Route::post('/session', OnboardingSessionController::class);
+Route::post('/session', OnboardingSessionController::class)->middleware('throttle:credential-exchange');
 
 Route::post('/resend', ResendInvitationController::class)->middleware('throttle:onboarding-resend');
 

@@ -278,4 +278,54 @@ return [
         'read_per_minute' => (int) env('AUTH_ROUTE_THROTTLE_READ_PER_MINUTE', 300),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Teto das rotas que trocam credencial por sessão
+    |--------------------------------------------------------------------------
+    |
+    | `refresh`, `set-password`, `reset-password` e `onboarding/session` são
+    | públicas: quem autentica é o token que vem no corpo, não uma sessão. Sem
+    | usuário para chavear, a chave principal é o resumo do próprio token — e não
+    | o IP, que aqui mente. `refresh` e `onboarding/session` são chamadas pelo
+    | servidor do frontend sem repassar o `X-Forwarded-For`, então nelas o IP que
+    | chega é o do BFF, igual para toda a plataforma: teto por IP ali não separaria
+    | clínica de clínica, derrubaria a sessão de um tenant por tráfego de outro.
+    |
+    | O resumo do token não tem esse problema. Ele identifica a sessão ou o convite,
+    | atravessa NAT e proxy sem mentir, e nunca guarda o segredo — é o mesmo recurso
+    | que o `login` já usa para e-mail.
+    |
+    | O teto por IP continua, como rede de baixo: token aleatório sempre abre balde
+    | novo, então só o resumo não cobra o custo de quem manda lixo. Por isso ele é
+    | folgado, dimensionado como piso contra carga e não como controle de acesso.
+    |
+    | Nenhum destes tetos existe para impedir adivinhação: os tokens são aleatórios
+    | de 64 caracteres. O que se cobra é o custo de validar e emitir sessão.
+    |
+    | O teto por hora da troca conta também a tentativa recusada na validação, e a
+    | política de senha do projeto é dura (`uncompromised()` em produção recusa senha
+    | vazada sem dizer o porquê). Errar duas ou três vezes é o normal, não a exceção,
+    | e uma clínica ativando quinze funcionários no mesmo turno soma tudo no mesmo IP —
+    | daí o teto por IP ser alto e o aperto de verdade ficar por token. O teto por token
+    | também tem folga pelo mesmo motivo: quem esbarrar nele fica com um convite válido
+    | que não aceita mais nada, e o reenvio é apertado (3/h por e-mail).
+    |
+    | A renovação por sessão tem folga porque a janela de graça faz abas concorrentes
+    | reapresentarem o mesmo token: dez abas reabrindo depois do access token vencer são
+    | dez acertos no mesmo balde, e falha ali o frontend lê como sessão morta.
+    |
+    | Uma ressalva de operação: o piso por IP só separa cliente de cliente onde o
+    | `X-Forwarded-For` chega. Se `TRUSTED_PROXIES` não listar o BFF em produção, tudo
+    | colapsa no endereço dele e o piso vira teto global.
+    |
+    */
+
+    'credential_throttle' => [
+        'refresh_per_session_minute' => (int) env('AUTH_CREDENTIAL_THROTTLE_REFRESH_PER_SESSION_MINUTE', 30),
+        'refresh_per_ip_minute' => (int) env('AUTH_CREDENTIAL_THROTTLE_REFRESH_PER_IP_MINUTE', 600),
+        'exchange_per_token_hour' => (int) env('AUTH_CREDENTIAL_THROTTLE_EXCHANGE_PER_TOKEN_HOUR', 20),
+        'exchange_per_ip_minute' => (int) env('AUTH_CREDENTIAL_THROTTLE_EXCHANGE_PER_IP_MINUTE', 30),
+        'exchange_per_ip_hour' => (int) env('AUTH_CREDENTIAL_THROTTLE_EXCHANGE_PER_IP_HOUR', 200),
+    ],
+
 ];

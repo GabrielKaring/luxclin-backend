@@ -20,10 +20,10 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
-Route::post('/refresh', [AuthController::class, 'refresh']);
-Route::post('/set-password', SetPasswordController::class);
+Route::post('/refresh', [AuthController::class, 'refresh'])->middleware('throttle:token-refresh');
+Route::post('/set-password', SetPasswordController::class)->middleware('throttle:credential-exchange');
 Route::post('/forgot-password', ForgotPasswordController::class)->middleware('throttle:password-reset');
-Route::post('/reset-password', ResetPasswordController::class);
+Route::post('/reset-password', ResetPasswordController::class)->middleware('throttle:credential-exchange');
 
 Route::middleware(['auth:api', 'throttle:authenticated'])->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
