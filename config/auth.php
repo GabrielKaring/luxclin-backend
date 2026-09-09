@@ -234,4 +234,48 @@ return [
         'lock_enabled' => (bool) env('AUTH_LOGIN_LOCK_ENABLED', false),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Teto das rotas autenticadas
+    |--------------------------------------------------------------------------
+    |
+    | O teto existe para barrar abuso e laço de retentativa, não para racionar
+    | trabalho: ele é chaveado pelo usuário autenticado, nunca pelo IP, porque
+    | atrás de NAT a clínica inteira compartilha o endereço e uma recepcionista
+    | derrubaria a outra.
+    |
+    | Os números são estimativa declarada, não medição — não há produção ainda.
+    |
+    | Escrita e leitura têm teto só por minuto, porque nelas o que precisa ser
+    | barrado é rajada: no pior horário da recepção uma pessoa faz cerca de 40
+    | escritas por hora, menos de uma por minuto, então um teto por minuto folgado
+    | nunca encosta em trabalho legítimo. Os 60 por minuto cobrem o pico instantâneo
+    | — formulário que grava em várias chamadas, correção seguida, duplo clique — e
+    | ainda assim cortam o script que martela o endpoint. A leitura é 5× isso porque
+    | uma tela de agenda ou de dashboard dispara várias chamadas de uma vez, o
+    | usuário navega entre telas, e o frontend ainda retenta o 429 uma vez.
+    |
+    | O upload de foto clínica tem teto próprio e menor porque cada chamada custa
+    | banda e processamento de variante: 20 por minuto absorve o envio em lote das
+    | fotos de uma sessão inteira sem deixar esse custo aberto.
+    |
+    | A exportação financeira é a única com teto de volume, e é de propósito: ela é
+    | o que vale a pena varrer, e o dano não está na rajada e sim no total extraído.
+    | Os 5 por minuto deixam refazer o relatório depois de corrigir o filtro; os 30
+    | por hora, que mordem depois de uns seis minutos no ritmo máximo, é que barram
+    | a varredura sistemática da base.
+    |
+    | Estes valores são revisados com dado real depois do go-live, pelo sinal que
+    | o 429 manda ao APM.
+    |
+    */
+
+    'route_throttle' => [
+        'write_per_minute' => (int) env('AUTH_ROUTE_THROTTLE_WRITE_PER_MINUTE', 60),
+        'upload_per_minute' => (int) env('AUTH_ROUTE_THROTTLE_UPLOAD_PER_MINUTE', 20),
+        'export_per_minute' => (int) env('AUTH_ROUTE_THROTTLE_EXPORT_PER_MINUTE', 5),
+        'export_per_hour' => (int) env('AUTH_ROUTE_THROTTLE_EXPORT_PER_HOUR', 30),
+        'read_per_minute' => (int) env('AUTH_ROUTE_THROTTLE_READ_PER_MINUTE', 300),
+    ],
+
 ];
