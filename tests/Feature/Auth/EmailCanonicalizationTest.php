@@ -256,7 +256,7 @@ it('registra o cliente novo do portal com o e-mail canônico e já devolve a ses
         'email' => ' Maria@Email.COM ',
         'password' => 'Senha@2026',
         'password_confirmation' => 'Senha@2026',
-        'cpf' => '123.456.789-00',
+        'cpf' => '390.533.447-05',
         'clinic_id' => $this->clinic->id,
     ])
         ->assertCreated()
@@ -267,12 +267,14 @@ it('registra o cliente novo do portal com o e-mail canônico e já devolve a ses
     $this->assertDatabaseMissing('users', ['email' => 'Maria@Email.COM']);
 });
 
-it('canoniza o e-mail trocado no registro de um CPF já cadastrado', function (): void {
+it('canoniza o e-mail trocado ao reivindicar uma ficha do portal sem e-mail e sem senha', function (): void {
     $existing = User::factory()->create([
         'name' => 'Existente',
-        'cpf' => '999.888.777-66',
+        'cpf' => '11144477735',
         'clinic_id' => $this->clinic->id,
-        'email' => 'antigo@email.com',
+        'email' => null,
+        'password' => null,
+        'is_active' => true,
     ]);
     $existing->assignRole('client');
 
@@ -281,7 +283,7 @@ it('canoniza o e-mail trocado no registro de um CPF já cadastrado', function ()
         'email' => 'Novo@Email.COM',
         'password' => 'Senha@2026',
         'password_confirmation' => 'Senha@2026',
-        'cpf' => '999.888.777-66',
+        'cpf' => '111.444.777-35',
         'clinic_id' => $this->clinic->id,
     ])
         ->assertCreated()
