@@ -22,7 +22,7 @@ Route::post('/session', OnboardingSessionController::class);
 
 Route::post('/resend', ResendInvitationController::class)->middleware('throttle:onboarding-resend');
 
-Route::middleware(['auth:api', 'role:owner'])->group(function (): void {
+Route::middleware(['auth:api', 'throttle:authenticated', 'role:owner'])->group(function (): void {
     Route::post('/password', [OnboardingStepController::class, 'password']);
     Route::post('/profile', [OnboardingStepController::class, 'profile']);
     Route::post('/clinic', [OnboardingStepController::class, 'clinic']);

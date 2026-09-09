@@ -27,6 +27,7 @@ Route::middleware('permission:financial.view-reports')->group(function (): void 
     Route::get('/financial/summary', [CommissionController::class, 'summary']);
     Route::get('/financial/revenue-daily', [FinancialReportController::class, 'revenueDaily']);
     Route::get('/financial/revenue-by-procedure', [FinancialReportController::class, 'revenueByProcedure']);
-    Route::get('/financial/export', [FinancialExportController::class, 'export']);
+    Route::get('/financial/export', [FinancialExportController::class, 'export'])
+        ->middleware('throttle:financial-export');
     Route::post('/commissions/close', [CommissionController::class, 'close']);
 });

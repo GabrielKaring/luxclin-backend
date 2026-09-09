@@ -25,7 +25,7 @@ Route::post('/set-password', SetPasswordController::class);
 Route::post('/forgot-password', ForgotPasswordController::class)->middleware('throttle:password-reset');
 Route::post('/reset-password', ResetPasswordController::class);
 
-Route::middleware('auth:api')->group(function () {
+Route::middleware(['auth:api', 'throttle:authenticated'])->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::post('/change-password', ChangePasswordController::class);
 });

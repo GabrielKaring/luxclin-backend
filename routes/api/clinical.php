@@ -22,7 +22,8 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware('permission:medical-records.create')->group(function (): void {
     Route::post('/appointments/{appointment}/records', [ClinicalRecordController::class, 'store']);
-    Route::post('/appointments/{appointment}/records/{record}/photos', [ClinicalRecordPhotoController::class, 'store']);
+    Route::post('/appointments/{appointment}/records/{record}/photos', [ClinicalRecordPhotoController::class, 'store'])
+        ->middleware('throttle:clinical-upload');
     Route::post('/records/{record}/finalize', [ClinicalRecordController::class, 'finalize']);
     Route::post('/records/{record}/addenda', [ClinicalRecordController::class, 'storeAddendum']);
 });
