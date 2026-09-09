@@ -1,0 +1,4464 @@
+openapi: 3.0.3
+info:
+  title: 'Luxclin API Documentation'
+  description: ''
+  version: 1.0.0
+servers:
+  -
+    url: 'http://localhost'
+tags:
+  -
+    name: Agendamentos
+    description: 'Agendamento com validação simultânea de recursos (recepção/admin)'
+  -
+    name: Autenticação
+    description: 'Endpoints de autenticação via OAuth2 Proxy'
+  -
+    name: Clientes
+    description: 'Cadastro e gestão de clientes/pacientes da clínica'
+  -
+    name: 'Configurações da Clínica'
+    description: 'Grade semanal de funcionamento, janela padrão, fuso e uso de comissão da própria clínica (admin/owner)'
+  -
+    name: Equipamentos
+    description: 'Gestão de equipamentos da clínica'
+  -
+    name: Financeiro
+    description: 'Endpoints do módulo financeiro'
+  -
+    name: Onboarding
+    description: 'Cadastro da clínica a partir do link do convite'
+  -
+    name: Painel
+    description: 'Indicadores consolidados da operação da clínica'
+  -
+    name: 'Portal do Cliente'
+    description: 'Endpoints do portal self-service do paciente'
+  -
+    name: 'Privacidade (LGPD)'
+    description: 'Solicitações do titular sobre os próprios prontuários'
+  -
+    name: Procedimentos
+    description: 'Gestão de procedimentos da clínica'
+  -
+    name: Profissionais
+    description: 'Listagem dos profissionais da clínica para filtros de agenda e financeiro'
+  -
+    name: Prontuário
+    description: 'Registro da evolução clínica do paciente'
+  -
+    name: Salas
+    description: 'Gestão de salas da clínica'
+  -
+    name: Sistema
+    description: 'Endpoints de sistema e monitoramento'
+  -
+    name: Usuários
+    description: 'Gestão de usuários da clínica (RBAC)'
+components:
+  securitySchemes:
+    default:
+      type: http
+      scheme: bearer
+      description: 'Faça login em <code>POST /api/v1/auth/login</code> para obter o token de acesso.'
+security:
+  -
+    default: []
+paths:
+  /api/v1/appointments/availability:
+    get:
+      summary: Disponibilidade
+      operationId: disponibilidade
+      description: 'Retorna os slots livres do dia considerando os 3 recursos'
+      parameters:
+        -
+          in: query
+          name: professional_id
+          description: 'UUID do profissional cuja disponibilidade será consultada. O campo value deve ser um UUID válido.'
+          example: 01900000-0000-7000-8000-000000000002
+          required: true
+          schema:
+            type: string
+            description: 'UUID do profissional cuja disponibilidade será consultada. O campo value deve ser um UUID válido.'
+            example: 01900000-0000-7000-8000-000000000002
+        -
+          in: query
+          name: procedure_id
+          description: 'UUID do procedimento (define duração e equipamento necessário). O campo value deve ser um UUID válido.'
+          example: 01900000-0000-7000-8000-000000000003
+          required: true
+          schema:
+            type: string
+            description: 'UUID do procedimento (define duração e equipamento necessário). O campo value deve ser um UUID válido.'
+            example: 01900000-0000-7000-8000-000000000003
+        -
+          in: query
+          name: date
+          description: 'Dia consultado (formato Y-m-d). Must be a valid date in the format <code>Y-m-d</code>.'
+          example: '2026-07-10'
+          required: true
+          schema:
+            type: string
+            description: 'Dia consultado (formato Y-m-d). Must be a valid date in the format <code>Y-m-d</code>.'
+            example: '2026-07-10'
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    - '2026-07-10T14:00:00-03:00'
+                properties:
+                  data:
+                    type: array
+                    example:
+                      - '2026-07-10T14:00:00-03:00'
+                    items:
+                      type: string
+      tags:
+        - Agendamentos
+  '/api/v1/procedures/{procedure}/professionals':
+    get:
+      summary: 'Profissionais por procedimento'
+      operationId: profissionaisPorProcedimento
+      description: 'Lista os profissionais ativos que executam o procedimento'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    -
+                      id: uuid
+                      name: 'Ana Lima'
+                properties:
+                  data:
+                    type: array
+                    example:
+                      -
+                        id: uuid
+                        name: 'Ana Lima'
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          example: uuid
+                        name:
+                          type: string
+                          example: 'Ana Lima'
+      tags:
+        - Agendamentos
+    parameters:
+      -
+        in: path
+        name: procedure
+        description: 'The procedure.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/procedures/{procedure}/rooms':
+    get:
+      summary: 'Salas compatíveis por procedimento'
+      operationId: salasCompatveisPorProcedimento
+      description: 'Lista as salas ativas compatíveis com o procedimento (derivadas do equipamento exigido)'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    -
+                      id: uuid
+                      name: 'Sala 1'
+                properties:
+                  data:
+                    type: array
+                    example:
+                      -
+                        id: uuid
+                        name: 'Sala 1'
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          example: uuid
+                        name:
+                          type: string
+                          example: 'Sala 1'
+      tags:
+        - Agendamentos
+    parameters:
+      -
+        in: path
+        name: procedure
+        description: 'The procedure.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  /api/v1/appointments:
+    get:
+      summary: 'Listar agenda'
+      operationId: listarAgenda
+      description: 'Lista os agendamentos de um dia (ou intervalo) para a grade de agenda'
+      parameters:
+        -
+          in: query
+          name: date
+          description: 'Primeiro dia da agenda consultada (Y-m-d). Must be a valid date in the format <code>Y-m-d</code>.'
+          example: '2026-07-10'
+          required: true
+          schema:
+            type: string
+            description: 'Primeiro dia da agenda consultada (Y-m-d). Must be a valid date in the format <code>Y-m-d</code>.'
+            example: '2026-07-10'
+        -
+          in: query
+          name: to
+          description: 'Último dia (opcional, para visão semanal). Padrão: igual a date. Must be a valid date in the format <code>Y-m-d</code>. O campo value deve ser uma data posterior ou igual a <code>date</code>.'
+          example: '2026-07-16'
+          required: false
+          schema:
+            type: string
+            description: 'Último dia (opcional, para visão semanal). Padrão: igual a date. Must be a valid date in the format <code>Y-m-d</code>. O campo value deve ser uma data posterior ou igual a <code>date</code>.'
+            example: '2026-07-16'
+            nullable: true
+        -
+          in: query
+          name: professional_id
+          description: 'Filtra a agenda por profissional (opcional). O campo value deve ser um UUID válido.'
+          example: 01900000-0000-7000-8000-000000000002
+          required: false
+          schema:
+            type: string
+            description: 'Filtra a agenda por profissional (opcional). O campo value deve ser um UUID válido.'
+            example: 01900000-0000-7000-8000-000000000002
+            nullable: true
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Agendamentos
+    post:
+      summary: 'Criar agendamento'
+      operationId: criarAgendamento
+      description: 'Cria um agendamento validando profissional, sala e equipamento'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+        409:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                  conflict: room
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+                  conflict:
+                    type: string
+                    example: room
+      tags:
+        - Agendamentos
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                client_id:
+                  type: string
+                  description: 'UUID do cliente/paciente do agendamento. O campo value deve ser um UUID válido.'
+                  example: 01900000-0000-7000-8000-000000000001
+                professional_id:
+                  type: string
+                  description: 'UUID do profissional que realizará o procedimento. O campo value deve ser um UUID válido.'
+                  example: 01900000-0000-7000-8000-000000000002
+                procedure_id:
+                  type: string
+                  description: 'UUID do procedimento (define duração, preço e equipamento necessário). O campo value deve ser um UUID válido.'
+                  example: 01900000-0000-7000-8000-000000000003
+                room_id:
+                  type: string
+                  description: 'UUID da sala onde o atendimento ocorrerá. O campo value deve ser um UUID válido.'
+                  example: 01900000-0000-7000-8000-000000000004
+                starts_at:
+                  type: string
+                  description: 'Início do agendamento (ISO 8601, mínimo 1h de antecedência). Sem offset, vale o fuso da clínica; deve caber no horário de funcionamento. O campo value deve ser uma data válida.'
+                  example: '2026-07-10T14:00:00'
+                notes:
+                  type: string
+                  description: 'Observações do agendamento (opcional, máx. 1000 caracteres). O campo value não pode ter mais de 1000 caracteres.'
+                  example: 'Cliente prefere atendimento à tarde.'
+                  nullable: true
+              required:
+                - client_id
+                - professional_id
+                - procedure_id
+                - room_id
+                - starts_at
+  '/api/v1/appointments/{id}':
+    put:
+      summary: 'Editar agendamento'
+      operationId: editarAgendamento
+      description: 'Reagenda/edita um agendamento revalidando profissional, sala e equipamento'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+        409:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                  conflict: room
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+                  conflict:
+                    type: string
+                    example: room
+      tags:
+        - Agendamentos
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                professional_id:
+                  type: string
+                  description: 'UUID do profissional que realizará o procedimento. O campo value deve ser um UUID válido.'
+                  example: 01900000-0000-7000-8000-000000000002
+                procedure_id:
+                  type: string
+                  description: 'UUID do procedimento (define duração, preço e equipamento necessário). O campo value deve ser um UUID válido.'
+                  example: 01900000-0000-7000-8000-000000000003
+                room_id:
+                  type: string
+                  description: 'UUID da sala onde o atendimento ocorrerá. O campo value deve ser um UUID válido.'
+                  example: 01900000-0000-7000-8000-000000000004
+                starts_at:
+                  type: string
+                  description: 'Novo início do agendamento (ISO 8601). Sem offset, vale o fuso da clínica; deve caber no horário de funcionamento. Mudar o horário exige 1h de antecedência e devolve o agendamento para pendente; reenviar o horário atual permite editar os demais campos a qualquer momento. O campo value deve ser uma data válida.'
+                  example: '2026-07-10T15:00:00'
+                notes:
+                  type: string
+                  description: 'Observações do agendamento (opcional, máx. 1000 caracteres). Omitir limpa o valor anterior. O campo value não pode ter mais de 1000 caracteres.'
+                  example: 'Cliente remarcou por telefone.'
+                  nullable: true
+              required:
+                - professional_id
+                - procedure_id
+                - room_id
+                - starts_at
+    parameters:
+      -
+        in: path
+        name: id
+        description: 'The ID of the appointment.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/appointments/{id}/confirm':
+    patch:
+      summary: 'Confirmar agendamento'
+      operationId: confirmarAgendamento
+      description: 'Move o agendamento pendente para confirmed'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Agendamentos
+    parameters:
+      -
+        in: path
+        name: id
+        description: 'The ID of the appointment.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/appointments/{id}/cancel':
+    patch:
+      summary: 'Cancelar agendamento'
+      operationId: cancelarAgendamento
+      description: 'Cancela um agendamento com motivo obrigatório'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Agendamentos
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  description: 'Motivo do cancelamento (obrigatório). O campo value não pode ter mais de 1000 caracteres.'
+                  example: 'Cliente solicitou remarcação.'
+              required:
+                - reason
+    parameters:
+      -
+        in: path
+        name: id
+        description: 'The ID of the appointment.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/appointments/{id}/no-show':
+    patch:
+      summary: 'Marcar falta'
+      operationId: marcarFalta
+      description: 'Move o agendamento que já começou para no_show. O intervalo deixa de bloquear a agenda, e o que dele ainda respeita a antecedência mínima volta a aceitar reserva'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Agendamentos
+    parameters:
+      -
+        in: path
+        name: id
+        description: 'The ID of the appointment.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/appointments/{id}/check-in':
+    patch:
+      summary: 'Iniciar atendimento'
+      operationId: iniciarAtendimento
+      description: 'Move o agendamento para in_progress (check-in)'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Agendamentos
+    parameters:
+      -
+        in: path
+        name: id
+        description: 'The ID of the appointment.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  /api/v1/auth/login:
+    post:
+      summary: Login
+      operationId: login
+      description: 'Autentica o usuário e retorna tokens OAuth2'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    access_token: string
+                    refresh_token: string
+                    token_type: Bearer
+                    expires_in: 3600
+                    refresh_token_expires_in: 604800
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      access_token:
+                        type: string
+                        example: string
+                      refresh_token:
+                        type: string
+                        example: string
+                      token_type:
+                        type: string
+                        example: Bearer
+                      expires_in:
+                        type: integer
+                        example: 3600
+                      refresh_token_expires_in:
+                        type: integer
+                        example: 604800
+        401:
+          description: ''
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  -
+                    description: 'Resposta idêntica para e-mail inexistente e senha errada, e sem indicar quantas tentativas restam.'
+                    type: object
+                    example:
+                      error: true
+                      code: INVALID_CREDENTIALS
+                      message: 'As credenciais fornecidas estão incorretas.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: INVALID_CREDENTIALS
+                      message:
+                        type: string
+                        example: 'As credenciais fornecidas estão incorretas.'
+                  -
+                    description: 'A conta só volta a autenticar definindo nova senha pelo link enviado ao dono.'
+                    type: object
+                    example:
+                      error: true
+                      code: ACCOUNT_LOCKED
+                      message: 'A conta foi travada por tentativas de acesso em série. Verifique seu e-mail para definir uma nova senha.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: ACCOUNT_LOCKED
+                      message:
+                        type: string
+                        example: 'A conta foi travada por tentativas de acesso em série. Verifique seu e-mail para definir uma nova senha.'
+        422:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    email:
+                      - 'O e-mail é obrigatório.'
+                    password:
+                      - 'A senha é obrigatória.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      email:
+                        type: array
+                        example:
+                          - 'O e-mail é obrigatório.'
+                        items:
+                          type: string
+                      password:
+                        type: array
+                        example:
+                          - 'A senha é obrigatória.'
+                        items:
+                          type: string
+        429:
+          description: 'Acompanha o header Retry-After, em segundos. Ocorre também para e-mail inexistente, para que a recusa não revele se a conta existe.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+      tags:
+        - Autenticação
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  description: 'E-mail do usuário cadastrado. O campo value deve ser um e-mail válido.'
+                  example: admin@luxclin.app.br
+                password:
+                  type: string
+                  description: 'Senha do usuário.'
+                  example: senha@123
+              required:
+                - email
+                - password
+      security: []
+  /api/v1/auth/refresh:
+    post:
+      summary: 'Refresh Token'
+      operationId: refreshToken
+      description: 'Renova o access token usando o refresh token'
+      parameters: []
+      responses: {  }
+      tags:
+        - Autenticação
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refresh_token:
+                  type: string
+                  description: 'Refresh token retornado no login ou no último refresh.'
+                  example: def50200abc...
+              required:
+                - refresh_token
+      security: []
+  /api/v1/auth/set-password:
+    post:
+      summary: 'Definir senha'
+      operationId: definirSenha
+      description: 'Define a senha no primeiro acesso, a partir do token do convite enviado por e-mail'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  message: 'Senha definida com sucesso.'
+                properties:
+                  message:
+                    type: string
+                    example: 'Senha definida com sucesso.'
+        422:
+          description: 'Token de convite já usado, expirado ou de outro e-mail.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    token:
+                      - 'Link inválido ou expirado. Solicite um novo convite.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      token:
+                        type: array
+                        example:
+                          - 'Link inválido ou expirado. Solicite um novo convite.'
+                        items:
+                          type: string
+      tags:
+        - Autenticação
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+                  description: 'Token recebido no link do convite.'
+                  example: Hn3kQ...
+                email:
+                  type: string
+                  description: 'E-mail do convidado, como veio no link. O campo value deve ser um e-mail válido.'
+                  example: ana@luxclin.app.br
+                password:
+                  type: string
+                  description: 'Senha escolhida: mínimo 8 caracteres, com maiúscula, minúscula, número e símbolo.'
+                  example: SenhaNova@123
+              required:
+                - token
+                - email
+                - password
+      security: []
+  /api/v1/auth/forgot-password:
+    post:
+      summary: 'Solicitar redefinição de senha'
+      operationId: solicitarRedefinioDeSenha
+      description: 'Envia o link de redefinição para a conta, quando ela existe e está fora do intervalo mínimo entre solicitações'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    message: 'Se houver uma conta para este e-mail, o link de redefinição foi enviado.'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                        example: 'Se houver uma conta para este e-mail, o link de redefinição foi enviado.'
+        429:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+      tags:
+        - Autenticação
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  description: 'E-mail da conta que perdeu a senha. O campo value deve ser um e-mail válido. O campo value não pode ter mais de 255 caracteres.'
+                  example: recepcao@clinica.com.br
+              required:
+                - email
+      security: []
+  /api/v1/auth/reset-password:
+    post:
+      summary: 'Concluir redefinição de senha'
+      operationId: concluirRedefinioDeSenha
+      description: 'Grava a nova senha a partir do token do e-mail e encerra as sessões ativas da conta'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    message: 'Senha redefinida com sucesso.'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                        example: 'Senha redefinida com sucesso.'
+        422:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    token:
+                      - 'Link inválido ou expirado. Solicite uma nova redefinição de senha.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      token:
+                        type: array
+                        example:
+                          - 'Link inválido ou expirado. Solicite uma nova redefinição de senha.'
+                        items:
+                          type: string
+      tags:
+        - Autenticação
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+                  description: 'Token recebido no link do e-mail de redefinição.'
+                  example: Hn3kQ...
+                password:
+                  type: string
+                  description: 'Nova senha: mínimo 8 caracteres, com maiúscula, minúscula, número e símbolo.'
+                  example: SenhaNova@123
+              required:
+                - token
+                - password
+      security: []
+  /api/v1/auth/logout:
+    post:
+      summary: Logout
+      operationId: logout
+      description: 'Encerra a sessão atual, revogando o access token e o refresh token'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    message: 'Sessão encerrada com sucesso.'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                        example: 'Sessão encerrada com sucesso.'
+      tags:
+        - Autenticação
+  /api/v1/auth/change-password:
+    post:
+      summary: 'Trocar a senha'
+      operationId: trocarASenha
+      description: 'Troca a senha da conta autenticada e encerra todas as sessões, inclusive a atual'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    message: 'Senha alterada com sucesso. Entre novamente com a nova senha.'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                        example: 'Senha alterada com sucesso. Entre novamente com a nova senha.'
+        422:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    current_password:
+                      - 'A senha informada está incorreta.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      current_password:
+                        type: array
+                        example:
+                          - 'A senha informada está incorreta.'
+                        items:
+                          type: string
+      tags:
+        - Autenticação
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                current_password:
+                  type: string
+                  description: 'Senha em uso, como prova de posse da conta.'
+                  example: SenhaAtual@123
+                password:
+                  type: string
+                  description: 'Nova senha: mínimo 8 caracteres, com maiúscula, minúscula, número e símbolo. The value and <code>current_password</code> must be different.'
+                  example: SenhaNova@123
+              required:
+                - current_password
+                - password
+  /api/v1/me:
+    get:
+      summary: 'Perfil Autenticado'
+      operationId: perfilAutenticado
+      description: 'Retorna os dados do usuário autenticado'
+      parameters: []
+      responses: {  }
+      tags:
+        - Autenticação
+  /api/v1/clients:
+    get:
+      summary: 'Listar clientes'
+      operationId: listarClientes
+      description: 'Retorna clientes da clínica com paginação, busca (nome, CPF, telefone) e filtro por ativo'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Clientes
+    post:
+      summary: 'Criar cliente'
+      operationId: criarCliente
+      description: 'Cadastra novo cliente/paciente na clínica'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Clientes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                full_name:
+                  type: string
+                  description: 'Nome completo do cliente/paciente. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Maria Souza'
+                cpf:
+                  type: string
+                  description: 'CPF do cliente (único por clínica). O campo value não pode ter mais de 14 caracteres.'
+                  example: 123.456.789-09
+                birth_date:
+                  type: string
+                  description: 'Data de nascimento (YYYY-MM-DD). O campo value deve ser uma data válida. O campo value deve ser uma data anterior a <code>today</code>.'
+                  example: '1990-05-20'
+                phone:
+                  type: string
+                  description: 'Telefone/WhatsApp do cliente. O campo value não pode ter mais de 20 caracteres.'
+                  example: '(48) 99999-9999'
+                email:
+                  type: string
+                  description: 'E-mail do cliente (opcional). O campo value deve ser um e-mail válido. O campo value não pode ter mais de 255 caracteres.'
+                  example: maria.souza@email.com
+                  nullable: true
+                gender:
+                  type: string
+                  description: 'Gênero: male, female ou other.'
+                  example: female
+                  enum:
+                    - male
+                    - female
+                    - other
+                notes:
+                  type: string
+                  description: 'Observações gerais (opcional). O campo value não pode ter mais de 1000 caracteres.'
+                  example: 'Alergia a dipirona.'
+                  nullable: true
+                guardian_name:
+                  type: string
+                  description: 'Nome do responsável (obrigatório para menores de 18 anos). O campo value não pode ter mais de 255 caracteres.'
+                  example: 'João Souza'
+                  nullable: true
+                guardian_cpf:
+                  type: string
+                  description: 'CPF do responsável (obrigatório para menores de 18 anos). O campo value não pode ter mais de 14 caracteres.'
+                  example: 987.654.321-00
+                  nullable: true
+              required:
+                - full_name
+                - cpf
+                - birth_date
+                - phone
+                - gender
+  '/api/v1/clients/{client_id}':
+    get:
+      summary: 'Detalhar cliente'
+      operationId: detalharCliente
+      description: 'Retorna os dados cadastrais de um cliente'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Clientes
+    put:
+      summary: 'Atualizar cliente'
+      operationId: atualizarCliente
+      description: 'Atualiza os dados cadastrais do cliente'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Clientes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                full_name:
+                  type: string
+                  description: 'Nome completo do cliente/paciente. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Maria Souza'
+                cpf:
+                  type: string
+                  description: 'CPF do cliente (único por clínica). O campo value não pode ter mais de 14 caracteres.'
+                  example: 123.456.789-09
+                birth_date:
+                  type: string
+                  description: 'Data de nascimento (YYYY-MM-DD). O campo value deve ser uma data válida. O campo value deve ser uma data anterior a <code>today</code>.'
+                  example: '1990-05-20'
+                phone:
+                  type: string
+                  description: 'Telefone/WhatsApp do cliente. O campo value não pode ter mais de 20 caracteres.'
+                  example: '(48) 99999-9999'
+                email:
+                  type: string
+                  description: 'E-mail do cliente (opcional). O campo value deve ser um e-mail válido. O campo value não pode ter mais de 255 caracteres.'
+                  example: maria.souza@email.com
+                  nullable: true
+                gender:
+                  type: string
+                  description: 'Gênero: male, female ou other.'
+                  example: female
+                  enum:
+                    - male
+                    - female
+                    - other
+                notes:
+                  type: string
+                  description: 'Observações gerais (opcional). O campo value não pode ter mais de 1000 caracteres.'
+                  example: 'Alergia a dipirona.'
+                  nullable: true
+                guardian_name:
+                  type: string
+                  description: 'Nome do responsável (obrigatório para menores de 18 anos). O campo value não pode ter mais de 255 caracteres.'
+                  example: 'João Souza'
+                  nullable: true
+                guardian_cpf:
+                  type: string
+                  description: 'CPF do responsável (obrigatório para menores de 18 anos). O campo value não pode ter mais de 14 caracteres.'
+                  example: 987.654.321-00
+                  nullable: true
+              required:
+                - full_name
+                - cpf
+                - birth_date
+                - phone
+                - gender
+    delete:
+      summary: 'Inativar cliente'
+      operationId: inativarCliente
+      description: 'Inativa o cliente (is_active=false); não há exclusão definitiva'
+      parameters: []
+      responses:
+        204:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                example: []
+      tags:
+        - Clientes
+    parameters:
+      -
+        in: path
+        name: client_id
+        description: 'The ID of the client.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/clients/{client_id}/appointments':
+    get:
+      summary: 'Histórico de agendamentos'
+      operationId: histricoDeAgendamentos
+      description: 'Retorna os agendamentos do cliente com paginação e filtro opcional por status'
+      parameters:
+        -
+          in: query
+          name: status
+          description: 'Filtra os agendamentos por status (ex.: completed para o prontuário).'
+          example: completed
+          required: false
+          schema:
+            type: string
+            description: 'Filtra os agendamentos por status (ex.: completed para o prontuário).'
+            example: completed
+            enum:
+              - pending
+              - confirmed
+              - in_progress
+              - completed
+              - cancelled
+              - no_show
+            nullable: true
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Clientes
+    parameters:
+      -
+        in: path
+        name: client_id
+        description: 'The ID of the client.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  /api/v1/clinic/settings:
+    get:
+      summary: 'Consultar configuração'
+      operationId: consultarConfigurao
+      description: 'Retorna o fuso, a janela padrão, a grade semanal e se a clínica remunera por comissão'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    id: uuid
+                    timezone: America/Sao_Paulo
+                    opening_time: '08:00'
+                    closing_time: '18:00'
+                    uses_commission: true
+                    business_hours:
+                      -
+                        weekday: 0
+                        is_open: false
+                        opening_time: null
+                        closing_time: null
+                      -
+                        weekday: 1
+                        is_open: true
+                        opening_time: '08:00'
+                        closing_time: '18:00'
+                      -
+                        weekday: 2
+                        is_open: true
+                        opening_time: '08:00'
+                        closing_time: '18:00'
+                      -
+                        weekday: 3
+                        is_open: true
+                        opening_time: '08:00'
+                        closing_time: '18:00'
+                      -
+                        weekday: 4
+                        is_open: true
+                        opening_time: '08:00'
+                        closing_time: '18:00'
+                      -
+                        weekday: 5
+                        is_open: true
+                        opening_time: '08:00'
+                        closing_time: '18:00'
+                      -
+                        weekday: 6
+                        is_open: true
+                        opening_time: '08:00'
+                        closing_time: '12:00'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: uuid
+                      timezone:
+                        type: string
+                        example: America/Sao_Paulo
+                      opening_time:
+                        type: string
+                        example: '08:00'
+                      closing_time:
+                        type: string
+                        example: '18:00'
+                      uses_commission:
+                        type: boolean
+                        example: true
+                      business_hours:
+                        type: array
+                        example:
+                          -
+                            weekday: 0
+                            is_open: false
+                            opening_time: null
+                            closing_time: null
+                          -
+                            weekday: 1
+                            is_open: true
+                            opening_time: '08:00'
+                            closing_time: '18:00'
+                          -
+                            weekday: 2
+                            is_open: true
+                            opening_time: '08:00'
+                            closing_time: '18:00'
+                          -
+                            weekday: 3
+                            is_open: true
+                            opening_time: '08:00'
+                            closing_time: '18:00'
+                          -
+                            weekday: 4
+                            is_open: true
+                            opening_time: '08:00'
+                            closing_time: '18:00'
+                          -
+                            weekday: 5
+                            is_open: true
+                            opening_time: '08:00'
+                            closing_time: '18:00'
+                          -
+                            weekday: 6
+                            is_open: true
+                            opening_time: '08:00'
+                            closing_time: '12:00'
+                        items:
+                          type: object
+                          properties:
+                            weekday:
+                              type: integer
+                              example: 0
+                            is_open:
+                              type: boolean
+                              example: false
+                            opening_time:
+                              type: string
+                              example: null
+                              nullable: true
+                            closing_time:
+                              type: string
+                              example: null
+                              nullable: true
+      tags:
+        - 'Configurações da Clínica'
+    put:
+      summary: 'Atualizar configuração'
+      operationId: atualizarConfigurao
+      description: 'Atualiza a grade semanal, ou a janela padrão, e opcionalmente o fuso e o uso de comissão da clínica. Com o uso de comissão desligado, atendimento concluído deixa de gerar comissão. Agendamento futuro em aberto que cabia no funcionamento anterior e não cabe no novo — dia fechado ou janela encurtada — é marcado para revisão, e `flagged_for_review` diz quantos foram, por dia.'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    id: uuid
+                    timezone: America/Sao_Paulo
+                    opening_time: '09:00'
+                    closing_time: '19:00'
+                    uses_commission: true
+                    business_hours:
+                      -
+                        weekday: 0
+                        is_open: false
+                        opening_time: null
+                        closing_time: null
+                      -
+                        weekday: 1
+                        is_open: true
+                        opening_time: '08:00'
+                        closing_time: '18:00'
+                      -
+                        weekday: 2
+                        is_open: true
+                        opening_time: '08:00'
+                        closing_time: '18:00'
+                      -
+                        weekday: 3
+                        is_open: true
+                        opening_time: '08:00'
+                        closing_time: '18:00'
+                      -
+                        weekday: 4
+                        is_open: true
+                        opening_time: '08:00'
+                        closing_time: '18:00'
+                      -
+                        weekday: 5
+                        is_open: true
+                        opening_time: '08:00'
+                        closing_time: '18:00'
+                      -
+                        weekday: 6
+                        is_open: true
+                        opening_time: '08:00'
+                        closing_time: '12:00'
+                    flagged_for_review:
+                      -
+                        weekday: 0
+                        count: 3
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: uuid
+                      timezone:
+                        type: string
+                        example: America/Sao_Paulo
+                      opening_time:
+                        type: string
+                        example: '09:00'
+                      closing_time:
+                        type: string
+                        example: '19:00'
+                      uses_commission:
+                        type: boolean
+                        example: true
+                      business_hours:
+                        type: array
+                        example:
+                          -
+                            weekday: 0
+                            is_open: false
+                            opening_time: null
+                            closing_time: null
+                          -
+                            weekday: 1
+                            is_open: true
+                            opening_time: '08:00'
+                            closing_time: '18:00'
+                          -
+                            weekday: 2
+                            is_open: true
+                            opening_time: '08:00'
+                            closing_time: '18:00'
+                          -
+                            weekday: 3
+                            is_open: true
+                            opening_time: '08:00'
+                            closing_time: '18:00'
+                          -
+                            weekday: 4
+                            is_open: true
+                            opening_time: '08:00'
+                            closing_time: '18:00'
+                          -
+                            weekday: 5
+                            is_open: true
+                            opening_time: '08:00'
+                            closing_time: '18:00'
+                          -
+                            weekday: 6
+                            is_open: true
+                            opening_time: '08:00'
+                            closing_time: '12:00'
+                        items:
+                          type: object
+                          properties:
+                            weekday:
+                              type: integer
+                              example: 0
+                            is_open:
+                              type: boolean
+                              example: false
+                            opening_time:
+                              type: string
+                              example: null
+                              nullable: true
+                            closing_time:
+                              type: string
+                              example: null
+                              nullable: true
+                      flagged_for_review:
+                        type: array
+                        example:
+                          -
+                            weekday: 0
+                            count: 3
+                        items:
+                          type: object
+                          properties:
+                            weekday:
+                              type: integer
+                              example: 0
+                            count:
+                              type: integer
+                              example: 3
+      tags:
+        - 'Configurações da Clínica'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                timezone:
+                  type: string
+                  description: 'Fuso horário IANA da clínica (ex.: America/Sao_Paulo). Opcional. Must be a valid time zone, such as <code>Africa/Accra</code>.'
+                  example: America/Sao_Paulo
+                uses_commission:
+                  type: boolean
+                  description: 'Se a clínica remunera o profissional por comissão. Desligada, o atendimento concluído não gera comissão.'
+                  example: true
+                opening_time:
+                  type: string
+                  description: 'Horário de abertura no formato H:i, em intervalos de 30 minutos. This field is required when <code>business_hours</code> is not present. This field is required when <code>closing_time</code> is present. Must be a valid date in the format <code>H:i</code>.'
+                  example: '08:00'
+                closing_time:
+                  type: string
+                  description: 'Horário de fechamento no formato H:i, posterior à abertura. This field is required when <code>business_hours</code> is not present. This field is required when <code>opening_time</code> is present. Must be a valid date in the format <code>H:i</code>.'
+                  example: '18:00'
+                business_hours:
+                  type: array
+                  description: 'Grade semanal completa: exatamente sete objetos, um por dia da semana (0 é domingo). Ao menos um dia precisa ser atendido. O campo value deve conter 7 itens.'
+                  example:
+                    -
+                      weekday: 0
+                      is_open: false
+                      opening_time: null
+                      closing_time: null
+                    -
+                      weekday: 1
+                      is_open: true
+                      opening_time: '08:00'
+                      closing_time: '18:00'
+                    -
+                      weekday: 2
+                      is_open: true
+                      opening_time: '08:00'
+                      closing_time: '18:00'
+                    -
+                      weekday: 3
+                      is_open: true
+                      opening_time: '08:00'
+                      closing_time: '18:00'
+                    -
+                      weekday: 4
+                      is_open: true
+                      opening_time: '08:00'
+                      closing_time: '18:00'
+                    -
+                      weekday: 5
+                      is_open: true
+                      opening_time: '08:00'
+                      closing_time: '18:00'
+                    -
+                      weekday: 6
+                      is_open: true
+                      opening_time: '08:00'
+                      closing_time: '12:00'
+                  items:
+                    type: object
+                    properties:
+                      weekday:
+                        type: integer
+                        description: 'Dia da semana, de 0 (domingo) a 6 (sábado), sem repetir. O campo value deve estar entre 0 e 6.'
+                        example: 1
+                      is_open:
+                        type: boolean
+                        description: 'Se a clínica atende nesse dia.'
+                        example: true
+                      opening_time:
+                        type: string
+                        description: 'Abertura do dia no formato H:i, em intervalos de 30 minutos. Nulo em dia não atendido. This field is required when <code>business_hours.*.is_open</code> is <code>true</code>. Must be a valid date in the format <code>H:i</code>.'
+                        example: '08:00'
+                        nullable: true
+                      closing_time:
+                        type: string
+                        description: 'Fechamento do dia no formato H:i, posterior à abertura. Nulo em dia não atendido. This field is required when <code>business_hours.*.is_open</code> is <code>true</code>. Must be a valid date in the format <code>H:i</code>.'
+                        example: '18:00'
+                        nullable: true
+                    required:
+                      - weekday
+                      - is_open
+  /api/v1/equipment:
+    get:
+      summary: 'Listar equipamentos'
+      operationId: listarEquipamentos
+      description: 'Retorna equipamentos da clínica com paginação e busca opcional'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Equipamentos
+    post:
+      summary: 'Criar equipamento'
+      operationId: criarEquipamento
+      description: 'Cria novo equipamento na clínica'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Equipamentos
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: 'Nome do equipamento (único por clínica). O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Laser CO2'
+                model:
+                  type: string
+                  description: 'Modelo do equipamento. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'FraxPro 2000'
+                  nullable: true
+                serial_number:
+                  type: string
+                  description: 'Número de série do equipamento. O campo value não pode ter mais de 255 caracteres.'
+                  example: SN-123456
+                  nullable: true
+                room_id:
+                  type: string
+                  description: 'ID da sala onde o equipamento está alocado. O campo value deve ser um UUID válido.'
+                  example: null
+                  nullable: true
+              required:
+                - name
+  '/api/v1/equipment/{equipment_id}':
+    put:
+      summary: 'Atualizar equipamento'
+      operationId: atualizarEquipamento
+      description: 'Atualiza dados do equipamento'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Equipamentos
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: 'Nome do equipamento (único por clínica). O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Laser CO2'
+                model:
+                  type: string
+                  description: 'Modelo do equipamento. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'FraxPro 2000'
+                  nullable: true
+                serial_number:
+                  type: string
+                  description: 'Número de série do equipamento. O campo value não pode ter mais de 255 caracteres.'
+                  example: SN-123456
+                  nullable: true
+                room_id:
+                  type: string
+                  description: 'ID da sala onde o equipamento está alocado. O campo value deve ser um UUID válido.'
+                  example: null
+                  nullable: true
+              required:
+                - name
+    delete:
+      summary: 'Inativar equipamento'
+      operationId: inativarEquipamento
+      description: 'Inativa o equipamento (marca is_active=false)'
+      parameters: []
+      responses:
+        204:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                example: []
+      tags:
+        - Equipamentos
+    parameters:
+      -
+        in: path
+        name: equipment_id
+        description: 'The ID of the equipment.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  /api/v1/commissions:
+    get:
+      summary: 'Listar comissões'
+      operationId: listarComisses
+      description: 'Lista comissões com filtro por profissional e período (mês corrente por padrão). O profissional recebe sempre apenas as próprias comissões'
+      parameters:
+        -
+          in: query
+          name: period
+          description: 'Filtra as comissões pelo período de competência (YYYY-MM).'
+          example: 2026-05
+          required: false
+          schema:
+            type: string
+            description: 'Filtra as comissões pelo período de competência (YYYY-MM).'
+            example: 2026-05
+            nullable: true
+        -
+          in: query
+          name: professional_id
+          description: 'Filtra por profissional. Ignorado para o papel professional, que recebe sempre apenas as próprias comissões. O campo value deve ser um UUID válido.'
+          example: 01900000-0000-7000-8000-000000000002
+          required: false
+          schema:
+            type: string
+            description: 'Filtra por profissional. Ignorado para o papel professional, que recebe sempre apenas as próprias comissões. O campo value deve ser um UUID válido.'
+            example: 01900000-0000-7000-8000-000000000002
+            nullable: true
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                  meta:
+                    period: YYYY-MM
+                    total_amount: 0
+                    commissions_count: 0
+                    period_status: open
+                    paid_at: null
+                    uses_commission: true
+                properties:
+                  data:
+                    type: array
+                    example: []
+                  meta:
+                    type: object
+                    properties:
+                      period:
+                        type: string
+                        example: YYYY-MM
+                      total_amount:
+                        type: integer
+                        example: 0
+                      commissions_count:
+                        type: integer
+                        example: 0
+                      period_status:
+                        type: string
+                        example: open
+                      paid_at:
+                        type: string
+                        example: null
+                        nullable: true
+                      uses_commission:
+                        type: boolean
+                        example: true
+      tags:
+        - Financeiro
+  /api/v1/financial/summary:
+    get:
+      summary: 'Resumo financeiro'
+      operationId: resumoFinanceiro
+      description: 'Retorna faturamento bruto, comissões (total, pagas e em aberto) e lucro líquido do período. Com professional_id, o resumo inteiro descreve apenas aquele profissional'
+      parameters:
+        -
+          in: query
+          name: period
+          description: 'Período de competência do resumo (YYYY-MM). Assume o mês corrente quando ausente.'
+          example: 2026-05
+          required: false
+          schema:
+            type: string
+            description: 'Período de competência do resumo (YYYY-MM). Assume o mês corrente quando ausente.'
+            example: 2026-05
+            nullable: true
+        -
+          in: query
+          name: professional_id
+          description: 'Restringe o resumo inteiro a um profissional. Ausente, o resumo é o da clínica toda. O campo value deve ser um UUID válido.'
+          example: 01900000-0000-7000-8000-000000000002
+          required: false
+          schema:
+            type: string
+            description: 'Restringe o resumo inteiro a um profissional. Ausente, o resumo é o da clínica toda. O campo value deve ser um UUID válido.'
+            example: 01900000-0000-7000-8000-000000000002
+            nullable: true
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    period: YYYY-MM
+                    gross_revenue: 0
+                    total_commissions: 0
+                    paid_commissions: 0
+                    open_commissions: 0
+                    net_profit: 0
+                    uses_commission: true
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      period:
+                        type: string
+                        example: YYYY-MM
+                      gross_revenue:
+                        type: integer
+                        example: 0
+                      total_commissions:
+                        type: integer
+                        example: 0
+                      paid_commissions:
+                        type: integer
+                        example: 0
+                      open_commissions:
+                        type: integer
+                        example: 0
+                      net_profit:
+                        type: integer
+                        example: 0
+                      uses_commission:
+                        type: boolean
+                        example: true
+      tags:
+        - Financeiro
+  /api/v1/financial/revenue-daily:
+    get:
+      summary: 'Faturamento diário'
+      operationId: faturamentoDirio
+      description: 'Faturamento por dia do período, com um item por dia do mês: dia sem atendimento concluído vem com valor zero'
+      parameters:
+        -
+          in: query
+          name: period
+          description: 'Período de competência (YYYY-MM). Assume o mês corrente quando ausente.'
+          example: 2026-05
+          required: false
+          schema:
+            type: string
+            description: 'Período de competência (YYYY-MM). Assume o mês corrente quando ausente.'
+            example: 2026-05
+            nullable: true
+        -
+          in: query
+          name: professional_id
+          description: 'Restringe o relatório a um profissional. Ausente, descreve a clínica toda. O campo value deve ser um UUID válido.'
+          example: 01900000-0000-7000-8000-000000000002
+          required: false
+          schema:
+            type: string
+            description: 'Restringe o relatório a um profissional. Ausente, descreve a clínica toda. O campo value deve ser um UUID válido.'
+            example: 01900000-0000-7000-8000-000000000002
+            nullable: true
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    -
+                      date: '2026-05-01'
+                      revenue: 0
+                properties:
+                  data:
+                    type: array
+                    example:
+                      -
+                        date: '2026-05-01'
+                        revenue: 0
+                    items:
+                      type: object
+                      properties:
+                        date:
+                          type: string
+                          example: '2026-05-01'
+                        revenue:
+                          type: integer
+                          example: 0
+      tags:
+        - Financeiro
+  /api/v1/financial/revenue-by-procedure:
+    get:
+      summary: 'Faturamento por procedimento'
+      operationId: faturamentoPorProcedimento
+      description: 'Faturamento agrupado por procedimento no período, com nome, valor e quantidade de atendimentos, do maior valor para o menor. is_deleted marca o procedimento já excluído do catálogo, que continua no relatório para o total fechar com o faturamento bruto'
+      parameters:
+        -
+          in: query
+          name: period
+          description: 'Período de competência (YYYY-MM). Assume o mês corrente quando ausente.'
+          example: 2026-05
+          required: false
+          schema:
+            type: string
+            description: 'Período de competência (YYYY-MM). Assume o mês corrente quando ausente.'
+            example: 2026-05
+            nullable: true
+        -
+          in: query
+          name: professional_id
+          description: 'Restringe o relatório a um profissional. Ausente, descreve a clínica toda. O campo value deve ser um UUID válido.'
+          example: 01900000-0000-7000-8000-000000000002
+          required: false
+          schema:
+            type: string
+            description: 'Restringe o relatório a um profissional. Ausente, descreve a clínica toda. O campo value deve ser um UUID válido.'
+            example: 01900000-0000-7000-8000-000000000002
+            nullable: true
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    -
+                      procedure_id: 01900000-0000-7000-8000-000000000003
+                      name: 'Limpeza de pele'
+                      is_deleted: false
+                      revenue: 1200
+                      appointments_count: 4
+                properties:
+                  data:
+                    type: array
+                    example:
+                      -
+                        procedure_id: 01900000-0000-7000-8000-000000000003
+                        name: 'Limpeza de pele'
+                        is_deleted: false
+                        revenue: 1200
+                        appointments_count: 4
+                    items:
+                      type: object
+                      properties:
+                        procedure_id:
+                          type: string
+                          example: 01900000-0000-7000-8000-000000000003
+                        name:
+                          type: string
+                          example: 'Limpeza de pele'
+                        is_deleted:
+                          type: boolean
+                          example: false
+                        revenue:
+                          type: integer
+                          example: 1200
+                        appointments_count:
+                          type: integer
+                          example: 4
+      tags:
+        - Financeiro
+  /api/v1/financial/export:
+    get:
+      summary: 'Exportar relatório financeiro'
+      operationId: exportarRelatrioFinanceiro
+      description: 'Baixa o relatório do período em CSV, com o resumo, o extrato de comissões e o faturamento por dia e por procedimento. Respeita o filtro de profissional e exige a mesma permissão da visão de gestão'
+      parameters:
+        -
+          in: query
+          name: period
+          description: 'Período de competência (YYYY-MM). Assume o mês corrente quando ausente.'
+          example: 2026-05
+          required: false
+          schema:
+            type: string
+            description: 'Período de competência (YYYY-MM). Assume o mês corrente quando ausente.'
+            example: 2026-05
+            nullable: true
+        -
+          in: query
+          name: professional_id
+          description: 'Restringe o relatório a um profissional. Ausente, descreve a clínica toda. O campo value deve ser um UUID válido.'
+          example: 01900000-0000-7000-8000-000000000002
+          required: false
+          schema:
+            type: string
+            description: 'Restringe o relatório a um profissional. Ausente, descreve a clínica toda. O campo value deve ser um UUID válido.'
+            example: 01900000-0000-7000-8000-000000000002
+            nullable: true
+      responses:
+        200:
+          description: 'text/csv; charset=utf-8, com BOM UTF-8 e ponto e vírgula como separador, entregue como anexo em relatorio-financeiro-AAAA-MM.csv'
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: "Relatório financeiro\r\nCompetência;05/2026\r\nProfissional;Todos\r\n"
+        403:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+      tags:
+        - Financeiro
+  /api/v1/commissions/close:
+    post:
+      summary: 'Fechar período'
+      operationId: fecharPerodo
+      description: 'Marca como pagas apenas as comissões ainda em aberto do período, de forma irreversível; as já pagas não são alteradas, então um período pode ser fechado mais de uma vez conforme recebe novos lançamentos. Recusa com 422 quando a clínica não trabalha com comissão ou quando o período não tem nenhuma comissão em aberto.'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    total_commissions: 0
+                    total_amount: 0
+                    professionals_count: 0
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      total_commissions:
+                        type: integer
+                        example: 0
+                      total_amount:
+                        type: integer
+                        example: 0
+                      professionals_count:
+                        type: integer
+                        example: 0
+        422:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    period:
+                      - 'Esta clínica não trabalha com comissão.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      period:
+                        type: array
+                        example:
+                          - 'Esta clínica não trabalha com comissão.'
+                        items:
+                          type: string
+      tags:
+        - Financeiro
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                period:
+                  type: string
+                  description: 'Período no formato YYYY-MM a ser fechado.'
+                  example: 2026-05
+              required:
+                - period
+  /api/v1/onboarding/session:
+    post:
+      summary: 'Abrir convite'
+      operationId: abrirConvite
+      description: 'Troca o link do convite por uma sessão e informa o passo atual do cadastro'
+      parameters: []
+      responses: {  }
+      tags:
+        - Onboarding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+                  description: ''
+                  example: architecto
+              required:
+                - token
+      security: []
+  /api/v1/onboarding/resend:
+    post:
+      summary: 'Reenviar convite'
+      operationId: reenviarConvite
+      description: 'Emite um link novo para o owner cujo cadastro não foi concluído'
+      parameters: []
+      responses: {  }
+      tags:
+        - Onboarding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  description: 'E-mail do owner que pediu um link novo. O campo value deve ser um e-mail válido. O campo value não pode ter mais de 255 caracteres.'
+                  example: dono@clinica.com.br
+              required:
+                - email
+      security: []
+  /api/v1/onboarding/password:
+    post:
+      summary: 'Definir senha do owner'
+      operationId: definirSenhaDoOwner
+      description: 'Primeiro passo do cadastro: a senha do owner'
+      parameters: []
+      responses: {  }
+      tags:
+        - Onboarding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password:
+                  type: string
+                  description: 'Senha do owner: mínimo 8 caracteres, com maiúscula, minúscula, número e símbolo.'
+                  example: SenhaForte@123
+              required:
+                - password
+  /api/v1/onboarding/profile:
+    post:
+      summary: 'Dados do owner'
+      operationId: dadosDoOwner
+      description: 'Segundo passo: nome, CPF e telefone de quem opera a clínica'
+      parameters: []
+      responses: {  }
+      tags:
+        - Onboarding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: 'Nome completo do owner. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Ana Ribeiro'
+                cpf:
+                  type: string
+                  description: 'CPF do owner, com ou sem máscara. O campo value não pode ter mais de 14 caracteres.'
+                  example: 529.982.247-25
+                phone:
+                  type: string
+                  description: 'Telefone de contato do owner. O campo value não pode ter mais de 20 caracteres.'
+                  example: '(11) 98888-7777'
+              required:
+                - name
+                - cpf
+                - phone
+  /api/v1/onboarding/clinic:
+    post:
+      summary: 'Dados da clínica'
+      operationId: dadosDaClnica
+      description: 'Terceiro passo: razão social, telefone e endereço'
+      parameters: []
+      responses: {  }
+      tags:
+        - Onboarding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                legal_name:
+                  type: string
+                  description: 'Razão social da clínica. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Luxclin Estética Ltda'
+                phone:
+                  type: string
+                  description: 'Telefone da clínica. O campo value não pode ter mais de 20 caracteres.'
+                  example: '(11) 3333-4444'
+                zip_code:
+                  type: string
+                  description: 'CEP, com ou sem hífen. Must match the regex /^\d{5}-?\d{3}$/.'
+                  example: 01310-100
+                street:
+                  type: string
+                  description: 'Logradouro. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Avenida Paulista'
+                number:
+                  type: string
+                  description: 'Número. O campo value não pode ter mais de 20 caracteres.'
+                  example: '1000'
+                complement:
+                  type: string
+                  description: 'Complemento. Opcional. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Sala 42'
+                  nullable: true
+                district:
+                  type: string
+                  description: 'Bairro. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Bela Vista'
+                city:
+                  type: string
+                  description: 'Cidade. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'São Paulo'
+                state:
+                  type: string
+                  description: 'UF, com duas letras.'
+                  example: SP
+              required:
+                - legal_name
+                - phone
+                - zip_code
+                - street
+                - number
+                - district
+                - city
+                - state
+  /api/v1/onboarding/preferences:
+    post:
+      summary: Preferências
+      operationId: preferncias
+      description: 'Último passo: fuso, janela de funcionamento e remuneração por comissão'
+      parameters: []
+      responses: {  }
+      tags:
+        - Onboarding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                timezone:
+                  type: string
+                  description: 'Fuso horário IANA da clínica. Must be a valid time zone, such as <code>Africa/Accra</code>.'
+                  example: America/Sao_Paulo
+                opening_time:
+                  type: string
+                  description: 'Horário de abertura no formato H:i, em intervalos de 30 minutos. Must be a valid date in the format <code>H:i</code>.'
+                  example: '08:00'
+                closing_time:
+                  type: string
+                  description: 'Horário de fechamento no formato H:i, posterior à abertura. Must be a valid date in the format <code>H:i</code>.'
+                  example: '18:00'
+                uses_commission:
+                  type: boolean
+                  description: 'Se a clínica remunera o profissional por comissão.'
+                  example: true
+              required:
+                - timezone
+                - opening_time
+                - closing_time
+                - uses_commission
+  /api/v1/dashboard:
+    get:
+      summary: 'Painel administrativo'
+      operationId: painelAdministrativo
+      description: 'Indicadores operacionais da clínica autenticada, com dia e mês no fuso da própria clínica. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. inactive_resources lista sala, equipamento ou procedimento desativado que ainda tem atendimento marcado. Faturamento não vem por aqui: sai dos endpoints do módulo financeiro, que têm gate de permissão próprio'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    today:
+                      date: '2026-08-28'
+                      total: 7
+                      by_status:
+                        pending: 1
+                        confirmed: 3
+                        in_progress: 0
+                        completed: 2
+                        cancelled: 1
+                        no_show: 0
+                    month:
+                      period: 2026-08
+                      procedures_completed: 34
+                    inactive_resources:
+                      -
+                        type: room
+                        id: 01900000-0000-7000-8000-000000000003
+                        name: 'Sala 2'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      today:
+                        type: object
+                        properties:
+                          date:
+                            type: string
+                            example: '2026-08-28'
+                          total:
+                            type: integer
+                            example: 7
+                          by_status:
+                            type: object
+                            properties:
+                              pending:
+                                type: integer
+                                example: 1
+                              confirmed:
+                                type: integer
+                                example: 3
+                              in_progress:
+                                type: integer
+                                example: 0
+                              completed:
+                                type: integer
+                                example: 2
+                              cancelled:
+                                type: integer
+                                example: 1
+                              no_show:
+                                type: integer
+                                example: 0
+                      month:
+                        type: object
+                        properties:
+                          period:
+                            type: string
+                            example: 2026-08
+                          procedures_completed:
+                            type: integer
+                            example: 34
+                      inactive_resources:
+                        type: array
+                        example:
+                          -
+                            type: room
+                            id: 01900000-0000-7000-8000-000000000003
+                            name: 'Sala 2'
+                        items:
+                          type: object
+                          properties:
+                            type:
+                              type: string
+                              example: room
+                            id:
+                              type: string
+                              example: 01900000-0000-7000-8000-000000000003
+                            name:
+                              type: string
+                              example: 'Sala 2'
+      tags:
+        - Painel
+  /api/v1/dashboard/professional:
+    get:
+      summary: 'Painel do profissional'
+      operationId: painelDoProfissional
+      description: 'Indicadores do próprio profissional autenticado, com dia e mês no fuso da clínica. Não recebe parâmetro: os números são sempre de quem chama, nunca de um colega. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. upcoming lista os próximos cinco atendimentos ainda em aberto a partir de agora, sem se limitar ao dia de hoje, e cliente ou procedimento removido depois do agendamento vem nulo. Faturamento não vem por aqui: sai dos endpoints do módulo financeiro, que têm gate de permissão próprio'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    today:
+                      date: '2026-08-31'
+                      total: 6
+                      by_status:
+                        pending: 1
+                        confirmed: 3
+                        in_progress: 1
+                        completed: 1
+                        cancelled: 0
+                        no_show: 0
+                    upcoming:
+                      -
+                        id: 01900000-0000-7000-8000-000000000010
+                        starts_at: '2026-08-31T17:00:00.000000Z'
+                        ends_at: '2026-08-31T18:00:00.000000Z'
+                        status: confirmed
+                        client:
+                          id: 01900000-0000-7000-8000-000000000020
+                          name: 'Maria Silva'
+                        procedure:
+                          id: 01900000-0000-7000-8000-000000000030
+                          name: 'Limpeza de pele'
+                    month:
+                      period: 2026-08
+                      procedures_completed: 42
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      today:
+                        type: object
+                        properties:
+                          date:
+                            type: string
+                            example: '2026-08-31'
+                          total:
+                            type: integer
+                            example: 6
+                          by_status:
+                            type: object
+                            properties:
+                              pending:
+                                type: integer
+                                example: 1
+                              confirmed:
+                                type: integer
+                                example: 3
+                              in_progress:
+                                type: integer
+                                example: 1
+                              completed:
+                                type: integer
+                                example: 1
+                              cancelled:
+                                type: integer
+                                example: 0
+                              no_show:
+                                type: integer
+                                example: 0
+                      upcoming:
+                        type: array
+                        example:
+                          -
+                            id: 01900000-0000-7000-8000-000000000010
+                            starts_at: '2026-08-31T17:00:00.000000Z'
+                            ends_at: '2026-08-31T18:00:00.000000Z'
+                            status: confirmed
+                            client:
+                              id: 01900000-0000-7000-8000-000000000020
+                              name: 'Maria Silva'
+                            procedure:
+                              id: 01900000-0000-7000-8000-000000000030
+                              name: 'Limpeza de pele'
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              example: 01900000-0000-7000-8000-000000000010
+                            starts_at:
+                              type: string
+                              example: '2026-08-31T17:00:00.000000Z'
+                            ends_at:
+                              type: string
+                              example: '2026-08-31T18:00:00.000000Z'
+                            status:
+                              type: string
+                              example: confirmed
+                            client:
+                              type: object
+                              properties:
+                                id:
+                                  type: string
+                                  example: 01900000-0000-7000-8000-000000000020
+                                name:
+                                  type: string
+                                  example: 'Maria Silva'
+                            procedure:
+                              type: object
+                              properties:
+                                id:
+                                  type: string
+                                  example: 01900000-0000-7000-8000-000000000030
+                                name:
+                                  type: string
+                                  example: 'Limpeza de pele'
+                      month:
+                        type: object
+                        properties:
+                          period:
+                            type: string
+                            example: 2026-08
+                          procedures_completed:
+                            type: integer
+                            example: 42
+      tags:
+        - Painel
+  /api/v1/portal/register:
+    post:
+      summary: 'Registro do cliente'
+      operationId: registroDoCliente
+      description: 'Cria conta do paciente no portal, vinculando ao CPF existente ou criando novo cadastro'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    access_token: string
+                    refresh_token: string
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      access_token:
+                        type: string
+                        example: string
+                      refresh_token:
+                        type: string
+                        example: string
+      tags:
+        - 'Portal do Cliente'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: 'Nome completo do cliente/paciente. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Maria Souza'
+                email:
+                  type: string
+                  description: 'E-mail único do cliente para acesso ao portal. O campo value deve ser um e-mail válido. O campo value não pode ter mais de 255 caracteres.'
+                  example: maria.souza@email.com
+                password:
+                  type: string
+                  description: 'Senha: mínimo 8 caracteres, com maiúscula, minúscula, número e símbolo.'
+                  example: Senha@2026
+                cpf:
+                  type: string
+                  description: 'CPF do cliente (formato 000.000.000-00). Se já houver cadastro com este CPF na clínica, a conta será vinculada. O campo value não pode ter mais de 14 caracteres.'
+                  example: 123.456.789-00
+                phone:
+                  type: string
+                  description: 'Telefone/WhatsApp do cliente (opcional). O campo value não pode ter mais de 20 caracteres.'
+                  example: '(48) 99999-9999'
+                  nullable: true
+                clinic_id:
+                  type: string
+                  description: 'UUID da clínica à qual o cliente pertence. O campo value deve ser um UUID válido.'
+                  example: 01900000-0000-7000-8000-000000000001
+              required:
+                - name
+                - email
+                - password
+                - cpf
+                - clinic_id
+  /api/v1/portal/profile:
+    get:
+      summary: 'Ler meu cadastro'
+      operationId: lerMeuCadastro
+      description: 'Devolve o cadastro do próprio cliente para preencher a tela de perfil. O alvo é sempre o usuário autenticado — não há id na entrada, então não existe caminho para ler o cadastro de outra pessoa.'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    id: uuid
+                    name: 'Carla Nunes'
+                    email: carla@exemplo.com
+                    phone: '(11) 98888-7777'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: uuid
+                      name:
+                        type: string
+                        example: 'Carla Nunes'
+                      email:
+                        type: string
+                        example: carla@exemplo.com
+                      phone:
+                        type: string
+                        example: '(11) 98888-7777'
+        403:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+      tags:
+        - 'Portal do Cliente'
+    patch:
+      summary: 'Atualizar meu cadastro'
+      operationId: atualizarMeuCadastro
+      description: 'Atualiza os dados de contato do próprio cliente. O alvo é sempre o usuário autenticado — não há id na entrada. E-mail e senha não passam por aqui: dependem, respectivamente, da confirmação do endereço novo e da prova de posse da senha atual.'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    id: uuid
+                    name: 'Carla Nunes'
+                    email: carla@exemplo.com
+                    phone: '(11) 98888-7777'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: uuid
+                      name:
+                        type: string
+                        example: 'Carla Nunes'
+                      email:
+                        type: string
+                        example: carla@exemplo.com
+                      phone:
+                        type: string
+                        example: '(11) 98888-7777'
+      tags:
+        - 'Portal do Cliente'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                phone:
+                  type: string
+                  description: 'Telefone de contato do cliente. O campo value não pode ter mais de 20 caracteres.'
+                  example: '(11) 98888-7777'
+                  nullable: true
+  /api/v1/portal/procedures:
+    get:
+      summary: 'Procedimentos agendáveis'
+      operationId: procedimentosAgendveis
+      description: 'Lista os procedimentos que o cliente pode agendar pelo portal: ativos e liberados para agendamento online. Clínica sem nenhum devolve lista vazia.'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    -
+                      id: uuid
+                      name: 'Limpeza de Pele'
+                      description: null
+                      duration_minutes: 60
+                      price: '180.00'
+                properties:
+                  data:
+                    type: array
+                    example:
+                      -
+                        id: uuid
+                        name: 'Limpeza de Pele'
+                        description: null
+                        duration_minutes: 60
+                        price: '180.00'
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          example: uuid
+                        name:
+                          type: string
+                          example: 'Limpeza de Pele'
+                        description:
+                          type: string
+                          example: null
+                          nullable: true
+                        duration_minutes:
+                          type: integer
+                          example: 60
+                        price:
+                          type: string
+                          example: '180.00'
+      tags:
+        - 'Portal do Cliente'
+  /api/v1/portal/availability:
+    get:
+      summary: 'Horários disponíveis'
+      operationId: horriosDisponveis
+      description: 'Lista os horários livres do dia para o procedimento escolhido. O profissional devolvido é quem atenderia o horário; a tela o apresenta como informação, não como escolha, e o devolve ao agendar. Dia fechado na grade da clínica devolve lista vazia.'
+      parameters:
+        -
+          in: query
+          name: procedure_id
+          description: 'UUID do procedimento desejado (define duração e equipamento necessário). O campo value deve ser um UUID válido.'
+          example: 01900000-0000-7000-8000-000000000003
+          required: true
+          schema:
+            type: string
+            description: 'UUID do procedimento desejado (define duração e equipamento necessário). O campo value deve ser um UUID válido.'
+            example: 01900000-0000-7000-8000-000000000003
+        -
+          in: query
+          name: date
+          description: 'Dia consultado, no fuso da clínica (formato Y-m-d). Must be a valid date in the format <code>Y-m-d</code>.'
+          example: '2026-09-10'
+          required: true
+          schema:
+            type: string
+            description: 'Dia consultado, no fuso da clínica (formato Y-m-d). Must be a valid date in the format <code>Y-m-d</code>.'
+            example: '2026-09-10'
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    -
+                      starts_at: '2026-09-10T09:00:00-03:00'
+                      professional:
+                        id: uuid
+                        name: 'Ana Lima'
+                properties:
+                  data:
+                    type: array
+                    example:
+                      -
+                        starts_at: '2026-09-10T09:00:00-03:00'
+                        professional:
+                          id: uuid
+                          name: 'Ana Lima'
+                    items:
+                      type: object
+                      properties:
+                        starts_at:
+                          type: string
+                          example: '2026-09-10T09:00:00-03:00'
+                        professional:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              example: uuid
+                            name:
+                              type: string
+                              example: 'Ana Lima'
+      tags:
+        - 'Portal do Cliente'
+  /api/v1/portal/appointments:
+    get:
+      summary: 'Meus agendamentos'
+      operationId: meusAgendamentos
+      description: 'Lista os agendamentos do cliente autenticado. `scope` recorta por tempo e `status` por situação — os dois eixos são independentes e se combinam.'
+      parameters:
+        -
+          in: query
+          name: scope
+          description: 'Recorte temporal: `upcoming` (futuros, do próximo em diante) ou `past` (passados, do mais recente). Ausente devolve todos, do mais recente.'
+          example: upcoming
+          required: false
+          schema:
+            type: string
+            description: 'Recorte temporal: `upcoming` (futuros, do próximo em diante) ou `past` (passados, do mais recente). Ausente devolve todos, do mais recente.'
+            example: upcoming
+            enum:
+              - upcoming
+              - past
+            nullable: true
+        -
+          in: query
+          name: status
+          description: 'Filtra por situação do agendamento. Eixo independente do recorte temporal.'
+          example: completed
+          required: false
+          schema:
+            type: string
+            description: 'Filtra por situação do agendamento. Eixo independente do recorte temporal.'
+            example: completed
+            enum:
+              - pending
+              - confirmed
+              - in_progress
+              - completed
+              - cancelled
+              - no_show
+            nullable: true
+        -
+          in: query
+          name: procedure_id
+          description: 'Restringe a um procedimento. O campo value deve ser um UUID válido.'
+          example: 01900000-0000-7000-8000-000000000003
+          required: false
+          schema:
+            type: string
+            description: 'Restringe a um procedimento. O campo value deve ser um UUID válido.'
+            example: 01900000-0000-7000-8000-000000000003
+            nullable: true
+        -
+          in: query
+          name: per_page
+          description: 'Itens por página (1 a 50). O campo value deve ser no mínimo 1. O campo value não pode ser maior que 50.'
+          example: 15
+          required: false
+          schema:
+            type: integer
+            description: 'Itens por página (1 a 50). O campo value deve ser no mínimo 1. O campo value não pode ser maior que 50.'
+            example: 15
+            nullable: true
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - 'Portal do Cliente'
+    post:
+      summary: 'Agendar procedimento'
+      operationId: agendarProcedimento
+      description: 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id.'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+        422:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    procedure_id:
+                      - 'Este procedimento não está disponível para agendamento online.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      procedure_id:
+                        type: array
+                        example:
+                          - 'Este procedimento não está disponível para agendamento online.'
+                        items:
+                          type: string
+      tags:
+        - 'Portal do Cliente'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                professional_id:
+                  type: string
+                  description: 'UUID do profissional que realizará o procedimento. O campo value deve ser um UUID válido.'
+                  example: 01900000-0000-7000-8000-000000000002
+                procedure_id:
+                  type: string
+                  description: 'UUID do procedimento desejado (deve ter available_online = true). O campo value deve ser um UUID válido.'
+                  example: 01900000-0000-7000-8000-000000000003
+                starts_at:
+                  type: string
+                  description: 'Início do agendamento (ISO 8601, mínimo 1h de antecedência). Sem offset, vale o fuso da clínica; deve caber no horário de funcionamento. O campo value deve ser uma data válida.'
+                  example: '2026-05-15T14:00:00'
+                notes:
+                  type: string
+                  description: 'Observações adicionais do cliente (opcional, máx. 1000 caracteres). O campo value não pode ter mais de 1000 caracteres.'
+                  example: 'Tenho alergia a produtos com parabenos.'
+                  nullable: true
+              required:
+                - professional_id
+                - procedure_id
+                - starts_at
+  '/api/v1/portal/appointments/{id}/cancel':
+    patch:
+      summary: 'Cancelar meu agendamento'
+      operationId: cancelarMeuAgendamento
+      description: 'Cancela um agendamento com validação de 24h de antecedência'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - 'Portal do Cliente'
+    parameters:
+      -
+        in: path
+        name: id
+        description: 'The ID of the appointment.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  /api/v1/privacy/requests:
+    get:
+      summary: 'Listar as próprias solicitações'
+      operationId: listarAsPrpriasSolicitaes
+      description: 'O cliente lista as solicitações de privacidade que registrou'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - 'Privacidade (LGPD)'
+    post:
+      summary: 'Registrar solicitação'
+      operationId: registrarSolicitao
+      description: 'O cliente solicita exportação (portabilidade) ou exclusão dos seus prontuários'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - 'Privacidade (LGPD)'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type:
+                  type: string
+                  description: 'Tipo de solicitação: export (portabilidade) ou deletion (exclusão).'
+                  example: export
+                  enum:
+                    - export
+                    - deletion
+              required:
+                - type
+  '/api/v1/privacy/requests/clients/{client_id}':
+    get:
+      summary: 'Listar solicitações de um titular'
+      operationId: listarSolicitaesDeUmTitular
+      description: 'Admin/owner lista as solicitações de privacidade de um titular específico'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - 'Privacidade (LGPD)'
+    parameters:
+      -
+        in: path
+        name: client_id
+        description: 'The ID of the client.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/privacy/requests/{dataSubjectRequest_id}/export':
+    post:
+      summary: 'Executar exportação'
+      operationId: executarExportao
+      description: 'Admin/owner executa uma solicitação de exportação e recebe os prontuários do titular'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    client: []
+                    records: []
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      client:
+                        type: array
+                        example: []
+                      records:
+                        type: array
+                        example: []
+      tags:
+        - 'Privacidade (LGPD)'
+    parameters:
+      -
+        in: path
+        name: dataSubjectRequest_id
+        description: 'The ID of the dataSubjectRequest.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/privacy/requests/{dataSubjectRequest_id}/anonymize':
+    post:
+      summary: 'Executar anonimização'
+      operationId: executarAnonimizao
+      description: 'Admin/owner executa a exclusão anonimizando o titular e removendo as fotos, preservando os registros clínicos'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - 'Privacidade (LGPD)'
+    parameters:
+      -
+        in: path
+        name: dataSubjectRequest_id
+        description: 'The ID of the dataSubjectRequest.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  /api/v1/procedures:
+    get:
+      summary: 'Listar procedimentos'
+      operationId: listarProcedimentos
+      description: 'Retorna procedimentos da clínica com paginação, busca e filtro por ativo'
+      parameters:
+        -
+          in: query
+          name: search
+          description: 'Busca por nome do procedimento. O campo value não pode ter mais de 255 caracteres.'
+          example: Limpeza
+          required: false
+          schema:
+            type: string
+            description: 'Busca por nome do procedimento. O campo value não pode ter mais de 255 caracteres.'
+            example: Limpeza
+            nullable: true
+        -
+          in: query
+          name: active
+          description: 'Filtra por ativo: true, false, 1 ou 0.'
+          example: 'true'
+          required: false
+          schema:
+            type: string
+            description: 'Filtra por ativo: true, false, 1 ou 0.'
+            example: 'true'
+            enum:
+              - 'true'
+              - 'false'
+              - '1'
+              - '0'
+            nullable: true
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Procedimentos
+    post:
+      summary: 'Criar procedimento'
+      operationId: criarProcedimento
+      description: 'Cria novo procedimento na clínica'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Procedimentos
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: 'Nome do procedimento (único por clínica). O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Limpeza de Pele'
+                description:
+                  type: string
+                  description: 'Descrição opcional do procedimento. O campo value não pode ter mais de 1000 caracteres.'
+                  example: 'Limpeza profunda com extração.'
+                  nullable: true
+                duration_minutes:
+                  type: integer
+                  description: 'Duração em minutos (mín 15, máx 480). O campo value deve ser no mínimo 15. O campo value não pode ser maior que 480.'
+                  example: 60
+                price:
+                  type: number
+                  description: 'Preço do procedimento em reais.'
+                  example: 150.0
+                commission_type:
+                  type: string
+                  description: 'Tipo de comissão: percentage ou fixed.'
+                  example: percentage
+                  enum:
+                    - percentage
+                    - fixed
+                commission_value:
+                  type: number
+                  description: 'Valor da comissão (% ou fixo em reais). O campo value deve ser no mínimo 0.'
+                  example: 20.0
+                room_required:
+                  type: boolean
+                  description: 'Indica se o procedimento requer sala dedicada.'
+                  example: false
+                available_online:
+                  type: boolean
+                  description: 'Indica se o procedimento é exibido no portal do cliente.'
+                  example: true
+                equipment_ids:
+                  type: array
+                  description: 'O campo value deve ser um UUID válido.'
+                  example:
+                    - 6ff8f7f6-1eb3-3525-be4a-3932c805afed
+                  items:
+                    type: string
+                professional_ids:
+                  type: array
+                  description: 'O campo value deve ser um UUID válido.'
+                  example:
+                    - 6b72fe4a-5b40-307c-bc24-f79acf9a1bb9
+                  items:
+                    type: string
+              required:
+                - name
+                - duration_minutes
+                - price
+                - commission_type
+                - commission_value
+  '/api/v1/procedures/{procedure_id}':
+    put:
+      summary: 'Atualizar procedimento'
+      operationId: atualizarProcedimento
+      description: 'Atualiza dados do procedimento'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Procedimentos
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: 'Nome do procedimento (único por clínica). O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Limpeza de Pele'
+                description:
+                  type: string
+                  description: 'Descrição opcional do procedimento. O campo value não pode ter mais de 1000 caracteres.'
+                  example: 'Limpeza profunda com extração.'
+                  nullable: true
+                duration_minutes:
+                  type: integer
+                  description: 'Duração em minutos (mín 15, máx 480). O campo value deve ser no mínimo 15. O campo value não pode ser maior que 480.'
+                  example: 60
+                price:
+                  type: number
+                  description: 'Preço do procedimento em reais.'
+                  example: 150.0
+                commission_type:
+                  type: string
+                  description: 'Tipo de comissão: percentage ou fixed.'
+                  example: percentage
+                  enum:
+                    - percentage
+                    - fixed
+                commission_value:
+                  type: number
+                  description: 'Valor da comissão (% ou fixo em reais). O campo value deve ser no mínimo 0.'
+                  example: 20.0
+                room_required:
+                  type: boolean
+                  description: 'Indica se o procedimento requer sala dedicada.'
+                  example: false
+                available_online:
+                  type: boolean
+                  description: 'Indica se o procedimento é exibido no portal do cliente.'
+                  example: true
+                equipment_ids:
+                  type: array
+                  description: 'O campo value deve ser um UUID válido.'
+                  example:
+                    - 6ff8f7f6-1eb3-3525-be4a-3932c805afed
+                  items:
+                    type: string
+                professional_ids:
+                  type: array
+                  description: 'O campo value deve ser um UUID válido.'
+                  example:
+                    - 6b72fe4a-5b40-307c-bc24-f79acf9a1bb9
+                  items:
+                    type: string
+              required:
+                - name
+                - duration_minutes
+                - price
+                - commission_type
+                - commission_value
+    delete:
+      summary: 'Inativar procedimento'
+      operationId: inativarProcedimento
+      description: 'Inativa o procedimento (marca is_active=false)'
+      parameters: []
+      responses:
+        204:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                example: []
+      tags:
+        - Procedimentos
+    parameters:
+      -
+        in: path
+        name: procedure_id
+        description: 'The ID of the procedure.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  /api/v1/professionals:
+    get:
+      summary: 'Listar profissionais'
+      operationId: listarProfissionais
+      description: 'Lista os profissionais da clínica autenticada, ordenados por nome'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    -
+                      id: uuid
+                      name: 'Ana Lima'
+                properties:
+                  data:
+                    type: array
+                    example:
+                      -
+                        id: uuid
+                        name: 'Ana Lima'
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          example: uuid
+                        name:
+                          type: string
+                          example: 'Ana Lima'
+      tags:
+        - Profissionais
+  '/api/v1/clinical/photos/{photo_id}/{variant}':
+    get:
+      summary: 'Servir foto clínica'
+      operationId: servirFotoClnica
+      description: 'Entrega o binário da foto (original ou thumbnail). Autorizado apenas pela assinatura da URL, com TTL curto — não aceita Bearer e não lista nada.'
+      parameters: []
+      responses: {  }
+      tags:
+        - Prontuário
+      security: []
+    parameters:
+      -
+        in: path
+        name: photo_id
+        description: 'The ID of the photo.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+      -
+        in: path
+        name: variant
+        description: ''
+        example: full|thumb
+        required: true
+        schema:
+          type: string
+  '/api/v1/appointments/{appointment_id}/records':
+    post:
+      summary: 'Criar prontuário'
+      operationId: criarPronturio
+      description: 'Registra a evolução clínica de um atendimento (in_progress ou completed)'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+        409:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+      tags:
+        - Prontuário
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                notes:
+                  type: string
+                  description: 'Evolução clínica da sessão (texto livre). O campo value não pode ter mais de 10000 caracteres.'
+                  example: 'Paciente evoluiu bem, sem intercorrências.'
+                skin_observations:
+                  type: array
+                  description: 'O campo value não pode ter mais de 255 caracteres.'
+                  example:
+                    - b
+                  items:
+                    type: string
+                applied_products:
+                  type: array
+                  description: 'O campo value não pode ter mais de 255 caracteres.'
+                  example:
+                    - 'n'
+                  items:
+                    type: string
+              required:
+                - notes
+    parameters:
+      -
+        in: path
+        name: appointment_id
+        description: 'The ID of the appointment.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/appointments/{appointment_id}/records/{record_id}/photos':
+    post:
+      summary: 'Enviar fotos'
+      operationId: enviarFotos
+      description: 'Anexa fotos before/after ao prontuário (até 10 imagens, JPEG/PNG, 5MB cada)'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Prontuário
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                type:
+                  type: string
+                  description: 'Momento da foto: before ou after.'
+                  example: before
+                  enum:
+                    - before
+                    - after
+                photos:
+                  type: array
+                  description: 'Must be a file. O campo value deve ser uma imagem. O arquivo value não pode ter mais de 5120 kilobytes.'
+                  items:
+                    type: string
+                    format: binary
+              required:
+                - type
+    parameters:
+      -
+        in: path
+        name: appointment_id
+        description: 'The ID of the appointment.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+      -
+        in: path
+        name: record_id
+        description: 'The ID of the record.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/records/{record_id}/finalize':
+    post:
+      summary: 'Finalizar prontuário'
+      operationId: finalizarPronturio
+      description: 'Torna o prontuário imutável e conclui o atendimento'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Prontuário
+    parameters:
+      -
+        in: path
+        name: record_id
+        description: 'The ID of the record.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/records/{record_id}/addenda':
+    post:
+      summary: 'Adicionar adendo'
+      operationId: adicionarAdendo
+      description: 'Complementa um prontuário finalizado sem alterar o registro original'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Prontuário
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                notes:
+                  type: string
+                  description: 'Texto do adendo ao prontuário finalizado. O campo value não pode ter mais de 10000 caracteres.'
+                  example: 'Complemento: paciente relatou leve vermelhidão após 24h.'
+              required:
+                - notes
+    parameters:
+      -
+        in: path
+        name: record_id
+        description: 'The ID of the record.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/records/{record_id}':
+    put:
+      summary: 'Atualizar prontuário'
+      operationId: atualizarPronturio
+      description: 'Atualiza a evolução clínica de um prontuário em rascunho (finalizado é imutável)'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Prontuário
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                notes:
+                  type: string
+                  description: 'Evolução clínica da sessão (texto livre). O campo value não pode ter mais de 10000 caracteres.'
+                  example: 'Paciente evoluiu bem, sem intercorrências.'
+                skin_observations:
+                  type: array
+                  description: 'O campo value não pode ter mais de 255 caracteres.'
+                  example:
+                    - b
+                  items:
+                    type: string
+                applied_products:
+                  type: array
+                  description: 'O campo value não pode ter mais de 255 caracteres.'
+                  example:
+                    - 'n'
+                  items:
+                    type: string
+              required:
+                - notes
+    parameters:
+      -
+        in: path
+        name: record_id
+        description: 'The ID of the record.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/clients/{client_id}/timeline':
+    get:
+      summary: 'Linha do tempo do paciente'
+      operationId: linhaDoTempoDoPaciente
+      description: 'Retorna os prontuários do paciente do mais recente ao mais antigo, com thumbnails. Com appointment_id, devolve apenas o prontuário daquele atendimento'
+      parameters:
+        -
+          in: query
+          name: appointment_id
+          description: 'Restringe a linha do tempo ao prontuário deste atendimento. O campo value deve ser um UUID válido.'
+          example: 9b1f8c2e-4d3a-4c5b-8e7f-1a2b3c4d5e6f
+          required: false
+          schema:
+            type: string
+            description: 'Restringe a linha do tempo ao prontuário deste atendimento. O campo value deve ser um UUID válido.'
+            example: 9b1f8c2e-4d3a-4c5b-8e7f-1a2b3c4d5e6f
+            nullable: true
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Prontuário
+    parameters:
+      -
+        in: path
+        name: client_id
+        description: 'The ID of the client.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/clients/{client_id}/compare':
+    get:
+      summary: 'Comparação entre sessões'
+      operationId: comparaoEntreSesses
+      description: 'Retorna duas sessões do paciente lado a lado, com as fotos before e after em resolução completa'
+      parameters:
+        -
+          in: query
+          name: session_a
+          description: 'Prontuário exibido do lado esquerdo da comparação. O campo value deve ser um UUID válido.'
+          example: 9b1f8c2e-4d3a-4c5b-8e7f-1a2b3c4d5e6f
+          required: true
+          schema:
+            type: string
+            description: 'Prontuário exibido do lado esquerdo da comparação. O campo value deve ser um UUID válido.'
+            example: 9b1f8c2e-4d3a-4c5b-8e7f-1a2b3c4d5e6f
+        -
+          in: query
+          name: session_b
+          description: 'Prontuário exibido do lado direito da comparação. The value and <code>session_a</code> must be different. O campo value deve ser um UUID válido.'
+          example: 7c2e9d4f-5b6a-4d7c-9f8e-2b3c4d5e6f7a
+          required: true
+          schema:
+            type: string
+            description: 'Prontuário exibido do lado direito da comparação. The value and <code>session_a</code> must be different. O campo value deve ser um UUID válido.'
+            example: 7c2e9d4f-5b6a-4d7c-9f8e-2b3c4d5e6f7a
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    session_a:
+                      id: 9b1f8c2e-4d3a-4c5b-8e7f-1a2b3c4d5e6f
+                      date: '2026-05-02T14:00:00.000000Z'
+                      procedure_name: 'Limpeza de pele'
+                      professional_name: 'Dra. Helena Prado'
+                      before_photos: []
+                      after_photos: []
+                    session_b:
+                      id: 7c2e9d4f-5b6a-4d7c-9f8e-2b3c4d5e6f7a
+                      date: '2026-06-13T09:30:00.000000Z'
+                      procedure_name: 'Limpeza de pele'
+                      professional_name: 'Dra. Helena Prado'
+                      before_photos: []
+                      after_photos: []
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      session_a:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: 9b1f8c2e-4d3a-4c5b-8e7f-1a2b3c4d5e6f
+                          date:
+                            type: string
+                            example: '2026-05-02T14:00:00.000000Z'
+                          procedure_name:
+                            type: string
+                            example: 'Limpeza de pele'
+                          professional_name:
+                            type: string
+                            example: 'Dra. Helena Prado'
+                          before_photos:
+                            type: array
+                            example: []
+                          after_photos:
+                            type: array
+                            example: []
+                      session_b:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: 7c2e9d4f-5b6a-4d7c-9f8e-2b3c4d5e6f7a
+                          date:
+                            type: string
+                            example: '2026-06-13T09:30:00.000000Z'
+                          procedure_name:
+                            type: string
+                            example: 'Limpeza de pele'
+                          professional_name:
+                            type: string
+                            example: 'Dra. Helena Prado'
+                          before_photos:
+                            type: array
+                            example: []
+                          after_photos:
+                            type: array
+                            example: []
+      tags:
+        - Prontuário
+    parameters:
+      -
+        in: path
+        name: client_id
+        description: 'The ID of the client.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  /api/v1/clinical/applied-products:
+    get:
+      summary: 'Vocabulário de produtos aplicados'
+      operationId: vocabulrioDeProdutosAplicados
+      description: 'Retorna os nomes de produto já registrados em prontuários da clínica, sem repetição e do mais usado ao menos usado. Alimenta o autocomplete do prontuário quando o paciente ainda não tem histórico'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    -
+                      name: 'Ácido hialurônico'
+                      uses: 12
+                    -
+                      name: 'Vitamina C'
+                      uses: 7
+                properties:
+                  data:
+                    type: array
+                    example:
+                      -
+                        name: 'Ácido hialurônico'
+                        uses: 12
+                      -
+                        name: 'Vitamina C'
+                        uses: 7
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                          example: 'Ácido hialurônico'
+                        uses:
+                          type: integer
+                          example: 12
+      tags:
+        - Prontuário
+  /api/v1/rooms:
+    get:
+      summary: 'Listar salas'
+      operationId: listarSalas
+      description: 'Retorna salas da clínica com paginação e busca opcional'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Salas
+    post:
+      summary: 'Criar sala'
+      operationId: criarSala
+      description: 'Cria nova sala na clínica'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Salas
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: 'Nome da sala (único por clínica). O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Sala 1'
+                capacity:
+                  type: integer
+                  description: 'Capacidade máxima de pessoas na sala. O campo value deve ser no mínimo 1.'
+                  example: 4
+              required:
+                - name
+                - capacity
+  '/api/v1/rooms/{room_id}':
+    put:
+      summary: 'Atualizar sala'
+      operationId: atualizarSala
+      description: 'Atualiza nome e capacidade da sala'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Salas
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: 'Nome da sala (único por clínica). O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Sala 1'
+                capacity:
+                  type: integer
+                  description: 'Capacidade máxima de pessoas na sala. O campo value deve ser no mínimo 1.'
+                  example: 4
+              required:
+                - name
+                - capacity
+    delete:
+      summary: 'Inativar sala'
+      operationId: inativarSala
+      description: 'Inativa a sala (marca is_active=false)'
+      parameters: []
+      responses:
+        204:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                example: []
+      tags:
+        - Salas
+    parameters:
+      -
+        in: path
+        name: room_id
+        description: 'The ID of the room.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  /api/health:
+    get:
+      summary: 'Health Check'
+      operationId: healthCheck
+      description: 'Verifica a saúde dos serviços do sistema'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  status: ok
+                  services:
+                    database: ok
+                  queue:
+                    worker: ok
+                    workers_alive: 1
+                    last_heartbeat_at: '2026-09-03T10:00:00-03:00'
+                  oauth_cleanup:
+                    consecutive_failures: 0
+                    failing_since: null
+                properties:
+                  status:
+                    type: string
+                    example: ok
+                  services:
+                    type: object
+                    properties:
+                      database:
+                        type: string
+                        example: ok
+                  queue:
+                    type: object
+                    properties:
+                      worker:
+                        type: string
+                        example: ok
+                      workers_alive:
+                        type: integer
+                        example: 1
+                      last_heartbeat_at:
+                        type: string
+                        example: '2026-09-03T10:00:00-03:00'
+                  oauth_cleanup:
+                    type: object
+                    properties:
+                      consecutive_failures:
+                        type: integer
+                        example: 0
+                      failing_since:
+                        type: string
+                        example: null
+                        nullable: true
+      tags:
+        - Sistema
+  /api/webhooks/resend:
+    post:
+      summary: 'Webhook de entregabilidade'
+      operationId: webhookDeEntregabilidade
+      description: 'Recebe devolução e reclamação de e-mail do provedor'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  received: true
+                properties:
+                  received:
+                    type: boolean
+                    example: true
+        401:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: INVALID_SIGNATURE
+                  message: 'Assinatura do webhook inválida.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: INVALID_SIGNATURE
+                  message:
+                    type: string
+                    example: 'Assinatura do webhook inválida.'
+        422:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type:
+                      - 'O campo type é obrigatório.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      type:
+                        type: array
+                        example:
+                          - 'O campo type é obrigatório.'
+                        items:
+                          type: string
+      tags:
+        - Sistema
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type:
+                  type: string
+                  description: ''
+                  example: architecto
+              required:
+                - type
+  /api/v1/users:
+    get:
+      summary: 'Listar usuários'
+      operationId: listarUsurios
+      description: 'Lista usuários da clínica com paginação (15/pág) e busca opcional'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Usuários
+    post:
+      summary: 'Criar usuário'
+      operationId: criarUsurio
+      description: 'Cria usuário e envia e-mail de convite para definição de senha'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Usuários
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: 'Nome completo do usuário. O campo value deve ter ao menos 2 caracteres. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Ana Lima'
+                email:
+                  type: string
+                  description: 'E-mail do usuário (único no sistema). O campo value deve ser um e-mail válido. O campo value não pode ter mais de 255 caracteres.'
+                  example: ana@luxclin.app.br
+                role:
+                  type: string
+                  description: 'Papel: owner, admin, professional ou receptionist.'
+                  example: professional
+                  enum:
+                    - owner
+                    - admin
+                    - professional
+                    - receptionist
+              required:
+                - name
+                - email
+                - role
+  '/api/v1/users/{user_id}':
+    put:
+      summary: 'Editar usuário'
+      operationId: editarUsurio
+      description: 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Usuários
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: 'Nome completo do usuário. O campo value deve ter ao menos 2 caracteres. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Ana Lima'
+                role:
+                  type: string
+                  description: 'Papel: owner, admin, professional ou receptionist.'
+                  example: professional
+                  enum:
+                    - owner
+                    - admin
+                    - professional
+                    - receptionist
+                is_active:
+                  type: boolean
+                  description: 'Status do usuário (true = ativo, false = inativo).'
+                  example: true
+              required:
+                - name
+                - role
+                - is_active
+    parameters:
+      -
+        in: path
+        name: user_id
+        description: 'The ID of the user.'
+        example: architecto
+        required: true
+        schema:
+          type: string
