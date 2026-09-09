@@ -78,7 +78,7 @@ class PortalAppointmentController extends Controller
         ], 201);
     }
 
-    #[Endpoint('Cancelar agendamento', 'Cancela um agendamento com validação de 24h de antecedência')]
+    #[Endpoint('Cancelar meu agendamento', 'Cancela um agendamento com validação de 24h de antecedência')]
     #[Response(['data' => []], status: 200)]
     public function cancel(Request $request, string $id): JsonResponse
     {

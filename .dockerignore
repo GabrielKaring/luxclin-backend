@@ -8,7 +8,6 @@
 .nova
 .scribe
 docs
-public/docs
 public/build
 public/hot
 public/storage
