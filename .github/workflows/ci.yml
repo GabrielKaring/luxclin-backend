@@ -74,7 +74,7 @@ jobs:
       - name: Fail on spec drift
         run: |
           if ! git diff --quiet -- docs/api/openapi.yaml; then
-            echo "::error::A spec versionada não corresponde às rotas atuais. Rode 'sail artisan scribe:generate' com SCRIBE_BASE_URL vazio e commite o docs/api/openapi.yaml."
+            echo "::error::A spec versionada não corresponde às rotas atuais. Regenere com SCRIBE_BASE_URL vazio e banco sem dados, e commite o docs/api/openapi.yaml. Banco de desenvolvimento semeado: sail bash -c 'DB_CONNECTION=sqlite DB_DATABASE=:memory: php artisan scribe:generate'"
             git diff --stat -- docs/api/openapi.yaml
             git diff -- docs/api/openapi.yaml
             exit 1

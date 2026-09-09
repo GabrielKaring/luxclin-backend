@@ -43,7 +43,7 @@ function normalizedRegisteredApiPaths(): array
  */
 function normalizedSpecPaths(): array
 {
-    return array_values(array_map(normalizedApiPath(...), array_keys(openApiSpec()['paths'])));
+    return array_values(array_unique(array_map(normalizedApiPath(...), array_keys(openApiSpec()['paths']))));
 }
 
 describe('vazamento de detalhes internos na spec versionada', function (): void {
