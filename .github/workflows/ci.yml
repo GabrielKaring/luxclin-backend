@@ -33,6 +33,63 @@ jobs:
       - name: Run Pint (lint)
         run: ./vendor/bin/pint --test
 
+  docs:
+    name: Documentação da API (deriva)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+
+      - name: Cache Composer
+        uses: actions/cache@v4
+        with:
+          path: vendor
+          key: ${{ runner.os }}-composer-${{ hashFiles('composer.lock') }}
+          restore-keys: ${{ runner.os }}-composer-
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Copy .env
+        run: cp .env.example .env
+
+      - name: Generate app key
+        run: php artisan key:generate
+
+      - name: Regenerate the spec
+        run: php artisan scribe:generate
+        env:
+          APP_LOCALE: pt_BR
+          DB_CONNECTION: sqlite
+          DB_DATABASE: ':memory:'
+          CACHE_STORE: array
+          SESSION_DRIVER: array
+
+      - name: Fail on spec drift
+        run: |
+          if ! git diff --quiet -- docs/api/openapi.yaml; then
+            echo "::error::A spec versionada não corresponde às rotas atuais. Rode 'sail artisan scribe:generate' com SCRIBE_BASE_URL vazio e commite o docs/api/openapi.yaml."
+            git diff --stat -- docs/api/openapi.yaml
+            git diff -- docs/api/openapi.yaml
+            exit 1
+          fi
+          echo "Spec em dia com as rotas."
+
+      - name: Upload API docs page
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-docs
+          path: |
+            docs/api/
+            !docs/api/openapi.yaml
+
   test:
     name: Tests + Coverage
     runs-on: ubuntu-latest

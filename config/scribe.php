@@ -30,7 +30,9 @@ return [
     // If you're using `laravel` type, you can set this to a dynamic string, like '{{ config("app.tenant_url") }}' to get a dynamic base URL.
     // Não sai do APP_URL: a spec é versionada, e amarrá-la ao ambiente de quem gerou
     // faria a mesma base de código produzir arquivos diferentes por máquina.
-    'base_url' => env('SCRIBE_BASE_URL', 'http://localhost'),
+    // O `?:` cobre a variável declarada vazia, que é como ela chega do
+    // `.env.example`: string vazia não é base URL, e cairia na spec versionada.
+    'base_url' => env('SCRIBE_BASE_URL') ?: 'http://localhost',
 
     // Routes to include in the docs
     'routes' => [
