@@ -56,7 +56,7 @@ return [
     ],
 
     // The type of documentation output to generate.
-    // - "static" will generate a static HTMl page in the /public/docs folder,
+    // - "static" will generate a static HTML page in the `static.output_path` folder,
     // - "laravel" will generate the documentation as a Blade view, so you can add routing and authentication.
     // - "external_static" and "external_laravel" do the same as above, but pass the OpenAPI spec as a URL to an external UI template
     'type' => 'static',

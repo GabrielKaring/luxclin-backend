@@ -14,7 +14,6 @@
 /.zed
 /auth.json
 /node_modules
-/public/docs
 /public/storage
 /storage/*.key
 /storage/pail
@@ -26,15 +25,13 @@ Homestead.json
 Homestead.yaml
 Thumbs.db
 
-/.scribe/endpoints.cache/
+# Fonte intermediária do gerador de documentação, reconstruída a cada geração
+/.scribe/
 
 # Documentação da API: só a spec é versionada. Página, coleção e assets são
 # gerados por quem precisar deles, e no CI como artefato de build.
-/docs/api/index.html
-/docs/api/collection.json
-/docs/api/css/
-/docs/api/js/
-/docs/api/images/
+/docs/api/*
+!/docs/api/openapi.yaml
 
 # Claude assisted-dev workflow state (por sessão)
 /.claude/state/
