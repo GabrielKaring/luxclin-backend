@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
+use App\Enums\PasswordChangeOrigin;
 use App\Models\User;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use Illuminate\Support\Facades\DB;
@@ -14,6 +15,7 @@ class SetPasswordService
 {
     public function __construct(
         private readonly UserRepositoryInterface $users,
+        private readonly PasswordAuditLog $audit,
     ) {}
 
     /**
@@ -32,6 +34,8 @@ class SetPasswordService
                     $this->users->update($user, ['password' => $password]);
                     $this->users->markEmailVerified($user);
                 });
+
+                $this->audit->changed($user, PasswordChangeOrigin::INVITE);
             }
         );
 

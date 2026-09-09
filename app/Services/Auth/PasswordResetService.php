@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Auth;
 
 use App\Enums\InvitationContext;
+use App\Enums\PasswordChangeOrigin;
 use App\Models\User;
 use App\Notifications\PasswordChangedNotification;
 use App\Notifications\PasswordResetNotification;
@@ -22,6 +23,7 @@ class PasswordResetService
         private readonly InvitationTokenRepositoryInterface $invitations,
         private readonly TokenRepositoryInterface $tokens,
         private readonly LoginThrottleService $loginThrottle,
+        private readonly PasswordAuditLog $audit,
     ) {}
 
     /**
@@ -96,6 +98,8 @@ class PasswordResetService
         });
 
         $this->loginThrottle->clear($user->email);
+
+        $this->audit->changed($user, PasswordChangeOrigin::RESET);
 
         $user->notify(new PasswordChangedNotification($user->email));
     }
