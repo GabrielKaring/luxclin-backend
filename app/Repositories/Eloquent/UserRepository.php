@@ -129,7 +129,8 @@ class UserRepository implements UserRepositoryInterface
 
     public function findByCpfAndClinic(string $cpf, string $clinicId): ?User
     {
-        return User::where('cpf', $cpf)
+        return User::withTrashed()
+            ->where('cpf', $cpf)
             ->where('clinic_id', $clinicId)
             ->first();
     }
