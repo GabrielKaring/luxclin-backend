@@ -157,8 +157,8 @@ class AppServiceProvider extends ServiceProvider
     private function limitPortalRegister(): void
     {
         RateLimiter::for('portal-register', fn (Request $request): array => [
-            Limit::perMinute(30)->by($request->ip()),
-            Limit::perHour(60)->by($request->ip()),
+            Limit::perMinute(30)->by('portal-register:minute:'.$request->ip()),
+            Limit::perHour(60)->by('portal-register:hour:'.$request->ip()),
         ]);
     }
 

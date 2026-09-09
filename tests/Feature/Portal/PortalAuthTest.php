@@ -27,7 +27,7 @@ it('POST /api/v1/portal/register cria novo cliente e retorna tokens', function (
         'email' => 'maria@email.com',
         'password' => 'Senha@2026',
         'password_confirmation' => 'Senha@2026',
-        'cpf' => '123.456.789-00',
+        'cpf' => '529.982.247-25',
         'phone' => '(48) 99999-0001',
         'clinic_id' => $this->clinic->id,
     ])
@@ -36,7 +36,7 @@ it('POST /api/v1/portal/register cria novo cliente e retorna tokens', function (
 
     $this->assertDatabaseHas('users', [
         'email' => 'maria@email.com',
-        'cpf' => '123.456.789-00',
+        'cpf' => '52998224725',
         'clinic_id' => $this->clinic->id,
     ]);
 });
@@ -49,7 +49,7 @@ it('POST /api/v1/portal/register recusa e-mail cujo domínio não publica servid
         'email' => 'paciente@semmx.app.br',
         'password' => 'Senha@2026',
         'password_confirmation' => 'Senha@2026',
-        'cpf' => '321.654.987-00',
+        'cpf' => '987.654.321-00',
         'phone' => '(48) 99999-0009',
         'clinic_id' => $this->clinic->id,
     ])
@@ -65,7 +65,7 @@ it('POST /api/v1/portal/register atribui role client ao novo usuário', function
         'email' => 'carlos@email.com',
         'password' => 'Senha@2026',
         'password_confirmation' => 'Senha@2026',
-        'cpf' => '111.222.333-44',
+        'cpf' => '111.444.777-35',
         'phone' => '(48) 99999-0002',
         'clinic_id' => $this->clinic->id,
     ])->assertCreated();
@@ -75,30 +75,95 @@ it('POST /api/v1/portal/register atribui role client ao novo usuário', function
     expect($user->hasRole('client'))->toBeTrue();
 });
 
-it('POST /api/v1/portal/register atualiza email e telefone de CPF já cadastrado', function (): void {
+it('POST /api/v1/portal/register reivindica ficha sem e-mail e sem senha, preservando nome e telefone', function (): void {
     $existing = User::factory()->create([
         'name' => 'Existente',
-        'cpf' => '999.888.777-66',
+        'cpf' => '98765432100',
         'clinic_id' => $this->clinic->id,
-        'email' => 'antigo@email.com',
+        'email' => null,
+        'password' => null,
+        'phone' => '(48) 97777-0000',
+        'is_active' => true,
     ]);
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-    $existing->assignRole('client');
+
+    $this->postJson('/api/v1/portal/register', [
+        'name' => 'Nome Informado No Cadastro',
+        'email' => 'novo@email.com',
+        'password' => 'Senha@2026',
+        'password_confirmation' => 'Senha@2026',
+        'cpf' => '987.654.321-00',
+        'clinic_id' => $this->clinic->id,
+    ])
+        ->assertCreated()
+        ->assertJsonStructure(['data' => ['access_token', 'refresh_token', 'user']])
+        ->assertJsonPath('data.user.name', 'Existente');
+
+    $this->assertDatabaseHas('users', [
+        'id' => $existing->id,
+        'email' => 'novo@email.com',
+        'phone' => '(48) 97777-0000',
+    ]);
+});
+
+it('POST /api/v1/portal/register encontra a ficha gravada em dígitos mesmo com CPF mascarado no payload', function (): void {
+    $existing = User::factory()->create([
+        'name' => 'Existente',
+        'cpf' => '52998224725',
+        'clinic_id' => $this->clinic->id,
+        'email' => null,
+        'password' => null,
+        'is_active' => true,
+    ]);
 
     $this->postJson('/api/v1/portal/register', [
         'name' => 'Existente',
         'email' => 'novo@email.com',
         'password' => 'Senha@2026',
         'password_confirmation' => 'Senha@2026',
-        'cpf' => '999.888.777-66',
-        'phone' => '(48) 98888-0002',
+        'cpf' => '529.982.247-25',
         'clinic_id' => $this->clinic->id,
     ])->assertCreated();
 
+    expect(User::where('cpf', '52998224725')->count())->toBe(1);
     $this->assertDatabaseHas('users', [
         'id' => $existing->id,
         'email' => 'novo@email.com',
-        'phone' => '(48) 98888-0002',
+    ]);
+});
+
+describe('recusa da reivindicação de ficha do portal', function (): void {
+    it('recusa com 422 e mesma mensagem, para não virar oráculo de enumeração', function (string $overrides, mixed $value): void {
+        $existing = User::factory()->create(array_merge([
+            'name' => 'Existente',
+            'cpf' => '98765432100',
+            'clinic_id' => $this->clinic->id,
+            'email' => null,
+            'password' => null,
+            'is_active' => true,
+        ], [$overrides => $value]));
+
+        $response = $this->postJson('/api/v1/portal/register', [
+            'name' => 'Invasor',
+            'email' => 'invasor@email.com',
+            'password' => 'Senha@2026',
+            'password_confirmation' => 'Senha@2026',
+            'cpf' => '987.654.321-00',
+            'clinic_id' => $this->clinic->id,
+        ]);
+
+        $response->assertUnprocessable()
+            ->assertJsonPath('code', 'VALIDATION_ERROR')
+            ->assertJsonPath('details.cpf.0', 'Não foi possível concluir o cadastro com estes dados. Se você já tem acesso ao portal, entre com sua senha ou use a recuperação de senha.');
+
+        $this->assertDatabaseHas('users', [
+            'id' => $existing->id,
+            'email' => $existing->email,
+        ]);
+        $this->assertDatabaseMissing('users', ['email' => 'invasor@email.com']);
+    })->with([
+        'ficha já tem senha' => ['password', 'senha-existente'],
+        'ficha já tem e-mail' => ['email', 'dono@email.com'],
+        'ficha está inativa' => ['is_active', false],
     ]);
 });
 
@@ -156,4 +221,18 @@ it('POST /api/v1/portal/register retorna 422 para e-mail duplicado', function ()
         'clinic_id' => $this->clinic->id,
     ])->assertUnprocessable()
         ->assertJsonValidationErrors('email', 'details');
+});
+
+it('POST /api/v1/portal/register retorna 422 para CPF com dígito verificador errado', function (): void {
+    $this->postJson('/api/v1/portal/register', [
+        'name' => 'Paciente',
+        'email' => 'digitoerrado@email.com',
+        'password' => 'Senha@2026',
+        'password_confirmation' => 'Senha@2026',
+        'cpf' => '529.982.247-24',
+        'clinic_id' => $this->clinic->id,
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors('cpf', 'details');
+
+    $this->assertDatabaseMissing('users', ['email' => 'digitoerrado@email.com']);
 });

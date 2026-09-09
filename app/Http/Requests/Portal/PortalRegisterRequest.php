@@ -7,6 +7,7 @@ namespace App\Http\Requests\Portal;
 use App\Rules\ClinicExists;
 use App\Rules\DeliverableEmailDomain;
 use App\Rules\UniqueEmail;
+use App\Rules\ValidCpf;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rules\Password;
 
@@ -23,7 +24,7 @@ class PortalRegisterRequest extends FormRequest
             'name' => ['required', 'string', 'max:255'],
             'email' => ['bail', 'required', 'email', 'max:255', new UniqueEmail, new DeliverableEmailDomain],
             'password' => ['required', 'confirmed', Password::defaults()],
-            'cpf' => ['required', 'string', 'max:14'],
+            'cpf' => ['required', 'string', 'max:14', new ValidCpf],
             'phone' => ['nullable', 'string', 'max:20'],
             'clinic_id' => ['required', 'uuid', new ClinicExists],
         ];
@@ -49,8 +50,8 @@ class PortalRegisterRequest extends FormRequest
                 'example' => 'Senha@2026',
             ],
             'cpf' => [
-                'description' => 'CPF do cliente (formato 000.000.000-00). Se já houver cadastro com este CPF na clínica, a conta será vinculada.',
-                'example' => '123.456.789-00',
+                'description' => 'CPF do cliente (formato 000.000.000-00). Ficha da recepção sem e-mail e sem senha com este CPF na clínica é vinculada.',
+                'example' => '529.982.247-25',
             ],
             'phone' => [
                 'description' => 'Telefone/WhatsApp do cliente (opcional).',
