@@ -219,14 +219,14 @@ endpoints:
         name: client_id
         description: 'The ID of the client.'
         required: true
-        example: 01a01a6c-abd9-708a-a5a7-c41115258e8a
+        example: architecto
         type: string
         enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
     cleanUrlParameters:
-      client_id: 01a01a6c-abd9-708a-a5a7-c41115258e8a
+      client_id: architecto
     queryParameters: []
     cleanQueryParameters: []
     bodyParameters: []
@@ -272,14 +272,14 @@ endpoints:
         name: client_id
         description: 'The ID of the client.'
         required: true
-        example: 01a01a6c-abd9-708a-a5a7-c41115258e8a
+        example: architecto
         type: string
         enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
     cleanUrlParameters:
-      client_id: 01a01a6c-abd9-708a-a5a7-c41115258e8a
+      client_id: architecto
     queryParameters:
       status:
         custom: []
@@ -343,14 +343,14 @@ endpoints:
         name: client_id
         description: 'The ID of the client.'
         required: true
-        example: 01a01a6c-abd9-708a-a5a7-c41115258e8a
+        example: architecto
         type: string
         enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
     cleanUrlParameters:
-      client_id: 01a01a6c-abd9-708a-a5a7-c41115258e8a
+      client_id: architecto
     queryParameters: []
     cleanQueryParameters: []
     bodyParameters:
@@ -507,14 +507,14 @@ endpoints:
         name: client_id
         description: 'The ID of the client.'
         required: true
-        example: 01a01a6c-abd9-708a-a5a7-c41115258e8a
+        example: architecto
         type: string
         enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
     cleanUrlParameters:
-      client_id: 01a01a6c-abd9-708a-a5a7-c41115258e8a
+      client_id: architecto
     queryParameters: []
     cleanQueryParameters: []
     bodyParameters: []

@@ -103,14 +103,14 @@ endpoints:
         name: procedure
         description: 'The procedure.'
         required: true
-        example: 01a043fa-d247-70b9-99f2-034c490efebf
+        example: architecto
         type: string
         enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
     cleanUrlParameters:
-      procedure: 01a043fa-d247-70b9-99f2-034c490efebf
+      procedure: architecto
     queryParameters: []
     cleanQueryParameters: []
     bodyParameters: []
@@ -156,14 +156,14 @@ endpoints:
         name: procedure
         description: 'The procedure.'
         required: true
-        example: 01a043fa-d247-70b9-99f2-034c490efebf
+        example: architecto
         type: string
         enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
     cleanUrlParameters:
-      procedure: 01a043fa-d247-70b9-99f2-034c490efebf
+      procedure: architecto
     queryParameters: []
     cleanQueryParameters: []
     bodyParameters: []
@@ -405,14 +405,14 @@ endpoints:
         name: id
         description: 'The ID of the appointment.'
         required: true
-        example: 01a043fe-d396-7129-9f8c-e6c4c50363e6
+        example: architecto
         type: string
         enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
     cleanUrlParameters:
-      id: 01a043fe-d396-7129-9f8c-e6c4c50363e6
+      id: architecto
     queryParameters: []
     cleanQueryParameters: []
     bodyParameters:
@@ -524,14 +524,14 @@ endpoints:
         name: id
         description: 'The ID of the appointment.'
         required: true
-        example: 01a043fe-d396-7129-9f8c-e6c4c50363e6
+        example: architecto
         type: string
         enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
     cleanUrlParameters:
-      id: 01a043fe-d396-7129-9f8c-e6c4c50363e6
+      id: architecto
     queryParameters: []
     cleanQueryParameters: []
     bodyParameters: []
@@ -577,14 +577,14 @@ endpoints:
         name: id
         description: 'The ID of the appointment.'
         required: true
-        example: 01a043fe-d396-7129-9f8c-e6c4c50363e6
+        example: architecto
         type: string
         enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
     cleanUrlParameters:
-      id: 01a043fe-d396-7129-9f8c-e6c4c50363e6
+      id: architecto
     queryParameters: []
     cleanQueryParameters: []
     bodyParameters:
@@ -642,14 +642,14 @@ endpoints:
         name: id
         description: 'The ID of the appointment.'
         required: true
-        example: 01a043fe-d396-7129-9f8c-e6c4c50363e6
+        example: architecto
         type: string
         enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
     cleanUrlParameters:
-      id: 01a043fe-d396-7129-9f8c-e6c4c50363e6
+      id: architecto
     queryParameters: []
     cleanQueryParameters: []
     bodyParameters: []
@@ -695,14 +695,14 @@ endpoints:
         name: id
         description: 'The ID of the appointment.'
         required: true
-        example: 01a043fe-d396-7129-9f8c-e6c4c50363e6
+        example: architecto
         type: string
         enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
     cleanUrlParameters:
-      id: 01a043fe-d396-7129-9f8c-e6c4c50363e6
+      id: architecto
     queryParameters: []
     cleanQueryParameters: []
     bodyParameters: []

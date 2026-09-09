@@ -132,14 +132,14 @@ endpoints:
         name: room_id
         description: 'The ID of the room.'
         required: true
-        example: 01a043fa-d181-73ff-ae26-cca30a8eaf4d
+        example: architecto
         type: string
         enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
     cleanUrlParameters:
-      room_id: 01a043fa-d181-73ff-ae26-cca30a8eaf4d
+      room_id: architecto
     queryParameters: []
     cleanQueryParameters: []
     bodyParameters:
@@ -209,14 +209,14 @@ endpoints:
         name: room_id
         description: 'The ID of the room.'
         required: true
-        example: 01a043fa-d181-73ff-ae26-cca30a8eaf4d
+        example: architecto
         type: string
         enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
     cleanUrlParameters:
-      room_id: 01a043fa-d181-73ff-ae26-cca30a8eaf4d
+      room_id: architecto
     queryParameters: []
     cleanQueryParameters: []
     bodyParameters: []

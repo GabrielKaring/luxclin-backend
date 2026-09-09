@@ -50,16 +50,7 @@ endpoints:
     bodyParameters: []
     cleanBodyParameters: []
     fileParameters: []
-    responses:
-      -
-        custom: []
-        status: 404
-        content: '{"error":true,"code":"NOT_FOUND","message":"Recurso n\u00e3o encontrado."}'
-        headers:
-          cache-control: 'no-cache, private'
-          content-type: application/json
-          access-control-allow-origin: '*'
-        description: null
+    responses: []
     responseFields: []
     auth: []
     controller: null
@@ -90,14 +81,14 @@ endpoints:
         name: appointment_id
         description: 'The ID of the appointment.'
         required: true
-        example: 01a043fe-d396-7129-9f8c-e6c4c50363e6
+        example: architecto
         type: string
         enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
     cleanUrlParameters:
-      appointment_id: 01a043fe-d396-7129-9f8c-e6c4c50363e6
+      appointment_id: architecto
     queryParameters: []
     cleanQueryParameters: []
     bodyParameters:
@@ -189,7 +180,7 @@ endpoints:
         name: appointment_id
         description: 'The ID of the appointment.'
         required: true
-        example: 01a043fe-d396-7129-9f8c-e6c4c50363e6
+        example: architecto
         type: string
         enumValues: []
         exampleWasSpecified: false
@@ -207,7 +198,7 @@ endpoints:
         nullable: false
         deprecated: false
     cleanUrlParameters:
-      appointment_id: 01a043fe-d396-7129-9f8c-e6c4c50363e6
+      appointment_id: architecto
       record_id: architecto
     queryParameters: []
     cleanQueryParameters: []
@@ -493,14 +484,14 @@ endpoints:
         name: client_id
         description: 'The ID of the client.'
         required: true
-        example: 01a01a6c-abd9-708a-a5a7-c41115258e8a
+        example: architecto
         type: string
         enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
     cleanUrlParameters:
-      client_id: 01a01a6c-abd9-708a-a5a7-c41115258e8a
+      client_id: architecto
     queryParameters:
       appointment_id:
         custom: []
@@ -558,14 +549,14 @@ endpoints:
         name: client_id
         description: 'The ID of the client.'
         required: true
-        example: 01a01a6c-abd9-708a-a5a7-c41115258e8a
+        example: architecto
         type: string
         enumValues: []
         exampleWasSpecified: false
         nullable: false
         deprecated: false
     cleanUrlParameters:
-      client_id: 01a01a6c-abd9-708a-a5a7-c41115258e8a
+      client_id: architecto
     queryParameters:
       session_a:
         custom: []
