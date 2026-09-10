@@ -39,3 +39,6 @@ Thumbs.db
 # Relatórios de cobertura gerados localmente
 /coverage*.xml
 /coverage/
+
+# Contratos de API definidos no planejamento, mantidos fora do versionamento
+/docs/contratos/
