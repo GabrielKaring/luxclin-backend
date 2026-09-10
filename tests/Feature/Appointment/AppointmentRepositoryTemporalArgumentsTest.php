@@ -12,6 +12,7 @@ use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
 
@@ -162,6 +163,27 @@ it('soma o faturamento por dia do período informado como CarbonImmutable', func
     );
 
     expect($byDay)->toBe(['2026-05-10' => 150.0, '2026-05-21' => 200.0]);
+});
+
+it('pede a ordem cronológica do faturamento diário ao banco, sem depender do plano', function (): void {
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+
+    $byDay = $this->repository->sumCompletedPriceByDayBetween(
+        $this->clinic->id,
+        CarbonImmutable::parse('2026-05-01 00:00:00'),
+        CarbonImmutable::parse('2026-06-01 00:00:00'),
+        'UTC',
+    );
+
+    $sql = DB::getQueryLog()[0]['query'] ?? '';
+    DB::disableQueryLog();
+
+    // O agrupamento do Postgres não promete ordem: sem ORDER BY explícito, a
+    // série chega embaralhada quando o plano muda, e o resultado passa a
+    // depender do volume de dados.
+    expect($sql)->toContain('order by "day" asc')
+        ->and(array_keys($byDay))->toBe(['2026-05-10', '2026-05-21']);
 });
 
 it('agrupa o faturamento diário pelo dia do fuso informado, e não pelo dia UTC', function (): void {
