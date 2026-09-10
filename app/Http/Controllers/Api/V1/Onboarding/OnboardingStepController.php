@@ -22,7 +22,7 @@ class OnboardingStepController extends Controller
         private readonly ClinicOnboardingService $onboarding,
     ) {}
 
-    #[Endpoint('Definir senha', 'Primeiro passo do cadastro: a senha do owner')]
+    #[Endpoint('Definir senha do owner', 'Primeiro passo do cadastro: a senha do owner')]
     public function password(SetOnboardingPasswordRequest $request): JsonResponse
     {
         return $this->stepResponse(

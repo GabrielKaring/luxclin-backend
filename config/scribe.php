@@ -11,7 +11,9 @@ use function Knuckles\Scribe\Config\removeStrategies;
 
 return [
     // The HTML <title> for the generated documentation.
-    'title' => config('app.name').' API Documentation',
+    // Literal pelo mesmo motivo do `base_url`: sair do APP_NAME faria a spec versionada
+    // mudar conforme o `.env` de quem gerou.
+    'title' => 'Luxclin API Documentation',
 
     // A short description of your API. Will be included in the docs webpage, Postman collection and OpenAPI spec.
     'description' => '',
@@ -26,7 +28,11 @@ return [
 
     // The base URL displayed in the docs.
     // If you're using `laravel` type, you can set this to a dynamic string, like '{{ config("app.tenant_url") }}' to get a dynamic base URL.
-    'base_url' => config('app.url'),
+    // Não sai do APP_URL: a spec é versionada, e amarrá-la ao ambiente de quem gerou
+    // faria a mesma base de código produzir arquivos diferentes por máquina.
+    // O `?:` cobre a variável declarada vazia, que é como ela chega do
+    // `.env.example`: string vazia não é base URL, e cairia na spec versionada.
+    'base_url' => env('SCRIBE_BASE_URL') ?: 'http://localhost',
 
     // Routes to include in the docs
     'routes' => [
@@ -52,18 +58,18 @@ return [
     ],
 
     // The type of documentation output to generate.
-    // - "static" will generate a static HTMl page in the /public/docs folder,
+    // - "static" will generate a static HTML page in the `static.output_path` folder,
     // - "laravel" will generate the documentation as a Blade view, so you can add routing and authentication.
     // - "external_static" and "external_laravel" do the same as above, but pass the OpenAPI spec as a URL to an external UI template
-    'type' => 'laravel',
+    'type' => 'static',
 
     // See https://scribe.knuckles.wtf/laravel/reference/config#theme for supported options
     'theme' => 'default',
 
     'static' => [
-        // HTML documentation, assets and Postman collection will be generated to this folder.
-        // Source Markdown will still be in resources/docs.
-        'output_path' => 'public/docs',
+        // A spec fica versionada aqui; a página HTML e a coleção do Postman caem no
+        // mesmo diretório, mas são ignoradas pelo git e regeneradas quando alguém precisa.
+        'output_path' => 'docs/api',
     ],
 
     'laravel' => [
@@ -232,15 +238,15 @@ return [
         'bodyParameters' => [
             ...Defaults::BODY_PARAMETERS_STRATEGIES,
         ],
+        // Sem chamada viva: a spec versionada precisa sair igual em qualquer máquina,
+        // e resposta obtida do banco muda a cada geração. O exemplo vem dos atributos.
+        // O desligamento é `except: ['*']`: o Scribe só aplica o filtro de `only` quando
+        // ele não está vazio, então `only: []` liberaria todas as rotas em vez de barrá-las.
+        // Quem reativar precisa trazer de volta `config: ['app.debug' => false]`, senão a
+        // resposta de erro entra na spec com stack trace e SQL.
         'responses' => configureStrategy(
             Defaults::RESPONSES_STRATEGIES,
-            Strategies\Responses\ResponseCalls::withSettings(
-                only: ['GET *'],
-                // Recommended: disable debug mode in response calls to avoid error stack traces in responses
-                config: [
-                    'app.debug' => false,
-                ]
-            )
+            Strategies\Responses\ResponseCalls::withSettings(except: ['*'])
         ),
         'responseFields' => [
             ...Defaults::RESPONSE_FIELDS_STRATEGIES,
