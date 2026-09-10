@@ -61,8 +61,6 @@ return [
         'throttle' => [
             'driver' => 'stack',
             'channels' => explode(',', (string) env('LOG_THROTTLE_STACK', 'daily')),
-            // Ao contrário do `stack`, este canal fica no caminho de uma resposta de
-            // proteção: falha de escrita não pode virar 500 em cima do 429.
             'ignore_exceptions' => true,
         ],
 
