@@ -15,21 +15,15 @@ return [
 
     'environment' => env('SENTRY_ENVIRONMENT'),
 
-    // Amostragem de performance: é o que alimenta o p95 de tempo de resposta. Abaixo de 1.0
-    // para o teto de spans do plano gratuito durar o mês.
     'traces_sample_rate' => (float) env('SENTRY_TRACES_SAMPLE_RATE', 0.2),
-
-    // Nunca ligar: quem cuida de dado pessoal aqui é o SentryScrubber, e o padrão do SDK
-    // é a primeira barreira. Fixo, e não por env, para não ser ligado sem revisão.
     'send_default_pii' => false,
-
-    // O SDK captura o corpo da requisição até 10 KB nesse nível; é o SentryScrubber que
-    // garante que ele não chegue ao painel com dado pessoal.
     'max_request_body_size' => 'medium',
+    'enable_logs' => (bool) env('SENTRY_ENABLE_LOGS', false),
 
     'before_send' => [SentryScrubber::class, 'scrubEvent'],
     'before_send_transaction' => [SentryScrubber::class, 'scrubEvent'],
     'before_breadcrumb' => [SentryScrubber::class, 'scrubBreadcrumb'],
+    'before_send_log' => [SentryScrubber::class, 'scrubLog'],
 
     'ignore_transactions' => [
         '/api/health',
