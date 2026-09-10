@@ -239,34 +239,15 @@ return [
     | Teto das rotas autenticadas
     |--------------------------------------------------------------------------
     |
-    | O teto existe para barrar abuso e laço de retentativa, não para racionar
-    | trabalho: ele é chaveado pelo usuário autenticado, nunca pelo IP, porque
-    | atrás de NAT a clínica inteira compartilha o endereço e uma recepcionista
-    | derrubaria a outra.
+    | Chaveado pelo usuário autenticado, nunca pelo IP: atrás de NAT a clínica
+    | inteira compartilha o endereço e uma recepcionista derrubaria a outra.
     |
-    | Os números são estimativa declarada, não medição — não há produção ainda.
+    | Escrita, leitura e upload têm teto só por minuto, porque ali o que precisa
+    | ser barrado é rajada. A exportação financeira tem também teto por hora: o
+    | dano dela não está na rajada e sim no total extraído.
     |
-    | Escrita e leitura têm teto só por minuto, porque nelas o que precisa ser
-    | barrado é rajada: no pior horário da recepção uma pessoa faz cerca de 40
-    | escritas por hora, menos de uma por minuto, então um teto por minuto folgado
-    | nunca encosta em trabalho legítimo. Os 60 por minuto cobrem o pico instantâneo
-    | — formulário que grava em várias chamadas, correção seguida, duplo clique — e
-    | ainda assim cortam o script que martela o endpoint. A leitura é 5× isso porque
-    | uma tela de agenda ou de dashboard dispara várias chamadas de uma vez, o
-    | usuário navega entre telas, e o frontend ainda retenta o 429 uma vez.
-    |
-    | O upload de foto clínica tem teto próprio e menor porque cada chamada custa
-    | banda e processamento de variante: 20 por minuto absorve o envio em lote das
-    | fotos de uma sessão inteira sem deixar esse custo aberto.
-    |
-    | A exportação financeira é a única com teto de volume, e é de propósito: ela é
-    | o que vale a pena varrer, e o dano não está na rajada e sim no total extraído.
-    | Os 5 por minuto deixam refazer o relatório depois de corrigir o filtro; os 30
-    | por hora, que mordem depois de uns seis minutos no ritmo máximo, é que barram
-    | a varredura sistemática da base.
-    |
-    | Estes valores são revisados com dado real depois do go-live, pelo sinal que o
-    | 429 registra no canal de log `throttle`, que a LUX-100 aponta ao APM.
+    | Os números são estimativa, não medição — revisados depois do go-live pelo
+    | sinal que o 429 registra no canal de log `throttle`.
     |
     */
 
@@ -284,39 +265,17 @@ return [
     |--------------------------------------------------------------------------
     |
     | `refresh`, `set-password`, `reset-password` e `onboarding/session` são
-    | públicas: quem autentica é o token que vem no corpo, não uma sessão. Sem
-    | usuário para chavear, a chave principal é o resumo do próprio token — e não
-    | o IP, que aqui mente. `refresh` e `onboarding/session` são chamadas pelo
-    | servidor do frontend sem repassar o `X-Forwarded-For`, então nelas o IP que
-    | chega é o do BFF, igual para toda a plataforma: teto por IP ali não separaria
-    | clínica de clínica, derrubaria a sessão de um tenant por tráfego de outro.
+    | públicas: quem autentica é o token do corpo. A chave é o resumo desse
+    | token, não o IP — `refresh` e `onboarding/session` chegam pelo BFF sem
+    | `X-Forwarded-For`, e teto por IP ali derrubaria um tenant por tráfego de
+    | outro.
     |
-    | O resumo do token não tem esse problema. Ele identifica a sessão ou o convite,
-    | atravessa NAT e proxy sem mentir, e nunca guarda o segredo — é o mesmo recurso
-    | que o `login` já usa para e-mail.
+    | O teto por IP fica como piso contra carga, já que token aleatório sempre
+    | abre balde novo; por isso é folgado. Nada aqui é contra adivinhação: os
+    | tokens são aleatórios de 64 caracteres, cobra-se o custo de validar.
     |
-    | O teto por IP continua, como rede de baixo: token aleatório sempre abre balde
-    | novo, então só o resumo não cobra o custo de quem manda lixo. Por isso ele é
-    | folgado, dimensionado como piso contra carga e não como controle de acesso.
-    |
-    | Nenhum destes tetos existe para impedir adivinhação: os tokens são aleatórios
-    | de 64 caracteres. O que se cobra é o custo de validar e emitir sessão.
-    |
-    | O teto por hora da troca conta também a tentativa recusada na validação, e a
-    | política de senha do projeto é dura (`uncompromised()` em produção recusa senha
-    | vazada sem dizer o porquê). Errar duas ou três vezes é o normal, não a exceção,
-    | e uma clínica ativando quinze funcionários no mesmo turno soma tudo no mesmo IP —
-    | daí o teto por IP ser alto e o aperto de verdade ficar por token. O teto por token
-    | também tem folga pelo mesmo motivo: quem esbarrar nele fica com um convite válido
-    | que não aceita mais nada, e o reenvio é apertado (3/h por e-mail).
-    |
-    | A renovação por sessão tem folga porque a janela de graça faz abas concorrentes
-    | reapresentarem o mesmo token: dez abas reabrindo depois do access token vencer são
-    | dez acertos no mesmo balde, e falha ali o frontend lê como sessão morta.
-    |
-    | Uma ressalva de operação: o piso por IP só separa cliente de cliente onde o
-    | `X-Forwarded-For` chega. Se `TRUSTED_PROXIES` não listar o BFF em produção, tudo
-    | colapsa no endereço dele e o piso vira teto global.
+    | Ressalva de operação: esse piso só separa cliente de cliente onde o
+    | `X-Forwarded-For` chega. Sem o BFF em `TRUSTED_PROXIES`, vira teto global.
     |
     */
 
