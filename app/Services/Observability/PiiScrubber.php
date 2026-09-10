@@ -1,0 +1,402 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Observability;
+
+use BackedEnum;
+use DateTimeInterface;
+use Illuminate\Contracts\Support\Arrayable;
+use Illuminate\Contracts\Support\Jsonable;
+use JsonSerializable;
+use SplObjectStorage;
+use stdClass;
+use Stringable;
+use Throwable;
+use UnitEnum;
+
+final class PiiScrubber
+{
+    public const REDACTED = '[filtrado]';
+
+    private const SENSITIVE_KEYS = [
+        'address',
+        'anamnese',
+        'applied_product',
+        'authorization',
+        'bairro',
+        'birth',
+        'card',
+        'celular',
+        'cep',
+        'cidade',
+        'city',
+        'cnpj',
+        'complement',
+        'complemento',
+        'cookie',
+        'cpf',
+        'diagnostic',
+        'district',
+        'document',
+        'email',
+        'endereco',
+        'filename',
+        'gender',
+        'guardian',
+        'input',
+        'ip',
+        'logradouro',
+        'name',
+        'nascimento',
+        'nome',
+        'note',
+        'observacao',
+        'observation',
+        'password',
+        'phone',
+        'prontuario',
+        'reason',
+        'recipient',
+        'rua',
+        'search',
+        'secret',
+        'senha',
+        'signature',
+        'skin_observation',
+        'street',
+        'telefone',
+        'token',
+        'username',
+        'zip',
+    ];
+
+    private const MAX_DEPTH = 32;
+    
+    private const MAX_NODES = 5000;
+
+    private const SQL_MARKER = ', SQL: ';
+
+    private const DB_DETAIL_LINES = '/^(DETAIL|CONTEXT|HINT):.*$/im';
+
+    private const IP_RUN = '/[0-9a-f:.]{3,}/i';
+
+    private const IP_MAX_LENGTH = 45;
+
+    private const DOTTED_QUAD = '/\d{1,3}(?:\.\d{1,3}){3}/';
+
+    private const TEXT_PATTERNS = [
+        // E-mail.
+        '/[\w.+-]+@[\w-]+\.[\w.-]{2,}/i',
+        '/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b|\b\d{11}\b/',
+        // CNPJ e telefone só com pontuação. A corrida de dígitos sem separador seria
+        // indistinguível de epoch e de id numérico, e apagaria o dado de diagnóstico:
+        // o `expires` da URL assinada da foto clínica é epoch de 10 dígitos. Sem
+        // pontuação, quem cobre esses dois é a chave (`cnpj`, `document`, `phone`).
+        '/\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/',
+        '/(?:\+?55[\s-])?(?:\(\d{2}\)\s?|\b\d{2}[\s-])9?\d{4}[\s-]?\d{4}\b/',
+    ];
+
+    /**
+     * Objetos no caminho atual, para cortar ciclo. Vale o caminho, não a varredura inteira: o
+     * mesmo objeto em dois ramos irmãos é repetição legítima.
+     */
+    private SplObjectStorage $onPath;
+
+    private int $depth = 0;
+
+    private int $budget = self::MAX_NODES;
+
+    /**
+     * O estado de varredura é de instância e cada chamada de fora cria a sua, então varredura
+     * aninhada — log escrito de dentro de um `toArray()` — não herda orçamento nem caminho.
+     */
+    private function __construct(private readonly bool $describeThrowables)
+    {
+        $this->onPath = new SplObjectStorage;
+    }
+
+    /**
+     * Texto livre passa pelas três barreiras: o SQL interpolado pela `QueryException`, as
+     * linhas de detalhe do Postgres e os padrões de e-mail, documento e endereço.
+     */
+    public static function text(string $value): string
+    {
+        $value = self::cutSqlBindings($value);
+        $value = preg_replace(self::DB_DETAIL_LINES, '$1: '.self::REDACTED, $value) ?? self::REDACTED;
+        $value = preg_replace(self::TEXT_PATTERNS, self::REDACTED, $value) ?? self::REDACTED;
+
+        return self::redactIps($value);
+    }
+
+    public static function nullableText(?string $value): ?string
+    {
+        return $value === null ? null : self::text($value);
+    }
+
+    /**
+     * `$describeThrowables` troca a mensagem da exceção pela descrição inteira, que é o que o
+     * log precisa — ver `throwable()`.
+     *
+     * @param  array<array-key, mixed>  $values
+     * @return array<array-key, mixed>
+     */
+    public static function values(array $values, bool $describeThrowables = false): array
+    {
+        return (new self($describeThrowables))->scrubValues($values);
+    }
+
+    public static function value(string $key, mixed $value, bool $describeThrowables = false): mixed
+    {
+        return (new self($describeThrowables))->scrubValue($key, $value);
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $values
+     * @return array<array-key, mixed>
+     */
+    private function scrubValues(array $values): array
+    {
+        foreach ($values as $key => $value) {
+            $values[$key] = $this->scrubValue((string) $key, $value);
+        }
+
+        return $values;
+    }
+
+    private function scrubValue(string $key, mixed $value): mixed
+    {
+        if (self::isSensitive($key)) {
+            return self::REDACTED;
+        }
+
+        if ($this->depth >= self::MAX_DEPTH || $this->budget <= 0) {
+            return self::REDACTED;
+        }
+
+        $this->budget--;
+        $this->depth++;
+
+        try {
+            return match (true) {
+                is_array($value) => $this->scrubValues($value),
+                is_string($value) => self::text($value),
+                $value instanceof Throwable => $this->throwable($value),
+                is_object($value) => $this->object($value),
+                default => $value,
+            };
+        } finally {
+            $this->depth--;
+        }
+    }
+
+    private function throwable(Throwable $exception): mixed
+    {
+        if (! $this->describeThrowables) {
+            return self::text($exception->getMessage());
+        }
+
+        $previous = $exception->getPrevious();
+
+        return $this->scrubValues([
+            'class' => $exception::class,
+            'message' => $exception->getMessage(),
+            'origin' => $exception->getFile().':'.$exception->getLine(),
+            'trace' => $exception->getTraceAsString(),
+            ...($previous === null ? [] : ['previous' => $previous]),
+        ]);
+    }
+
+    /**
+     * Objeto precisa virar array ou texto **antes** do filtro, senão atravessa inteiro: nem a
+     * barreira de chave o alcança (a chave que o guarda costuma ser inocente, `cliente`) nem a
+     * de texto (ele ainda não é string aqui). Quem o serializa é o formatter, depois de tudo.
+     */
+    private function object(object $value): mixed
+    {
+        if ($this->onPath->contains($value)) {
+            return self::REDACTED;
+        }
+
+        $this->onPath->attach($value);
+
+        try {
+            return $this->reduce($value);
+        } finally {
+            $this->onPath->detach($value);
+        }
+    }
+
+    private function reduce(object $value): mixed
+    {
+        try {
+            $reduced = match (true) {
+                $value instanceof BackedEnum => $value->value,
+                $value instanceof UnitEnum => $value->name,
+                $value instanceof DateTimeInterface => $value->format(DateTimeInterface::ATOM),
+                $value instanceof Arrayable => $value->toArray(),
+                $value instanceof JsonSerializable => $value->jsonSerialize(),
+                $value instanceof Jsonable => json_decode($value->toJson(), true),
+                $value instanceof Stringable => (string) $value,
+                $value::class === stdClass::class => (array) $value,
+                default => null,
+            };
+        } catch (Throwable) {
+            return self::REDACTED;
+        }
+
+        return match (true) {
+            is_array($reduced) => $this->scrubValues($reduced),
+            is_string($reduced) => self::text($reduced),
+            is_scalar($reduced) => $reduced,
+            default => self::REDACTED,
+        };
+    }
+
+    /**
+     * @param  array<string, string>  $tags
+     * @return array<string, string>
+     */
+    public static function tags(array $tags): array
+    {
+        foreach ($tags as $key => $value) {
+            $tags[$key] = self::isSensitive($key) ? self::REDACTED : self::text((string) $value);
+        }
+
+        return $tags;
+    }
+
+    public static function urlPart(string $value): string
+    {
+        [$path, $queryString] = array_pad(explode('?', $value, 2), 2, null);
+
+        if ($queryString === null) {
+            return self::queryString($path);
+        }
+
+        return $path.'?'.self::queryString($queryString);
+    }
+
+    public static function body(mixed $body): mixed
+    {
+        if (is_array($body)) {
+            return self::values($body);
+        }
+
+        if (! is_string($body) || $body === '') {
+            return $body;
+        }
+
+        $decoded = json_decode($body, true);
+
+        return is_array($decoded) ? self::values($decoded) : self::REDACTED;
+    }
+
+    private static function isSensitive(string $key): bool
+    {
+        foreach (self::candidates($key) as $candidate) {
+            foreach (self::SENSITIVE_KEYS as $sensitive) {
+                if (str_starts_with($candidate, $sensitive)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * A chave normalizada inteira mais suas partes: a inteira pega `skin_observations`, as
+     * partes pegam `dadosCliente.email` e `X-Auth-Token`.
+     *
+     * @return list<string>
+     */
+    private static function candidates(string $key): array
+    {
+        $separated = mb_strtolower(preg_replace('/(?<!^)[A-Z]/', '_$0', $key) ?? $key);
+        $tokens = preg_split('/[^a-z0-9]+/', $separated, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        return [$separated, ...$tokens];
+    }
+
+    private static function queryString(string $queryString): string
+    {
+        parse_str($queryString, $params);
+
+        $scrubbed = self::values($params);
+
+        return $scrubbed === $params ? $queryString : http_build_query($scrubbed);
+    }
+
+    private static function cutSqlBindings(string $value): string
+    {
+        $before = strstr($value, self::SQL_MARKER, true);
+
+        if ($before === false) {
+            return $value;
+        }
+
+        $closing = str_ends_with($value, ')') ? ')' : '';
+
+        return $before.self::SQL_MARKER.self::REDACTED.$closing;
+    }
+
+    private static function redactIps(string $value): string
+    {
+        return preg_replace_callback(
+            self::IP_RUN,
+            static fn (array $match): string => self::redactIpSpan($match[0]),
+            $value
+        ) ?? self::REDACTED;
+    }
+
+    private static function redactIpSpan(string $run): string
+    {
+        if (! str_contains($run, ':') && preg_match(self::DOTTED_QUAD, $run) !== 1) {
+            return $run;
+        }
+
+        $start = self::firstIpOffset($run);
+
+        if ($start === null) {
+            return $run;
+        }
+
+        return substr($run, 0, $start).self::REDACTED.substr($run, self::lastIpEnd($run));
+    }
+
+    private static function firstIpOffset(string $run): ?int
+    {
+        $length = strlen($run);
+
+        for ($start = 0; $start < $length; $start++) {
+            for ($end = min($length, $start + self::IP_MAX_LENGTH); $end > $start; $end--) {
+                if (self::isIp(substr($run, $start, $end - $start))) {
+                    return $start;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static function lastIpEnd(string $run): int
+    {
+        $length = strlen($run);
+
+        for ($end = $length; $end > 0; $end--) {
+            for ($start = max(0, $end - self::IP_MAX_LENGTH); $start < $end; $start++) {
+                if (self::isIp(substr($run, $start, $end - $start))) {
+                    return $end;
+                }
+            }
+        }
+
+        return 0;
+    }
+
+    private static function isIp(string $value): bool
+    {
+        return filter_var($value, FILTER_VALIDATE_IP) !== false;
+    }
+}

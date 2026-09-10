@@ -1,9 +1,23 @@
 <?php
 
+use App\Services\Observability\AttachPiiScrubToHandlers;
+use App\Services\Observability\ScrubPiiFromLogRecord;
+use Monolog\Formatter\JsonFormatter;
 use Monolog\Handler\NullHandler;
 use Monolog\Handler\StreamHandler;
 use Monolog\Handler\SyslogUdpHandler;
 use Monolog\Processor\PsrLogMessageProcessor;
+
+$scrubbedStderr = [
+    'driver' => 'monolog',
+    'level' => env('LOG_LEVEL', 'debug'),
+    'handler' => StreamHandler::class,
+    'handler_with' => [
+        'stream' => 'php://stderr',
+    ],
+    'processors' => [ScrubPiiFromLogRecord::class, PsrLogMessageProcessor::class],
+    'tap' => [AttachPiiScrubToHandlers::class],
+];
 
 return [
 
@@ -100,15 +114,19 @@ return [
             'processors' => [PsrLogMessageProcessor::class],
         ],
 
+        'json' => [
+            ...$scrubbedStderr,
+            'formatter' => JsonFormatter::class,
+        ],
+
         'stderr' => [
-            'driver' => 'monolog',
-            'level' => env('LOG_LEVEL', 'debug'),
-            'handler' => StreamHandler::class,
-            'handler_with' => [
-                'stream' => 'php://stderr',
-            ],
+            ...$scrubbedStderr,
             'formatter' => env('LOG_STDERR_FORMATTER'),
-            'processors' => [PsrLogMessageProcessor::class],
+        ],
+
+        'sentry_logs' => [
+            'driver' => 'sentry_logs',
+            'level' => env('SENTRY_LOG_LEVEL', 'warning'),
         ],
 
         'syslog' => [
