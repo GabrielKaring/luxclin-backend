@@ -11,7 +11,7 @@ use RuntimeException;
 /** Trilha de login que recusa toda escrita, para observar a proteção sem ela. */
 final class FailingLoginAuditLogRepository implements LoginAuditLogRepositoryInterface
 {
-    public function record(string $description, array $properties, ?User $subject = null): void
+    public function record(string $description, array $properties, ?User $subject = null, ?User $causer = null): void
     {
         throw new RuntimeException('trilha de auditoria indisponível');
     }

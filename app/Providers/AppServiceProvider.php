@@ -41,6 +41,7 @@ use App\Rules\BcryptSafeLength;
 use App\Services\Mail\Contracts\MxResolverInterface;
 use App\Services\Mail\DnsMxResolver;
 use App\Services\Queue\WorkerHeartbeatService;
+use App\Support\Credential;
 use App\Support\Email;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Middleware\TrustProxies;
@@ -94,6 +95,11 @@ class AppServiceProvider extends ServiceProvider
         $this->limitPasswordReset();
         $this->limitMailWebhook();
         $this->limitPortalRegister();
+        $this->limitAuthenticatedRoutes();
+        $this->limitClinicalUpload();
+        $this->limitFinancialExport();
+        $this->limitTokenRefresh();
+        $this->limitCredentialExchange();
         $this->definePasswordPolicy();
         $this->recordWorkerHeartbeat();
     }
@@ -151,8 +157,8 @@ class AppServiceProvider extends ServiceProvider
     private function limitPortalRegister(): void
     {
         RateLimiter::for('portal-register', fn (Request $request): array => [
-            Limit::perMinute(30)->by($request->ip()),
-            Limit::perHour(60)->by($request->ip()),
+            Limit::perMinute(30)->by('portal-register:minute:'.$request->ip()),
+            Limit::perHour(60)->by('portal-register:hour:'.$request->ip()),
         ]);
     }
 
@@ -162,6 +168,90 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(5)->by($request->ip()),
             Limit::perHour(10)->by(self::emailKey($request)),
         ]);
+    }
+
+    private function limitAuthenticatedRoutes(): void
+    {
+        RateLimiter::for('authenticated', function (Request $request): array {
+            $isRead = $request->isMethodSafe();
+
+            $perMinute = (int) config($isRead
+                ? 'auth.route_throttle.read_per_minute'
+                : 'auth.route_throttle.write_per_minute');
+
+            return [
+                Limit::perMinute($perMinute)->by(self::userKey($request, $isRead ? 'read' : 'write')),
+            ];
+        });
+    }
+
+    private function limitClinicalUpload(): void
+    {
+        RateLimiter::for('clinical-upload', fn (Request $request): array => [
+            Limit::perMinute((int) config('auth.route_throttle.upload_per_minute'))
+                ->by(self::userKey($request, 'clinical-upload')),
+        ]);
+    }
+
+    private function limitFinancialExport(): void
+    {
+        RateLimiter::for('financial-export', fn (Request $request): array => [
+            Limit::perMinute((int) config('auth.route_throttle.export_per_minute'))
+                ->by(self::userKey($request, 'financial-export:minute')),
+            Limit::perHour((int) config('auth.route_throttle.export_per_hour'))
+                ->by(self::userKey($request, 'financial-export:hour')),
+        ]);
+    }
+
+    /**
+     * A renovação de sessão é pública e não tem usuário para chavear, então o teto
+     * aperta pelo resumo do próprio refresh token: ele identifica a sessão, e uma
+     * sessão que renova dez vezes num minuto está quebrada ou replayando.
+     */
+    private function limitTokenRefresh(): void
+    {
+        RateLimiter::for('token-refresh', function (Request $request): array {
+            $token = $request->input('refresh_token');
+
+            return array_values(array_filter([
+                is_string($token) && $token !== ''
+                    ? Limit::perMinute((int) config('auth.credential_throttle.refresh_per_session_minute'))
+                        ->by('token-refresh:session:'.Credential::fingerprint($token))
+                    : null,
+                Limit::perMinute((int) config('auth.credential_throttle.refresh_per_ip_minute'))
+                    ->by('token-refresh:ip:'.$request->ip()),
+            ], static fn (?Limit $limit): bool => $limit !== null));
+        });
+    }
+
+    /**
+     * Definição de senha por convite, redefinição e abertura da sessão de onboarding
+     * trocam um token de uso único por sessão. O aperto fica no resumo do token, que é
+     * o que representa aquele convite; o IP entra só como piso, porque token aleatório
+     * sempre abre balde novo e sem ele ninguém cobraria o custo de quem manda lixo.
+     */
+    private function limitCredentialExchange(): void
+    {
+        RateLimiter::for('credential-exchange', function (Request $request): array {
+            $token = $request->input('token');
+
+            return array_values(array_filter([
+                is_string($token) && $token !== ''
+                    ? Limit::perHour((int) config('auth.credential_throttle.exchange_per_token_hour'))
+                        ->by('credential-exchange:token:'.Credential::fingerprint($token))
+                    : null,
+                Limit::perMinute((int) config('auth.credential_throttle.exchange_per_ip_minute'))
+                    ->by('credential-exchange:ip:minute:'.$request->ip()),
+                Limit::perHour((int) config('auth.credential_throttle.exchange_per_ip_hour'))
+                    ->by('credential-exchange:ip:hour:'.$request->ip()),
+            ], static fn (?Limit $limit): bool => $limit !== null));
+        });
+    }
+
+    /** Prefixo por balde: estourar um limiter não pode consumir o orçamento de outro. */
+    private static function userKey(Request $request, string $bucket): string
+    {
+        return $bucket.':'.$request->user()->getAuthIdentifier();
     }
 
     private static function emailKey(Request $request): string

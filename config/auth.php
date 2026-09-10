@@ -234,4 +234,57 @@ return [
         'lock_enabled' => (bool) env('AUTH_LOGIN_LOCK_ENABLED', false),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Teto das rotas autenticadas
+    |--------------------------------------------------------------------------
+    |
+    | Chaveado pelo usuário autenticado, nunca pelo IP: atrás de NAT a clínica
+    | inteira compartilha o endereço e uma recepcionista derrubaria a outra.
+    |
+    | Escrita, leitura e upload têm teto só por minuto, porque ali o que precisa
+    | ser barrado é rajada. A exportação financeira tem também teto por hora: o
+    | dano dela não está na rajada e sim no total extraído.
+    |
+    | Os números são estimativa, não medição — revisados depois do go-live pelo
+    | sinal que o 429 registra no canal de log `throttle`.
+    |
+    */
+
+    'route_throttle' => [
+        'write_per_minute' => (int) env('AUTH_ROUTE_THROTTLE_WRITE_PER_MINUTE', 60),
+        'upload_per_minute' => (int) env('AUTH_ROUTE_THROTTLE_UPLOAD_PER_MINUTE', 20),
+        'export_per_minute' => (int) env('AUTH_ROUTE_THROTTLE_EXPORT_PER_MINUTE', 5),
+        'export_per_hour' => (int) env('AUTH_ROUTE_THROTTLE_EXPORT_PER_HOUR', 30),
+        'read_per_minute' => (int) env('AUTH_ROUTE_THROTTLE_READ_PER_MINUTE', 300),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Teto das rotas que trocam credencial por sessão
+    |--------------------------------------------------------------------------
+    |
+    | `refresh`, `set-password`, `reset-password` e `onboarding/session` são
+    | públicas: quem autentica é o token do corpo. A chave é o resumo desse
+    | token, não o IP — `refresh` e `onboarding/session` chegam pelo BFF sem
+    | `X-Forwarded-For`, e teto por IP ali derrubaria um tenant por tráfego de
+    | outro.
+    |
+    | O teto por IP fica como piso contra carga, já que token aleatório sempre
+    | abre balde novo; por isso é folgado. Nada aqui é contra adivinhação: os
+    | tokens são aleatórios de 64 caracteres, cobra-se o custo de validar.
+    |
+    | Ressalva de operação: esse piso só separa cliente de cliente onde o
+    | `X-Forwarded-For` chega. Sem o BFF em `TRUSTED_PROXIES`, vira teto global.
+    |
+    */
+
+    'credential_throttle' => [
+        'refresh_per_session_minute' => (int) env('AUTH_CREDENTIAL_THROTTLE_REFRESH_PER_SESSION_MINUTE', 30),
+        'refresh_per_ip_minute' => (int) env('AUTH_CREDENTIAL_THROTTLE_REFRESH_PER_IP_MINUTE', 600),
+        'exchange_per_token_hour' => (int) env('AUTH_CREDENTIAL_THROTTLE_EXCHANGE_PER_TOKEN_HOUR', 20),
+        'exchange_per_ip_minute' => (int) env('AUTH_CREDENTIAL_THROTTLE_EXCHANGE_PER_IP_MINUTE', 30),
+        'exchange_per_ip_hour' => (int) env('AUTH_CREDENTIAL_THROTTLE_EXCHANGE_PER_IP_HOUR', 200),
+    ],
+
 ];
