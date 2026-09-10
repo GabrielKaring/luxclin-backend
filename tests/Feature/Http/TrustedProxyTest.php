@@ -176,9 +176,11 @@ it('mantém o host da requisição quando o proxy confiável encaminha X-Forward
 
     // O proxy está mesmo sendo confiado nesta requisição — sem isso, o host
     // preservado não diria nada sobre o cabeçalho ter sido recusado.
+    $root = rtrim((string) config('app.url'), '/');
+
     expect($response->json('ip'))->toBe('198.51.100.10')
-        ->and($response->json('host'))->toBe('localhost')
-        ->and($response->json('root'))->toBe('http://localhost');
+        ->and($response->json('host'))->toBe(parse_url($root, PHP_URL_HOST))
+        ->and($response->json('root'))->toBe($root);
 });
 
 it('assina a URL da foto clínica na raiz da própria aplicação, ignorando o X-Forwarded-Host forjado', function (): void {

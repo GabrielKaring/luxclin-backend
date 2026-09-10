@@ -45,8 +45,9 @@ Route::prefix('v1')->group(function () {
         ->whereIn('variant', ['full', 'thumb'])
         ->name('clinical.photos.serve');
 
-    // Rotas protegidas por Passport
-    Route::middleware('auth:api')->group(function () {
+    // Rotas protegidas por Passport. O teto por usuário fica no grupo, e não em
+    // cada rota, para que rota nova nasça coberta.
+    Route::middleware(['auth:api', 'throttle:authenticated'])->group(function () {
         Route::get('/me', [MeController::class, 'show']);
 
         // O resto da API só atende clínica com o cadastro concluído.

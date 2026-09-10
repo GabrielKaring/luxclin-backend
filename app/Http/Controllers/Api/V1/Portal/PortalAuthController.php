@@ -20,8 +20,9 @@ class PortalAuthController extends Controller
         private readonly PortalAuthService $portalAuthService,
     ) {}
 
-    #[Endpoint('Registro do cliente', 'Cria conta do paciente no portal, vinculando ao CPF existente ou criando novo cadastro')]
+    #[Endpoint('Registro do cliente', 'Cria conta do paciente no portal. Ficha da recepção sem e-mail e sem senha é vinculada ao CPF; havendo e-mail ou senha na ficha, o caminho é entrar ou recuperar a senha')]
     #[Response(['data' => ['access_token' => 'string', 'refresh_token' => 'string']], status: 201)]
+    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['cpf' => ['Não foi possível concluir o cadastro com estes dados. Se você já tem acesso ao portal, entre com sua senha ou use a recuperação de senha.']]], status: 422, description: 'CPF pertence a conta que já tem acesso ao portal.')]
     public function register(PortalRegisterRequest $request): JsonResponse
     {
         $result = $this->portalAuthService->register($request->validated());

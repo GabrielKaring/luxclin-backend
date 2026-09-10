@@ -58,6 +58,12 @@ return [
             'ignore_exceptions' => false,
         ],
 
+        'throttle' => [
+            'driver' => 'stack',
+            'channels' => explode(',', (string) env('LOG_THROTTLE_STACK', 'daily')),
+            'ignore_exceptions' => true,
+        ],
+
         'single' => [
             'driver' => 'single',
             'path' => storage_path('logs/laravel.log'),

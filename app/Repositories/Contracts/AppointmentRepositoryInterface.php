@@ -92,8 +92,8 @@ interface AppointmentRepositoryInterface
     public function sumCompletedPriceBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): float;
 
     /**
-     * Mesma janela, somada por dia. Só volta dia com atendimento concluído —
-     * completar o mês é de quem monta a série.
+     * Mesma janela, somada por dia, em ordem cronológica. Só volta dia com
+     * atendimento concluído — completar o mês é de quem monta a série.
      *
      * @return array<string, float> Y-m-d no fuso da clínica => faturamento
      */

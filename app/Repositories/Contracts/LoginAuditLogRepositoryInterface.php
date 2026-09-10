@@ -9,9 +9,12 @@ use App\Models\User;
 interface LoginAuditLogRepositoryInterface
 {
     /**
-     * Grava uma entrada na trilha de auditoria do login.
+     * Grava uma entrada na trilha de auditoria da autenticação.
+     *
+     * O autor é explícito porque os fluxos sem sessão também têm um: quem apresenta o
+     * token prova ser o dono, e causer nulo faria a linha parecer ação do sistema.
      *
      * @param  array<string, mixed>  $properties
      */
-    public function record(string $description, array $properties, ?User $subject = null): void;
+    public function record(string $description, array $properties, ?User $subject = null, ?User $causer = null): void;
 }

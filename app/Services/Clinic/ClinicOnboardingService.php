@@ -7,6 +7,7 @@ namespace App\Services\Clinic;
 use App\DTOs\Clinic\OnboardingSession;
 use App\Enums\InvitationContext;
 use App\Enums\OnboardingStep;
+use App\Enums\PasswordChangeOrigin;
 use App\Exceptions\ClinicOnboardingException;
 use App\Exceptions\InvalidInvitationException;
 use App\Models\Clinic;
@@ -17,6 +18,7 @@ use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Auth\AuthService;
+use App\Services\Auth\PasswordAuditLog;
 use App\Services\Mail\DeliverabilityGuard;
 use App\Support\Cpf;
 use App\Support\Zip;
@@ -45,6 +47,7 @@ class ClinicOnboardingService
         private readonly AuthService $auth,
         private readonly OnboardingInvitationIssuer $invitationIssuer,
         private readonly DeliverabilityGuard $deliverability,
+        private readonly PasswordAuditLog $audit,
     ) {}
 
     public function resendInvitation(string $email): void
@@ -119,13 +122,17 @@ class ClinicOnboardingService
 
     public function setPassword(User $owner, string $password): Clinic
     {
-        return $this->advance($owner, OnboardingStep::SettingPassword, function () use ($owner, $password): array {
+        $clinic = $this->advance($owner, OnboardingStep::SettingPassword, function () use ($owner, $password): array {
             $this->users->update($owner, ['password' => $password]);
 
             $this->users->markEmailVerified($owner);
 
             return [];
         });
+
+        $this->audit->changed($owner, PasswordChangeOrigin::ONBOARDING);
+
+        return $clinic;
     }
 
     /**

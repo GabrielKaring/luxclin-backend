@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
+use App\Enums\PasswordChangeOrigin;
 use App\Models\User;
 use App\Notifications\PasswordChangedNotification;
 use App\Repositories\Contracts\TokenRepositoryInterface;
@@ -15,6 +16,7 @@ class PasswordChangeService
     public function __construct(
         private readonly UserRepositoryInterface $users,
         private readonly TokenRepositoryInterface $tokens,
+        private readonly PasswordAuditLog $audit,
     ) {}
 
     /**
@@ -33,6 +35,8 @@ class PasswordChangeService
             $this->users->update($user, ['password' => $password]);
             $this->tokens->revokeAllSessions($user->id);
         });
+
+        $this->audit->changed($user, PasswordChangeOrigin::CHANGE);
 
         $user->notify(new PasswordChangedNotification($user->email));
     }
