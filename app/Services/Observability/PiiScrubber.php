@@ -20,7 +20,7 @@ final class PiiScrubber
     public const REDACTED = '[filtrado]';
 
     private const SENSITIVE_KEYS = [
-        'address',
+        'addr',
         'anamnese',
         'applied_product',
         'authorization',
@@ -79,7 +79,7 @@ final class PiiScrubber
 
     private const DB_DETAIL_LINES = '/^(DETAIL|CONTEXT|HINT):.*$/im';
 
-    private const IP_RUN = '/(?<member>[A-Za-z_][A-Za-z0-9_]*::[A-Za-z0-9_]+)|(?<run>[0-9a-f:.]{3,})/i';
+    private const IP_RUN = '/[0-9a-f:.]{3,}/i';
 
     private const IP_MAX_LENGTH = 45;
 
@@ -160,10 +160,27 @@ final class PiiScrubber
         $scrubbed = [];
 
         foreach ($values as $key => $value) {
-            $scrubbed[self::scrubKey($key)] = $this->scrubValue((string) $key, $value);
+            $target = self::distinctKey($scrubbed, self::scrubKey($key));
+            $scrubbed[$target] = $this->scrubValue((string) $key, $value);
         }
 
         return $scrubbed;
+    }
+
+    /** @param  array<array-key, mixed>  $scrubbed */
+    private static function distinctKey(array $scrubbed, int|string $key): int|string
+    {
+        if (! array_key_exists($key, $scrubbed)) {
+            return $key;
+        }
+
+        $suffix = 2;
+
+        while (array_key_exists($key.'-'.$suffix, $scrubbed)) {
+            $suffix++;
+        }
+
+        return $key.'-'.$suffix;
     }
 
     private static function scrubKey(int|string $key): int|string
@@ -355,15 +372,7 @@ final class PiiScrubber
     {
         return preg_replace_callback(
             self::IP_RUN,
-            static function (array $match): string {
-                $member = $match['member'] ?? '';
-
-                if ($member !== '') {
-                    return self::isIp($member) ? self::REDACTED : $member;
-                }
-
-                return self::redactIpSpan($match['run']);
-            },
+            static fn (array $match): string => self::redactIpSpan($match[0]),
             $value
         ) ?? self::REDACTED;
     }
@@ -415,6 +424,14 @@ final class PiiScrubber
 
     private static function isIp(string $value): bool
     {
-        return filter_var($value, FILTER_VALIDATE_IP) !== false;
+        if (filter_var($value, FILTER_VALIDATE_IP) === false) {
+            return false;
+        }
+
+        if (! str_contains($value, ':')) {
+            return true;
+        }
+
+        return preg_match('/\d/', $value) === 1 || substr_count($value, ':') > 2;
     }
 }

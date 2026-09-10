@@ -107,6 +107,15 @@ APM não pode continuar indo ao log. Ela tem duas barreiras:
    pela `QueryException` e as linhas `DETAIL`/`CONTEXT`/`HINT` do Postgres, que entregam o valor
    conflitante de um índice único.
 
+O reconhecimento de endereço IP tem um recorte deliberado, e ele existe porque `Classe::método` do
+PHP é indistinguível de IPv6 comprimido: `db::` e `e::add` validam como endereço, então uma regra
+ingênua apaga `DB::table`, `Cache::add` e todo `Enum::CASE` — e com eles o stack trace inteiro, que
+é o diagnóstico que o log existe para dar. O critério adotado é o dígito: a forma com `:` só é
+endereço se tiver algum dígito ou mais de dois `:`, e identificador PHP tem exatamente dois e nada
+obriga a ter dígito. O que sobra de fora é a forma comprimida sem nenhum dígito e com um único
+`::` (`abcd::beef`), que na prática não aparece como endereço de cliente e, onde existe chave
+(`ip`, `addr`), é coberta pela barreira primária.
+
 Objeto é reduzido a array ou texto **antes** do filtro, senão atravessaria inteiro: a chave que o
 guarda costuma ser inocente (`cliente`) e a barreira de texto ainda não o alcança. A travessia tem
 teto de profundidade, orçamento de nós e corte de ciclo, porque ela roda justamente quando algo já
