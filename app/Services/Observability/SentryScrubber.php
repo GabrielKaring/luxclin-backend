@@ -60,6 +60,7 @@ final class SentryScrubber
 
         return $event;
     }
+
     public static function scrubBreadcrumb(Breadcrumb $breadcrumb): Breadcrumb
     {
         foreach ($breadcrumb->getMetadata() as $key => $value) {

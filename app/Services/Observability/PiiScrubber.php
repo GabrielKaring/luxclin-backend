@@ -72,7 +72,7 @@ final class PiiScrubber
     ];
 
     private const MAX_DEPTH = 32;
-    
+
     private const MAX_NODES = 5000;
 
     private const SQL_MARKER = ', SQL: ';
