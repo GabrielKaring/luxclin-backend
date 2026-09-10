@@ -16,6 +16,7 @@ use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
+use Sentry\Laravel\Integration;
 use Spatie\Permission\Exceptions\UnauthorizedException;
 use Spatie\Permission\Middleware\PermissionMiddleware;
 use Spatie\Permission\Middleware\RoleMiddleware;
@@ -48,6 +49,15 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // Reporta ao Sentry o que o Laravel já considera reportável. Sem DSN é no-op.
+        Integration::handles($exceptions);
+
+        // Conflito de agenda é fluxo normal de uso e sai como 409, não como falha: os 4xx
+        // restantes daqui para baixo já são ignorados pelo próprio Laravel.
+        $exceptions->dontReport([
+            ResourceConflictException::class,
+        ]);
+
         $isApi = static fn (Request $r): bool => $r->is('api/*') || $r->expectsJson();
 
         // Duas exceções distintas levam ao mesmo 403: a AuthorizationException do
