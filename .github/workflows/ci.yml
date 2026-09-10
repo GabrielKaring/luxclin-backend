@@ -33,6 +33,78 @@ jobs:
       - name: Run Pint (lint)
         run: ./vendor/bin/pint --test
 
+  docs:
+    name: Documentação da API (deriva + lint)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+
+      # O Node é fixado junto com a versão do linter: sem isso, um bump da imagem
+      # do runner mudaria o comportamento do gate sem ninguém tocar no repositório.
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Cache Composer
+        uses: actions/cache@v4
+        with:
+          path: vendor
+          key: ${{ runner.os }}-composer-${{ hashFiles('composer.lock') }}
+          restore-keys: ${{ runner.os }}-composer-
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Copy .env
+        run: cp .env.example .env
+
+      - name: Generate app key
+        run: php artisan key:generate
+
+      - name: Regenerate the spec
+        run: php artisan scribe:generate
+        env:
+          APP_LOCALE: pt_BR
+          DB_CONNECTION: sqlite
+          DB_DATABASE: ':memory:'
+          CACHE_STORE: array
+          SESSION_DRIVER: array
+
+      - name: Fail on spec drift
+        run: |
+          if ! git diff --quiet -- docs/api/openapi.yaml; then
+            echo "::error::A spec versionada não corresponde às rotas atuais. Regenere com SCRIBE_BASE_URL vazio e banco sem dados, e commite o docs/api/openapi.yaml. Banco de desenvolvimento semeado: sail bash -c 'DB_CONNECTION=sqlite DB_DATABASE=:memory: php artisan scribe:generate'"
+            git diff --stat -- docs/api/openapi.yaml
+            git diff -- docs/api/openapi.yaml
+            exit 1
+          fi
+          echo "Spec em dia com as rotas."
+
+      # O gate acima garante que a spec está em dia com as rotas; este garante que
+      # ela é válida. São eixos distintos: spec atualizada pode ser spec inválida,
+      # e cliente gerado a partir dela quebra. Só erro falha o job, porque os avisos
+      # de hoje são 81, dos quais 67 são operação sem resposta de erro declarada. Um
+      # dos 81 decorre do base_url fixo em localhost, que é decisão desta task.
+      - name: Lint the spec
+        run: npx --yes @redocly/cli@2.51.2 lint docs/api/openapi.yaml
+
+      - name: Upload API docs page
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-docs
+          path: |
+            docs/api/
+            !docs/api/openapi.yaml
+
   test:
     name: Tests + Coverage
     runs-on: ubuntu-latest
