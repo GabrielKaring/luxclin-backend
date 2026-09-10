@@ -79,7 +79,7 @@ final class PiiScrubber
 
     private const DB_DETAIL_LINES = '/^(DETAIL|CONTEXT|HINT):.*$/im';
 
-    private const IP_RUN = '/[0-9a-f:.]{3,}/i';
+    private const IP_RUN = '/(?<member>[A-Za-z_][A-Za-z0-9_]*::[A-Za-z0-9_]+)|(?<run>[0-9a-f:.]{3,})/i';
 
     private const IP_MAX_LENGTH = 45;
 
@@ -157,11 +157,21 @@ final class PiiScrubber
      */
     private function scrubValues(array $values): array
     {
+        $scrubbed = [];
+
         foreach ($values as $key => $value) {
-            $values[$key] = $this->scrubValue((string) $key, $value);
+            $scrubbed[self::scrubKey($key)] = $this->scrubValue((string) $key, $value);
         }
 
-        return $values;
+        return $scrubbed;
+    }
+
+    private static function scrubKey(int|string $key): int|string
+    {
+        $text = (string) $key;
+        $scrubbed = self::text($text);
+
+        return $scrubbed === $text ? $key : $scrubbed;
     }
 
     private function scrubValue(string $key, mixed $value): mixed
@@ -271,10 +281,10 @@ final class PiiScrubber
         [$path, $queryString] = array_pad(explode('?', $value, 2), 2, null);
 
         if ($queryString === null) {
-            return self::queryString($path);
+            return str_contains($path, '=') ? self::queryString($path) : self::text($path);
         }
 
-        return $path.'?'.self::queryString($queryString);
+        return self::text($path).'?'.self::queryString($queryString);
     }
 
     public static function body(mixed $body): mixed
@@ -345,7 +355,15 @@ final class PiiScrubber
     {
         return preg_replace_callback(
             self::IP_RUN,
-            static fn (array $match): string => self::redactIpSpan($match[0]),
+            static function (array $match): string {
+                $member = $match['member'] ?? '';
+
+                if ($member !== '') {
+                    return self::isIp($member) ? self::REDACTED : $member;
+                }
+
+                return self::redactIpSpan($match['run']);
+            },
             $value
         ) ?? self::REDACTED;
     }

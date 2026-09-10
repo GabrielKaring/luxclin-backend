@@ -11,6 +11,8 @@ use Sentry\UserDataBag;
 
 final class SentryScrubber
 {
+    private const SDK_CONTEXTS = ['os', 'runtime'];
+
     private const SDK_ATTRIBUTES = [
         'sentry.environment',
         'sentry.origin',
@@ -39,6 +41,10 @@ final class SentryScrubber
         }
 
         foreach ($event->getContexts() as $name => $data) {
+            if (in_array($name, self::SDK_CONTEXTS, true)) {
+                continue;
+            }
+
             $event->setContext($name, PiiScrubber::values($data));
         }
 
