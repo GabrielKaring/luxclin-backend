@@ -134,6 +134,7 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->toBase()
             ->selectRaw("DATE(starts_at AT TIME ZONE 'UTC' AT TIME ZONE ?) AS day, SUM(price) AS revenue", [$timezone])
             ->groupBy('day')
+            ->orderBy('day')
             ->pluck('revenue', 'day')
             ->map(fn ($revenue): float => round((float) $revenue, 2))
             ->all();
