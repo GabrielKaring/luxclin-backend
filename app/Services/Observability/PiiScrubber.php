@@ -79,14 +79,6 @@ final class PiiScrubber
 
     private const DB_DETAIL_LINES = '/^(DETAIL|CONTEXT|HINT):.*$/im';
 
-    private const IP_RUN = '/[0-9a-f:.]{3,}/i';
-
-    private const IP_MAX_LENGTH = 45;
-
-    private const IP_SCAN_BUDGET = 2048;
-
-    private const DOTTED_QUAD = '/\d{1,3}(?:\.\d{1,3}){3}/';
-
     private const TEXT_PATTERNS = [
         '/[\w.+\-\x80-\xff]+@[\w\-\x80-\xff]+\.[\w.\-\x80-\xff]{2,}/i',
         '/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b|\b\d{11}\b/',
@@ -127,7 +119,7 @@ final class PiiScrubber
         $value = preg_replace(self::DB_DETAIL_LINES, '$1: '.self::REDACTED, $value) ?? self::REDACTED;
         $value = preg_replace(self::TEXT_PATTERNS, self::REDACTED, $value) ?? self::REDACTED;
 
-        return self::redactIps($value);
+        return IpRedactor::redact($value);
     }
 
     public static function nullableText(?string $value): ?string
@@ -367,86 +359,5 @@ final class PiiScrubber
         $closing = str_ends_with($value, ')') ? ')' : '';
 
         return $before.self::SQL_MARKER.self::REDACTED.$closing;
-    }
-
-    private static function redactIps(string $value): string
-    {
-        $budget = self::IP_SCAN_BUDGET;
-
-        return preg_replace_callback(
-            self::IP_RUN,
-            static function (array $match) use (&$budget): string {
-                return self::redactIpSpan($match[0], $budget);
-            },
-            $value
-        ) ?? self::REDACTED;
-    }
-
-    private static function redactIpSpan(string $run, int &$budget): string
-    {
-        if (! str_contains($run, ':') && preg_match(self::DOTTED_QUAD, $run) === 0) {
-            return $run;
-        }
-
-        $length = strlen($run);
-
-        if ($length > $budget) {
-            $budget = 0;
-
-            return self::REDACTED;
-        }
-
-        $budget -= $length;
-
-        $start = self::firstIpOffset($run);
-
-        if ($start === null) {
-            return $run;
-        }
-
-        return substr($run, 0, $start).self::REDACTED.substr($run, self::lastIpEnd($run));
-    }
-
-    private static function firstIpOffset(string $run): ?int
-    {
-        $length = strlen($run);
-
-        for ($start = 0; $start < $length; $start++) {
-            for ($end = min($length, $start + self::IP_MAX_LENGTH); $end > $start; $end--) {
-                if (self::isIp(substr($run, $start, $end - $start))) {
-                    return $start;
-                }
-            }
-        }
-
-        return null;
-    }
-
-    private static function lastIpEnd(string $run): int
-    {
-        $length = strlen($run);
-
-        for ($end = $length; $end > 0; $end--) {
-            for ($start = max(0, $end - self::IP_MAX_LENGTH); $start < $end; $start++) {
-                if (self::isIp(substr($run, $start, $end - $start))) {
-                    return $end;
-                }
-            }
-        }
-
-        return 0;
-    }
-
-    private static function isIp(string $value): bool
-    {
-        if (filter_var($value, FILTER_VALIDATE_IP) === false) {
-            return false;
-        }
-
-        if (! str_contains($value, ':')) {
-            return true;
-        }
-
-        return preg_match('/\d/', $value) === 1 || substr_count($value, ':') > 2;
     }
 }

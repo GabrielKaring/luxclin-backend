@@ -13,6 +13,7 @@ na mesma sprint do deploy (LUX-99). A LUX-100 só fecha quando a LUX-242 fechar.
 | `config/sentry.php` | Opções do SDK: amostragem, PII desligada e os quatro hooks de filtro |
 | `config/logging.php` | Canais `json` e `stderr`, ambos com o filtro de PII, mais o `sentry_logs` |
 | `app/Services/Observability/PiiScrubber.php` | A regra de o que é dado pessoal |
+| `app/Services/Observability/IpRedactor.php` | Reconhece e redige endereço IP no texto |
 | `app/Services/Observability/SentryScrubber.php` | Aplica a regra em cada lugar onde o SDK guarda dado |
 | `app/Services/Observability/ScrubPiiFromLogRecord.php` | Aplica a regra na linha de log |
 | `app/Services/Observability/AttachPiiScrubToHandlers.php` | Põe o filtro no handler, o último ponto antes da escrita |
@@ -122,7 +123,7 @@ obriga a ter dígito. O critério tem dois recortes conhecidos, e os dois são a
   do classmap encontra 169 classes nessa forma, todas de vendor e nenhuma em `App\`, e o frame
   continua identificável.
 
-A varredura de endereço tem orçamento (`IP_SCAN_BUDGET`, 2 KB), porque reconhecer IP custa até 45
+A varredura de endereço tem orçamento (`IpRedactor::SCAN_BUDGET`, 2 KB), porque reconhecer IP custa até 45
 chamadas de `filter_var` por byte, e a corrida é montável pelo corpo da requisição — que o SDK
 anexa mesmo com `send_default_pii` desligado, e que passa pelo filtro também no
 `before_send_transaction`, ou seja nas requisições bem-sucedidas. Sem teto, 200 KB de `abcd:ef01:`
@@ -131,7 +132,7 @@ custam 4 s **síncronos** dentro do `before_send`.
 O orçamento é **por string filtrada**, e não por corrida, senão a forma fragmentada — muitas
 corridas curtas em vez de uma longa — escaparia dele. Vale por chamada de `PiiScrubber::text()`,
 então um registro de log com muitos nós de contexto tem teto real de
-`2 × MAX_NODES × IP_SCAN_BUDGET`, e não 2 KB — o dobro porque a chave também passa pelo `text()`,
+`2 × MAX_NODES × SCAN_BUDGET`, e não 2 KB — o dobro porque a chave também passa pelo `text()`,
 além do valor. O que fecha essa conta é o SDK: o único vetor que o atacante controla (`request.data`)
 chega cortado em 10 KB pelo `max_request_body_size => 'medium'`.
 
