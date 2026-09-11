@@ -384,7 +384,7 @@ final class PiiScrubber
 
     private static function redactIpSpan(string $run, int &$budget): string
     {
-        if (! str_contains($run, ':') && preg_match(self::DOTTED_QUAD, $run) !== 1) {
+        if (! str_contains($run, ':') && preg_match(self::DOTTED_QUAD, $run) === 0) {
             return $run;
         }
 

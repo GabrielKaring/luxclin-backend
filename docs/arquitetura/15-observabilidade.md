@@ -128,15 +128,24 @@ anexa mesmo com `send_default_pii` desligado, e que passa pelo filtro também no
 `before_send_transaction`, ou seja nas requisições bem-sucedidas. Sem teto, 200 KB de `abcd:ef01:`
 custam 4 s **síncronos** dentro do `before_send`.
 
-O orçamento é **por linha**, e não por corrida, senão a forma fragmentada — muitas corridas curtas
-em vez de uma longa — escaparia dele. E ele só é debitado por corrida que **entra** na varredura,
-isto é, a que tem `:` ou quadra pontilhada: a que sai no guard custa O(1) e não pode consumir o
-teto que o endereço precisa, senão uma linha de id hexadecimal sem um único `:` sairia com a cauda
-redigida. Esgotado o orçamento, a corrida seguinte é redigida inteira — fecha para o lado seguro.
+O orçamento é **por string filtrada**, e não por corrida, senão a forma fragmentada — muitas
+corridas curtas em vez de uma longa — escaparia dele. Vale por chamada de `PiiScrubber::text()`,
+então um registro de log com muitos nós de contexto tem teto real de
+`2 × MAX_NODES × IP_SCAN_BUDGET`, e não 2 KB — o dobro porque a chave também passa pelo `text()`,
+além do valor. O que fecha essa conta é o SDK: o único vetor que o atacante controla (`request.data`)
+chega cortado em 10 KB pelo `max_request_body_size => 'medium'`.
 
-O preço disso é conhecido: linha legítima com mais de 2 KB **em corridas que têm `:`** perde a
-cauda. Medido: um corpo com 60 timestamps sai intacto, com 150 perde 14 trechos. É justamente o
-formato que custa a varredura, então o teto está no lugar certo, mas vale saber ao ler um log
+O débito só acontece para a corrida que **entra** na varredura, isto é, a que tem `:` ou quadra
+pontilhada: a que sai no guard custa O(1) e não pode consumir o teto que o endereço precisa, senão
+uma string de id hexadecimal sem um único `:` sairia com a cauda redigida. Esgotado o orçamento, a
+corrida seguinte é redigida inteira — fecha para o lado seguro.
+
+O preço disso é conhecido: string legítima com mais de 2 KB **em corridas que têm `:`** perde a
+cauda. O que decide é o formato do timestamp, porque é ele que forma corrida com `:`. Medido com
+`2026-09-11T10:00:00.123456Z`, cuja corrida tem 15 bytes: 60 ocorrências saem intactas, 150 perdem
+14 trechos. Nos formatos mais comuns o teto nem é alcançado — ATOM com offset e `...T10:00:00Z`
+saem intactos em 150, e `2026-09-11 10:00:00` só começa a perder por volta de 256. É justamente a
+forma que custa a varredura, então o teto está no lugar certo, mas vale saber ao ler um log
 truncado.
 
 Objeto é reduzido a array ou texto **antes** do filtro, senão atravessaria inteiro: a chave que o

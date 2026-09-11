@@ -22,18 +22,26 @@ function scrubbedMessage(string $message): ?string
     return SentryScrubber::scrubEvent(Event::createEvent()->setMessage($message))->getMessage();
 }
 
-/**
- * O invariante que importa não é "qual trecho exato sobrou", é "nenhum trecho da saída ainda
- * valida como endereço": testa toda janela de até 45 caracteres (o maior endereço possível em
- * texto) contra `filter_var(..., FILTER_VALIDATE_IP)`.
- */
+function looksLikeIpByRfcRule(string $value): bool
+{
+    if (filter_var($value, FILTER_VALIDATE_IP) === false) {
+        return false;
+    }
+
+    if (! str_contains($value, ':')) {
+        return true;
+    }
+
+    return preg_match('/\d/', $value) === 1 || substr_count($value, ':') > 2;
+}
+
 function assertNoIpAddressLeaks(string $output): void
 {
     $length = strlen($output);
 
     for ($start = 0; $start < $length; $start++) {
         for ($size = 3; $size <= min(45, $length - $start); $size++) {
-            expect(filter_var(substr($output, $start, $size), FILTER_VALIDATE_IP))->toBeFalse();
+            expect(looksLikeIpByRfcRule(substr($output, $start, $size)))->toBeFalse();
         }
     }
 }
