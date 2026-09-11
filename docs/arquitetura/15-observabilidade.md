@@ -112,9 +112,21 @@ PHP é indistinguível de IPv6 comprimido: `db::` e `e::add` validam como endere
 ingênua apaga `DB::table`, `Cache::add` e todo `Enum::CASE` — e com eles o stack trace inteiro, que
 é o diagnóstico que o log existe para dar. O critério adotado é o dígito: a forma com `:` só é
 endereço se tiver algum dígito ou mais de dois `:`, e identificador PHP tem exatamente dois e nada
-obriga a ter dígito. O que sobra de fora é a forma comprimida sem nenhum dígito e com um único
-`::` (`abcd::beef`), que na prática não aparece como endereço de cliente e, onde existe chave
-(`ip`, `addr`), é coberta pela barreira primária.
+obriga a ter dígito. O critério tem dois recortes conhecidos, e os dois são aceitos:
+
+- a forma comprimida sem nenhum dígito e com um único `::` (`abcd::beef`) **não** é redigida pelo
+  passe de texto. Na prática não aparece como endereço de cliente e, onde existe chave (`ip`,
+  `addr`), é coberta pela barreira primária;
+- na direção oposta, o identificador cujo token antes do `::` **termina em dígito hexadecimal**
+  perde o `::` e um ou dois caracteres — `Base64::decode()` sai `Bas[filtrado]ode()`. A varredura
+  do classmap encontra 169 classes nessa forma, todas de vendor e nenhuma em `App\`, e o frame
+  continua identificável.
+
+A varredura de endereço tem orçamento (`IP_SCAN_BUDGET`), porque reconhecer IP custa até 45
+chamadas de `filter_var` por byte da corrida e a corrida é montável pelo corpo da requisição — que
+o SDK anexa mesmo com `send_default_pii` desligado, e que passa pelo filtro também no
+`before_send_transaction`, ou seja nas requisições bem-sucedidas. Corrida que estoura o orçamento é
+redigida inteira: uma cadeia longa feita só de `[0-9a-f:.]` não é diagnóstico legível.
 
 Objeto é reduzido a array ou texto **antes** do filtro, senão atravessaria inteiro: a chave que o
 guarda costuma ser inocente (`cliente`) e a barreira de texto ainda não o alcança. A travessia tem

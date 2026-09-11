@@ -83,11 +83,12 @@ final class PiiScrubber
 
     private const IP_MAX_LENGTH = 45;
 
+    private const IP_SCAN_BUDGET = 2048;
+
     private const DOTTED_QUAD = '/\d{1,3}(?:\.\d{1,3}){3}/';
 
     private const TEXT_PATTERNS = [
-        // E-mail.
-        '/[\w.+-]+@[\w-]+\.[\w.-]{2,}/i',
+        '/[\w.+\-\x80-\xff]+@[\w\-\x80-\xff]+\.[\w.\-\x80-\xff]{2,}/i',
         '/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b|\b\d{11}\b/',
         // CNPJ e telefone só com pontuação. A corrida de dígitos sem separador seria
         // indistinguível de epoch e de id numérico, e apagaria o dado de diagnóstico:
@@ -370,9 +371,23 @@ final class PiiScrubber
 
     private static function redactIps(string $value): string
     {
+        $budget = self::IP_SCAN_BUDGET;
+
         return preg_replace_callback(
             self::IP_RUN,
-            static fn (array $match): string => self::redactIpSpan($match[0]),
+            static function (array $match) use (&$budget): string {
+                $length = strlen($match[0]);
+
+                if ($length > $budget) {
+                    $budget = 0;
+
+                    return self::REDACTED;
+                }
+
+                $budget -= $length;
+
+                return self::redactIpSpan($match[0]);
+            },
             $value
         ) ?? self::REDACTED;
     }
