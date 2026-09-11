@@ -376,27 +376,27 @@ final class PiiScrubber
         return preg_replace_callback(
             self::IP_RUN,
             static function (array $match) use (&$budget): string {
-                $length = strlen($match[0]);
-
-                if ($length > $budget) {
-                    $budget = 0;
-
-                    return self::REDACTED;
-                }
-
-                $budget -= $length;
-
-                return self::redactIpSpan($match[0]);
+                return self::redactIpSpan($match[0], $budget);
             },
             $value
         ) ?? self::REDACTED;
     }
 
-    private static function redactIpSpan(string $run): string
+    private static function redactIpSpan(string $run, int &$budget): string
     {
         if (! str_contains($run, ':') && preg_match(self::DOTTED_QUAD, $run) !== 1) {
             return $run;
         }
+
+        $length = strlen($run);
+
+        if ($length > $budget) {
+            $budget = 0;
+
+            return self::REDACTED;
+        }
+
+        $budget -= $length;
 
         $start = self::firstIpOffset($run);
 
