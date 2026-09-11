@@ -97,9 +97,11 @@ final class SentryScrubber
 
         $scrubbed = PiiScrubber::value($key, $decoded);
 
-        return is_array($scrubbed)
-            ? json_encode($scrubbed, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: PiiScrubber::REDACTED
-            : $scrubbed;
+        if (! is_array($scrubbed)) {
+            return $scrubbed;
+        }
+
+        return json_encode($scrubbed, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: PiiScrubber::REDACTED;
     }
 
     /**
