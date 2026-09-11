@@ -122,11 +122,22 @@ obriga a ter dígito. O critério tem dois recortes conhecidos, e os dois são a
   do classmap encontra 169 classes nessa forma, todas de vendor e nenhuma em `App\`, e o frame
   continua identificável.
 
-A varredura de endereço tem orçamento (`IP_SCAN_BUDGET`), porque reconhecer IP custa até 45
-chamadas de `filter_var` por byte da corrida e a corrida é montável pelo corpo da requisição — que
-o SDK anexa mesmo com `send_default_pii` desligado, e que passa pelo filtro também no
-`before_send_transaction`, ou seja nas requisições bem-sucedidas. Corrida que estoura o orçamento é
-redigida inteira: uma cadeia longa feita só de `[0-9a-f:.]` não é diagnóstico legível.
+A varredura de endereço tem orçamento (`IP_SCAN_BUDGET`, 2 KB), porque reconhecer IP custa até 45
+chamadas de `filter_var` por byte, e a corrida é montável pelo corpo da requisição — que o SDK
+anexa mesmo com `send_default_pii` desligado, e que passa pelo filtro também no
+`before_send_transaction`, ou seja nas requisições bem-sucedidas. Sem teto, 200 KB de `abcd:ef01:`
+custam 4 s **síncronos** dentro do `before_send`.
+
+O orçamento é **por linha**, e não por corrida, senão a forma fragmentada — muitas corridas curtas
+em vez de uma longa — escaparia dele. E ele só é debitado por corrida que **entra** na varredura,
+isto é, a que tem `:` ou quadra pontilhada: a que sai no guard custa O(1) e não pode consumir o
+teto que o endereço precisa, senão uma linha de id hexadecimal sem um único `:` sairia com a cauda
+redigida. Esgotado o orçamento, a corrida seguinte é redigida inteira — fecha para o lado seguro.
+
+O preço disso é conhecido: linha legítima com mais de 2 KB **em corridas que têm `:`** perde a
+cauda. Medido: um corpo com 60 timestamps sai intacto, com 150 perde 14 trechos. É justamente o
+formato que custa a varredura, então o teto está no lugar certo, mas vale saber ao ler um log
+truncado.
 
 Objeto é reduzido a array ou texto **antes** do filtro, senão atravessaria inteiro: a chave que o
 guarda costuma ser inocente (`cliente`) e a barreira de texto ainda não o alcança. A travessia tem
