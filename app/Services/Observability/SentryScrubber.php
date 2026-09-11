@@ -89,11 +89,7 @@ final class SentryScrubber
 
     private static function scrubAttribute(string $key, mixed $value): mixed
     {
-        if (! is_string($value)) {
-            return PiiScrubber::value($key, $value);
-        }
-
-        $decoded = json_decode($value, true);
+        $decoded = is_string($value) ? json_decode($value, true) : null;
 
         if (! is_array($decoded)) {
             return PiiScrubber::value($key, $value);
@@ -101,12 +97,9 @@ final class SentryScrubber
 
         $scrubbed = PiiScrubber::value($key, $decoded);
 
-        if (! is_array($scrubbed)) {
-            return $scrubbed;
-        }
-
-        return json_encode($scrubbed, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)
-            ?: PiiScrubber::REDACTED;
+        return is_array($scrubbed)
+            ? json_encode($scrubbed, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: PiiScrubber::REDACTED
+            : $scrubbed;
     }
 
     /**

@@ -280,7 +280,7 @@ describe('text() redige e-mail com acento no local part, no domínio e em Latin-
     });
 });
 
-describe('orçamento da varredura de IP (IP_SCAN_BUDGET)', function (): void {
+describe('orçamento da varredura de IP (IpRedactor::SCAN_BUDGET)', function (): void {
     it('não debita orçamento de uma corrida hexadecimal sem dois-pontos nem quadra pontilhada', function (): void {
         $hexSemDoisPontos = str_repeat('a1b2c3d4', 400);
 
