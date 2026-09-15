@@ -6,7 +6,9 @@ argument-hint: "[checkpoint <n> | final]  (default: checkpoint)"
 # /qa — mandatory QA (QA Agent)
 
 Dispatches the **`qa-tester`** subagent. QA **writes the tests** (in `tests/` only — never production code)
-and **runs** the suite. Test authoring is entirely QA's job; the Main Agent writes no tests.
+and **runs** them. Test authoring is entirely QA's job; the Main Agent writes no tests.
+
+**Em checkpoint, QA roda só os testes daquele checkpoint; a suíte completa é do `final`.**
 
 ## Idioma (OBRIGATÓRIO)
 
@@ -42,8 +44,12 @@ any is worth naming. **One executable file in the diff cancels this exception** 
 
 ## Modes
 
-- **`checkpoint`** (default) — QA writes and runs **this checkpoint's** tests.
-- **`final`** — QA runs **all** the feature tests (regression) to confirm nothing broke before `/done`.
+- **`checkpoint`** (default) — QA writes this checkpoint's tests e roda **somente os arquivos que ela
+  escreveu ou alterou nele**. Nada de `sail test` completo aqui: o checkpoint é uma fatia de feature ainda
+  em construção, e a suíte inteira a cada gate custa minutos para dar um sinal de regressão que a rodada
+  final dá de qualquer jeito. Deixe isso explícito no despacho.
+- **`final`** — QA roda **a suíte inteira** (`sail test`) como regressão antes do `/done`. É o único momento
+  em que a suíte completa é esperada.
 
 ## Steps
 
