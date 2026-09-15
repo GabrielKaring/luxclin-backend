@@ -13,6 +13,7 @@ use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
 use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
 use App\Repositories\Contracts\EquipmentRepositoryInterface;
+use App\Repositories\Contracts\FeatureSnapshotRepositoryInterface;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
 use App\Repositories\Contracts\LoginAuditLogRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
@@ -29,6 +30,7 @@ use App\Repositories\Eloquent\ClinicRepository;
 use App\Repositories\Eloquent\CommissionRepository;
 use App\Repositories\Eloquent\DataSubjectRequestRepository;
 use App\Repositories\Eloquent\EquipmentRepository;
+use App\Repositories\Eloquent\FeatureSnapshotRepository;
 use App\Repositories\Eloquent\InvitationTokenRepository;
 use App\Repositories\Eloquent\LoginAuditLogRepository;
 use App\Repositories\Eloquent\ProcedureRepository;
@@ -74,6 +76,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(RefreshTokenRotationRepositoryInterface::class, RefreshTokenRotationRepository::class);
         $this->app->bind(InvitationTokenRepositoryInterface::class, InvitationTokenRepository::class);
         $this->app->bind(LoginAuditLogRepositoryInterface::class, LoginAuditLogRepository::class);
+        $this->app->bind(FeatureSnapshotRepositoryInterface::class, FeatureSnapshotRepository::class);
 
         $this->app->bind(MxResolverInterface::class, DnsMxResolver::class);
 
