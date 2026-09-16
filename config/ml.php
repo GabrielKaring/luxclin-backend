@@ -55,4 +55,35 @@ return [
     */
     'min_history_days' => (int) env('ML_MIN_HISTORY_DAYS', 90),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Token da rota interna da feature store
+    |--------------------------------------------------------------------------
+    |
+    | Credencial que o serviço de ML apresenta como `Authorization: Bearer` ao
+    | ler um snapshot. É o mesmo valor do `ML_FEATURE_STORE_TOKEN` daquele
+    | serviço, que é quem emite a chamada — as duas pontas leem a mesma
+    | variável justamente para que rotacionar o segredo seja uma decisão só.
+    |
+    | Sem valor configurado a rota recusa tudo com 401. Falhar fechado é
+    | deliberado: um default vazio que casasse com header ausente abriria o
+    | vetor de features de qualquer cliente para quem alcançasse a porta.
+    |
+    */
+    'internal_token' => env('ML_FEATURE_STORE_TOKEN'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Teto de leituras na rota interna
+    |--------------------------------------------------------------------------
+    |
+    | Requisições por minuto que um tenant pode fazer à rota interna. Folgado
+    | de propósito: o serviço de ML pontua clínica inteira em rajada, e um teto
+    | apertado transformaria carga normal em incidente. Existe como contenção
+    | de laço infinito no consumidor, não como controle de abuso — a porta já
+    | é fechada pelo token de serviço.
+    |
+    */
+    'internal_rate_limit_per_minute' => (int) env('ML_INTERNAL_RATE_LIMIT_PER_MINUTE', 600),
+
 ];
