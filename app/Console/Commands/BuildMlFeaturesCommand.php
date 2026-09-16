@@ -41,6 +41,10 @@ class BuildMlFeaturesCommand extends Command
         return $this->render($result);
     }
 
+    /**
+     * Sem `--date`, o alvo é o **dia anterior**: o job roda de madrugada, e o
+     * próprio dia sairia pela metade.
+     */
     private function resolveDate(): ?CarbonImmutable
     {
         $option = $this->option('date');
@@ -49,8 +53,19 @@ class BuildMlFeaturesCommand extends Command
             return CarbonImmutable::yesterday()->startOfDay();
         }
 
-        $raw = (string) $option;
+        return $this->parseDate((string) $option);
+    }
 
+    /**
+     * Null quando a data pedida não serve, já tendo explicado o motivo na saída.
+     *
+     * A comparação da volta ao texto original não é redundante com o formato:
+     * o `createFromFormat` **transborda** em silêncio, e `2026-13-01` viraria
+     * janeiro de 2027 em vez de erro. Sem o round-trip, o comando materializaria
+     * uma data que ninguém pediu.
+     */
+    private function parseDate(string $raw): ?CarbonImmutable
+    {
         try {
             $date = CarbonImmutable::createFromFormat('!Y-m-d', $raw);
         } catch (InvalidArgumentException) {
