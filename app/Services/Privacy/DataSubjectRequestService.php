@@ -92,6 +92,21 @@ class DataSubjectRequestService
     }
 
     /**
+     * Executa uma solicitação de exclusão anonimizando o titular: apaga a PII
+     * do cliente e remove os binários de foto do storage, preservando os
+     * registros clínicos (retenção legal — sem hard delete). Admin/owner
+     * executa — a autorização de papel é garantida na rota.
+     *
+     * A feature store, ao contrário do prontuário, é apagada de vez: snapshot
+     * é dado derivado e não tem retenção legal própria. Os dois regimes
+     * convivem neste método de propósito — o que a lei manda guardar fica, o
+     * que é subproduto some.
+     *
+     * A purga é necessária porque o filtro do job de materialização só impede
+     * **gerar** vetor novo: sem apagar o que já está gravado, o último snapshot
+     * anterior à exclusão continuaria sendo servido pela rota interna por tempo
+     * indeterminado, já que nada reprocessa data passada automaticamente.
+     *
      * @throws ValidationException|ResourceConflictException
      */
     public function executeAnonymization(User $actor, DataSubjectRequest $request): DataSubjectRequest
