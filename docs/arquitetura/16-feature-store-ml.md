@@ -32,6 +32,27 @@ FeatureSourceRepository ──► FeatureMaterializationService
 | `history_days` | Dias de histórico do cliente até a data de corte |
 | `feature_values` | O vetor. Chama-se assim porque `values` é palavra reservada no Postgres |
 
+### Faixas etárias
+
+As faixas são as da US-ML-006 (LUX-127) — `18-24`, `25-34`, `35-44`, `45-54`, `55-64`, `65+` —,
+definidas em `App\Enums\AgeBand`. O que vai no vetor é o **limite inferior** da faixa, e não um
+rótulo: o consumidor tipa o mapa como `dict[str, float | None]`, então `"35-44"` faria ele descartar
+a resposta inteira. O rótulo se reconstrói do lado de quem exibe.
+
+Menor de idade tem faixa própria (`0`), e não nulo, porque são dois casos que a US-ML-006 vai
+precisar separar: faixa `0` é idade **conhecida**, e a RN 03 de lá pedirá tratamento conservador;
+`null` é idade **desconhecida**, que a RN 01 de lá mandará cair no baseline sem componente etário. Hoje o
+serviço de ML ainda não olha para essa chave — ele propaga o vetor sem interpretá-lo —, mas colapsar
+os dois em `null` agora tiraria a informação de quem for implementar aquelas regras.
+
+Quem consumir precisa **ramificar** sobre o valor, não alimentá-lo cru num modelo contínuo: `0` fica
+a 18 unidades da faixa seguinte, enquanto as faixas adultas distam 7 a 10 entre si, e a distorção
+seria maior que a diferença real de idade.
+
+As faixas vivem no código, não em configuração por clínica. Faixa por clínica quebraria a
+comparabilidade entre vetores de clínicas diferentes — dois `age_band_years` iguais deixariam de
+significar a mesma coisa — e é exatamente o que o `feature_version` existe para impedir.
+
 ### `feature_version`
 
 Muda sempre que o **significado** de uma chave muda — janela de agregação, fórmula ou unidade —,
@@ -39,8 +60,8 @@ ainda que o nome continue igual. É o único sinal que o serviço de ML tem para
 com as mesmas chaves não são comparáveis.
 
 Não é configurável por ambiente, e é o mesmo motivo pelo qual a janela vive no enum: a definição está
-no código, então o rótulo sobe junto com o deploy. Por env, um ambiente poderia rotular como `v2` o
-snapshot que o código gerou como `v1`, e o consumidor não teria como perceber.
+no código, então o rótulo sobe junto com o deploy. Por env, um ambiente poderia rotular como `v9` o
+snapshot que o código gerou como `v2`, e o consumidor não teria como perceber.
 
 ### `history_days`
 
@@ -71,7 +92,7 @@ mesmo dia, de manhã e à noite, dão fração de dia, não zero.
 
 | Chave | Janela | Origem | Semântica | Nulo quando |
 |---|---|---|---|---|
-| `age_band_years` | — | `users.birth_date` | Idade na data de corte, arredondada para baixo na dezena (32 anos → `30`) | Sem data de nascimento, ou nascimento posterior ao corte |
+| `age_band_years` | — | `users.birth_date` | **Limite inferior** da faixa etária na data de corte: `18`, `25`, `35`, `45`, `55` ou `65`, e `0` para menor de idade (32 anos → `25`) | Idade **desconhecida**: sem data de nascimento, ou nascimento posterior ao corte |
 | `appointments_count_lifetime` | toda | `appointments` | Agendamentos até o corte, **em qualquer status** | nunca (`0` quando não há) |
 | `appointments_count_365d` | 365d | `appointments` | O mesmo, nos 365 dias que terminam no corte | nunca (`0` quando não há) |
 | `completed_appointments_count_lifetime` | toda | `appointments` | Agendamentos com status `completed` | nunca (`0` quando não há) |
@@ -237,9 +258,9 @@ Resposta `200`, **sem o envelope `data`** do resto da API:
   "tenant_id": "01a0...",
   "client_id": "01a0...",
   "feature_date": "2026-09-15",
-  "feature_version": "v1",
+  "feature_version": "v2",
   "history_days": 612,
-  "values": {"appointments_count_lifetime": 12, "age_band_years": 30}
+  "values": {"appointments_count_lifetime": 12, "age_band_years": 25}
 }
 ```
 

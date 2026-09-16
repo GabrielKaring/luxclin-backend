@@ -19,8 +19,9 @@ const ML_FEATURE_STORE_ENV_KEYS = [
 function mlFeatureStoreConfig(array $overrides = []): array
 {
     $saved = [];
+    $envKeysToRestore = array_unique(array_merge(array_values(ML_FEATURE_STORE_ENV_KEYS), array_keys($overrides)));
 
-    foreach (ML_FEATURE_STORE_ENV_KEYS as $envKey) {
+    foreach ($envKeysToRestore as $envKey) {
         $saved[$envKey] = [
             'env' => $_ENV[$envKey] ?? null,
             'server' => $_SERVER[$envKey] ?? null,
@@ -59,9 +60,9 @@ function mlFeatureStoreConfig(array $overrides = []): array
     }
 }
 
-it('fixa o feature_version em v1 e ignora variável de ambiente', function (): void {
-    expect(mlFeatureStoreConfig()['feature_version'])->toBe('v1')
-        ->and(mlFeatureStoreConfig(['ML_FEATURE_VERSION' => 'v2'])['feature_version'])->toBe('v1');
+it('fixa o feature_version em v2 e ignora variável de ambiente', function (): void {
+    expect(mlFeatureStoreConfig()['feature_version'])->toBe('v2')
+        ->and(mlFeatureStoreConfig(['ML_FEATURE_VERSION' => 'nunca-produzido-pelo-codigo'])['feature_version'])->toBe('v2');
 });
 
 it('parte de 0.8 de completude mínima e 90 dias de histórico mínimo, ambos tipados', function (): void {

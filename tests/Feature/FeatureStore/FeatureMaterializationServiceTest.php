@@ -211,7 +211,7 @@ it('avg_days_between_appointments_365d fica null com um único agendamento e num
         ->toBe(30.0);
 });
 
-it('calcula age_band_years pelo piso da década, com null sem data de nascimento e com nascimento futuro', function (): void {
+it('calcula age_band_years pelo limite inferior da faixa etária, com null sem data de nascimento e com nascimento futuro', function (): void {
     $withAge = featureStoreClient($this->clinic->id, [
         'birth_date' => $this->featureDate->subYears(34)->toDateString(),
     ]);
@@ -224,7 +224,7 @@ it('calcula age_band_years pelo piso da década, com null sem data de nascimento
 
     $rows = $this->service->materializeForClinic($this->clinic->id, $this->featureDate);
 
-    expect(featureStoreRowFor($rows, $withAge->id)['feature_values'][FeatureName::AgeBandYears->value])->toBe(30.0)
+    expect(featureStoreRowFor($rows, $withAge->id)['feature_values'][FeatureName::AgeBandYears->value])->toBe(25.0)
         ->and(featureStoreRowFor($rows, $noBirthDate->id)['feature_values'][FeatureName::AgeBandYears->value])->toBeNull()
         ->and(featureStoreRowFor($rows, $futureBirth->id)['feature_values'][FeatureName::AgeBandYears->value])->toBeNull();
 });

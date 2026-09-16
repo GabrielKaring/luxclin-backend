@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Ml;
 
+use App\Enums\AgeBand;
 use App\Enums\FeatureName;
 use App\Repositories\Contracts\FeatureSnapshotRepositoryInterface;
 use App\Repositories\Contracts\FeatureSourceRepositoryInterface;
@@ -128,9 +129,7 @@ class FeatureMaterializationService
             return null;
         }
 
-        $years = (int) $birth->diffInYears($featureDate);
-
-        return floor($years / 10) * 10;
+        return (float) AgeBand::forAge((int) $birth->diffInYears($featureDate))->value;
     }
 
     private function daysSinceLast(?object $lifetime, CarbonImmutable $featureDate): ?float
