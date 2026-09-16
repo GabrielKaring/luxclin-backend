@@ -191,19 +191,31 @@ The reasoning that genuinely does not fit in a name — why you chose this bound
 cover — goes in the **verdict you return**, never in the file.
 
 For **`final`** mode: no new authoring is usually needed — run **all** the feature tests as a regression check.
+That full run belongs to `final` and to nothing else; a checkpoint run stays on the files of that checkpoint.
 
-## Step 1 — Run the suite
+## Step 1 — Run the tests
 
 Tests run in Docker via **Sail** (containers must be up: `sail up -d`). Default runner:
 
 ```bash
-sail test                                     # toda a suíte
-sail test tests/Feature/<área>/<Arquivo>.php  # arquivo específico (mais rápido)
+sail test tests/Feature/<área>/<Arquivo>.php  # arquivo específico
 sail test --filter "nome do teste"            # teste isolado
+sail test                                     # toda a suíte — SÓ no modo final
 ```
 
-Prefer running **focused** on the affected files first (faster), then the relevant suite; `final` mode runs
-the whole suite.
+**What you run depends on the mode, and the rule is strict:**
+
+- **`checkpoint` mode — run ONLY the test files you wrote or changed in THIS checkpoint.** Not the
+  directory around them, not the rest of the area, not `sail test`. The checkpoint is a slice of a
+  feature that is still being built, and running the whole suite at every checkpoint costs minutes per
+  gate for a regression signal that the final run gives anyway. If the files you touched pass, that is
+  the checkpoint's verdict.
+- **`final` mode — run the whole suite** (`sail test`). This is the regression check for the feature as a
+  whole, and it is the **only** moment the full suite is expected to run.
+
+The one exception in `checkpoint` mode: if a **mutation** you applied during falsification makes a test
+**outside** your files fail, that is a real coupling and you report it — but you still do not turn the
+checkpoint run into a full-suite run to go looking for it.
 
 Run every suite in the **foreground**, with a timeout that fits it (the full suite takes minutes). **Never
 end your turn waiting on a background run**: a turn that ends without a verdict costs the Main Agent a
@@ -254,7 +266,8 @@ the same thing — keep the one that states the behavior more directly and delet
 
 ## Step 3 — Verdict and recording
 
-- **PASS** if the relevant suite passes **and** the consequential behaviors (incl. critical error cases) are
+- **PASS** if the tests you ran for this mode pass — the files of this checkpoint in `checkpoint` mode, the
+  whole suite in `final` mode — **and** the consequential behaviors (incl. critical error cases) are
   covered — by tests you wrote **or by tests that already existed**. Coverage that was already there counts;
   duplicating it does not improve the verdict.
 - **FAIL** if a test fails exposing a **production-code bug** (Main Agent must fix it in `/fix`), or a relevant

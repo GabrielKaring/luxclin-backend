@@ -19,6 +19,15 @@ class ClinicRepository implements ClinicRepositoryInterface
         return Clinic::query()->whereKey($id)->exists();
     }
 
+    public function activeIds(): array
+    {
+        return Clinic::query()
+            ->where('is_active', true)
+            ->orderBy('id')
+            ->pluck('id')
+            ->all();
+    }
+
     public function findByDocument(string $document): ?Clinic
     {
         return Clinic::query()->where('document', $document)->first();

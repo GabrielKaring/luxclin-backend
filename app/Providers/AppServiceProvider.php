@@ -13,6 +13,8 @@ use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
 use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
 use App\Repositories\Contracts\EquipmentRepositoryInterface;
+use App\Repositories\Contracts\FeatureSnapshotRepositoryInterface;
+use App\Repositories\Contracts\FeatureSourceRepositoryInterface;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
 use App\Repositories\Contracts\LoginAuditLogRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
@@ -29,6 +31,8 @@ use App\Repositories\Eloquent\ClinicRepository;
 use App\Repositories\Eloquent\CommissionRepository;
 use App\Repositories\Eloquent\DataSubjectRequestRepository;
 use App\Repositories\Eloquent\EquipmentRepository;
+use App\Repositories\Eloquent\FeatureSnapshotRepository;
+use App\Repositories\Eloquent\FeatureSourceRepository;
 use App\Repositories\Eloquent\InvitationTokenRepository;
 use App\Repositories\Eloquent\LoginAuditLogRepository;
 use App\Repositories\Eloquent\ProcedureRepository;
@@ -74,6 +78,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(RefreshTokenRotationRepositoryInterface::class, RefreshTokenRotationRepository::class);
         $this->app->bind(InvitationTokenRepositoryInterface::class, InvitationTokenRepository::class);
         $this->app->bind(LoginAuditLogRepositoryInterface::class, LoginAuditLogRepository::class);
+        $this->app->bind(FeatureSnapshotRepositoryInterface::class, FeatureSnapshotRepository::class);
+        $this->app->bind(FeatureSourceRepositoryInterface::class, FeatureSourceRepository::class);
 
         $this->app->bind(MxResolverInterface::class, DnsMxResolver::class);
 
@@ -100,6 +106,7 @@ class AppServiceProvider extends ServiceProvider
         $this->limitFinancialExport();
         $this->limitTokenRefresh();
         $this->limitCredentialExchange();
+        $this->limitInternalFeatureStore();
         $this->definePasswordPolicy();
         $this->recordWorkerHeartbeat();
     }
@@ -245,6 +252,20 @@ class AppServiceProvider extends ServiceProvider
                 Limit::perHour((int) config('auth.credential_throttle.exchange_per_ip_hour'))
                     ->by('credential-exchange:ip:hour:'.$request->ip()),
             ], static fn (?Limit $limit): bool => $limit !== null));
+        });
+    }
+
+    private function limitInternalFeatureStore(): void
+    {
+        RateLimiter::for('internal-feature-store', function (Request $request): array {
+            $perMinute = max(1, (int) config('ml.internal_rate_limit_per_minute'));
+
+            return [
+                Limit::perMinute($perMinute)
+                    ->by('internal-feature-store:tenant:'.(string) $request->header('X-Tenant-Id')),
+                Limit::perMinute($perMinute)
+                    ->by('internal-feature-store:ip:'.$request->ip()),
+            ];
         });
     }
 

@@ -19,6 +19,11 @@ interface ClinicRepositoryInterface
     public function findByDocument(string $document): ?Clinic;
 
     /**
+     * @return list<string>
+     */
+    public function activeIds(): array;
+
+    /**
      * @param  array<string, mixed>  $data
      */
     public function create(array $data): Clinic;

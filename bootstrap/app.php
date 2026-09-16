@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Exceptions\ResourceConflictException;
+use App\Http\Middleware\EnsureFeatureStoreToken;
 use App\Http\Middleware\EnsureOnboardingCompleted;
 use App\Http\Middleware\ForceJsonResponse;
 use App\Http\Middleware\SetPermissionTeamId;
@@ -15,6 +16,7 @@ use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 use Sentry\Laravel\Integration;
 use Spatie\Permission\Exceptions\UnauthorizedException;
@@ -28,6 +30,11 @@ return Application::configure(basePath: dirname(__DIR__))
         api: __DIR__.'/../routes/api.php',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
+        then: function (): void {
+            Route::middleware('internal')
+                ->prefix('api/internal')
+                ->group(base_path('routes/api/internal.php'));
+        },
     )
     ->withMiddleware(function (Middleware $middleware): void {
         // Força JSON em todas as respostas da API
@@ -40,8 +47,15 @@ return Application::configure(basePath: dirname(__DIR__))
             SetPermissionTeamId::class,
         ]);
 
+        // Pilha das rotas internas: só o que serve a um chamador que é processo,
+        // e não sessão de usuário. Sem Passport e sem team do Spatie.
+        $middleware->group('internal', [
+            ForceJsonResponse::class,
+        ]);
+
         // Aliases de middleware do Spatie Permission
         $middleware->alias([
+            'feature-store.token' => EnsureFeatureStoreToken::class,
             'onboarding.completed' => EnsureOnboardingCompleted::class,
             'role' => RoleMiddleware::class,
             'permission' => PermissionMiddleware::class,

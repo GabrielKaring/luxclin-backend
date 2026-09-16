@@ -1,0 +1,170 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Ml;
+
+use App\Enums\FeatureName;
+use App\Repositories\Contracts\FeatureSnapshotRepositoryInterface;
+use App\Repositories\Contracts\FeatureSourceRepositoryInterface;
+use App\Support\ProcedureFeatureKey;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
+use LogicException;
+
+class FeatureMaterializationService
+{
+    public function __construct(
+        private readonly FeatureSourceRepositoryInterface $source,
+        private readonly FeatureSnapshotRepositoryInterface $snapshots,
+    ) {}
+
+    public function materializeForClinic(string $clinicId, CarbonImmutable $featureDate): array
+    {
+        $clients = $this->source->eligibleClients($clinicId, $featureDate);
+
+        if ($clients->isEmpty()) {
+            return [];
+        }
+
+        $lifetime = $this->source->appointmentAggregates($clinicId, $featureDate);
+        $yearly = $this->source->appointmentAggregates($clinicId, $featureDate, $this->yearlyWindowDays());
+        $procedures = $this->source->procedureHistory($clinicId, $featureDate)->groupBy('client_id');
+
+        $rows = $clients->map(fn (object $client): array => [
+            'client_id' => $client->id,
+            'feature_version' => (string) config('ml.feature_version'),
+            'history_days' => $this->historyDays($client, $lifetime->get($client->id), $featureDate),
+            'feature_values' => $this->valuesFor(
+                $client,
+                $lifetime->get($client->id),
+                $yearly->get($client->id),
+                $procedures->get($client->id) ?? collect(),
+                $featureDate,
+            ),
+        ])->all();
+
+        $this->snapshots->upsertForDate($clinicId, $featureDate, $rows);
+
+        return $rows;
+    }
+
+    private function yearlyWindowDays(): int
+    {
+        $windows = array_values(array_unique(array_map(
+            fn (FeatureName $feature): ?int => $feature->windowDays(),
+            [
+                FeatureName::AppointmentsCount365d,
+                FeatureName::AvgDaysBetweenAppointments365d,
+                FeatureName::AvgTicket365d,
+                FeatureName::Revenue365d,
+            ],
+        )));
+
+        if (count($windows) !== 1 || $windows[0] === null) {
+            throw new LogicException(
+                'As features janeladas divergiram de janela e não cabem mais num agregado único.'
+            );
+        }
+
+        return $windows[0];
+    }
+
+    private function historyDays(object $client, ?object $lifetime, CarbonImmutable $featureDate): int
+    {
+        $first = CarbonImmutable::parse($client->created_at);
+
+        if ($lifetime?->first_starts_at !== null) {
+            $firstAppointment = CarbonImmutable::parse($lifetime->first_starts_at);
+            $first = $firstAppointment->lessThan($first) ? $firstAppointment : $first;
+        }
+
+        return $this->daysUntil($first, $featureDate);
+    }
+
+    /**
+     * @param  Collection<int, object>  $procedures
+     * @return array<string, float|null>
+     */
+    private function valuesFor(
+        object $client,
+        ?object $lifetime,
+        ?object $yearly,
+        Collection $procedures,
+        CarbonImmutable $featureDate,
+    ): array {
+        $values = [
+            FeatureName::AgeBandYears->value => $this->ageBand($client->birth_date, $featureDate),
+            FeatureName::AppointmentsCountLifetime->value => (float) ($lifetime->appointments_count ?? 0),
+            FeatureName::AppointmentsCount365d->value => (float) ($yearly->appointments_count ?? 0),
+            FeatureName::CompletedAppointmentsCountLifetime->value => (float) ($lifetime->completed_count ?? 0),
+            FeatureName::DaysSinceLastAppointment->value => $this->daysSinceLast($lifetime, $featureDate),
+            FeatureName::AvgDaysBetweenAppointments365d->value => $this->avgDaysBetween($yearly),
+            FeatureName::AvgTicket365d->value => $this->avgTicket($yearly),
+            FeatureName::Revenue365d->value => round((float) ($yearly->completed_revenue ?? 0), 2),
+            FeatureName::DistinctProceduresLifetime->value => (float) ($lifetime->distinct_procedures ?? 0),
+        ];
+
+        foreach ($procedures as $procedure) {
+            $values[ProcedureFeatureKey::count($procedure->procedure_id)] = (float) $procedure->times_done;
+            $values[ProcedureFeatureKey::daysSinceLast($procedure->procedure_id)] = (float) $this->daysUntil(
+                CarbonImmutable::parse($procedure->last_done_at),
+                $featureDate,
+            );
+        }
+
+        return $values;
+    }
+
+    private function ageBand(?string $birthDate, CarbonImmutable $featureDate): ?float
+    {
+        if ($birthDate === null) {
+            return null;
+        }
+
+        $birth = CarbonImmutable::parse($birthDate);
+
+        if ($birth->greaterThan($featureDate)) {
+            return null;
+        }
+
+        $years = (int) $birth->diffInYears($featureDate);
+
+        return floor($years / 10) * 10;
+    }
+
+    private function daysSinceLast(?object $lifetime, CarbonImmutable $featureDate): ?float
+    {
+        if ($lifetime?->last_starts_at === null) {
+            return null;
+        }
+
+        return (float) $this->daysUntil(CarbonImmutable::parse($lifetime->last_starts_at), $featureDate);
+    }
+
+    private function avgDaysBetween(?object $yearly): ?float
+    {
+        if ($yearly === null || $yearly->appointments_count < 2) {
+            return null;
+        }
+
+        $first = CarbonImmutable::parse($yearly->first_starts_at);
+        $last = CarbonImmutable::parse($yearly->last_starts_at);
+
+        return round($first->diffInDays($last, true) / ($yearly->appointments_count - 1), 2);
+    }
+
+    private function avgTicket(?object $yearly): ?float
+    {
+        if ($yearly === null || $yearly->completed_count === 0) {
+            return null;
+        }
+
+        return round((float) $yearly->completed_revenue / $yearly->completed_count, 2);
+    }
+
+    private function daysUntil(CarbonImmutable $moment, CarbonImmutable $featureDate): int
+    {
+        return (int) $moment->startOfDay()->diffInDays($featureDate->startOfDay(), true);
+    }
+}

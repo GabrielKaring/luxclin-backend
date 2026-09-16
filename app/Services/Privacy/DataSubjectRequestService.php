@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
+use App\Repositories\Contracts\FeatureSnapshotRepositoryInterface;
 use App\Services\Client\ClientService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -24,6 +25,7 @@ class DataSubjectRequestService
         private readonly ClinicalRecordRepositoryInterface $records,
         private readonly ClientRepositoryInterface $clients,
         private readonly ClientService $clientService,
+        private readonly FeatureSnapshotRepositoryInterface $featureSnapshots,
     ) {}
 
     /**
@@ -95,6 +97,16 @@ class DataSubjectRequestService
      * registros clínicos (retenção legal — sem hard delete). Admin/owner
      * executa — a autorização de papel é garantida na rota.
      *
+     * A feature store, ao contrário do prontuário, é apagada de vez: snapshot
+     * é dado derivado e não tem retenção legal própria. Os dois regimes
+     * convivem neste método de propósito — o que a lei manda guardar fica, o
+     * que é subproduto some.
+     *
+     * A purga é necessária porque o filtro do job de materialização só impede
+     * **gerar** vetor novo: sem apagar o que já está gravado, o último snapshot
+     * anterior à exclusão continuaria sendo servido pela rota interna por tempo
+     * indeterminado, já que nada reprocessa data passada automaticamente.
+     *
      * @throws ValidationException|ResourceConflictException
      */
     public function executeAnonymization(User $actor, DataSubjectRequest $request): DataSubjectRequest
@@ -107,6 +119,7 @@ class DataSubjectRequestService
         $executed = DB::transaction(function () use ($actor, $request, $client, $photos): DataSubjectRequest {
             $this->records->deletePhotos($photos);
             $this->clients->anonymize($client);
+            $this->featureSnapshots->purgeForClient($request->clinic_id, $request->client_id);
 
             return $this->requests->markExecuted($request, $actor->id)->load('executedBy');
         });
