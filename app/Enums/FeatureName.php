@@ -40,11 +40,40 @@ enum FeatureName: string
         };
     }
 
+    public function isAlwaysFilled(): bool
+    {
+        return match ($this) {
+            self::AppointmentsCountLifetime,
+            self::AppointmentsCount365d,
+            self::CompletedAppointmentsCountLifetime,
+            self::Revenue365d,
+            self::DistinctProceduresLifetime => true,
+
+            self::AgeBandYears,
+            self::DaysSinceLastAppointment,
+            self::AvgDaysBetweenAppointments365d,
+            self::AvgTicket365d => false,
+        };
+    }
+
     /**
      * @return list<string>
      */
     public static function values(): array
     {
         return array_column(self::cases(), 'value');
+    }
+
+    /**
+     * As features que a medida de completude cobra.
+     *
+     * @return list<self>
+     */
+    public static function alwaysFilled(): array
+    {
+        return array_values(array_filter(
+            self::cases(),
+            fn (self $feature): bool => $feature->isAlwaysFilled(),
+        ));
     }
 }
