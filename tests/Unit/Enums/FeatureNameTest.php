@@ -26,4 +26,15 @@ describe('FeatureName — catálogo de nome fixo', function (): void {
             expect($case->windowDays())->toBe($endsWith365d ? 365 : null);
         }
     });
+
+    it('cobra completude exatamente das cinco features com valor para todo cliente', function (): void {
+        expect(array_map(fn (FeatureName $feature): string => $feature->value, FeatureName::alwaysFilled()))
+            ->toBe([
+                'appointments_count_lifetime',
+                'appointments_count_365d',
+                'completed_appointments_count_lifetime',
+                'revenue_365d',
+                'distinct_procedures_lifetime',
+            ]);
+    });
 });
