@@ -7,7 +7,6 @@ use App\Models\FeatureSnapshot;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
@@ -179,9 +178,6 @@ it('serializa values como objeto vazio, não como lista, quando não há feature
 
 it('estoura o teto de leitura por minuto mesmo em rajada de token inválido', function (): void {
     config(['ml.internal_rate_limit_per_minute' => 2]);
-
-    RateLimiter::clear('internal-feature-store:tenant:'.$this->clinic->id);
-    RateLimiter::clear('internal-feature-store:ip:127.0.0.1');
 
     $attempt = fn (): TestResponse => featureStoreShow($this->client->id, [
         'X-Tenant-Id' => $this->clinic->id,
