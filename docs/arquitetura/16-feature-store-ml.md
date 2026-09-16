@@ -1,0 +1,312 @@
+# Feature store de ML: materialização, rota interna e dicionário
+
+O serviço de ML (`luxclin-ml-service`) **não acessa o banco transacional** — é decisão registrada na
+ADR 0001 daquele repositório. Quem calcula feature, portanto, é a API: um job diário materializa o
+vetor de cada cliente numa tabela própria, e uma rota interna serve esse vetor por HTTP.
+
+A separação existe para que o modelo nunca leia a base de produção durante a inferência, e para que
+a definição de cada feature viva num lugar só — aqui. O serviço de ML consome números já prontos e
+não sabe como eles foram calculados.
+
+```
+ml:build-features (03:10)                       serviço de ML
+        │                                             │
+        ▼                                             ▼
+FeatureSourceRepository ──► FeatureMaterializationService
+        │                              │
+   (banco transacional)                ▼
+                            ml_feature_snapshots ──► GET /api/internal/feature-store/...
+```
+
+## A tabela
+
+`ml_feature_snapshots` guarda um vetor por `(clinic_id, client_id, feature_date)` — chave única, que
+é também o que permite o reprocesso sobrescrever em vez de duplicar.
+
+| Coluna | Significado |
+|---|---|
+| `clinic_id` | Tenant dono do vetor. Aplicado **explicitamente** na leitura (ver [Isolamento](#isolamento-de-tenant)) |
+| `client_id` | Cliente descrito pelo vetor |
+| `feature_date` | Data de corte: tudo que o vetor enxerga aconteceu até o fim deste dia |
+| `feature_version` | Versão da *definição* das features (`config('ml.feature_version')`) |
+| `history_days` | Dias de histórico do cliente até a data de corte |
+| `feature_values` | O vetor. Chama-se assim porque `values` é palavra reservada no Postgres |
+
+### `feature_version`
+
+Muda sempre que o **significado** de uma chave muda — janela de agregação, fórmula ou unidade —,
+ainda que o nome continue igual. É o único sinal que o serviço de ML tem para saber que dois vetores
+com as mesmas chaves não são comparáveis.
+
+Não é configurável por ambiente, e é o mesmo motivo pelo qual a janela vive no enum: a definição está
+no código, então o rótulo sobe junto com o deploy. Por env, um ambiente poderia rotular como `v2` o
+snapshot que o código gerou como `v1`, e o consumidor não teria como perceber.
+
+### `history_days`
+
+Distância em dias entre a data de corte e o **começo da relação** do cliente com a clínica, que é o
+mais antigo entre `users.created_at` e o primeiro `appointments.starts_at` dele
+(`FeatureMaterializationService::historyDays`).
+
+Olhar só o cadastro erraria para cliente migrado de outro sistema, cujo `created_at` é a data da
+importação e não a do primeiro atendimento. O campo existe porque vetor cheio de nulo tem duas causas
+opostas — cliente que acabou de chegar e job quebrado — e `history_days` é o que separa as duas: é
+com ele que o serviço de ML decide `insufficient_data` e que a medida de completude decide de quem
+cobrar (`config('ml.min_history_days')`, alinhado ao `ML_FEATURE_MIN_HISTORY_DAYS` de lá).
+
+## Dicionário de features
+
+Todas as chaves de nome fixo estão em `App\Enums\FeatureName`. Todo valor é numérico ou `null` — o
+consumidor tipa o mapa como `dict[str, float | None]`, e qualquer outra coisa faz ele descartar a
+resposta inteira.
+
+"Corte" abaixo é `<data>T23:59:59` quando o assunto é *o que entra* na agregação.
+
+A unidade do que se mede em dias **não é uniforme**, e vale saber qual é qual antes de interpretar o
+número. As features `days_since_last_appointment` e `procedure_*_days_since_last` — mais o
+`history_days`, que é coluna do snapshot e não chave do vetor — passam por `daysUntil` e medem de
+meia-noite a meia-noite, então são inteiros e não dependem da hora do atendimento. Já `avg_days_between_appointments_365d` é calculada sobre os timestamps crus
+(`avgDaysBetween`) e devolve **dias fracionários**, arredondados em duas casas — dois atendimentos no
+mesmo dia, de manhã e à noite, dão fração de dia, não zero.
+
+| Chave | Janela | Origem | Semântica | Nulo quando |
+|---|---|---|---|---|
+| `age_band_years` | — | `users.birth_date` | Idade na data de corte, arredondada para baixo na dezena (32 anos → `30`) | Sem data de nascimento, ou nascimento posterior ao corte |
+| `appointments_count_lifetime` | toda | `appointments` | Agendamentos até o corte, **em qualquer status** | nunca (`0` quando não há) |
+| `appointments_count_365d` | 365d | `appointments` | O mesmo, nos 365 dias que terminam no corte | nunca (`0` quando não há) |
+| `completed_appointments_count_lifetime` | toda | `appointments` | Agendamentos com status `completed` | nunca (`0` quando não há) |
+| `days_since_last_appointment` | toda | `appointments` | Dias entre o último agendamento e o corte | Cliente sem nenhum agendamento |
+| `avg_days_between_appointments_365d` | 365d | `appointments` | Intervalo médio entre agendamentos na janela: `(último − primeiro) / (n − 1)`, em dias **fracionários** | Menos de 2 agendamentos na janela |
+| `avg_ticket_365d` | 365d | `appointments.price` | Receita concluída ÷ agendamentos concluídos, na janela | Nenhum agendamento concluído na janela |
+| `revenue_365d` | 365d | `appointments.price` | Soma do preço dos agendamentos **concluídos** na janela | nunca (`0` quando não há) |
+| `distinct_procedures_lifetime` | toda | `appointments.procedure_id` | Procedimentos distintos já concluídos | nunca (`0` quando não há) |
+
+Repare na assimetria deliberada: **contagem** de agendamento não filtra status, enquanto **dinheiro e
+repertório** só contam o que foi concluído. Contar receita de agendamento que não aconteceu
+inventaria faturamento; já a contagem bruta é justamente o sinal de quem marca muito — inclusive de
+quem marca e não vai.
+
+### Repertório de procedimentos (chaves esparsas)
+
+Além das de nome fixo, o vetor traz duas chaves **por procedimento que a cliente realizou**
+(`App\Support\ProcedureFeatureKey`):
+
+| Chave | Semântica |
+|---|---|
+| `procedure_<uuid>_count_lifetime` | Quantas vezes concluiu aquele procedimento até o corte |
+| `procedure_<uuid>_days_since_last` | Dias entre a última vez que o concluiu e o corte |
+
+A query não junta `procedures`, então procedimento removido do catálogo **continua** gerando chave
+enquanto houver atendimento concluído com ele — o histórico da cliente não encolhe porque a clínica
+parou de oferecer o serviço.
+
+O conjunto é **aberto e esparso**: não existe uma chave por item do catálogo da clínica. Quem
+recomenda parte do catálogo para saber o que falta; carregar o catálogo inteiro encheria o vetor de
+nulo e, pior, destruiria a medida de completude — ela passaria a medir o tamanho do catálogo em vez
+da saúde do job.
+
+## Completude: o que ela mede de verdade
+
+`config('ml.min_completeness')` (padrão `0.8`) é a fração mínima de features preenchidas que o job
+aceita antes de considerar a materialização quebrada. Ela cobra **apenas** o subconjunto
+`FeatureName::alwaysFilled()` — as cinco features que são incondicionalmente numéricas.
+
+Daí decorre algo que precisa estar escrito: como essas cinco nunca são nulas por dado, a fração só
+assume `1.0` ou `null` (ninguém medido) pelo caminho de dados reais. **`ML_MIN_COMPLETENESS` é, na
+prática, um canário de regressão da materialização — não uma medida da qualidade da base.** Se ele
+disparar, o defeito está no job, não nos dados. Quem quiser responder "os dados desta clínica estão
+bons" precisa de outra métrica e de outra task.
+
+Uma clínica abaixo do piso **não interrompe** a varredura das demais: o job registra a falha e segue.
+
+## O job
+
+```bash
+sail artisan ml:build-features                 # materializa o DIA ANTERIOR
+sail artisan ml:build-features --date=2026-09-10
+sail artisan ml:build-features --clinic=<uuid>
+```
+
+Sem `--date`, o alvo é o **dia anterior**: o job roda de madrugada e o próprio dia sairia pela
+metade. O agendamento está em `routes/console.php`:
+
+```php
+Schedule::command('ml:build-features')
+    ->dailyAt('03:10')
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->onFailure(fn () => Log::error('A materialização da feature store falhou.'));
+```
+
+`--clinic` aceita clínica **inativa** de propósito, porque reprocesso manual é o caso de uso, e valida
+o formato de UUID antes de consultar — sem isso o Postgres estoura com stack trace em vez de
+"clínica não encontrada".
+
+### Armadilha do Spatie, e por que o cliente é buscado por join
+
+`FeatureSourceRepository::clientsOf` monta o join no pivô do Spatie **à mão** em vez de usar
+`whereHas('roles', ...)`. Não é preferência de estilo: o `whereHas` filtra o pivô pelo *team ativo*,
+que só existe dentro de uma requisição HTTP. Em comando artisan ele devolve **zero em silêncio** — a
+materialização inteira viraria no-op sem erro nenhum.
+
+Foi bug real, encontrado no CP3 e confirmado no banco de desenvolvimento: sem team id, `owner` e
+`admin` retornam 1 pelo join direto e 0 pelo `whereHas`. O teste correspondente roda **sem**
+`setPermissionsTeamId` de propósito, para que a regressão volte a aparecer.
+
+## Aproximações temporais
+
+O snapshot de uma data não é uma reconstrução fiel daquele dia. Ele é o **estado de hoje do banco,
+filtrado por uma data de corte** — e a diferença entre as duas coisas importa quando alguém
+reprocessa uma data passada.
+
+Dois campos filtram linha por data no SQL: `appointments.starts_at` — quando o atendimento aconteceu
+— e `users.created_at`, que mantém fora do snapshot o cliente cadastrado depois da data. Ambos por
+`<= <data>T23:59:59` (`FeatureSourceRepository::cut`). Esse é o teto; as features de 365 dias têm
+também um piso, `subDays(364)->startOfDay()`, para que a janela feche exatamente 365 dias contando o
+próprio dia do corte. Fora do SQL, `birth_date` também é comparado contra a data de corte, no cálculo
+da faixa etária. Todo o resto é lido no valor que tem **agora**:
+
+- **`status`** — os agregados de conclusão contam `status = completed` pelo valor atual. Um
+  atendimento de janeiro marcado como concluído só em março aparece como concluído em qualquer
+  snapshot de janeiro materializado a partir de março, e não aparecia num materializado em fevereiro.
+- **`price`** — a receita usa o valor atual da linha. `appointments.price` já é um retrato do preço
+  no momento do agendamento, então mexer no catálogo não move nada. Hoje **nenhum endpoint edita esse
+  campo**, e por isso a deriva é teórica: viria de escrita direta no banco ou de uma feature futura de
+  correção de valor, que mudaria retroativamente o `revenue_365d` e o `avg_ticket_365d` de todo
+  snapshot reprocessado.
+- **`procedure_id`** — o repertório e a contagem de procedimentos distintos seguem o procedimento
+  atualmente vinculado, não o que estava vinculado na época.
+- **exclusão** — `Appointment` usa `SoftDeletes`, então o escopo global tira os excluídos. Um
+  agendamento apagado hoje **desaparece** do snapshot de ontem quando ele for remontado.
+- **`birth_date`** — a faixa etária é calculada com a data de nascimento cadastrada hoje, contra a
+  data de corte. Correção de cadastro reescreve a faixa de todos os snapshots reprocessados.
+- **quem é cliente** — a elegibilidade sai de `users.clinic_id` e do pivô de papéis do Spatie
+  (`roles.name = 'client'`, `roles.guard_name = 'api'`, o `model_type` do morph e o *team key* do
+  pivô apontando para a mesma clínica), tudo no estado de hoje
+  (`FeatureSourceRepository::clientsOf`). Quem perdeu
+  o papel `client` ou mudou de clínica **some** do snapshot de uma data passada ao ser remontado — o
+  mesmo efeito do soft delete acima, e o de maior alcance, porque leva o vetor inteiro junto.
+
+Como o `upsertForDate` grava por `(clinic_id, client_id, feature_date)`, rodar
+`ml:build-features --date=<passado>` **sobrescreve** o snapshot daquela data com a leitura de hoje.
+Snapshot já gravado não muda sozinho; quem muda é o reprocesso.
+
+Os filtros de LGPD são lidos no estado atual pelo mesmo mecanismo, mas ali a consequência é a que se
+quer: pela decisão de base legal adotada nesta task — uso coberto pelo atendimento, sem campo de
+consentimento —, o recorte é `users.anonymized_at` e as solicitações do tipo `deletion` em qualquer
+status. Quem pede exclusão hoje some também dos snapshots de datas anteriores no próximo reprocesso.
+
+Essa decisão de base legal é **desta task** e está registrada aqui, não no
+[Privacidade e LGPD](07-lgpd-privacidade.md) — aquele documento trata da retenção do prontuário e da
+anonimização do titular, e é o lugar certo para entender o que `anonymized_at` significa, não para
+procurar o fundamento do uso analítico.
+
+### Por que não reconstruímos o estado histórico
+
+Reconstruir `status`, `price` e `procedure_id` na data pelo `activity_log` foi avaliado e descartado.
+O log usa `logOnlyDirty` — só registra o campo que mudou, então a série é esparsa e recuperar um
+valor exige varrer de trás para frente até a última alteração daquele campo — e tem retenção própria,
+ou seja, para trás de certo ponto simplesmente não existe. Um backfill longo produziria features
+*piores* que a aproximação: erradas em parte do período e certas em outra, sem sinal de qual é qual.
+A aproximação é uniforme e documentada; a reconstrução seria silenciosamente heterogênea.
+
+**Consequência prática para quem treina modelo:** só compare snapshots materializados na mesma
+rodada. Misturar uma janela materializada em março com outra materializada em setembro mistura dois
+estados do banco, e o modelo lê essa diferença como se fosse sinal.
+
+## A rota interna
+
+```
+GET /api/internal/feature-store/clients/{client}?feature_date=YYYY-MM-DD
+Authorization: Bearer <ML_FEATURE_STORE_TOKEN>
+X-Tenant-Id: <clinic_id>
+```
+
+Resposta `200`, **sem o envelope `data`** do resto da API:
+
+```json
+{
+  "tenant_id": "01a0...",
+  "client_id": "01a0...",
+  "feature_date": "2026-09-15",
+  "feature_version": "v1",
+  "history_days": 612,
+  "values": {"appointments_count_lifetime": 12, "age_band_years": 30}
+}
+```
+
+A exceção ao envelope é do consumidor, não capricho: ele valida o corpo no topo contra um modelo
+Pydantic, e um nível a mais faria toda resposta virar "fora do contrato". Pelo mesmo motivo `values` é
+serializado como **objeto** — um mapa vazio em PHP sairia como `[]`, e o consumidor espera `dict`.
+
+Sem `feature_date`, a resposta é o snapshot **vigente**: o mais recente já materializado. Com data, é
+o vigente *naquela* data — o mais recente com `feature_date <= corte`, e não apenas a data exata. É o
+que mantém a leitura funcionando quando o job de madrugada atrasa ou pula um dia: o consumidor recebe
+features defasadas, com a `feature_date` real no corpo para decidir o que fazer, em vez de um `404`
+que o faria tratar cliente conhecido como cliente novo.
+
+| Situação | Status | Como o serviço de ML lê |
+|---|---|---|
+| Snapshot encontrado | `200` | Vetor |
+| Cliente sem snapshot nesta clínica | `404` | `ClientNotFoundError` — cliente desconhecido |
+| `client_id` fora do formato UUID | `404` | idem (não casa a rota) |
+| Sem bearer, bearer errado, ou token não configurado | `401` | Indisponibilidade |
+| `X-Tenant-Id` ausente ou malformado | `422` | Indisponibilidade |
+| `feature_date` futura ou fora de `YYYY-MM-DD` | `422` | Indisponibilidade |
+| Teto de requisições estourado | `429` | Indisponibilidade |
+
+**`404` é o único status que o consumidor traduz como "sem dados".** Todo o resto ele trata como
+feature store indisponível — o que é a leitura certa, mas significa que transformar um `404` em `422`
+muda o comportamento do modelo, não só a mensagem.
+
+### Autenticação e por que a rota sai do grupo `api`
+
+Quem chama é um processo, não uma sessão: a credencial é um token de serviço
+(`config('ml.internal_token')` ← `ML_FEATURE_STORE_TOKEN`, o mesmo valor dos dois lados), comparado
+com `hash_equals` para que a resposta não vire oráculo do prefixo correto. Token não configurado
+**recusa tudo** — falhar fechado é deliberado, já que um default vazio que casasse com header ausente
+abriria o vetor de qualquer cliente a quem alcançasse a porta. Os três caminhos de recusa devolvem
+resposta indistinguível.
+
+A rota é registrada pelo `then:` do `withRouting` (`bootstrap/app.php`), num grupo `internal` que tem
+só o `ForceJsonResponse` — e **não** pelo grupo `api`. O motivo é concreto: no grupo `api` o
+`SetPermissionTeamId` resolve o guard Passport em toda requisição e o `TokenGuard`, ao não reconhecer
+o bearer de serviço, **apaga o header `Authorization`** e reporta uma `OAuthServerException`. O token
+chegaria vazio ao middleware que deveria conferi-lo, e cada leitura do serviço de ML viraria ruído no
+Sentry.
+
+O teto de requisições (`ML_INTERNAL_RATE_LIMIT_PER_MINUTE`, por tenant e por IP) vem **antes** da
+conferência do token, como no webhook do Resend: se o `401` não consumisse o balde, tentativa de
+adivinhação do segredo sairia de graça numa rota sem nenhum limite global atrás.
+
+### Isolamento de tenant
+
+Sem usuário autenticado no guard `api`, a trait `HasTenantScope` é **no-op** — ela não filtra nada
+nesta rota. O `clinic_id` vem do header `X-Tenant-Id` e é aplicado **explicitamente** na consulta,
+repassado como argumento de `FeatureStoreQueryService` até
+`FeatureSnapshotRepository::vigentForClient`. Ele **nunca** vem do payload.
+
+É o ponto mais delicado do módulo: aqui não há rede de segurança automática, só teste. O da rota
+está em `tests/Feature/FeatureStore/FeatureStoreShowTest.php` — snapshot da clínica A, token válido,
+header da clínica B, esperando `404` —, e é o único que exercita o caminho HTTP inteiro;
+`FeatureSnapshotRepositoryTest.php` cobre a mesma regra um nível abaixo, na leitura e na gravação.
+Ver [Multi-tenancy](02-multi-tenancy.md).
+
+### Fuso horário
+
+Tanto a materialização quanto a recusa de data futura resolvem "hoje" no fuso da aplicação
+(`config('app.timezone')`, hoje `UTC`). O serviço de ML envia o `date.today()` do processo dele. As
+duas pontas em UTC é **premissa, não coincidência**: um consumidor rodando em fuso adiantado pediria,
+na virada do dia, uma data que aqui ainda é futuro, e levaria `422` — que o gateway traduz como
+indisponibilidade, não como "sem dados". Mudar o fuso de qualquer um dos lados exige revisitar esta
+regra.
+
+### Fora da spec OpenAPI
+
+A rota é excluída da documentação gerada (`config/scribe.php`, `exclude: ['api/internal/*']`) porque
+é contrato serviço-a-serviço, e a spec versionada é o que o frontend lê. Como consequência, o
+`OpenApiSpecTest` cobra o invariante de cobertura apenas para rota **pública**: ele ignora
+`api/internal/*` e continua cobrando todo o resto de `api/*` — inclusive o que está fora do prefixo
+versionado, como `/api/health`. A justificativa da
+exclusão está em `config/scribe.php`. Este documento é o contrato da rota interna. Ver
+[Documentação da API](14-documentacao-da-api.md).
