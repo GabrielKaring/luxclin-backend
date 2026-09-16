@@ -16,12 +16,18 @@ return [
     |
     | Não é configurável por ambiente, e é o mesmo motivo pelo qual a janela de
     | agregação vive no enum: a definição está no código, então o rótulo dela
-    | sobe junto com o deploy. Por env, um ambiente poderia rotular como `v2` o
-    | snapshot que o código gerou como `v1`, e o consumidor não teria como
+    | sobe junto com o deploy. Por env, um ambiente poderia rotular como `v9` o
+    | snapshot que o código gerou como `v2`, e o consumidor não teria como
     | perceber.
     |
+    | v1 → v2: a `age_band_years` deixou de ser o decênio (`floor(idade/10)*10`)
+    | e passou a ser o limite inferior das faixas da US-ML-006 — 18-24, 25-34,
+    | 35-44, 45-54, 55-64 e 65+, com 0 para menor de idade. Mesma chave, outro
+    | significado: snapshot v1 e v2 não são comparáveis, e o histórico servido
+    | precisa ser rematerializado.
+    |
     */
-    'feature_version' => 'v1',
+    'feature_version' => 'v2',
 
     /*
     |--------------------------------------------------------------------------
