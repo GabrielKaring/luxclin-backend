@@ -7,6 +7,7 @@ use App\Enums\FeatureName;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\DataSubjectRequest;
+use App\Models\FeatureSnapshot;
 use App\Models\Procedure;
 use App\Models\User;
 use App\Services\Ml\FeatureMaterializationService;
@@ -320,6 +321,87 @@ it('grava todas as chaves de FeatureName::values() para cliente sem nenhum histÃ
         ->and($row['feature_values'][FeatureName::Revenue365d->value])->toBe(0.0)
         ->and($row['feature_values'][FeatureName::DaysSinceLastAppointment->value])->toBeNull()
         ->and($row['feature_values'][FeatureName::AvgTicket365d->value])->toBeNull();
+});
+
+it('reprocessar a mesma feature_date produz exatamente o mesmo vetor, mesmo dias depois, no relÃ³gio real', function (): void {
+    $richClient = featureStoreClient($this->clinic->id);
+    $emptyClient = featureStoreClient($this->clinic->id);
+    $procedureB = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
+
+    featureStoreAppointment(
+        $this->clinic->id,
+        $richClient->id,
+        $this->professional->id,
+        $this->procedure->id,
+        $this->featureDate->subDays(340),
+        AppointmentStatus::Completed,
+        150.5,
+    );
+    featureStoreAppointment(
+        $this->clinic->id,
+        $richClient->id,
+        $this->professional->id,
+        $procedureB->id,
+        $this->featureDate->subDays(10),
+        AppointmentStatus::Completed,
+        300.0,
+    );
+    featureStoreAppointment(
+        $this->clinic->id,
+        $richClient->id,
+        $this->professional->id,
+        $this->procedure->id,
+        $this->featureDate->subDays(5),
+        AppointmentStatus::Pending,
+        999.0,
+    );
+    featureStoreAppointment(
+        $this->clinic->id,
+        $richClient->id,
+        $this->professional->id,
+        $procedureB->id,
+        $this->featureDate->subDays(400),
+        AppointmentStatus::Cancelled,
+        80.0,
+    );
+    featureStoreAppointment(
+        $this->clinic->id,
+        $richClient->id,
+        $this->professional->id,
+        $this->procedure->id,
+        $this->featureDate->subDays(3),
+        AppointmentStatus::NoShow,
+        60.0,
+    );
+
+    app(PermissionRegistrar::class)->setPermissionsTeamId(null);
+
+    $firstRun = collect($this->service->materializeForClinic($this->clinic->id, $this->featureDate))
+        ->keyBy('client_id')
+        ->sortKeys()
+        ->all();
+
+    $this->travel(3)->days();
+
+    $secondRun = collect($this->service->materializeForClinic($this->clinic->id, $this->featureDate))
+        ->keyBy('client_id')
+        ->sortKeys()
+        ->all();
+
+    expect($secondRun)->toBe($firstRun)
+        ->and(array_keys($firstRun))->toEqualCanonicalizing([$richClient->id, $emptyClient->id]);
+
+    $snapshots = FeatureSnapshot::query()
+        ->where('clinic_id', $this->clinic->id)
+        ->where('feature_date', $this->featureDate->toDateString())
+        ->get()
+        ->keyBy('client_id');
+
+    expect($snapshots)->toHaveCount(2)
+        ->and($snapshots->get($richClient->id)->feature_values)->toEqual($firstRun[$richClient->id]['feature_values'])
+        ->and($snapshots->get($richClient->id)->history_days)->toBe($firstRun[$richClient->id]['history_days'])
+        ->and($snapshots->get($richClient->id)->feature_version)->toBe($firstRun[$richClient->id]['feature_version'])
+        ->and($snapshots->get($emptyClient->id)->feature_values)->toEqual($firstRun[$emptyClient->id]['feature_values']);
 });
 
 it('ignora agendamento com soft delete no agregado', function (): void {
