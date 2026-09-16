@@ -52,7 +52,11 @@ return [
 
             // Exclude these routes even if they matched the rules above.
             'exclude' => [
-                // 'GET /health', 'admin.*'
+                // A rota interna da feature store fala com o serviço de ML, não
+                // com tela: documentá-la aqui publicaria um contrato de
+                // serviço no mesmo lugar em que o frontend procura o dele. O
+                // contrato dela vive em docs/arquitetura/16-feature-store-ml.md.
+                'api/internal/*',
             ],
         ],
     ],

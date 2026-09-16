@@ -106,6 +106,7 @@ class AppServiceProvider extends ServiceProvider
         $this->limitFinancialExport();
         $this->limitTokenRefresh();
         $this->limitCredentialExchange();
+        $this->limitInternalFeatureStore();
         $this->definePasswordPolicy();
         $this->recordWorkerHeartbeat();
     }
@@ -251,6 +252,20 @@ class AppServiceProvider extends ServiceProvider
                 Limit::perHour((int) config('auth.credential_throttle.exchange_per_ip_hour'))
                     ->by('credential-exchange:ip:hour:'.$request->ip()),
             ], static fn (?Limit $limit): bool => $limit !== null));
+        });
+    }
+
+    private function limitInternalFeatureStore(): void
+    {
+        RateLimiter::for('internal-feature-store', function (Request $request): array {
+            $perMinute = max(1, (int) config('ml.internal_rate_limit_per_minute'));
+
+            return [
+                Limit::perMinute($perMinute)
+                    ->by('internal-feature-store:tenant:'.(string) $request->header('X-Tenant-Id')),
+                Limit::perMinute($perMinute)
+                    ->by('internal-feature-store:ip:'.$request->ip()),
+            ];
         });
     }
 

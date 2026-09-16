@@ -30,7 +30,7 @@ function normalizedRegisteredApiPaths(): array
     foreach (Route::getRoutes() as $route) {
         $uri = $route->uri();
 
-        if (str_starts_with($uri, 'api/')) {
+        if (str_starts_with($uri, 'api/') && ! str_starts_with($uri, 'api/internal/')) {
             $paths[] = normalizedApiPath($uri);
         }
     }
