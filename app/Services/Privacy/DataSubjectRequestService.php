@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
+use App\Repositories\Contracts\FeatureSnapshotRepositoryInterface;
 use App\Services\Client\ClientService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -24,6 +25,7 @@ class DataSubjectRequestService
         private readonly ClinicalRecordRepositoryInterface $records,
         private readonly ClientRepositoryInterface $clients,
         private readonly ClientService $clientService,
+        private readonly FeatureSnapshotRepositoryInterface $featureSnapshots,
     ) {}
 
     /**
@@ -90,11 +92,6 @@ class DataSubjectRequestService
     }
 
     /**
-     * Executa uma solicitação de exclusão anonimizando o titular: apaga a PII
-     * do cliente e remove os binários de foto do storage, preservando os
-     * registros clínicos (retenção legal — sem hard delete). Admin/owner
-     * executa — a autorização de papel é garantida na rota.
-     *
      * @throws ValidationException|ResourceConflictException
      */
     public function executeAnonymization(User $actor, DataSubjectRequest $request): DataSubjectRequest
@@ -107,6 +104,7 @@ class DataSubjectRequestService
         $executed = DB::transaction(function () use ($actor, $request, $client, $photos): DataSubjectRequest {
             $this->records->deletePhotos($photos);
             $this->clients->anonymize($client);
+            $this->featureSnapshots->purgeForClient($request->clinic_id, $request->client_id);
 
             return $this->requests->markExecuted($request, $actor->id)->load('executedBy');
         });

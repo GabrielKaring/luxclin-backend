@@ -16,4 +16,6 @@ interface FeatureSnapshotRepositoryInterface
     ): ?FeatureSnapshot;
 
     public function upsertForDate(string $clinicId, CarbonImmutable $featureDate, array $rows): void;
+
+    public function purgeForClient(string $clinicId, string $clientId): int;
 }

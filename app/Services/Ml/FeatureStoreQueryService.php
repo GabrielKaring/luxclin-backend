@@ -8,7 +8,6 @@ use App\Models\FeatureSnapshot;
 use App\Repositories\Contracts\FeatureSnapshotRepositoryInterface;
 use Carbon\CarbonImmutable;
 
-
 class FeatureStoreQueryService
 {
     public function __construct(

@@ -2,7 +2,10 @@
 
 declare(strict_types=1);
 
+use App\DTOs\Ml\FeatureCompletenessData;
+use App\DTOs\Ml\FeatureStoreBuildData;
 use App\Models\Clinic;
+use App\Services\Ml\FeatureStoreBuildService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
@@ -78,6 +81,30 @@ it('aceita --clinic apontando para clínica inativa, para reprocesso manual', fu
 
     Log::shouldHaveReceived('info')
         ->withArgs(fn (string $message, array $context): bool => $context['clinic_id'] === $clinic->id);
+});
+
+it('sai com FAILURE e reporta a clínica quando a completude fica abaixo do mínimo', function (): void {
+    $this->travelTo(CarbonImmutable::parse('2026-06-15'));
+    $clinic = Clinic::factory()->create();
+
+    $featureDate = CarbonImmutable::parse('2026-06-01');
+    $brokenMeasure = new FeatureCompletenessData(
+        measuredClients: 5,
+        skippedClients: 0,
+        filledValues: 1,
+        totalValues: 10,
+        nullsByFeature: ['ltv' => 4],
+    );
+    $result = new FeatureStoreBuildData($featureDate, 0.8, [$clinic->id => $brokenMeasure]);
+
+    $mock = Mockery::mock(FeatureStoreBuildService::class);
+    $mock->shouldReceive('buildForDate')->once()->andReturn($result);
+    $this->app->instance(FeatureStoreBuildService::class, $mock);
+
+    $this->artisan('ml:build-features', ['--date' => '2026-06-01'])
+        ->expectsOutputToContain('Completude abaixo de 0.8 em 1 clínica(s)')
+        ->expectsOutputToContain($clinic->id)
+        ->assertFailed();
 });
 
 it('sem --clinic varre só as clínicas ativas, ignorando inativa e removida', function (): void {

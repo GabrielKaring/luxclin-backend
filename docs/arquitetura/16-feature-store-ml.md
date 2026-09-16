@@ -194,7 +194,15 @@ Snapshot já gravado não muda sozinho; quem muda é o reprocesso.
 Os filtros de LGPD são lidos no estado atual pelo mesmo mecanismo, mas ali a consequência é a que se
 quer: pela decisão de base legal adotada nesta task — uso coberto pelo atendimento, sem campo de
 consentimento —, o recorte é `users.anonymized_at` e as solicitações do tipo `deletion` em qualquer
-status. Quem pede exclusão hoje some também dos snapshots de datas anteriores no próximo reprocesso.
+status. Esse filtro, porém, só impede **gerar** vetor novo. O que já está gravado é apagado por outro
+caminho: executar a solicitação de exclusão purga a feature store do titular dentro da mesma
+transação da anonimização (`DataSubjectRequestService::executeAnonymization` →
+`FeatureSnapshotRepository::purgeForClient`), em hard delete, porque snapshot é dado derivado e não
+tem retenção legal própria como o prontuário.
+
+Os dois caminhos são necessários. Sem a purga, o último snapshot anterior à exclusão seguiria sendo
+servido pela rota interna por tempo indeterminado — nada reprocessa data passada automaticamente, já
+que o agendamento só materializa o dia anterior e `--date` é manual.
 
 Essa decisão de base legal é **desta task** e está registrada aqui, não no
 [Privacidade e LGPD](07-lgpd-privacidade.md) — aquele documento trata da retenção do prontuário e da
@@ -244,6 +252,11 @@ o vigente *naquela* data — o mais recente com `feature_date <= corte`, e não 
 que mantém a leitura funcionando quando o job de madrugada atrasa ou pula um dia: o consumidor recebe
 features defasadas, com a `feature_date` real no corpo para decidir o que fazer, em vez de um `404`
 que o faria tratar cliente conhecido como cliente novo.
+
+A consulta é por **data**, não por versão: numa virada de `feature_version`, cliente que ainda não foi
+rematerializado continua devolvendo o vetor antigo como vigente, e o consumidor só percebe olhando o
+campo no corpo. Quem virar a versão precisa rematerializar o histórico que ainda será servido, ou
+aceitar conscientemente uma rodada de scoring com vetores de versões misturadas.
 
 | Situação | Status | Como o serviço de ML lê |
 |---|---|---|
