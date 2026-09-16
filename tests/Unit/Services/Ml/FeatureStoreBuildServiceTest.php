@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\FeatureName;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Services\Ml\FeatureCompletenessService;
 use App\Services\Ml\FeatureMaterializationService;
@@ -16,8 +17,8 @@ function fullFeatureRow(string $clientId): array
         'history_days' => 200,
         'feature_values' => array_fill_keys(
             array_map(
-                fn (App\Enums\FeatureName $feature): string => $feature->value,
-                App\Enums\FeatureName::alwaysFilled(),
+                fn (FeatureName $feature): string => $feature->value,
+                FeatureName::alwaysFilled(),
             ),
             1.0,
         ),
@@ -27,8 +28,8 @@ function fullFeatureRow(string $clientId): array
 function brokenFeatureRow(string $clientId): array
 {
     $row = fullFeatureRow($clientId);
-    $row['feature_values'][App\Enums\FeatureName::Revenue365d->value] = null;
-    $row['feature_values'][App\Enums\FeatureName::DistinctProceduresLifetime->value] = null;
+    $row['feature_values'][FeatureName::Revenue365d->value] = null;
+    $row['feature_values'][FeatureName::DistinctProceduresLifetime->value] = null;
 
     return $row;
 }
@@ -71,8 +72,8 @@ it('loga warning com nulls_by_feature quando a completude fica abaixo do piso', 
     Log::shouldHaveReceived('warning')
         ->once()
         ->withArgs(fn (string $message, array $context): bool => $context['nulls_by_feature'] === [
-            App\Enums\FeatureName::Revenue365d->value => 1,
-            App\Enums\FeatureName::DistinctProceduresLifetime->value => 1,
+            FeatureName::Revenue365d->value => 1,
+            FeatureName::DistinctProceduresLifetime->value => 1,
         ]);
 
     Log::shouldNotHaveReceived('info');

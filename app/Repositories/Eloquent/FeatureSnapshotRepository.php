@@ -30,6 +30,17 @@ class FeatureSnapshotRepository implements FeatureSnapshotRepositoryInterface
             ->first();
     }
 
+    /**
+     * @return int Linhas removidas.
+     */
+    public function purgeForClient(string $clinicId, string $clientId): int
+    {
+        return FeatureSnapshot::query()
+            ->where('clinic_id', $clinicId)
+            ->where('client_id', $clientId)
+            ->delete();
+    }
+
     public function upsertForDate(string $clinicId, CarbonImmutable $featureDate, array $rows): void
     {
         if ($rows === []) {

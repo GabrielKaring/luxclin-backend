@@ -7,8 +7,10 @@ use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordAddendum;
 use App\Models\ClinicalRecordPhoto;
 use App\Models\DataSubjectRequest;
+use App\Models\FeatureSnapshot;
 use App\Models\User;
 use App\Repositories\Contracts\ClientRepositoryInterface;
+use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Passport\Passport;
@@ -255,6 +257,84 @@ it('POST anonymize preserva fotos (linhas e binários) e não conclui a solicita
     ]);
     Storage::disk($disk)->assertExists($photo->path);
     Storage::disk($disk)->assertExists($photo->thumbnail_path);
+});
+
+// ─── Purga da feature store ──────────────────────────────────────────────────
+
+it('POST anonymize apaga os snapshots da feature store do titular', function (): void {
+    FeatureSnapshot::factory()->for($this->clinic)->create([
+        'client_id' => $this->client->id,
+        'feature_date' => '2026-05-10',
+    ]);
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")
+        ->assertOk()
+        ->assertJsonPath('data.status', DataSubjectRequest::STATUS_COMPLETED);
+
+    expect(FeatureSnapshot::query()->withoutGlobalScopes()->where('client_id', $this->client->id)->count())->toBe(0);
+});
+
+it('POST anonymize preserva os snapshots se um passo posterior da transação falhar', function (): void {
+    $snapshot = FeatureSnapshot::factory()->for($this->clinic)->create([
+        'client_id' => $this->client->id,
+        'feature_date' => '2026-05-10',
+    ]);
+
+    $mock = Mockery::mock(DataSubjectRequestRepositoryInterface::class);
+    $mock->shouldReceive('markExecuted')->once()->andThrow(new RuntimeException('falha simulada após a purga'));
+    $this->app->instance(DataSubjectRequestRepositoryInterface::class, $mock);
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")
+        ->assertStatus(500);
+
+    $this->assertDatabaseHas('ml_feature_snapshots', ['id' => $snapshot->id]);
+});
+
+it('POST anonymize não toca snapshots de outro cliente, nem da mesma clínica nem de outra', function (): void {
+    $otherClinic = Clinic::factory()->create();
+    $otherClinicClient = User::factory()->create(['clinic_id' => $otherClinic->id, 'is_active' => true]);
+    $otherClinicSnapshot = FeatureSnapshot::factory()->for($otherClinic)->create([
+        'client_id' => $otherClinicClient->id,
+        'feature_date' => '2026-05-10',
+    ]);
+
+    $siblingClient = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $siblingSnapshot = FeatureSnapshot::factory()->for($this->clinic)->create([
+        'client_id' => $siblingClient->id,
+        'feature_date' => '2026-05-10',
+    ]);
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")
+        ->assertOk();
+
+    $this->assertDatabaseHas('ml_feature_snapshots', ['id' => $otherClinicSnapshot->id]);
+    $this->assertDatabaseHas('ml_feature_snapshots', ['id' => $siblingSnapshot->id]);
+});
+
+it('depois de anonimizado, a rota interna da feature store devolve 404 para o titular', function (): void {
+    $internalToken = 'internal-feature-store-secret-token';
+    config(['ml.internal_token' => $internalToken]);
+
+    FeatureSnapshot::factory()->for($this->clinic)->create([
+        'client_id' => $this->client->id,
+        'feature_date' => '2026-05-10',
+    ]);
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")
+        ->assertOk();
+
+    $this->getJson("/api/internal/feature-store/clients/{$this->client->id}", [
+        'Authorization' => 'Bearer '.$internalToken,
+        'X-Tenant-Id' => $this->clinic->id,
+    ])->assertNotFound()->assertJsonPath('code', 'NOT_FOUND');
 });
 
 // ─── Guardas de tipo/estado ──────────────────────────────────────────────────
