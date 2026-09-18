@@ -7,6 +7,18 @@ use App\Services\Mail\Contracts\MxResolverInterface;
 use Illuminate\Support\Facades\Log;
 use Tests\Support\FakeMxResolver;
 
+/**
+ * Resolvedor que nunca deveria ser chamado: qualquer consulta indica que a
+ * Rule tentou DNS antes de recusar um domínio já reservado por RFC.
+ */
+class ExplodingMxResolver implements MxResolverInterface
+{
+    public function hasMailExchanger(string $domain): ?bool
+    {
+        throw new RuntimeException("MxResolver consultado para {$domain}, mas o domínio é reservado.");
+    }
+}
+
 function domainRuleFailure(string $email): ?string
 {
     $message = null;
@@ -49,4 +61,11 @@ it('não opina sobre endereço sem domínio reconhecível, mesmo com o resolvedo
     fakeMx()->defaultTo(false);
 
     expect(domainRuleFailure('nao-e-email'))->toBeNull();
+});
+
+it('recusa domínio reservado por RFC nomeando-o na mensagem, sem consultar o resolvedor de MX', function (): void {
+    app()->instance(MxResolverInterface::class, new ExplodingMxResolver);
+
+    expect(domainRuleFailure('contato@sub.example.com'))
+        ->toBe('O domínio sub.example.com é reservado por padrão e não recebe e-mail. Use um endereço real.');
 });

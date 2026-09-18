@@ -11,7 +11,7 @@ use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Recusa endereço cujo domínio não publica servidor de e-mail.
+ * Recusa endereço cujo domínio é reservado por RFC ou não publica servidor de e-mail.
  */
 class DeliverableEmailDomain implements ValidationRule
 {
@@ -24,6 +24,17 @@ class DeliverableEmailDomain implements ValidationRule
         $domain = Email::domain($value);
 
         if ($domain === null) {
+            return;
+        }
+
+        if (Email::isReservedDomain($domain)) {
+            Log::info('Endereço recusado na entrada: o domínio é reservado e não existe no DNS.', [
+                'attribute' => $attribute,
+                'domain' => $domain,
+            ]);
+
+            $fail("O domínio {$domain} é reservado por padrão e não recebe e-mail. Use um endereço real.");
+
             return;
         }
 
