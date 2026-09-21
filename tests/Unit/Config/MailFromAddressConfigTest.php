@@ -2,12 +2,6 @@
 
 declare(strict_types=1);
 
-/**
- * Lê `mail.from` e `mail.brand` em config/mail.php com a env sob controle do
- * teste, para que o valor avaliado seja o do repositório e não o herdado do
- * processo de teste (que já tem config() montado no boot e não reage a
- * mudanças em $_ENV).
- */
 function shippedMailAddresses(?string $fromAddress, ?string $supportAddress): array
 {
     $envKeys = ['MAIL_FROM_ADDRESS', 'MAIL_SUPPORT_ADDRESS'];
