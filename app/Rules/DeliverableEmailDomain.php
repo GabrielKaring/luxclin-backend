@@ -17,11 +17,7 @@ class DeliverableEmailDomain implements ValidationRule
 {
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
-        if (! is_string($value)) {
-            return;
-        }
-
-        $domain = Email::domain($value);
+        $domain = is_string($value) ? Email::domain($value) : null;
 
         if ($domain === null) {
             return;
@@ -38,6 +34,11 @@ class DeliverableEmailDomain implements ValidationRule
             return;
         }
 
+        $this->refuseDomainWithoutMailExchanger($attribute, $domain, $fail);
+    }
+
+    private function refuseDomainWithoutMailExchanger(string $attribute, string $domain, Closure $fail): void
+    {
         $hasMx = app(MxResolverInterface::class)->hasMailExchanger($domain);
 
         if ($hasMx === null) {

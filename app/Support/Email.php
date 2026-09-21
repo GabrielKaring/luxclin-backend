@@ -58,13 +58,12 @@ class Email
             return true;
         }
 
-        foreach (self::RESERVED_DOMAINS as $reserved) {
-            if ($domain === $reserved || str_ends_with($domain, '.'.$reserved)) {
-                return true;
-            }
-        }
+        $matches = array_filter(
+            self::RESERVED_DOMAINS,
+            static fn (string $reserved): bool => $domain === $reserved || str_ends_with($domain, '.'.$reserved),
+        );
 
-        return false;
+        return $matches !== [];
     }
 
     public static function fingerprint(string $email): string

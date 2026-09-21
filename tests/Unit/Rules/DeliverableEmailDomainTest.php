@@ -69,3 +69,28 @@ it('recusa domínio reservado por RFC nomeando-o na mensagem, sem consultar o re
     expect(domainRuleFailure('contato@sub.example.com'))
         ->toBe('O domínio sub.example.com é reservado por padrão e não recebe e-mail. Use um endereço real.');
 });
+
+it('não opina e não consulta o resolvedor de MX quando o valor não é string', function (mixed $value): void {
+    app()->instance(MxResolverInterface::class, new ExplodingMxResolver);
+
+    $message = null;
+
+    (new DeliverableEmailDomain)->validate('email', $value, function (string $error) use (&$message): void {
+        $message = $error;
+    });
+
+    expect($message)->toBeNull();
+})->with([
+    'inteiro' => [42],
+    'nulo' => [null],
+    'array' => [['ana@luxclin.app.br']],
+    'objeto convertível para um e-mail com domínio real' => [
+        new class
+        {
+            public function __toString(): string
+            {
+                return 'ana@luxclin.app.br';
+            }
+        },
+    ],
+]);
