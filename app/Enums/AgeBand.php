@@ -53,6 +53,14 @@ enum AgeBand: int
         };
     }
 
+    /**
+     * @return list<string>
+     */
+    public static function labels(): array
+    {
+        return array_map(fn (self $band): string => $band->label(), self::cases());
+    }
+
     public static function fromLabel(string $label): ?self
     {
         foreach (self::cases() as $band) {

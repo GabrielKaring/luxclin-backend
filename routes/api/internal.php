@@ -28,4 +28,7 @@ Route::prefix('feature-store')
         Route::get('/clients/{client}', [FeatureStoreController::class, 'show'])
             ->whereUuid('client')
             ->name('internal.feature-store.show');
+
+        Route::get('/procedure-propensity', [FeatureStoreController::class, 'propensity'])
+            ->name('internal.feature-store.propensity');
     });
