@@ -46,6 +46,19 @@ class ProcedureRepository implements ProcedureRepositoryInterface
             ->paginate(15);
     }
 
+    public function findManyForClinic(string $clinicId, array $ids): Collection
+    {
+        if ($ids === []) {
+            return new Collection;
+        }
+
+        return Procedure::query()
+            ->where('clinic_id', $clinicId)
+            ->whereIn('id', $ids)
+            ->orderBy('name')
+            ->get();
+    }
+
     public function create(array $data, array $equipmentIds, array $professionalIds): Procedure
     {
         $procedure = Procedure::create($data);
