@@ -325,6 +325,52 @@ describe('GET /api/v1/dashboard — recursos desativados com agenda pela frente'
             ->assertJsonFragment(['type' => 'equipment', 'id' => $equipment->id, 'name' => $equipment->name])
             ->assertJsonFragment(['type' => 'procedure', 'id' => $procedure->id, 'name' => $procedure->name]);
     });
+
+    it('identifica sala, equipamento e procedimento excluídos pelo tipo correspondente', function (): void {
+        $room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+        $equipment = Equipment::factory()->create(['clinic_id' => $this->clinic->id]);
+        $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
+
+        dashboardAppointment($this->clinic, '2026-06-16 08:00:00', AppointmentStatus::Pending, [
+            'room_id' => $room->id,
+            'equipment_id' => $equipment->id,
+            'procedure_id' => $procedure->id,
+        ]);
+
+        $room->delete();
+        $equipment->delete();
+        $procedure->delete();
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson(DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonCount(3, 'data.inactive_resources')
+            ->assertJsonFragment(['type' => 'room', 'id' => $room->id, 'name' => $room->name])
+            ->assertJsonFragment(['type' => 'equipment', 'id' => $equipment->id, 'name' => $equipment->name])
+            ->assertJsonFragment(['type' => 'procedure', 'id' => $procedure->id, 'name' => $procedure->name]);
+    });
+
+    it('lista a sala desativada e excluída uma vez só, e ignora a excluída sem agenda ou de outra clínica', function (): void {
+        $desativadaEExcluida = dashboardInactiveRoom($this->clinic);
+        dashboardAppointment($this->clinic, '2026-06-16 08:00:00', AppointmentStatus::Pending, ['room_id' => $desativadaEExcluida->id]);
+        $desativadaEExcluida->delete();
+
+        Room::factory()->create(['clinic_id' => $this->clinic->id])->delete();
+
+        $outraClinica = Clinic::factory()->create(['timezone' => DASHBOARD_TIMEZONE]);
+        $roomAlheia = Room::factory()->create(['clinic_id' => $outraClinica->id]);
+        dashboardAppointment($outraClinica, '2026-06-16 08:00:00', AppointmentStatus::Pending, ['room_id' => $roomAlheia->id]);
+        $roomAlheia->delete();
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson(DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonPath('data.inactive_resources', [
+                ['type' => 'room', 'id' => $desativadaEExcluida->id, 'name' => $desativadaEExcluida->name],
+            ]);
+    });
 });
 
 describe('GET /api/v1/dashboard — forma do payload', function (): void {

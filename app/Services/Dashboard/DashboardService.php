@@ -71,9 +71,9 @@ class DashboardService
     }
 
     /**
-     * Desativar recurso não cancela o que já estava marcado: o banner avisa que
-     * há atendimento à frente para sala fechada, equipamento recolhido ou
-     * procedimento tirado do catálogo.
+     * Nem desativar nem excluir recurso cancelam o que já estava marcado: o
+     * banner avisa que há atendimento à frente para sala fechada, equipamento
+     * recolhido ou procedimento tirado do catálogo.
      *
      * @return list<array{type: value-of<ClinicResourceType>, id: string, name: string}>
      */

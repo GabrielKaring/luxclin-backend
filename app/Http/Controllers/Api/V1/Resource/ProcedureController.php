@@ -62,12 +62,30 @@ class ProcedureController extends Controller
         return response()->json(['data' => new ProcedureResource($updated)]);
     }
 
-    #[Endpoint('Inativar procedimento', 'Inativa o procedimento (marca is_active=false)')]
+    #[Endpoint('Excluir procedimento', 'Exclusão lógica: o procedimento sai dos cadastros e o histórico que aponta para ele é preservado')]
     #[Response([], status: 204)]
     public function destroy(Procedure $procedure): JsonResponse
     {
-        $this->procedureService->deactivate($procedure);
+        $this->procedureService->delete($procedure);
 
         return response()->json(null, 204);
+    }
+
+    #[Endpoint('Inativar procedimento', 'Inativa o procedimento (marca is_active=false)')]
+    #[Response(['data' => []], status: 200)]
+    public function deactivate(Procedure $procedure): JsonResponse
+    {
+        $deactivated = $this->procedureService->deactivate($procedure);
+
+        return response()->json(['data' => new ProcedureResource($deactivated)]);
+    }
+
+    #[Endpoint('Reativar procedimento', 'Reativa o procedimento (marca is_active=true)')]
+    #[Response(['data' => []], status: 200)]
+    public function activate(Procedure $procedure): JsonResponse
+    {
+        $activated = $this->procedureService->activate($procedure);
+
+        return response()->json(['data' => new ProcedureResource($activated)]);
     }
 }

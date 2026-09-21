@@ -130,12 +130,19 @@ describe('GET /api/v1/clinic/settings — grade semanal', function (): void {
             ->and($days[6]['closing_time'])->toBe('15:00');
     });
 
-    it('devolve 403 para recepcionista e 401 sem autenticação', function (): void {
+    it('entrega a grade dos sete dias à recepcionista e exige autenticação de quem não tem token', function (): void {
+        $this->getJson('/api/v1/clinic/settings')
+            ->assertUnauthorized()
+            ->assertJsonPath('code', 'UNAUTHENTICATED');
+
         Passport::actingAs($this->receptionist);
 
-        $this->getJson('/api/v1/clinic/settings')
-            ->assertForbidden()
-            ->assertJsonPath('code', 'FORBIDDEN');
+        $days = $this->getJson('/api/v1/clinic/settings')
+            ->assertOk()
+            ->assertJsonCount(7, 'data.business_hours')
+            ->json('data.business_hours');
+
+        expect(array_column($days, 'weekday'))->toBe([0, 1, 2, 3, 4, 5, 6]);
     });
 });
 

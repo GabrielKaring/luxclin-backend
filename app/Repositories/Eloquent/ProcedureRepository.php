@@ -71,6 +71,18 @@ class ProcedureRepository implements ProcedureRepositoryInterface
         return $procedure->load(self::RELATIONS);
     }
 
+    public function activate(Procedure $procedure): Procedure
+    {
+        $procedure->update(['is_active' => true]);
+
+        return $procedure->load(self::RELATIONS);
+    }
+
+    public function delete(Procedure $procedure): void
+    {
+        $procedure->delete();
+    }
+
     public function findActiveForClinic(string $clinicId, string $id): ?Procedure
     {
         return $this->findActiveForClinicIn(Procedure::class, $clinicId, $id);

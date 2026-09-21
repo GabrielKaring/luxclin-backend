@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api\V1\Resource;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Resource\StoreEquipmentRequest;
 use App\Http\Requests\Resource\UpdateEquipmentRequest;
+use App\Http\Resources\EquipmentLookupResource;
 use App\Http\Resources\EquipmentResource;
 use App\Models\Equipment;
 use App\Services\Resource\EquipmentService;
@@ -34,6 +35,15 @@ class EquipmentController extends Controller
         );
 
         return EquipmentResource::collection($equipment);
+    }
+
+    #[Endpoint('Listar equipamentos para seleção', 'Lista os equipamentos ativos da clínica, ordenados por nome, sem paginação')]
+    #[Response(['data' => [['id' => 'uuid', 'name' => 'Laser CO2']]], status: 200)]
+    public function lookup(Request $request): AnonymousResourceCollection
+    {
+        return EquipmentLookupResource::collection(
+            $this->equipmentService->listForLookup($request->user())
+        );
     }
 
     #[Endpoint('Criar equipamento', 'Cria novo equipamento na clínica')]
@@ -67,12 +77,30 @@ class EquipmentController extends Controller
         return response()->json(['data' => new EquipmentResource($updated)]);
     }
 
-    #[Endpoint('Inativar equipamento', 'Inativa o equipamento (marca is_active=false)')]
+    #[Endpoint('Excluir equipamento', 'Exclusão lógica: o equipamento sai dos cadastros e o histórico que aponta para ele é preservado')]
     #[Response([], status: 204)]
     public function destroy(Request $request, Equipment $equipment): JsonResponse
     {
-        $this->equipmentService->deactivate(admin: $request->user(), equipment: $equipment);
+        $this->equipmentService->delete(admin: $request->user(), equipment: $equipment);
 
         return response()->json(null, 204);
+    }
+
+    #[Endpoint('Inativar equipamento', 'Inativa o equipamento (marca is_active=false)')]
+    #[Response(['data' => []], status: 200)]
+    public function deactivate(Request $request, Equipment $equipment): JsonResponse
+    {
+        $deactivated = $this->equipmentService->deactivate(admin: $request->user(), equipment: $equipment);
+
+        return response()->json(['data' => new EquipmentResource($deactivated)]);
+    }
+
+    #[Endpoint('Reativar equipamento', 'Reativa o equipamento (marca is_active=true)')]
+    #[Response(['data' => []], status: 200)]
+    public function activate(Request $request, Equipment $equipment): JsonResponse
+    {
+        $activated = $this->equipmentService->activate(admin: $request->user(), equipment: $equipment);
+
+        return response()->json(['data' => new EquipmentResource($activated)]);
     }
 }

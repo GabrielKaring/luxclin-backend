@@ -38,6 +38,10 @@ interface RoomRepositoryInterface extends HasUniqueNamePerClinic, ScopedByClinic
 
     public function deactivate(Room $room): Room;
 
+    public function activate(Room $room): Room;
+
+    public function delete(Room $room): void;
+
     /**
      * Desativados que ainda têm agendamento a partir do instante informado.
      *

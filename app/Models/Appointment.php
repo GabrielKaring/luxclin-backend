@@ -88,19 +88,24 @@ class Appointment extends Model
         return $this->belongsTo(User::class, 'professional_id');
     }
 
+    /**
+     * O agendamento é histórico: quer o recurso que foi usado, tenha o catálogo
+     * excluído depois ou não. Sem withTrashed a relação volta nula e quem lê a
+     * propriedade em seguida estoura.
+     */
     public function procedure(): BelongsTo
     {
-        return $this->belongsTo(Procedure::class);
+        return $this->belongsTo(Procedure::class)->withTrashed();
     }
 
     public function room(): BelongsTo
     {
-        return $this->belongsTo(Room::class);
+        return $this->belongsTo(Room::class)->withTrashed();
     }
 
     public function equipment(): BelongsTo
     {
-        return $this->belongsTo(Equipment::class);
+        return $this->belongsTo(Equipment::class)->withTrashed();
     }
 
     public function commission(): HasOne

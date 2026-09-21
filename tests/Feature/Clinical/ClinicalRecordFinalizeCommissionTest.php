@@ -179,6 +179,34 @@ it('alterar o procedimento depois não altera a comissão já gerada', function 
         ->and((float) $commission->amount)->toBe(20.00);
 });
 
+it('finaliza o atendimento cujo procedimento foi excluído e credita a comissão congelada dele', function (): void {
+    $procedure = Procedure::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'price' => 400.00,
+        'commission_type' => 'fixed',
+        'commission_value' => 60.00,
+    ]);
+
+    $appointment = commissionFlowAppointment($this, $procedure, 400.00);
+    $record = commissionFlowRecord($this, $appointment);
+
+    $procedure->delete();
+
+    Passport::actingAs($this->professional);
+
+    $this->postJson("/api/v1/records/{$record->id}/finalize")->assertOk();
+
+    expect($appointment->fresh()->status)->toBe(AppointmentStatus::Completed)
+        ->and($record->fresh()->status)->toBe(ClinicalRecord::STATUS_FINALIZED)
+        ->and(Commission::count())->toBe(1);
+
+    $commission = Commission::firstOrFail();
+
+    expect($commission->procedure_id)->toBe($procedure->id)
+        ->and($commission->commission_type)->toBe(CommissionType::Fixed)
+        ->and((float) $commission->amount)->toBe(60.00);
+});
+
 // ─── A segunda finalização não duplica a comissão ───────────────────────────
 
 it('segunda finalização do mesmo prontuário devolve 409 e não duplica a comissão', function (): void {

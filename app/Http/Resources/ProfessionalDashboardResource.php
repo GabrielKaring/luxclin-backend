@@ -45,12 +45,14 @@ class ProfessionalDashboardResource extends JsonResource
     /**
      * Cliente ou procedimento removido depois do agendamento devolve nulo, e a
      * chave continua presente: o cartão perde o nome, não a linha da agenda.
+     * O procedimento chega resolvido mesmo excluído, porque a relação do
+     * agendamento traz o histórico, então aqui o descarte é explícito.
      *
      * @return ?array{id: string, name: string}
      */
     private function identified(User|Procedure|null $model): ?array
     {
-        if ($model === null) {
+        if ($model === null || $model->trashed()) {
             return null;
         }
 

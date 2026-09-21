@@ -18,7 +18,7 @@ tags:
     description: 'Cadastro e gestão de clientes/pacientes da clínica'
   -
     name: 'Configurações da Clínica'
-    description: 'Grade semanal de funcionamento, janela padrão, fuso e uso de comissão da própria clínica (admin/owner)'
+    description: 'Grade semanal de funcionamento, janela padrão, fuso e uso de comissão da própria clínica (leitura para quem opera a agenda, escrita para admin/owner)'
   -
     name: Equipamentos
     description: 'Gestão de equipamentos da clínica'
@@ -1768,6 +1768,42 @@ paths:
                   nullable: true
               required:
                 - name
+  /api/v1/equipment/lookup:
+    get:
+      summary: 'Listar equipamentos para seleção'
+      operationId: listarEquipamentosParaSeleo
+      description: 'Lista os equipamentos ativos da clínica, ordenados por nome, sem paginação'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    -
+                      id: uuid
+                      name: 'Laser CO2'
+                properties:
+                  data:
+                    type: array
+                    example:
+                      -
+                        id: uuid
+                        name: 'Laser CO2'
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          example: uuid
+                        name:
+                          type: string
+                          example: 'Laser CO2'
+      tags:
+        - Equipamentos
   '/api/v1/equipment/{equipment_id}':
     put:
       summary: 'Atualizar equipamento'
@@ -1818,9 +1854,9 @@ paths:
               required:
                 - name
     delete:
-      summary: 'Inativar equipamento'
-      operationId: inativarEquipamento
-      description: 'Inativa o equipamento (marca is_active=false)'
+      summary: 'Excluir equipamento'
+      operationId: excluirEquipamento
+      description: 'Exclusão lógica: o equipamento sai dos cadastros e o histórico que aponta para ele é preservado'
       parameters: []
       responses:
         204:
@@ -1832,6 +1868,66 @@ paths:
                 items:
                   type: object
                 example: []
+      tags:
+        - Equipamentos
+    parameters:
+      -
+        in: path
+        name: equipment_id
+        description: 'The ID of the equipment.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/equipment/{equipment_id}/activate':
+    post:
+      summary: 'Reativar equipamento'
+      operationId: reativarEquipamento
+      description: 'Reativa o equipamento (marca is_active=true)'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Equipamentos
+    parameters:
+      -
+        in: path
+        name: equipment_id
+        description: 'The ID of the equipment.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/equipment/{equipment_id}/deactivate':
+    post:
+      summary: 'Inativar equipamento'
+      operationId: inativarEquipamento
+      description: 'Inativa o equipamento (marca is_active=false)'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
       tags:
         - Equipamentos
     parameters:
@@ -3559,9 +3655,9 @@ paths:
                 - commission_type
                 - commission_value
     delete:
-      summary: 'Inativar procedimento'
-      operationId: inativarProcedimento
-      description: 'Inativa o procedimento (marca is_active=false)'
+      summary: 'Excluir procedimento'
+      operationId: excluirProcedimento
+      description: 'Exclusão lógica: o procedimento sai dos cadastros e o histórico que aponta para ele é preservado'
       parameters: []
       responses:
         204:
@@ -3573,6 +3669,66 @@ paths:
                 items:
                   type: object
                 example: []
+      tags:
+        - Procedimentos
+    parameters:
+      -
+        in: path
+        name: procedure_id
+        description: 'The ID of the procedure.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/procedures/{procedure_id}/activate':
+    post:
+      summary: 'Reativar procedimento'
+      operationId: reativarProcedimento
+      description: 'Reativa o procedimento (marca is_active=true)'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Procedimentos
+    parameters:
+      -
+        in: path
+        name: procedure_id
+        description: 'The ID of the procedure.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/procedures/{procedure_id}/deactivate':
+    post:
+      summary: 'Inativar procedimento'
+      operationId: inativarProcedimento
+      description: 'Inativa o procedimento (marca is_active=false)'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
       tags:
         - Procedimentos
     parameters:
@@ -4198,9 +4354,9 @@ paths:
                 - name
                 - capacity
     delete:
-      summary: 'Inativar sala'
-      operationId: inativarSala
-      description: 'Inativa a sala (marca is_active=false)'
+      summary: 'Excluir sala'
+      operationId: excluirSala
+      description: 'Exclusão lógica: a sala sai dos cadastros e o histórico que aponta para ela é preservado'
       parameters: []
       responses:
         204:
@@ -4212,6 +4368,66 @@ paths:
                 items:
                   type: object
                 example: []
+      tags:
+        - Salas
+    parameters:
+      -
+        in: path
+        name: room_id
+        description: 'The ID of the room.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/rooms/{room_id}/activate':
+    post:
+      summary: 'Reativar sala'
+      operationId: reativarSala
+      description: 'Reativa a sala (marca is_active=true)'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Salas
+    parameters:
+      -
+        in: path
+        name: room_id
+        description: 'The ID of the room.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/rooms/{room_id}/deactivate':
+    post:
+      summary: 'Inativar sala'
+      operationId: inativarSala
+      description: 'Inativa a sala (marca is_active=false)'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
       tags:
         - Salas
     parameters:

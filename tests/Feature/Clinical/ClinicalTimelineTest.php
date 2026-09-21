@@ -704,6 +704,20 @@ it('o recorte por atendimento entrega o prontuário com o mesmo contrato de camp
         ->assertJsonPath('data.0.id', $record->id);
 });
 
+it('mantém o nome do procedimento excluído na entrada da linha do tempo', function (): void {
+    $record = makeTimelineRecord($this, $this->professional);
+
+    $this->procedure->update(['name' => 'Massagem Descontinuada']);
+    $this->procedure->delete();
+
+    Passport::actingAs($this->admin);
+
+    $this->getJson("/api/v1/clients/{$this->client->id}/timeline")
+        ->assertOk()
+        ->assertJsonPath('data.0.id', $record->id)
+        ->assertJsonPath('data.0.procedure_name', 'Massagem Descontinuada');
+});
+
 // ─── Desempenho: sem N+1 ─────────────────────────────────────────────────────
 
 it('não dispara queries proporcionais ao número de prontuários com adendos (sem N+1)', function (): void {

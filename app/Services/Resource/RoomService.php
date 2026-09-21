@@ -38,4 +38,14 @@ class RoomService
     {
         return $this->rooms->deactivate($room);
     }
+
+    public function activate(User $admin, Room $room): Room
+    {
+        return $this->rooms->activate($room);
+    }
+
+    public function delete(User $admin, Room $room): void
+    {
+        $this->rooms->delete($room);
+    }
 }

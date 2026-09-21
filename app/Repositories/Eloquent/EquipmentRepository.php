@@ -37,6 +37,15 @@ class EquipmentRepository implements EquipmentRepositoryInterface
             ->paginate(15);
     }
 
+    public function lookup(string $clinicId): Collection
+    {
+        return Equipment::query()
+            ->where('clinic_id', $clinicId)
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get();
+    }
+
     public function findForClinic(string $clinicId, string $id): ?Equipment
     {
         return Equipment::query()
@@ -61,6 +70,18 @@ class EquipmentRepository implements EquipmentRepositoryInterface
         $equipment->update(['is_active' => false]);
 
         return $equipment->fresh(['room']);
+    }
+
+    public function activate(Equipment $equipment): Equipment
+    {
+        $equipment->update(['is_active' => true]);
+
+        return $equipment->fresh(['room']);
+    }
+
+    public function delete(Equipment $equipment): void
+    {
+        $equipment->delete();
     }
 
     public function inactiveWithUpcomingAppointments(string $clinicId, CarbonInterface $moment): Collection

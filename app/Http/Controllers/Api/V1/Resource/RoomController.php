@@ -63,12 +63,30 @@ class RoomController extends Controller
         return response()->json(['data' => new RoomResource($updated)]);
     }
 
-    #[Endpoint('Inativar sala', 'Inativa a sala (marca is_active=false)')]
+    #[Endpoint('Excluir sala', 'Exclusão lógica: a sala sai dos cadastros e o histórico que aponta para ela é preservado')]
     #[Response([], status: 204)]
     public function destroy(Request $request, Room $room): JsonResponse
     {
-        $this->roomService->deactivate(admin: $request->user(), room: $room);
+        $this->roomService->delete(admin: $request->user(), room: $room);
 
         return response()->json(null, 204);
+    }
+
+    #[Endpoint('Inativar sala', 'Inativa a sala (marca is_active=false)')]
+    #[Response(['data' => []], status: 200)]
+    public function deactivate(Request $request, Room $room): JsonResponse
+    {
+        $deactivated = $this->roomService->deactivate(admin: $request->user(), room: $room);
+
+        return response()->json(['data' => new RoomResource($deactivated)]);
+    }
+
+    #[Endpoint('Reativar sala', 'Reativa a sala (marca is_active=true)')]
+    #[Response(['data' => []], status: 200)]
+    public function activate(Request $request, Room $room): JsonResponse
+    {
+        $activated = $this->roomService->activate(admin: $request->user(), room: $room);
+
+        return response()->json(['data' => new RoomResource($activated)]);
     }
 }

@@ -77,23 +77,28 @@ describe('GET /api/v1/clinic/settings', function (): void {
             ->assertJsonPath('data.timezone', 'America/Sao_Paulo');
     });
 
-    it('retorna 403 FORBIDDEN para receptionist', function (): void {
-        Passport::actingAs($this->receptionist);
+    it('entrega a configuração completa a recepcionista e profissional, que seguem sem poder editá-la', function (): void {
+        foreach ([$this->receptionist, $this->professional] as $actor) {
+            Passport::actingAs($actor);
 
-        $this->getJson('/api/v1/clinic/settings')
-            ->assertForbidden()
-            ->assertJsonPath('error', true)
-            ->assertJsonPath('code', 'FORBIDDEN')
-            ->assertJsonPath('message', 'Acesso negado.');
-    });
+            $this->getJson('/api/v1/clinic/settings')
+                ->assertOk()
+                ->assertJsonPath('data.id', $this->clinic->id)
+                ->assertJsonPath('data.timezone', 'America/Sao_Paulo')
+                ->assertJsonPath('data.opening_time', '08:00')
+                ->assertJsonPath('data.closing_time', '18:00')
+                ->assertJsonPath('data.uses_commission', true);
 
-    it('retorna 403 FORBIDDEN para professional', function (): void {
-        Passport::actingAs($this->professional);
+            $this->putJson('/api/v1/clinic/settings', [
+                'timezone' => 'America/Manaus',
+                'opening_time' => '09:00',
+                'closing_time' => '19:00',
+            ])
+                ->assertForbidden()
+                ->assertJsonPath('code', 'FORBIDDEN');
+        }
 
-        $this->getJson('/api/v1/clinic/settings')
-            ->assertForbidden()
-            ->assertJsonPath('error', true)
-            ->assertJsonPath('code', 'FORBIDDEN');
+        expect($this->clinic->fresh()->timezone)->toBe('America/Sao_Paulo');
     });
 
     it('retorna 401 UNAUTHENTICATED sem token', function (): void {
