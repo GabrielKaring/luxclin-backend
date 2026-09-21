@@ -1,8 +1,9 @@
-# Feature store de ML: materialização, rota interna e dicionário
+# Feature store de ML: materialização, rotas internas e dicionário
 
 O serviço de ML (`luxclin-ml-service`) **não acessa o banco transacional** — é decisão registrada na
 ADR 0001 daquele repositório. Quem calcula feature, portanto, é a API: um job diário materializa o
-vetor de cada cliente numa tabela própria, e uma rota interna serve esse vetor por HTTP.
+vetor de cada cliente numa tabela própria, e rotas internas servem esse vetor e os agregados
+derivados dele por HTTP.
 
 A separação existe para que o modelo nunca leia a base de produção durante a inferência, e para que
 a definição de cada feature viva num lugar só — aqui. O serviço de ML consome números já prontos e
@@ -52,6 +53,17 @@ seria maior que a diferença real de idade.
 As faixas vivem no código, não em configuração por clínica. Faixa por clínica quebraria a
 comparabilidade entre vetores de clínicas diferentes — dois `age_band_years` iguais deixariam de
 significar a mesma coisa — e é exatamente o que o `feature_version` existe para impedir.
+
+`App\Enums\AgeBand` é a **origem canônica** das faixas, e o `ML_AGE_BANDS` do serviço de ML espelha
+esse enum. O enum carrega as duas representações: o valor int-backed, que é o limite inferior e vai
+no vetor, e o rótulo textual (`AgeBand::label()`, com o caminho de volta em `AgeBand::fromLabel()`),
+que é o que trafega no campo `age_band` do agregado de propensão. Menor de idade tem rótulo como
+qualquer outra faixa, `0-17`: proteger menor de idade é decisão sobre **pessoa**, tomada por quem
+recomenda, e não sobre coorte.
+
+A divergência entre os dois lados não erra em silêncio. Rótulo que o backend não conhece responde
+`422` no agregado, o consumidor traduz isso em indisponibilidade, e a configuração errada aparece no
+primeiro pedido — em vez de virar recomendação sobre uma coorte que ninguém calculou.
 
 ### `feature_version`
 
@@ -243,7 +255,9 @@ A aproximação é uniforme e documentada; a reconstrução seria silenciosament
 rodada. Misturar uma janela materializada em março com outra materializada em setembro mistura dois
 estados do banco, e o modelo lê essa diferença como se fosse sinal.
 
-## A rota interna
+## As rotas internas
+
+### O vetor por cliente
 
 ```
 GET /api/internal/feature-store/clients/{client}?feature_date=YYYY-MM-DD
@@ -293,6 +307,92 @@ aceitar conscientemente uma rodada de scoring com vetores de versões misturadas
 feature store indisponível — o que é a leitura certa, mas significa que transformar um `404` em `422`
 muda o comportamento do modelo, não só a mensagem.
 
+### O agregado de propensão por faixa etária
+
+```
+GET /api/internal/feature-store/procedure-propensity?age_band=35-44&feature_date=YYYY-MM-DD
+Authorization: Bearer <ML_FEATURE_STORE_TOKEN>
+X-Tenant-Id: <clinic_id>
+```
+
+Resposta `200`, também **sem o envelope `data`**:
+
+```json
+{
+  "tenant_id": "01a0...",
+  "age_band": "35-44",
+  "feature_date": "2026-09-19",
+  "feature_version": "v2",
+  "sample_size": 128,
+  "procedures": [
+    {
+      "procedure_id": "01a0...",
+      "procedure_name": "Limpeza de Pele",
+      "share": 0.62,
+      "min_age": 18,
+      "max_age": null
+    }
+  ]
+}
+```
+
+Os dois parâmetros são opcionais. **Sem `age_band`**, o agregado é da clínica inteira e o campo volta
+literalmente `null` — é a base para quando a faixa não alcança amostra suficiente do lado de quem
+recomenda. O agregado geral inclui cliente sem idade conhecida, que por definição fica fora de toda
+faixa.
+
+O `share` é a fração de clientes da coorte que **já realizaram** aquele procedimento, com denominador
+igual ao `sample_size` devolvido, arredondado em quatro casas para o corpo ser idêntico entre chamadas
+iguais. Procedimento que ninguém da coorte realizou não entra na lista: o repertório do vetor é
+esparso, e a lista descreve o que aconteceu, não o catálogo. A ordem é por `share` decrescente, com
+empate caindo na ordem alfabética.
+
+O agregado **não é calculado a partir de `appointments`**: ele é derivado dos snapshots já
+materializados. A vigência aqui é **da clínica**, e não do cliente: resolve-se a data mais recente
+com `feature_date <= corte` entre todos os snapshots da clínica, e a coorte é o conjunto materializado
+exatamente nessa data. É diferente da rota por cliente, que pega o snapshot mais recente **daquele**
+cliente — e a diferença aparece justamente no caso da limitação registrada abaixo: cliente cujo último
+snapshot é anterior à data vigente da clínica continua sendo servido individualmente, mas fica fora
+da coorte.
+
+Derivar dos snapshots garante duas coisas: reprodutibilidade (mesma data pedida, mesmo corpo) e
+ausência de vazamento temporal, já que o corte está embutido no vetor. A `feature_version` devolvida é
+a da linha escrita mais recentemente do conjunto, não uma verificação de que o conjunto é homogêneo,
+e muito menos uma promessa de casar com a versão do snapshot de um cliente específico. Conferir se as
+duas versões batem é papel do consumidor, e é o que ele faz antes de usar o agregado.
+
+`min_age` e `max_age` são a restrição clínica declarada no catálogo, e viajam em cada item para quem
+recomenda não precisar de uma segunda consulta. Os três estados são: os dois nulos, restrição **não
+declarada**; `min_age` preenchido com `max_age` nulo, mínima **sem teto**; os dois preenchidos, faixa
+fechada. Procedimento inativo aparece com o mesmo `share`, porque inatividade é decisão comercial do
+presente e o agregado descreve o passado; excluído (soft delete) não aparece.
+
+| Situação | Status | Como o serviço de ML lê |
+|---|---|---|
+| Agregado encontrado | `200` | Propensão da coorte |
+| Faixa sem nenhum cliente na data | `404` | Sem base |
+| Clínica sem nenhum snapshot na data | `404` | Sem base |
+| `age_band` fora do enum | `422` | Indisponibilidade (divergência de configuração) |
+| Sem bearer, bearer errado, ou token não configurado | `401` | Indisponibilidade |
+| `X-Tenant-Id` ausente ou malformado | `422` | Indisponibilidade |
+| `feature_date` futura ou fora de `YYYY-MM-DD` | `422` | Indisponibilidade |
+| Teto de requisições estourado | `429` | Indisponibilidade |
+
+**Armadilha de encoding:** a faixa `65+` precisa ir percent-encoded (`age_band=65%2B`). Sem isso o `+`
+chega como espaço, o rótulo não casa o enum e a resposta é `422`. É a única faixa com esse caractere.
+
+**O eco do `tenant_id` aqui é do header recebido, byte a byte**, sem canonizar caixa nem aparar
+espaço. Isso diverge da rota por cliente, que ecoa a coluna `clinic_id` — e a divergência é
+deliberada: o consumidor compara o valor por igualdade estrita, então um UUID enviado em caixa alta
+voltaria normalizado pelo Postgres e derrubaria toda resposta com `502`. A rota por cliente carrega
+esse risco desde antes; quando for corrigida, é para o comportamento desta.
+
+**Limitação conhecida.** O consumidor recusa com `502` quando a `feature_date` do agregado é posterior
+à do snapshot do cliente. Isso acontece de forma legítima com cliente que deixou de ser materializado
+(anonimizado ou com pedido de exclusão): o snapshot dele congela numa data antiga enquanto o agregado
+da clínica avança. Não há tratamento hoje, e vale registrar antes de concluir que a fonte está
+quebrada.
+
 ### Autenticação e por que a rota sai do grupo `api`
 
 Quem chama é um processo, não uma sessão: a credencial é um token de serviço
@@ -320,10 +420,12 @@ nesta rota. O `clinic_id` vem do header `X-Tenant-Id` e é aplicado **explicitam
 repassado como argumento de `FeatureStoreQueryService` até
 `FeatureSnapshotRepository::vigentForClient`. Ele **nunca** vem do payload.
 
-É o ponto mais delicado do módulo: aqui não há rede de segurança automática, só teste. O da rota
-está em `tests/Feature/FeatureStore/FeatureStoreShowTest.php` — snapshot da clínica A, token válido,
-header da clínica B, esperando `404` —, e é o único que exercita o caminho HTTP inteiro;
-`FeatureSnapshotRepositoryTest.php` cobre a mesma regra um nível abaixo, na leitura e na gravação.
+É o ponto mais delicado do módulo: aqui não há rede de segurança automática, só teste. O da rota por
+cliente está em `tests/Feature/FeatureStore/FeatureStoreShowTest.php` — snapshot da clínica A, token
+válido, header da clínica B, esperando `404`; o do agregado, em
+`tests/Feature/FeatureStore/ProcedurePropensityShowTest.php`, onde nem a coorte nem o catálogo da
+outra clínica podem aparecer na resposta. `FeatureSnapshotRepositoryTest.php` e
+`ProcedurePropensityServiceTest.php` cobrem a mesma regra um nível abaixo.
 Ver [Multi-tenancy](02-multi-tenancy.md).
 
 ### Fuso horário
@@ -337,8 +439,9 @@ regra.
 
 ### Fora da spec OpenAPI
 
-A rota é excluída da documentação gerada (`config/scribe.php`, `exclude: ['api/internal/*']`) porque
-é contrato serviço-a-serviço, e a spec versionada é o que o frontend lê. Como consequência, o
+As rotas internas são excluídas da documentação gerada (`config/scribe.php`,
+`exclude: ['api/internal/*']`) porque são contrato serviço-a-serviço, e a spec versionada é o que o
+frontend lê. Como consequência, o
 `OpenApiSpecTest` cobra o invariante de cobertura apenas para rota **pública**: ele ignora
 `api/internal/*` e continua cobrando todo o resto de `api/*` — inclusive o que está fora do prefixo
 versionado, como `/api/health`. A justificativa da

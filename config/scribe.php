@@ -52,10 +52,10 @@ return [
 
             // Exclude these routes even if they matched the rules above.
             'exclude' => [
-                // A rota interna da feature store fala com o serviço de ML, não
-                // com tela: documentá-la aqui publicaria um contrato de
-                // serviço no mesmo lugar em que o frontend procura o dele. O
-                // contrato dela vive em docs/arquitetura/16-feature-store-ml.md.
+                // As rotas internas da feature store falam com o serviço de
+                // ML, não com tela: documentá-las aqui publicaria um contrato
+                // de serviço no mesmo lugar em que o frontend procura o dele. O
+                // contrato delas vive em docs/arquitetura/16-feature-store-ml.md.
                 'api/internal/*',
             ],
         ],
