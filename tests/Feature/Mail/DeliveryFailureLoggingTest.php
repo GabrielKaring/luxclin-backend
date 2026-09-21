@@ -53,6 +53,7 @@ function refuseDelivery(string $reason): void
     config([
         'mail.default' => 'failing',
         'mail.mailers.failing' => ['transport' => 'failing', 'reason' => $reason],
+        'app.frontend_url' => 'https://app.luxclin.com.br',
     ]);
 
     app('mail.manager')->forgetMailers();

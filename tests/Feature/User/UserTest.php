@@ -95,13 +95,22 @@ it('POST /api/v1/users cria usuário e retorna 201', function (): void {
 });
 
 it('POST /api/v1/users retorna 422 para e-mail duplicado', function (): void {
+    $existente = User::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'is_active' => true,
+        'email' => 'ja-existe@luxclin.app.br',
+    ]);
+    $existente->assignRole('professional');
+
     Passport::actingAs($this->admin);
 
     $this->postJson('/api/v1/users', [
         'name' => 'Duplicado',
-        'email' => $this->professional->email,
+        'email' => $existente->email,
         'role' => 'professional',
-    ])->assertUnprocessable();
+    ])
+        ->assertUnprocessable()
+        ->assertJsonPath('details.email', ['E-mail já está em uso.']);
 });
 
 it('POST /api/v1/users recusa o convite para e-mail devolvido pelo provedor, sem criar o usuário', function (): void {
@@ -140,6 +149,23 @@ it('POST /api/v1/users recusa o convite para domínio sem servidor de e-mail, se
         ->assertJsonPath('code', 'VALIDATION_ERROR');
 
     expect(User::where('email', 'novo@semmx.app.br')->exists())->toBeFalse();
+    Notification::assertNothingSent();
+});
+
+it('POST /api/v1/users recusa e-mail de domínio reservado por RFC, sem criar nem notificar', function (): void {
+    Notification::fake();
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson('/api/v1/users', [
+        'name' => 'Domínio Reservado',
+        'email' => 'novo@algo.test',
+        'role' => 'receptionist',
+    ])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR');
+
+    expect(User::where('email', 'novo@algo.test')->exists())->toBeFalse();
     Notification::assertNothingSent();
 });
 

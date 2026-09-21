@@ -24,6 +24,7 @@ function renderTransactionalMail(Notification $notification): array
         'subject' => $email->getSubject(),
         'html' => $email->getHtmlBody(),
         'text' => $email->getTextBody(),
+        'from' => $email->getFrom()[0]->getAddress(),
     ];
 }
 
@@ -183,4 +184,16 @@ it('imprime o endereço de suporte da configuração e só mostra a linha legal 
 
     expect($htmlComLinhaLegal)->toContain('Luxclin Tecnologia LTDA - CNPJ 00.000.000/0001-00')
         ->and($textComLinhaLegal)->toContain('Luxclin Tecnologia LTDA - CNPJ 00.000.000/0001-00');
+});
+
+it('envia com remetente igual ao endereço de suporte que o subcopy convida a responder', function (): void {
+    config([
+        'mail.from.address' => 'sentinela@luxclin.app.br',
+        'mail.brand.support_address' => 'sentinela@luxclin.app.br',
+    ]);
+
+    ['from' => $from, 'html' => $html] = renderTransactionalMail(new PasswordChangedNotification('destinatario@luxclin.app.br'));
+
+    expect($from)->toBe(config('mail.brand.support_address'))
+        ->and($html)->toContain((string) config('mail.brand.support_address'));
 });

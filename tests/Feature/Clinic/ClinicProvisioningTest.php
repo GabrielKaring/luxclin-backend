@@ -110,6 +110,24 @@ it('recusa e-mail já usado, inclusive por usuário removido', function (): void
         ->toThrow(ClinicProvisioningException::class, 'já está em uso');
 });
 
+it('recusa provisionar owner em domínio reservado por RFC sem consultar o resolvedor de MX, sem criar clínica nem usuário', function (): void {
+    app()->instance(MxResolverInterface::class, new class implements MxResolverInterface
+    {
+        public function hasMailExchanger(string $domain): ?bool
+        {
+            throw new RuntimeException("MxResolver consultado para {$domain}, mas o domínio é reservado.");
+        }
+    });
+
+    expect(fn () => provisionClinic($this, ['ownerEmail' => 'ana@clinica.test']))
+        ->toThrow(ClinicProvisioningException::class, 'clinica.test');
+
+    expect(Clinic::query()->where('document', VALID_CNPJ)->exists())->toBeFalse()
+        ->and(User::query()->where('email', 'ana@clinica.test')->exists())->toBeFalse();
+
+    Notification::assertNothingSent();
+});
+
 it('recusa provisionar quando o domínio do e-mail do owner não publica servidor de e-mail, sem criar clínica nem usuário', function (): void {
     app(MxResolverInterface::class)->withoutMx('semmx.app.br');
 
