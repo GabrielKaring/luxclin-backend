@@ -36,5 +36,6 @@ documentação deve ser atualizada.
 - Respostas de sucesso: `{"data": ...}`. Erros padronizados (handlers em `bootstrap/app.php`):
   `{"error": true, "code": "...", "message": "...", "details": {...}}` com os códigos
   `VALIDATION_ERROR` (422), `RESOURCE_CONFLICT` (409), `NOT_FOUND` (404), `UNAUTHENTICATED` (401),
-  `FORBIDDEN` (403), `ONBOARDING_INCOMPLETE` (403) e `TOO_MANY_REQUESTS` (429).
+  `FORBIDDEN` (403), `ONBOARDING_INCOMPLETE` (403), `TOO_MANY_REQUESTS` (429) e
+  `MAIL_CONFIGURATION_ERROR` (500).
 - Ambiente via Laravel Sail (Docker): `sail up -d` antes de qualquer comando.

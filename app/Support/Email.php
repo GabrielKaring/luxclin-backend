@@ -41,7 +41,7 @@ class Email
     }
 
     /**
-     * Vale para o domínio e para qualquer subdomínio dele: `cp2fix@luxclin.test`
+     * Vale para o domínio e para qualquer subdomínio dele: `ana@luxclin.test`
      * e `a@sub.example.com` são igualmente inalcançáveis.
      */
     public static function isReservedDomain(string $domain): bool

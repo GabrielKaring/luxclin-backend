@@ -10,7 +10,6 @@ use Illuminate\Support\Facades\Log;
 
 class MailConfigurationGuard
 {
-
     private const NON_DELIVERING_TRANSPORTS = ['log', 'array'];
 
     private const LOCAL_HOSTS = [
