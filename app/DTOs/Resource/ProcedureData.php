@@ -22,6 +22,8 @@ readonly class ProcedureData
         public ?string $description,
         public bool $roomRequired,
         public bool $availableOnline,
+        public ?int $minAge,
+        public ?int $maxAge,
         public array $equipmentIds,
         public array $professionalIds,
     ) {}
@@ -37,6 +39,8 @@ readonly class ProcedureData
             description: $request->input('description'),
             roomRequired: (bool) $request->input('room_required', false),
             availableOnline: (bool) $request->input('available_online', false),
+            minAge: $request->filled('min_age') ? (int) $request->input('min_age') : null,
+            maxAge: $request->filled('max_age') ? (int) $request->input('max_age') : null,
             equipmentIds: $request->input('equipment_ids') ?? [],
             professionalIds: $request->input('professional_ids') ?? [],
         );
@@ -59,6 +63,8 @@ readonly class ProcedureData
             'description' => $this->description,
             'room_required' => $this->roomRequired,
             'available_online' => $this->availableOnline,
+            'min_age' => $this->minAge,
+            'max_age' => $this->maxAge,
         ];
     }
 }
