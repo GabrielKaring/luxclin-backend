@@ -23,7 +23,7 @@ ela funciona por dentro, sempre apontando para os arquivos reais do código.
 | 13 | [Imagem de CI da API](13-imagem-ci.md) | A API empacotada para outro repositório testar contra ela, e o que a imagem recusa na subida |
 | 14 | [Documentação da API: a spec versionada](14-documentacao-da-api.md) | Por que o repositório versiona o `openapi.yaml` e não a página, e o que mantém a spec igual em toda máquina |
 | 15 | [Observabilidade: APM, log estruturado e o que fica para o painel](15-observabilidade.md) | Por que Sentry, onde o log JSON vai parar com retenção e o que impede dado pessoal de sair da aplicação |
-| 16 | [Feature store de ML: materialização, rota interna e dicionário](16-feature-store-ml.md) | Como a API calcula e serve as features que o serviço de ML consome, e o que o snapshot de uma data realmente descreve |
+| 16 | [Feature store de ML: materialização, rotas internas e dicionário](16-feature-store-ml.md) | Como a API calcula e serve as features e os agregados que o serviço de ML consome, e o que o snapshot de uma data realmente descreve |
 
 Os documentos citam caminhos reais (ex.: `app/Models/Concerns/HasTenantScope.php`) — em caso de
 divergência entre a documentação e o código, o código na `develop` é a fonte da verdade e a

@@ -28,18 +28,15 @@ interface ProcedureRepositoryInterface extends HasUniqueNamePerClinic, ScopedByC
 
     public function deactivate(Procedure $procedure): Procedure;
 
-    /**
-     * Busca um procedimento ativo da clínica, ou null se inexistente/inativo.
-     */
     public function findActiveForClinic(string $clinicId, string $id): ?Procedure;
 
+    public function bookableOnline(string $clinicId): Collection;
+
     /**
-     * Procedimentos que o cliente pode agendar pelo portal: ativos e liberados
-     * para agendamento online, ordenados por nome.
-     *
+     * @param  list<string>  $ids
      * @return Collection<int, Procedure>
      */
-    public function bookableOnline(string $clinicId): Collection;
+    public function findManyForClinic(string $clinicId, array $ids): Collection;
 
     /**
      * Profissionais ativos vinculados ao procedimento, ordenados por nome.
@@ -48,10 +45,6 @@ interface ProcedureRepositoryInterface extends HasUniqueNamePerClinic, ScopedByC
      */
     public function activeProfessionals(Procedure $procedure): Collection;
 
-    /**
-     * Indica se o profissional está ativo e habilitado a executar o
-     * procedimento.
-     */
     public function hasActiveProfessional(Procedure $procedure, string $professionalId): bool;
 
     /**

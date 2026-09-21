@@ -13,6 +13,7 @@ use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Str;
 
 class ProcedureRepository implements ProcedureRepositoryInterface
 {
@@ -44,6 +45,25 @@ class ProcedureRepository implements ProcedureRepositoryInterface
             ->when($active !== null, fn ($q) => $q->where('is_active', $active))
             ->orderBy('name')
             ->paginate(15);
+    }
+
+    /**
+     * @param  list<string>  $ids
+     * @return Collection<int, Procedure>
+     */
+    public function findManyForClinic(string $clinicId, array $ids): Collection
+    {
+        $ids = array_values(array_filter($ids, Str::isUuid(...)));
+
+        if ($ids === []) {
+            return new Collection;
+        }
+
+        return Procedure::query()
+            ->where('clinic_id', $clinicId)
+            ->whereIn('id', $ids)
+            ->orderBy('name')
+            ->get();
     }
 
     public function create(array $data, array $equipmentIds, array $professionalIds): Procedure

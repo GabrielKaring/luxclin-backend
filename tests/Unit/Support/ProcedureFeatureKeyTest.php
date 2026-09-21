@@ -26,4 +26,23 @@ describe('ProcedureFeatureKey — chaves esparsas por procedimento', function ()
             ->not->toContain(ProcedureFeatureKey::count($procedureId))
             ->not->toContain(ProcedureFeatureKey::daysSinceLast($procedureId));
     });
+
+    it('procedureIdFromCount devolve o identificador do procedimento a partir da chave de contagem', function (): void {
+        expect(ProcedureFeatureKey::procedureIdFromCount('procedure_abc-123_count_lifetime'))->toBe('abc-123');
+    });
+
+    it('procedureIdFromCount devolve null para a chave de recência, que não é de contagem', function (): void {
+        expect(ProcedureFeatureKey::procedureIdFromCount(ProcedureFeatureKey::daysSinceLast('abc-123')))->toBeNull();
+    });
+
+    it('procedureIdFromCount devolve null para chave sem identificador e para chave de outra natureza', function (string $key): void {
+        expect(ProcedureFeatureKey::procedureIdFromCount($key))->toBeNull();
+    })->with([
+        'sem identificador' => ['procedure__count_lifetime'],
+        'de outra natureza' => ['distinct_procedures_lifetime'],
+    ]);
+
+    it('countKeyPattern escapa o sublinhado do próprio padrão para não casar qualquer caractere', function (): void {
+        expect(ProcedureFeatureKey::countKeyPattern())->toBe('procedure\\_%\\_count\\_lifetime');
+    });
 });

@@ -3454,6 +3454,16 @@ paths:
                   type: boolean
                   description: 'Indica se o procedimento é exibido no portal do cliente.'
                   example: true
+                min_age:
+                  type: integer
+                  description: 'Idade mínima recomendada para o procedimento. Nulo significa restrição não declarada. This field is required when <code>max_age</code> is present. O campo value deve ser no mínimo 0. O campo value não pode ser maior que 120.'
+                  example: 18
+                  nullable: true
+                max_age:
+                  type: integer
+                  description: 'Idade máxima recomendada. Nulo com min_age preenchido significa mínima sem teto. O campo value deve ser no mínimo 0. O campo value não pode ser maior que 120.'
+                  example: null
+                  nullable: true
                 equipment_ids:
                   type: array
                   description: 'O campo value deve ser um UUID válido.'
@@ -3538,6 +3548,16 @@ paths:
                   type: boolean
                   description: 'Indica se o procedimento é exibido no portal do cliente.'
                   example: true
+                min_age:
+                  type: integer
+                  description: 'Idade mínima recomendada para o procedimento. Nulo significa restrição não declarada. This field is required when <code>max_age</code> is present. O campo value deve ser no mínimo 0. O campo value não pode ser maior que 120.'
+                  example: 18
+                  nullable: true
+                max_age:
+                  type: integer
+                  description: 'Idade máxima recomendada. Nulo com min_age preenchido significa mínima sem teto. O campo value deve ser no mínimo 0. O campo value não pode ser maior que 120.'
+                  example: null
+                  nullable: true
                 equipment_ids:
                   type: array
                   description: 'O campo value deve ser um UUID válido.'
