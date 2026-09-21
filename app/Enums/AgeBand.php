@@ -38,7 +38,7 @@ enum AgeBand: int
 
     /**
      * Rótulo textual da faixa, que é como ela trafega no contrato do agregado de
-     * propensão e é espelhado pelo ML_AGE_BANDS do serviço de ML.
+     * propensão. O ML_AGE_BANDS do serviço de ML é um subconjunto destes.
      */
     public function label(): string
     {

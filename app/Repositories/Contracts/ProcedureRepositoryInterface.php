@@ -32,7 +32,10 @@ interface ProcedureRepositoryInterface extends HasUniqueNamePerClinic, ScopedByC
 
     public function bookableOnline(string $clinicId): Collection;
 
-
+    /**
+     * @param  list<string>  $ids
+     * @return Collection<int, Procedure>
+     */
     public function findManyForClinic(string $clinicId, array $ids): Collection;
 
     /**

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\AgeBand;
+use App\Enums\FeatureName;
 use App\Models\Clinic;
 use App\Models\FeatureSnapshot;
 use App\Models\Procedure;
@@ -24,7 +25,7 @@ function snapshotForBand(Clinic $clinic, AgeBand $band, CarbonImmutable $date, a
 {
     FeatureSnapshot::factory()->for($clinic)->on($date)->create([
         'feature_values' => array_merge(
-            ['age_band_years' => $band->value],
+            [FeatureName::AgeBandYears->value => $band->value],
             collect($procedureCounts)
                 ->mapWithKeys(fn (int $count, string $procedureId): array => [ProcedureFeatureKey::count($procedureId) => $count])
                 ->all(),
@@ -133,6 +134,23 @@ it('em caso de empate no share, ordena os procedimentos alfabeticamente pelo nom
     $result = $this->service->aggregate($this->clinic->id, $this->band, $this->featureDate);
 
     expect(collect($result->procedures)->pluck('procedureName')->all())->toBe(['Alpha', 'Zebra']);
+});
+
+it('ignora chave de procedimento com identificador malformado em vez de derrubar o agregado', function (): void {
+    $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
+
+    FeatureSnapshot::factory()->for($this->clinic)->on($this->featureDate)->create([
+        'feature_values' => [
+            FeatureName::AgeBandYears->value => $this->band->value,
+            ProcedureFeatureKey::count($procedure->id) => 1,
+            ProcedureFeatureKey::count('nao-e-um-uuid') => 1,
+        ],
+    ]);
+
+    $result = $this->service->aggregate($this->clinic->id, $this->band, $this->featureDate);
+
+    expect($result->sampleSize)->toBe(1)
+        ->and(collect($result->procedures)->pluck('procedureId')->all())->toBe([$procedure->id]);
 });
 
 it('não mistura procedimento nem snapshot de outra clínica no agregado', function (): void {

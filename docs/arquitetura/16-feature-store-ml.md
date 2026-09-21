@@ -54,12 +54,13 @@ As faixas vivem no código, não em configuração por clínica. Faixa por clín
 comparabilidade entre vetores de clínicas diferentes — dois `age_band_years` iguais deixariam de
 significar a mesma coisa — e é exatamente o que o `feature_version` existe para impedir.
 
-`App\Enums\AgeBand` é a **origem canônica** das faixas, e o `ML_AGE_BANDS` do serviço de ML espelha
-esse enum. O enum carrega as duas representações: o valor int-backed, que é o limite inferior e vai
-no vetor, e o rótulo textual (`AgeBand::label()`, com o caminho de volta em `AgeBand::fromLabel()`),
-que é o que trafega no campo `age_band` do agregado de propensão. Menor de idade tem rótulo como
-qualquer outra faixa, `0-17`: proteger menor de idade é decisão sobre **pessoa**, tomada por quem
-recomenda, e não sobre coorte.
+`App\Enums\AgeBand` é a **origem canônica** das faixas, e o `ML_AGE_BANDS` do serviço de ML precisa
+ser um subconjunto desses rótulos: hoje ele lista de `18-24` a `65+`, sem `0-17`, porque quem
+recomenda barra menor de idade por pessoa e nunca pede essa coorte. O enum carrega as duas
+representações: o valor int-backed, que é o limite inferior e vai no vetor, e o rótulo textual
+(`AgeBand::label()`, com o caminho de volta em `AgeBand::fromLabel()`), que é o que trafega no campo
+`age_band` do agregado de propensão. Menor de idade tem rótulo como qualquer outra faixa, `0-17`:
+proteger menor de idade é decisão sobre **pessoa**, tomada por quem recomenda, e não sobre coorte.
 
 A divergência entre os dois lados não erra em silêncio. Rótulo que o backend não conhece responde
 `422` no agregado, o consumidor traduz isso em indisponibilidade, e a configuração errada aparece no
@@ -378,14 +379,26 @@ presente e o agregado descreve o passado; excluído (soft delete) não aparece.
 | `feature_date` futura ou fora de `YYYY-MM-DD` | `422` | Indisponibilidade |
 | Teto de requisições estourado | `429` | Indisponibilidade |
 
+O teto do `429` é **compartilhado** pelas duas rotas internas: o limitador é por tenant e por IP, não
+por rota. Como o consumidor chama o agregado junto do snapshot a cada recomendação, o número efetivo
+de pacientes por minuto é, no melhor caso, metade do valor configurado em
+`ml.internal_rate_limit_per_minute` — e um terço quando a faixa não alcança a amostra mínima e ele
+ainda busca o agregado geral.
+
 **Armadilha de encoding:** a faixa `65+` precisa ir percent-encoded (`age_band=65%2B`). Sem isso o `+`
 chega como espaço, o rótulo não casa o enum e a resposta é `422`. É a única faixa com esse caractere.
 
 **O eco do `tenant_id` aqui é do header recebido, byte a byte**, sem canonizar caixa nem aparar
-espaço. Isso diverge da rota por cliente, que ecoa a coluna `clinic_id` — e a divergência é
-deliberada: o consumidor compara o valor por igualdade estrita, então um UUID enviado em caixa alta
-voltaria normalizado pelo Postgres e derrubaria toda resposta com `502`. A rota por cliente carrega
-esse risco desde antes; quando for corrigida, é para o comportamento desta.
+espaço. Isso diverge da rota por cliente, que ecoa a coluna `clinic_id`, ou seja, o valor já
+normalizado pelo Postgres, que devolve UUID em caixa baixa. Ecoar o recebido é o que permite ao
+consumidor conferir identidade por igualdade estrita sem depender da representação do banco.
+
+O consumidor confere a identidade nas **duas** rotas por igualdade estrita: o agregado passa por
+`_require_matching_aggregate`, que compara `tenant_id` e `age_band` pedidos contra os recebidos, e o
+snapshot por cliente, por `require_matching_identity`. Divergência vira `502` dos dois lados. O que
+mantém o agregado sempre íntegro é justamente devolver o valor recebido; a rota por cliente, que
+devolve a coluna normalizada, é a que pode recusar a própria resposta diante de um UUID em caixa
+alta, e é ela que precisa ser corrigida para o comportamento desta, não o contrário.
 
 **Limitação conhecida.** O consumidor recusa com `502` quando a `feature_date` do agregado é posterior
 à do snapshot do cliente. Isso acontece de forma legítima com cliente que deixou de ser materializado
@@ -441,9 +454,8 @@ regra.
 
 As rotas internas são excluídas da documentação gerada (`config/scribe.php`,
 `exclude: ['api/internal/*']`) porque são contrato serviço-a-serviço, e a spec versionada é o que o
-frontend lê. Como consequência, o
-`OpenApiSpecTest` cobra o invariante de cobertura apenas para rota **pública**: ele ignora
-`api/internal/*` e continua cobrando todo o resto de `api/*` — inclusive o que está fora do prefixo
-versionado, como `/api/health`. A justificativa da
-exclusão está em `config/scribe.php`. Este documento é o contrato da rota interna. Ver
+frontend lê. Como consequência, o `OpenApiSpecTest` cobra o invariante de cobertura apenas para rota
+**pública**: ele ignora `api/internal/*` e continua cobrando todo o resto de `api/*` — inclusive o
+que está fora do prefixo versionado, como `/api/health`. A justificativa da exclusão está em
+`config/scribe.php`. Este documento é o contrato das rotas internas. Ver
 [Documentação da API](14-documentacao-da-api.md).

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\AgeBand;
+use App\Enums\FeatureName;
 use App\Models\Clinic;
 use App\Models\FeatureSnapshot;
 use App\Models\Procedure;
@@ -36,7 +37,7 @@ function propensitySnapshot(Clinic $clinic, ?AgeBand $band, CarbonImmutable $dat
         ->all();
 
     if ($band !== null) {
-        $values['age_band_years'] = $band->value;
+        $values[FeatureName::AgeBandYears->value] = $band->value;
     }
 
     if ($values === []) {
@@ -73,7 +74,7 @@ it('devolve o agregado sem envelope data com os seis campos do contrato e a list
 
     expect($response->json())->toBe([
         'tenant_id' => $this->clinic->id,
-        'age_band' => '25-34',
+        'age_band' => AgeBand::From25To34->label(),
         'feature_date' => '2026-06-01',
         'feature_version' => 'v1',
         'sample_size' => 1,
@@ -140,8 +141,52 @@ it('aceita a faixa 65+ enviada percent-encoded na query string', function (): vo
         ],
     )->assertOk();
 
-    expect($response->json('age_band'))->toBe('65+')
+    expect($response->json('age_band'))->toBe(AgeBand::From65Up->label())
         ->and($response->json('sample_size'))->toBe(1);
+});
+
+it('ignora tenant_id enviado na query string e usa somente o header X-Tenant-Id para resolver a clínica', function (): void {
+    $otherClinic = Clinic::factory()->create();
+    $foreignProcedure = Procedure::factory()->create(['clinic_id' => $otherClinic->id]);
+    propensitySnapshot($otherClinic, null, $this->featureDate, [$foreignProcedure->id => 1]);
+
+    $ownProcedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
+    propensitySnapshot($this->clinic, null, $this->featureDate, [$ownProcedure->id => 1]);
+
+    $response = procedurePropensity(
+        ['tenant_id' => $otherClinic->id, 'feature_date' => $this->featureDate->toDateString()],
+        ['X-Tenant-Id' => $this->clinic->id],
+    )->assertOk();
+
+    expect($response->json('tenant_id'))->toBe($this->clinic->id)
+        ->and($response->json('procedures.0.procedure_id'))->toBe($ownProcedure->id);
+});
+
+it('devolve 422 quando o header X-Tenant-Id não é um UUID válido', function (): void {
+    procedurePropensity(
+        ['feature_date' => $this->featureDate->toDateString()],
+        ['X-Tenant-Id' => 'nao-e-um-uuid'],
+    )->assertUnprocessable()
+        ->assertJson(['error' => true, 'code' => 'VALIDATION_ERROR'])
+        ->assertJsonPath('details.tenant_id.0', 'O header X-Tenant-Id não é um identificador válido.');
+});
+
+it('devolve 422 quando feature_date é uma data futura', function (): void {
+    procedurePropensity(
+        ['feature_date' => now()->addDay()->toDateString()],
+        ['X-Tenant-Id' => $this->clinic->id],
+    )->assertUnprocessable()
+        ->assertJson(['error' => true, 'code' => 'VALIDATION_ERROR'])
+        ->assertJsonPath('details.feature_date.0', 'O campo feature_date não pode ser uma data futura.');
+});
+
+it('devolve 422 quando feature_date não está no formato YYYY-MM-DD', function (): void {
+    procedurePropensity(
+        ['feature_date' => '01/06/2026'],
+        ['X-Tenant-Id' => $this->clinic->id],
+    )->assertUnprocessable()
+        ->assertJson(['error' => true, 'code' => 'VALIDATION_ERROR'])
+        ->assertJsonPath('details.feature_date.0', 'O campo feature_date deve estar no formato YYYY-MM-DD.');
 });
 
 describe('eco do tenant_id', function (): void {

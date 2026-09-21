@@ -138,8 +138,8 @@ para outro `output_path` quebra `ScribeConfigTest` na suíte, e o `OpenApiSpecTe
 deixar de cobrir algum path público ou voltar a carregar stack trace. A ressalva de "público" são as
 rotas internas da feature store, excluídas do Scribe por serem contrato serviço-a-serviço e
 documentadas em [Feature store de ML](16-feature-store-ml.md); o teste ignora `api/internal/*` e
-segue cobrando todo o resto. O gate pega a deriva do conteúdo; os
-testes pegam a volta atrás na decisão. Duas lacunas conhecidas: o `title` não tem teste que o
+segue cobrando todo o resto. O gate pega a deriva do conteúdo; os testes pegam a volta atrás na
+decisão. Duas lacunas conhecidas: o `title` não tem teste que o
 prenda ao literal, e a cobertura de path não distingue verbo, então método novo em path já
 documentado passa pelo teste (mas não pelo gate, que compara o arquivo inteiro).
 

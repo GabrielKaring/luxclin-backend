@@ -12,7 +12,6 @@ final class ProcedureFeatureKey
 
     private const COUNT_SUFFIX = '_count_lifetime';
 
-
     public static function count(string $procedureId): string
     {
         return self::prefixed($procedureId).self::COUNT_SUFFIX;
