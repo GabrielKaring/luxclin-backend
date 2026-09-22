@@ -50,4 +50,23 @@ return [
         'proxy_client_secret' => env('PASSPORT_PROXY_CLIENT_SECRET'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Serviço de análise preditiva
+    |--------------------------------------------------------------------------
+    |
+    | Endereço e credencial que o backend usa ao chamar o serviço de ML. O token
+    | vai como `Authorization: Bearer` e é um dos valores aceitos pelo
+    | `ML_SERVICE_TOKEN` daquele serviço, que aceita mais de um para a troca do
+    | segredo em duas etapas; aqui fica só o que está em uso.
+    |
+    | Não confundir com o `ML_FEATURE_STORE_TOKEN` de `config/ml.php`, que é o
+    | sentido oposto: a credencial que o serviço de ML apresenta ao backend.
+    |
+    */
+    'ml_service' => [
+        'url' => env('ML_SERVICE_URL'),
+        'token' => env('ML_SERVICE_TOKEN'),
+    ],
+
 ];
