@@ -59,6 +59,8 @@ class ClinicSettingsService
 
         unset($data['business_hours']);
 
+        $data = $this->flattenNotifications($this->flattenAddress($data));
+
         return DB::transaction(function () use ($clinic, $data, $schedule): ClinicSettingsUpdate {
             $before = $this->scheduleShape($clinic->id);
 
@@ -84,6 +86,43 @@ class ClinicSettingsService
                 $this->flaggedPayload($flagged),
             );
         });
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function flattenNotifications(array $data): array
+    {
+        if (! isset($data['notifications'])) {
+            return $data;
+        }
+
+        $notifications = $data['notifications'];
+        unset($data['notifications']);
+
+        return [
+            ...$data,
+            'notify_appointment_reminder' => $notifications['appointment_reminder'],
+            'notify_appointment_confirmation' => $notifications['appointment_confirmation'],
+            'notify_schedule_review' => $notifications['schedule_review'],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function flattenAddress(array $data): array
+    {
+        if (! isset($data['address'])) {
+            return $data;
+        }
+
+        $address = $data['address'];
+        unset($data['address']);
+
+        return [...$data, ...$address];
     }
 
     /**

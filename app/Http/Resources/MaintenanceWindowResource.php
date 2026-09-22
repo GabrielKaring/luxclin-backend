@@ -1,0 +1,28 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Resources;
+
+use App\Models\Room;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+class MaintenanceWindowResource extends JsonResource
+{
+    public function toArray(Request $request): array
+    {
+        return [
+            'id' => $this->id,
+            'resource' => [
+                'type' => $this->maintainable_type === Room::class ? 'room' : 'equipment',
+                'id' => $this->maintainable_id,
+                'name' => $this->whenLoaded('maintainable', fn (): ?string => $this->maintainable?->name),
+            ],
+            'starts_at' => $this->starts_at?->toISOString(),
+            'ends_at' => $this->ends_at?->toISOString(),
+            'notes' => $this->notes,
+            'created_at' => $this->created_at?->toISOString(),
+        ];
+    }
+}

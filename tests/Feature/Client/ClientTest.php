@@ -82,15 +82,21 @@ it('GET /api/v1/clients retorna 403 para profissional sem permissão', function 
     $this->getJson('/api/v1/clients')->assertForbidden();
 });
 
-it('GET /api/v1/clients/{id}/appointments retorna 403 para profissional, mesmo tendo atendido o cliente', function (): void {
+it('GET /api/v1/clients/{id}/appointments entrega ao profissional o histórico de quem ele atendeu', function (): void {
     $client = makeClient($this->clinic->id);
     attendClient($this->clinic->id, $this->professional->id, $client->id);
 
     Passport::actingAs($this->professional);
 
-    $this->getJson("/api/v1/clients/{$client->id}/appointments")
-        ->assertForbidden()
-        ->assertJsonPath('code', 'FORBIDDEN');
+    $this->getJson("/api/v1/clients/{$client->id}/appointments")->assertOk();
+});
+
+it('GET /api/v1/clients/{id}/appointments nega ao profissional o paciente que ele não atendeu', function (): void {
+    $client = makeClient($this->clinic->id);
+
+    Passport::actingAs($this->professional);
+
+    $this->getJson("/api/v1/clients/{$client->id}/appointments")->assertNotFound();
 });
 
 it('GET /api/v1/clients não retorna clientes de outra clínica', function (): void {

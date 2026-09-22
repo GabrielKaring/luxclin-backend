@@ -6,6 +6,7 @@ namespace App\Providers;
 
 use App\OAuth\Grants\ClinicOnboardingGrant;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
+use App\Repositories\Contracts\ClientAlertRepositoryInterface;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use App\Repositories\Contracts\ClinicBusinessHourRepositoryInterface;
@@ -17,6 +18,7 @@ use App\Repositories\Contracts\FeatureSnapshotRepositoryInterface;
 use App\Repositories\Contracts\FeatureSourceRepositoryInterface;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
 use App\Repositories\Contracts\LoginAuditLogRepositoryInterface;
+use App\Repositories\Contracts\MaintenanceWindowRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\RefreshTokenRotationRepositoryInterface;
 use App\Repositories\Contracts\RoomRepositoryInterface;
@@ -24,6 +26,7 @@ use App\Repositories\Contracts\TokenRepositoryInterface;
 use App\Repositories\Contracts\UndeliverableAddressRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Repositories\Eloquent\AppointmentRepository;
+use App\Repositories\Eloquent\ClientAlertRepository;
 use App\Repositories\Eloquent\ClientRepository;
 use App\Repositories\Eloquent\ClinicalRecordRepository;
 use App\Repositories\Eloquent\ClinicBusinessHourRepository;
@@ -35,6 +38,7 @@ use App\Repositories\Eloquent\FeatureSnapshotRepository;
 use App\Repositories\Eloquent\FeatureSourceRepository;
 use App\Repositories\Eloquent\InvitationTokenRepository;
 use App\Repositories\Eloquent\LoginAuditLogRepository;
+use App\Repositories\Eloquent\MaintenanceWindowRepository;
 use App\Repositories\Eloquent\ProcedureRepository;
 use App\Repositories\Eloquent\RefreshTokenRotationRepository;
 use App\Repositories\Eloquent\RoomRepository;
@@ -62,6 +66,8 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        $this->app->bind(ClientAlertRepositoryInterface::class, ClientAlertRepository::class);
+        $this->app->bind(MaintenanceWindowRepositoryInterface::class, MaintenanceWindowRepository::class);
         $this->app->bind(RoomRepositoryInterface::class, RoomRepository::class);
         $this->app->bind(EquipmentRepositoryInterface::class, EquipmentRepository::class);
         $this->app->bind(ClinicalRecordRepositoryInterface::class, ClinicalRecordRepository::class);

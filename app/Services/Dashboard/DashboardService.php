@@ -12,16 +12,13 @@ use App\Repositories\Contracts\EquipmentRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\RoomRepositoryInterface;
 use App\Services\Clinic\ClinicProfile;
+use App\Services\Resource\OccupancyService;
 use App\Support\DayPeriod;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 
 /**
  * Indicadores da primeira tela de quem administra a clínica.
- *
- * Só operação: faturamento não passa por aqui. Ele sai dos endpoints do módulo
- * financeiro, que já têm o gate de permissão próprio, e assim a resposta deste
- * painel tem uma forma só, igual para todo papel que alcança a rota.
  *
  * Tudo é leitura agregada no banco: o painel abre uma vez por dia e não pode
  * carregar a agenda inteira para contar em memória.
@@ -34,11 +31,19 @@ class DashboardService
         private readonly EquipmentRepositoryInterface $equipment,
         private readonly ProcedureRepositoryInterface $procedures,
         private readonly ClinicProfile $clinic,
+        private readonly OccupancyService $occupancy,
     ) {}
 
     /**
      * @return array{
-     *     today: array{date: string, total: int, by_status: array<string, int>},
+     *     today: array{
+     *         date: string,
+     *         total: int,
+     *         by_status: array<string, int>,
+     *         comparison: array{date: string, total: int, by_status: array<string, int>, delta: int, delta_percent: int|null},
+     *         occupancy: array{rate: int|null, busy_minutes: int, available_minutes: int, rooms: list<array{id: string, name: string, rate: int|null, busy_minutes: int}>},
+     *         revenue: array{today: float, previous: float, delta_percent: int|null}|null
+     *     },
      *     month: array{period: string, procedures_completed: int},
      *     inactive_resources: list<array{type: value-of<ClinicResourceType>, id: string, name: string}>
      * }
@@ -49,9 +54,11 @@ class DashboardService
         $timezone = $this->clinic->timezoneOf($clinicId);
 
         $day = DayPeriod::today($timezone);
+        $yesterday = $day->previous();
         $month = $this->clinic->monthFor($clinicId, null);
 
         $today = $this->appointments->countByStatusBetween($clinicId, $day->start, $day->end());
+        $previous = $this->appointments->countByStatusBetween($clinicId, $yesterday->start, $yesterday->end());
         $thisMonth = $this->appointments->countByStatusBetween($clinicId, $month->start, $month->end());
 
         $byStatus = AppointmentStatus::countsForAll($today);
@@ -61,12 +68,57 @@ class DashboardService
                 'date' => $day->value,
                 'total' => array_sum($byStatus),
                 'by_status' => $byStatus,
+                'comparison' => $this->comparison($byStatus, AppointmentStatus::countsForAll($previous), $yesterday),
+                'occupancy' => $this->occupancy->forDay($actor->clinic, $day),
+                'revenue' => $this->revenue($actor, $day, $yesterday),
             ],
             'month' => [
                 'period' => $month->value,
                 'procedures_completed' => $thisMonth[AppointmentStatus::Completed->value] ?? 0,
             ],
             'inactive_resources' => $this->inactiveResources($clinicId, $day),
+        ];
+    }
+
+    /**
+     * @return array{today: float, previous: float, delta_percent: int|null}|null
+     */
+    private function revenue(User $actor, DayPeriod $day, DayPeriod $yesterday): ?array
+    {
+        if (! $actor->can('financial.view-reports')) {
+            return null;
+        }
+
+        $today = $this->appointments->sumCompletedPriceBetween($actor->clinic_id, $day->start, $day->end());
+        $previous = $this->appointments->sumCompletedPriceBetween($actor->clinic_id, $yesterday->start, $yesterday->end());
+
+        return [
+            'today' => $today,
+            'previous' => $previous,
+            'delta_percent' => $previous === 0.0
+                ? null
+                : (int) round((($today - $previous) / $previous) * 100),
+        ];
+    }
+
+    /**
+     * @param  array<string, int>  $today
+     * @param  array<string, int>  $previous
+     * @return array{date: string, total: int, by_status: array<string, int>, delta: int, delta_percent: int|null}
+     */
+    private function comparison(array $today, array $previous, DayPeriod $day): array
+    {
+        $currentTotal = array_sum($today);
+        $previousTotal = array_sum($previous);
+
+        return [
+            'date' => $day->value,
+            'total' => $previousTotal,
+            'by_status' => $previous,
+            'delta' => $currentTotal - $previousTotal,
+            'delta_percent' => $previousTotal === 0
+                ? null
+                : (int) round((($currentTotal - $previousTotal) / $previousTotal) * 100),
         ];
     }
 

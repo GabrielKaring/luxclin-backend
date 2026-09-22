@@ -19,7 +19,7 @@ class DashboardController extends Controller
         private readonly DashboardService $dashboard,
     ) {}
 
-    #[Endpoint('Painel administrativo', 'Indicadores operacionais da clínica autenticada, com dia e mês no fuso da própria clínica. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. inactive_resources lista sala, equipamento ou procedimento desativado que ainda tem atendimento marcado. Faturamento não vem por aqui: sai dos endpoints do módulo financeiro, que têm gate de permissão próprio')]
+    #[Endpoint('Painel administrativo', 'Indicadores operacionais da clínica autenticada, com dia e mês no fuso da própria clínica. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. comparison repete a contagem do dia anterior, com o delta absoluto e o percentual — nulo quando ontem não teve atendimento, porque sair de zero não tem variação definida. inactive_resources lista sala, equipamento ou procedimento desativado que ainda tem atendimento marcado. occupancy traz a taxa do dia e a de cada sala ativa, nula em dia fechado. revenue traz a receita realizada do dia e só chega a quem tem financial.view-reports; para os demais vem nula, sem mudar a forma da resposta. O relatório financeiro continua sendo o lugar do faturamento detalhado')]
     #[Response(['data' => [
         'today' => [
             'date' => '2026-08-28',
@@ -32,6 +32,34 @@ class DashboardController extends Controller
                 'cancelled' => 1,
                 'no_show' => 0,
             ],
+            'comparison' => [
+                'date' => '2026-08-27',
+                'total' => 6,
+                'by_status' => [
+                    'pending' => 2,
+                    'confirmed' => 2,
+                    'in_progress' => 0,
+                    'completed' => 1,
+                    'cancelled' => 1,
+                    'no_show' => 0,
+                ],
+                'delta' => 1,
+                'delta_percent' => 17,
+            ],
+            'occupancy' => [
+                'rate' => 72,
+                'busy_minutes' => 950,
+                'available_minutes' => 1320,
+                'rooms' => [
+                    [
+                        'id' => '01900000-0000-7000-8000-000000000003',
+                        'name' => 'Sala 1',
+                        'rate' => 82,
+                        'busy_minutes' => 270,
+                    ],
+                ],
+            ],
+            'revenue' => ['today' => 4820.0, 'previous' => 4300.0, 'delta_percent' => 12],
         ],
         'month' => ['period' => '2026-08', 'procedures_completed' => 34],
         'inactive_resources' => [

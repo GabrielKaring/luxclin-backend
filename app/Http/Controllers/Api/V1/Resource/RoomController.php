@@ -63,6 +63,32 @@ class RoomController extends Controller
         return response()->json(['data' => new RoomResource($updated)]);
     }
 
+    #[Endpoint('Ocupação das salas', 'Quanto do expediente de hoje já está comprometido, no total e por sala, mais o atendimento em curso em cada uma. A taxa é minuto ocupado sobre minuto disponível (janela de funcionamento × salas ativas) e vem nula em dia fechado, que não tem denominador. Atendimento sem sala não entra na conta: ocupa o profissional, não o recurso físico')]
+    #[Response(['data' => [
+        'date' => '2026-08-28',
+        'rate' => 72,
+        'busy_minutes' => 950,
+        'available_minutes' => 1320,
+        'rooms' => [
+            [
+                'id' => '01900000-0000-7000-8000-000000000003',
+                'name' => 'Sala 1',
+                'rate' => 82,
+                'busy_minutes' => 270,
+                'in_use' => [
+                    'appointment_id' => '01900000-0000-7000-8000-000000000009',
+                    'client_name' => 'Helena Vidal',
+                    'professional_name' => 'Carolina Mendes',
+                    'ends_at' => '2026-08-28T14:15:00+00:00',
+                ],
+            ],
+        ],
+    ]], status: 200)]
+    public function occupancy(Request $request): JsonResponse
+    {
+        return response()->json(['data' => $this->roomService->occupancyToday($request->user())]);
+    }
+
     #[Endpoint('Excluir sala', 'Exclusão lógica: a sala sai dos cadastros e o histórico que aponta para ela é preservado')]
     #[Response([], status: 204)]
     public function destroy(Request $request, Room $room): JsonResponse

@@ -75,6 +75,7 @@ class ClientService
     public function appointments(User $actor, User $client, ?AppointmentStatus $status = null): LengthAwarePaginator
     {
         $this->ensureClientOfClinic($actor, $client);
+        $this->ensureCanReadClient($actor, $client);
 
         return $this->clients->paginateAppointments($client, $status);
     }
