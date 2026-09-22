@@ -112,6 +112,33 @@ class UpdateClinicSettingsRequest extends FormRequest
                 'description' => 'Fechamento do dia no formato H:i, posterior à abertura. Nulo em dia não atendido.',
                 'example' => self::EXAMPLE_CLOSING,
             ],
+            'name' => ['description' => 'Nome fantasia da clínica.', 'example' => 'Clínica Lumière'],
+            'legal_name' => ['description' => 'Razão social.', 'example' => 'Lumière Estética Ltda'],
+            'document' => ['description' => 'CNPJ, com ou sem máscara.', 'example' => '12.345.678/0001-90'],
+            'email' => ['description' => 'E-mail de contato da clínica.', 'example' => 'contato@lumiere.com.br'],
+            'phone' => ['description' => 'Telefone de contato.', 'example' => '(11) 3456-7890'],
+            'address' => [
+                'description' => 'Endereço agrupado. Campos ausentes ou nulos ficam em branco.',
+                'example' => ['zip_code' => '01310-100', 'state' => 'SP'],
+            ],
+            'address.zip_code' => ['description' => 'CEP.', 'example' => '01310-100'],
+            'address.street' => ['description' => 'Logradouro.', 'example' => 'Avenida Paulista'],
+            'address.number' => ['description' => 'Número.', 'example' => '1000'],
+            'address.complement' => ['description' => 'Complemento.', 'example' => 'Sala 12'],
+            'address.district' => ['description' => 'Bairro.', 'example' => 'Bela Vista'],
+            'address.city' => ['description' => 'Cidade.', 'example' => 'São Paulo'],
+            'address.state' => ['description' => 'UF com duas letras.', 'example' => 'SP'],
+            'notifications' => [
+                'description' => 'Preferências de mensagens automáticas. Enviado, exige as três chaves.',
+                'example' => [
+                    'appointment_reminder' => true,
+                    'appointment_confirmation' => true,
+                    'schedule_review' => false,
+                ],
+            ],
+            'notifications.appointment_reminder' => ['description' => 'Lembrete de agendamento ao paciente.', 'example' => true],
+            'notifications.appointment_confirmation' => ['description' => 'Pedido de confirmação de presença ao paciente.', 'example' => true],
+            'notifications.schedule_review' => ['description' => 'Alerta à equipe sobre agendamentos em revisão.', 'example' => false],
         ];
     }
 }

@@ -137,6 +137,26 @@ describe('Manutenção — listagem e remoção', function (): void {
             ->assertJsonPath('data.0.resource.name', 'Sala 4');
     });
 
+    it('lista vigentes e futuras pela data de início antes das encerradas, da que terminou por último', function (): void {
+        $encerradaAntiga = maintenanceWindow($this->clinic, $this->room, '2026-06-01 08:00:00', '2026-06-02 18:00:00');
+        $futuraDistante = maintenanceWindow($this->clinic, $this->room, '2026-07-01 08:00:00', '2026-07-02 18:00:00');
+        $encerradaRecente = maintenanceWindow($this->clinic, $this->room, '2026-06-10 08:00:00', '2026-06-12 18:00:00');
+        $vigente = maintenanceWindow($this->clinic, $this->room, '2026-06-14 08:00:00', '2026-06-16 18:00:00');
+        $futuraProxima = maintenanceWindow($this->clinic, $this->room, '2026-06-20 08:00:00', '2026-06-22 18:00:00');
+
+        Passport::actingAs($this->admin);
+
+        $ids = $this->getJson(MAINTENANCE_URL)->assertOk()->json('data.*.id');
+
+        expect($ids)->toBe([
+            $vigente->id,
+            $futuraProxima->id,
+            $futuraDistante->id,
+            $encerradaRecente->id,
+            $encerradaAntiga->id,
+        ]);
+    });
+
     it('cancela a parada e libera o período', function (): void {
         $janela = maintenanceWindow($this->clinic, $this->room, '2026-06-20 08:00:00', '2026-06-22 18:00:00');
 

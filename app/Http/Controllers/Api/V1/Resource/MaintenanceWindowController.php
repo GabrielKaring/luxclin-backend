@@ -23,7 +23,7 @@ class MaintenanceWindowController extends Controller
         private readonly MaintenanceService $maintenance,
     ) {}
 
-    #[Endpoint('Listar manutenções', 'Paradas da clínica, da mais antiga para a mais recente, com o recurso afetado')]
+    #[Endpoint('Listar manutenções', 'Paradas da clínica com o recurso afetado: primeiro as vigentes e futuras, pela data de início; depois as encerradas, da que terminou por último para a mais antiga')]
     #[Response(['data' => []], status: 200)]
     public function index(Request $request): AnonymousResourceCollection
     {

@@ -11,6 +11,12 @@ tags:
     name: Agendamentos
     description: 'Agendamento com validação simultânea de recursos (recepção/admin)'
   -
+    name: 'Alertas do paciente'
+    description: 'Alergias e ressalvas de conduta que a equipe precisa ver antes de atender'
+  -
+    name: 'Anotações clínicas'
+    description: 'Anotações livres da equipe sobre o paciente, com autoria'
+  -
     name: Autenticação
     description: 'Endpoints de autenticação via OAuth2 Proxy'
   -
@@ -20,11 +26,17 @@ tags:
     name: 'Configurações da Clínica'
     description: 'Grade semanal de funcionamento, janela padrão, fuso e uso de comissão da própria clínica (leitura para quem opera a agenda, escrita para admin/owner)'
   -
+    name: 'Documentos do paciente'
+    description: 'Termos, exames e receitas anexados à ficha do paciente'
+  -
     name: Equipamentos
     description: 'Gestão de equipamentos da clínica'
   -
     name: Financeiro
     description: 'Endpoints do módulo financeiro'
+  -
+    name: Manutenção
+    description: 'Paradas programadas de sala e equipamento'
   -
     name: Onboarding
     description: 'Cadastro da clínica a partir do link do convite'
@@ -49,6 +61,9 @@ tags:
   -
     name: Salas
     description: 'Gestão de salas da clínica'
+  -
+    name: Segurança
+    description: 'Sessões abertas da própria conta'
   -
     name: Sistema
     description: 'Endpoints de sistema e monitoramento'
@@ -554,6 +569,324 @@ paths:
         name: id
         description: 'The ID of the appointment.'
         example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/clients/{client_id}/alerts':
+    get:
+      summary: 'Listar alertas'
+      operationId: listarAlertas
+      description: 'Alertas do paciente, com as contraindicações antes das ressalvas de conduta'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - 'Alertas do paciente'
+    post:
+      summary: 'Registrar alerta'
+      operationId: registrarAlerta
+      description: 'Adiciona uma alergia ou ressalva ao paciente'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - 'Alertas do paciente'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type:
+                  type: string
+                  description: 'allergy para contraindicação, caution para ressalva de conduta.'
+                  example: allergy
+                  enum:
+                    - allergy
+                    - caution
+                description:
+                  type: string
+                  description: 'O que a equipe precisa saber antes de atender. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Lidocaína tópica'
+              required:
+                - type
+                - description
+    parameters:
+      -
+        in: path
+        name: client_id
+        description: 'The ID of the client.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/clients/{client_id}/alerts/{id}':
+    put:
+      summary: 'Corrigir alerta'
+      operationId: corrigirAlerta
+      description: 'Muda o tipo ou a descrição de um alerta do paciente'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - 'Alertas do paciente'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type:
+                  type: string
+                  description: 'allergy para contraindicação, caution para ressalva de conduta.'
+                  example: allergy
+                  enum:
+                    - allergy
+                    - caution
+                description:
+                  type: string
+                  description: 'O que a equipe precisa saber antes de atender. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Lidocaína tópica'
+              required:
+                - type
+                - description
+    delete:
+      summary: 'Remover alerta'
+      operationId: removerAlerta
+      description: 'Tira o alerta da ficha do paciente'
+      parameters: []
+      responses:
+        204:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                example: []
+      tags:
+        - 'Alertas do paciente'
+    parameters:
+      -
+        in: path
+        name: client_id
+        description: 'The ID of the client.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+      -
+        in: path
+        name: id
+        description: 'The ID of the alert.'
+        example: BcECdBDA-CdED-bFEA-CbCE-BcCdeBfbbebc
+        required: true
+        schema:
+          type: string
+  '/api/v1/clients/{client_id}/notes':
+    get:
+      summary: 'Listar anotações'
+      operationId: listarAnotaes
+      description: 'Anotações do paciente, da mais recente para a mais antiga'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - 'Anotações clínicas'
+    post:
+      summary: 'Registrar anotação'
+      operationId: registrarAnotao
+      description: 'Adiciona uma anotação ao paciente, assinada pelo usuário autenticado'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - 'Anotações clínicas'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  type: string
+                  description: 'Texto livre da anotação clínica. O campo value não pode ter mais de 5000 caracteres.'
+                  example: 'Paciente relatou melhora da sensibilidade após a segunda sessão.'
+              required:
+                - content
+    parameters:
+      -
+        in: path
+        name: client_id
+        description: 'The ID of the client.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/clients/{client_id}/notes/{id}':
+    put:
+      summary: 'Corrigir anotação'
+      operationId: corrigirAnotao
+      description: 'Muda o texto de uma anotação; só o autor ou admin/owner'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+        403:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+      tags:
+        - 'Anotações clínicas'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  type: string
+                  description: 'Texto livre da anotação clínica. O campo value não pode ter mais de 5000 caracteres.'
+                  example: 'Paciente relatou melhora da sensibilidade após a segunda sessão.'
+              required:
+                - content
+    delete:
+      summary: 'Remover anotação'
+      operationId: removerAnotao
+      description: 'Tira a anotação da ficha do paciente; só o autor ou admin/owner'
+      parameters: []
+      responses:
+        204:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                example: []
+        403:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+      tags:
+        - 'Anotações clínicas'
+    parameters:
+      -
+        in: path
+        name: client_id
+        description: 'The ID of the client.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+      -
+        in: path
+        name: id
+        description: 'The ID of the note.'
+        example: BcECdBDA-CdED-bFEA-CbCE-BcCdeBfbbebc
         required: true
         schema:
           type: string
@@ -1620,6 +1953,72 @@ paths:
             schema:
               type: object
               properties:
+                name:
+                  type: string
+                  description: 'Nome fantasia da clínica. O campo value deve ter ao menos 2 caracteres. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Clínica Lumière'
+                legal_name:
+                  type: string
+                  description: 'Razão social. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Lumière Estética Ltda'
+                  nullable: true
+                document:
+                  type: string
+                  description: 'CNPJ, com ou sem máscara. O campo value não pode ter mais de 20 caracteres.'
+                  example: 12.345.678/0001-90
+                  nullable: true
+                email:
+                  type: string
+                  description: 'E-mail de contato da clínica. O campo value deve ser um e-mail válido. O campo value não pode ter mais de 255 caracteres.'
+                  example: contato@lumiere.com.br
+                  nullable: true
+                phone:
+                  type: string
+                  description: 'Telefone de contato. O campo value não pode ter mais de 20 caracteres.'
+                  example: '(11) 3456-7890'
+                  nullable: true
+                address:
+                  type: object
+                  description: 'Endereço agrupado. Campos ausentes ou nulos ficam em branco.'
+                  example:
+                    zip_code: 01310-100
+                    state: SP
+                  properties:
+                    zip_code:
+                      type: string
+                      description: 'CEP. O campo value não pode ter mais de 10 caracteres.'
+                      example: 01310-100
+                      nullable: true
+                    street:
+                      type: string
+                      description: 'Logradouro. O campo value não pode ter mais de 255 caracteres.'
+                      example: 'Avenida Paulista'
+                      nullable: true
+                    number:
+                      type: string
+                      description: 'Número. O campo value não pode ter mais de 20 caracteres.'
+                      example: '1000'
+                      nullable: true
+                    complement:
+                      type: string
+                      description: 'Complemento. O campo value não pode ter mais de 255 caracteres.'
+                      example: 'Sala 12'
+                      nullable: true
+                    district:
+                      type: string
+                      description: 'Bairro. O campo value não pode ter mais de 255 caracteres.'
+                      example: 'Bela Vista'
+                      nullable: true
+                    city:
+                      type: string
+                      description: 'Cidade. O campo value não pode ter mais de 255 caracteres.'
+                      example: 'São Paulo'
+                      nullable: true
+                    state:
+                      type: string
+                      description: 'UF com duas letras. O campo value deve ter 2 caracteres.'
+                      example: SP
+                      nullable: true
                 timezone:
                   type: string
                   description: 'Fuso horário IANA da clínica (ex.: America/Sao_Paulo). Opcional. Must be a valid time zone, such as <code>Africa/Accra</code>.'
@@ -1628,6 +2027,26 @@ paths:
                   type: boolean
                   description: 'Se a clínica remunera o profissional por comissão. Desligada, o atendimento concluído não gera comissão.'
                   example: true
+                notifications:
+                  type: object
+                  description: 'Preferências de mensagens automáticas. Enviado, exige as três chaves.'
+                  example:
+                    appointment_reminder: true
+                    appointment_confirmation: true
+                    schedule_review: false
+                  properties:
+                    appointment_reminder:
+                      type: boolean
+                      description: 'Lembrete de agendamento ao paciente. This field is required when <code>notifications</code> is present.'
+                      example: true
+                    appointment_confirmation:
+                      type: boolean
+                      description: 'Pedido de confirmação de presença ao paciente. This field is required when <code>notifications</code> is present.'
+                      example: true
+                    schedule_review:
+                      type: boolean
+                      description: 'Alerta à equipe sobre agendamentos em revisão. This field is required when <code>notifications</code> is present.'
+                      example: false
                 opening_time:
                   type: string
                   description: 'Horário de abertura no formato H:i, em intervalos de 30 minutos. This field is required when <code>business_hours</code> is not present. This field is required when <code>closing_time</code> is present. Must be a valid date in the format <code>H:i</code>.'
@@ -1699,6 +2118,138 @@ paths:
                     required:
                       - weekday
                       - is_open
+  '/api/v1/clinical/documents/{document_id}':
+    get:
+      summary: 'Servir documento do paciente'
+      operationId: servirDocumentoDoPaciente
+      description: 'Entrega o binário do documento. Autorizado apenas pela assinatura da URL, com TTL curto; não aceita Bearer e não lista nada.'
+      parameters: []
+      responses: {  }
+      tags:
+        - 'Documentos do paciente'
+      security: []
+    parameters:
+      -
+        in: path
+        name: document_id
+        description: 'The ID of the document.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/clients/{client_id}/documents':
+    get:
+      summary: 'Listar documentos'
+      operationId: listarDocumentos
+      description: 'Documentos do paciente, do mais recente para o mais antigo, com URL assinada de curta duração'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - 'Documentos do paciente'
+    post:
+      summary: 'Anexar documento'
+      operationId: anexarDocumento
+      description: 'Envia um PDF, JPEG ou PNG de até 10 MB para a ficha do paciente'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - 'Documentos do paciente'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: 'PDF, JPEG ou PNG de até 10 MB. Must be a file. O arquivo value não pode ter mais de 10240 kilobytes.'
+                category:
+                  type: string
+                  description: 'consent, exam, prescription ou other.'
+                  example: consent
+                  enum:
+                    - consent
+                    - exam
+                    - prescription
+                    - other
+                name:
+                  type: string
+                  description: 'Nome exibido na ficha. Sem ele, vale o nome original do arquivo. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Termo de consentimento assinado'
+                  nullable: true
+              required:
+                - file
+                - category
+    parameters:
+      -
+        in: path
+        name: client_id
+        description: 'The ID of the client.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/clients/{client_id}/documents/{id}':
+    delete:
+      summary: 'Remover documento'
+      operationId: removerDocumento
+      description: 'Apaga o documento da ficha e o arquivo do armazenamento'
+      parameters: []
+      responses:
+        204:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                example: []
+      tags:
+        - 'Documentos do paciente'
+    parameters:
+      -
+        in: path
+        name: client_id
+        description: 'The ID of the client.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+      -
+        in: path
+        name: id
+        description: 'The ID of the document.'
+        example: BcECdBDA-CdED-bFEA-CbCE-BcCdeBfbbebc
+        required: true
+        schema:
+          type: string
   /api/v1/equipment:
     get:
       summary: 'Listar equipamentos'
@@ -2349,6 +2900,153 @@ paths:
                   example: 2026-05
               required:
                 - period
+  /api/v1/maintenance-windows:
+    get:
+      summary: 'Listar manutenções'
+      operationId: listarManutenes
+      description: 'Paradas da clínica com o recurso afetado: primeiro as vigentes e futuras, pela data de início; depois as encerradas, da que terminou por último para a mais antiga'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Manutenção
+    post:
+      summary: 'Agendar manutenção'
+      operationId: agendarManuteno
+      description: 'Tira uma sala ou um equipamento de operação no período. Enquanto a janela vale, agendar naquele recurso é recusado'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Manutenção
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                maintainable_type:
+                  type: string
+                  description: 'Tipo do recurso: room ou equipment.'
+                  example: room
+                  enum:
+                    - room
+                    - equipment
+                maintainable_id:
+                  type: string
+                  description: 'Id da sala ou do equipamento. O campo value deve ser um UUID válido.'
+                  example: 01900000-0000-7000-8000-000000000003
+                starts_at:
+                  type: string
+                  description: 'Início da parada, no fuso da clínica. O campo value deve ser uma data válida.'
+                  example: '2026-05-25 08:00:00'
+                ends_at:
+                  type: string
+                  description: 'Previsão de retorno, no fuso da clínica. O campo value deve ser uma data válida.'
+                  example: '2026-05-28 18:00:00'
+                notes:
+                  type: string
+                  description: 'Observação sobre a manutenção. O campo value não pode ter mais de 1000 caracteres.'
+                  example: 'Troca da lâmpada do laser.'
+                  nullable: true
+              required:
+                - maintainable_type
+                - maintainable_id
+                - starts_at
+                - ends_at
+  '/api/v1/maintenance-windows/{id}':
+    put:
+      summary: 'Reagendar manutenção'
+      operationId: reagendarManuteno
+      description: 'Muda o período ou a observação de uma parada já marcada'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Manutenção
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                starts_at:
+                  type: string
+                  description: 'Início da parada, no fuso da clínica. O campo value deve ser uma data válida.'
+                  example: '2026-05-25 08:00:00'
+                ends_at:
+                  type: string
+                  description: 'Previsão de retorno, no fuso da clínica. O campo value deve ser uma data válida.'
+                  example: '2026-05-28 18:00:00'
+                notes:
+                  type: string
+                  description: 'Observação sobre a manutenção. O campo value não pode ter mais de 1000 caracteres.'
+                  example: 'Troca da lâmpada do laser.'
+                  nullable: true
+              required:
+                - starts_at
+                - ends_at
+    delete:
+      summary: 'Cancelar manutenção'
+      operationId: cancelarManuteno
+      description: 'Remove a parada; o recurso volta a aceitar agendamento no período'
+      parameters: []
+      responses:
+        204:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                example: []
+      tags:
+        - Manutenção
+    parameters:
+      -
+        in: path
+        name: id
+        description: 'The ID of the maintenance window.'
+        example: BcECdBDA-CdED-bFEA-CbCE-BcCdeBfbbebc
+        required: true
+        schema:
+          type: string
   /api/v1/onboarding/session:
     post:
       summary: 'Abrir convite'
@@ -2552,7 +3250,7 @@ paths:
     get:
       summary: 'Painel administrativo'
       operationId: painelAdministrativo
-      description: 'Indicadores operacionais da clínica autenticada, com dia e mês no fuso da própria clínica. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. inactive_resources lista sala, equipamento ou procedimento desativado que ainda tem atendimento marcado. Faturamento não vem por aqui: sai dos endpoints do módulo financeiro, que têm gate de permissão próprio'
+      description: 'Indicadores operacionais da clínica autenticada, com dia e mês no fuso da própria clínica. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. comparison repete a contagem do dia anterior, com o delta absoluto e o percentual — nulo quando ontem não teve atendimento, porque sair de zero não tem variação definida. inactive_resources lista sala, equipamento ou procedimento desativado que ainda tem atendimento marcado. occupancy traz a taxa do dia e a de cada sala ativa, nula em dia fechado. revenue traz a receita realizada do dia e só chega a quem tem financial.view-reports; para os demais vem nula, sem mudar a forma da resposta. O relatório financeiro continua sendo o lugar do faturamento detalhado'
       parameters: []
       responses:
         200:
@@ -2573,6 +3271,32 @@ paths:
                         completed: 2
                         cancelled: 1
                         no_show: 0
+                      comparison:
+                        date: '2026-08-27'
+                        total: 6
+                        by_status:
+                          pending: 2
+                          confirmed: 2
+                          in_progress: 0
+                          completed: 1
+                          cancelled: 1
+                          no_show: 0
+                        delta: 1
+                        delta_percent: 17
+                      occupancy:
+                        rate: 72
+                        busy_minutes: 950
+                        available_minutes: 1320
+                        rooms:
+                          -
+                            id: 01900000-0000-7000-8000-000000000003
+                            name: 'Sala 1'
+                            rate: 82
+                            busy_minutes: 270
+                      revenue:
+                        today: 4820
+                        previous: 4300
+                        delta_percent: 12
                     month:
                       period: 2026-08
                       procedures_completed: 34
@@ -2615,6 +3339,89 @@ paths:
                               no_show:
                                 type: integer
                                 example: 0
+                          comparison:
+                            type: object
+                            properties:
+                              date:
+                                type: string
+                                example: '2026-08-27'
+                              total:
+                                type: integer
+                                example: 6
+                              by_status:
+                                type: object
+                                properties:
+                                  pending:
+                                    type: integer
+                                    example: 2
+                                  confirmed:
+                                    type: integer
+                                    example: 2
+                                  in_progress:
+                                    type: integer
+                                    example: 0
+                                  completed:
+                                    type: integer
+                                    example: 1
+                                  cancelled:
+                                    type: integer
+                                    example: 1
+                                  no_show:
+                                    type: integer
+                                    example: 0
+                              delta:
+                                type: integer
+                                example: 1
+                              delta_percent:
+                                type: integer
+                                example: 17
+                          occupancy:
+                            type: object
+                            properties:
+                              rate:
+                                type: integer
+                                example: 72
+                              busy_minutes:
+                                type: integer
+                                example: 950
+                              available_minutes:
+                                type: integer
+                                example: 1320
+                              rooms:
+                                type: array
+                                example:
+                                  -
+                                    id: 01900000-0000-7000-8000-000000000003
+                                    name: 'Sala 1'
+                                    rate: 82
+                                    busy_minutes: 270
+                                items:
+                                  type: object
+                                  properties:
+                                    id:
+                                      type: string
+                                      example: 01900000-0000-7000-8000-000000000003
+                                    name:
+                                      type: string
+                                      example: 'Sala 1'
+                                    rate:
+                                      type: integer
+                                      example: 82
+                                    busy_minutes:
+                                      type: integer
+                                      example: 270
+                          revenue:
+                            type: object
+                            properties:
+                              today:
+                                type: integer
+                                example: 4820
+                              previous:
+                                type: integer
+                                example: 4300
+                              delta_percent:
+                                type: integer
+                                example: 12
                       month:
                         type: object
                         properties:
@@ -4314,6 +5121,97 @@ paths:
               required:
                 - name
                 - capacity
+  /api/v1/rooms/occupancy:
+    get:
+      summary: 'Ocupação das salas'
+      operationId: ocupaoDasSalas
+      description: 'Quanto do expediente de hoje já está comprometido, no total e por sala, mais o atendimento em curso em cada uma. A taxa é minuto ocupado sobre minuto disponível (janela de funcionamento × salas ativas) e vem nula em dia fechado, que não tem denominador. Atendimento sem sala não entra na conta: ocupa o profissional, não o recurso físico'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    date: '2026-08-28'
+                    rate: 72
+                    busy_minutes: 950
+                    available_minutes: 1320
+                    rooms:
+                      -
+                        id: 01900000-0000-7000-8000-000000000003
+                        name: 'Sala 1'
+                        rate: 82
+                        busy_minutes: 270
+                        in_use:
+                          appointment_id: 01900000-0000-7000-8000-000000000009
+                          client_name: 'Helena Vidal'
+                          professional_name: 'Carolina Mendes'
+                          ends_at: '2026-08-28T14:15:00+00:00'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      date:
+                        type: string
+                        example: '2026-08-28'
+                      rate:
+                        type: integer
+                        example: 72
+                      busy_minutes:
+                        type: integer
+                        example: 950
+                      available_minutes:
+                        type: integer
+                        example: 1320
+                      rooms:
+                        type: array
+                        example:
+                          -
+                            id: 01900000-0000-7000-8000-000000000003
+                            name: 'Sala 1'
+                            rate: 82
+                            busy_minutes: 270
+                            in_use:
+                              appointment_id: 01900000-0000-7000-8000-000000000009
+                              client_name: 'Helena Vidal'
+                              professional_name: 'Carolina Mendes'
+                              ends_at: '2026-08-28T14:15:00+00:00'
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              example: 01900000-0000-7000-8000-000000000003
+                            name:
+                              type: string
+                              example: 'Sala 1'
+                            rate:
+                              type: integer
+                              example: 82
+                            busy_minutes:
+                              type: integer
+                              example: 270
+                            in_use:
+                              type: object
+                              properties:
+                                appointment_id:
+                                  type: string
+                                  example: 01900000-0000-7000-8000-000000000009
+                                client_name:
+                                  type: string
+                                  example: 'Helena Vidal'
+                                professional_name:
+                                  type: string
+                                  example: 'Carolina Mendes'
+                                ends_at:
+                                  type: string
+                                  example: '2026-08-28T14:15:00+00:00'
+      tags:
+        - Salas
   '/api/v1/rooms/{room_id}':
     put:
       summary: 'Atualizar sala'
@@ -4435,6 +5333,71 @@ paths:
         in: path
         name: room_id
         description: 'The ID of the room.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  /api/v1/auth/sessions:
+    get:
+      summary: 'Listar sessões'
+      operationId: listarSesses
+      description: 'Sessões vivas da conta autenticada, da mais recente para a mais antiga. A sessão que faz a chamada vem marcada como atual'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+      tags:
+        - Segurança
+    delete:
+      summary: 'Encerrar todas as sessões'
+      operationId: encerrarTodasAsSesses
+      description: 'Revoga todas as sessões da conta, inclusive a atual'
+      parameters: []
+      responses:
+        204:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                example: []
+      tags:
+        - Segurança
+  '/api/v1/auth/sessions/{id}':
+    delete:
+      summary: 'Encerrar uma sessão'
+      operationId: encerrarUmaSesso
+      description: 'Revoga a sessão informada; encerrar a própria derruba o acesso em uso'
+      parameters: []
+      responses:
+        204:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                example: []
+      tags:
+        - Segurança
+    parameters:
+      -
+        in: path
+        name: id
+        description: 'The ID of the session.'
         example: architecto
         required: true
         schema:

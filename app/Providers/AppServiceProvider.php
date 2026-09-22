@@ -7,6 +7,8 @@ namespace App\Providers;
 use App\OAuth\Grants\ClinicOnboardingGrant;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ClientAlertRepositoryInterface;
+use App\Repositories\Contracts\ClientDocumentRepositoryInterface;
+use App\Repositories\Contracts\ClientNoteRepositoryInterface;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use App\Repositories\Contracts\ClinicBusinessHourRepositoryInterface;
@@ -27,6 +29,8 @@ use App\Repositories\Contracts\UndeliverableAddressRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Repositories\Eloquent\AppointmentRepository;
 use App\Repositories\Eloquent\ClientAlertRepository;
+use App\Repositories\Eloquent\ClientDocumentRepository;
+use App\Repositories\Eloquent\ClientNoteRepository;
 use App\Repositories\Eloquent\ClientRepository;
 use App\Repositories\Eloquent\ClinicalRecordRepository;
 use App\Repositories\Eloquent\ClinicBusinessHourRepository;
@@ -67,6 +71,8 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(ClientAlertRepositoryInterface::class, ClientAlertRepository::class);
+        $this->app->bind(ClientNoteRepositoryInterface::class, ClientNoteRepository::class);
+        $this->app->bind(ClientDocumentRepositoryInterface::class, ClientDocumentRepository::class);
         $this->app->bind(MaintenanceWindowRepositoryInterface::class, MaintenanceWindowRepository::class);
         $this->app->bind(RoomRepositoryInterface::class, RoomRepository::class);
         $this->app->bind(EquipmentRepositoryInterface::class, EquipmentRepository::class);

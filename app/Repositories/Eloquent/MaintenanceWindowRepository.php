@@ -14,10 +14,14 @@ class MaintenanceWindowRepository implements MaintenanceWindowRepositoryInterfac
 {
     public function list(string $clinicId): LengthAwarePaginator
     {
+        $now = now();
+
         return MaintenanceWindow::query()
             ->where('clinic_id', $clinicId)
             ->with('maintainable')
-            ->orderBy('starts_at')
+            ->orderByRaw('CASE WHEN ends_at > ? THEN 0 ELSE 1 END', [$now])
+            ->orderByRaw('CASE WHEN ends_at > ? THEN starts_at END ASC', [$now])
+            ->orderByRaw('CASE WHEN ends_at <= ? THEN ends_at END DESC', [$now])
             ->paginate(15);
     }
 
