@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Repositories\Eloquent;
 
 use App\Enums\Weekday;
-use App\Exceptions\ClinicScheduleException;
 use App\Models\ClinicBusinessHour;
 use App\Repositories\Contracts\ClinicBusinessHourRepositoryInterface;
 use Illuminate\Support\Collection;
@@ -42,18 +41,14 @@ class ClinicBusinessHourRepository implements ClinicBusinessHourRepositoryInterf
     public function syncForClinic(string $clinicId, array $days): void
     {
         foreach ($days as $day) {
-            $updated = ClinicBusinessHour::query()
-                ->where('clinic_id', $clinicId)
-                ->where('weekday', $day['weekday'])
-                ->update([
+            ClinicBusinessHour::query()->updateOrCreate(
+                ['clinic_id' => $clinicId, 'weekday' => $day['weekday']],
+                [
                     'is_open' => $day['is_open'],
                     'opening_time' => $day['opening_time'],
                     'closing_time' => $day['closing_time'],
-                ]);
-
-            if ($updated === 0) {
-                throw ClinicScheduleException::missingDayRow($clinicId, $day['weekday']);
-            }
+                ],
+            );
         }
     }
 

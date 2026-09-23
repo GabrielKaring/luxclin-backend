@@ -6,15 +6,18 @@ namespace App\Repositories\Concerns;
 
 use App\Enums\AppointmentStatus;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder;
 
 /**
- * Recurso desativado que ainda tem compromisso pela frente.
+ * Recurso fora do catálogo que ainda tem compromisso pela frente.
  *
- * Desativar não cancela o que já estava marcado, então a clínica fica com
- * atendimento agendado para uma sala fechada sem ninguém ser avisado.
+ * Nem desativar nem excluir cancelam o que já estava marcado, então a clínica
+ * fica com atendimento agendado para uma sala fechada sem ninguém ser avisado.
+ * As duas saídas contam, senão excluir viraria a porta silenciosa que desativar
+ * não é.
  *
  * Só conta o que ainda espera acontecer: concluído, cancelado e falta não
  * seguram o alerta, senão o banner insistiria por causa de atendimento que já
@@ -33,8 +36,11 @@ trait FindsInactiveWithUpcomingAppointments
         $table = (new $model)->getTable();
 
         return $model::query()
+            ->withTrashed()
             ->where('clinic_id', $clinicId)
-            ->where('is_active', false)
+            ->where(fn (EloquentBuilder $query) => $query
+                ->where($table.'.is_active', false)
+                ->orWhereNotNull($table.'.deleted_at'))
             ->whereExists(fn (Builder $query) => $query
                 ->from('appointments')
                 ->whereColumn('appointments.'.$foreignKey, $table.'.id')

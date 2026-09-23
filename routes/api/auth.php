@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Auth\ChangePasswordController;
 use App\Http\Controllers\Api\V1\Auth\ForgotPasswordController;
 use App\Http\Controllers\Api\V1\Auth\ResetPasswordController;
+use App\Http\Controllers\Api\V1\Auth\SecurityController;
 use App\Http\Controllers\Api\V1\Auth\SetPasswordController;
 use Illuminate\Support\Facades\Route;
 
@@ -28,4 +29,10 @@ Route::post('/reset-password', ResetPasswordController::class)->middleware('thro
 Route::middleware(['auth:api', 'throttle:authenticated'])->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::post('/change-password', ChangePasswordController::class);
+});
+
+Route::middleware('auth:api')->group(function (): void {
+    Route::get('/sessions', [SecurityController::class, 'index']);
+    Route::delete('/sessions', [SecurityController::class, 'destroyAll']);
+    Route::delete('/sessions/{id}', [SecurityController::class, 'destroy']);
 });

@@ -296,6 +296,18 @@ it('mostra o procedimento de cada lado ao comparar sessões de procedimentos dif
         ->assertJsonPath('data.session_b.procedure_name', 'Peeling de diamante');
 });
 
+it('mantém o nome do procedimento excluído nas sessões comparadas', function (): void {
+    $this->procedure->update(['name' => 'Drenagem Descontinuada']);
+    $this->procedure->delete();
+
+    Passport::actingAs($this->admin);
+
+    $this->getJson(compareUrl($this->client->id, $this->recordA->id, $this->recordB->id))
+        ->assertOk()
+        ->assertJsonPath('data.session_a.procedure_name', 'Drenagem Descontinuada')
+        ->assertJsonPath('data.session_b.procedure_name', 'Drenagem Descontinuada');
+});
+
 // ─── URLs assinadas, resolução completa, validade de 1 hora ──────────────────
 
 it('entrega a foto em resolução completa, apontando para arquivo distinto da miniatura', function (): void {

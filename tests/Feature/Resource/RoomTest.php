@@ -128,14 +128,17 @@ it('PUT /api/v1/rooms/{id} retorna 404 para sala de outra clínica', function ()
 
 // ─── DELETE /api/v1/rooms/{room} ─────────────────────────────────────────────
 
-it('DELETE /api/v1/rooms/{id} inativa sala', function (): void {
-    $room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+it('DELETE /api/v1/rooms/{id} exclui sala e a tira das listagens', function (): void {
+    $room = Room::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'Sala Removida']);
 
     Passport::actingAs($this->admin);
 
     $this->deleteJson("/api/v1/rooms/{$room->id}")->assertNoContent();
 
-    expect($room->fresh()->is_active)->toBeFalse();
+    $this->assertSoftDeleted('rooms', ['id' => $room->id]);
+
+    $names = collect($this->getJson('/api/v1/rooms')->assertOk()->json('data'))->pluck('name');
+    expect($names)->not->toContain('Sala Removida');
 });
 
 it('DELETE /api/v1/rooms/{id} retorna 404 para sala de outra clínica', function (): void {

@@ -80,6 +80,18 @@ class RoomRepository implements RoomRepositoryInterface
         return $room->fresh();
     }
 
+    public function activate(Room $room): Room
+    {
+        $room->update(['is_active' => true]);
+
+        return $room->fresh();
+    }
+
+    public function delete(Room $room): void
+    {
+        $room->delete();
+    }
+
     public function inactiveWithUpcomingAppointments(string $clinicId, CarbonInterface $moment): Collection
     {
         return $this->inactiveWithUpcomingAppointmentsIn(Room::class, 'room_id', $clinicId, $moment);

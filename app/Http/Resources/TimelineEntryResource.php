@@ -16,6 +16,11 @@ use Illuminate\Support\Str;
  */
 class TimelineEntryResource extends JsonResource
 {
+    public function __construct(ClinicalRecord $record, private readonly bool $canAddPhotos = false)
+    {
+        parent::__construct($record);
+    }
+
     public function toArray(Request $request): array
     {
         return [
@@ -29,6 +34,7 @@ class TimelineEntryResource extends JsonResource
             'skin_observations' => $this->skin_observations ?? [],
             'applied_products' => $this->applied_products ?? [],
             'status' => $this->status,
+            'can_add_photos' => $this->canAddPhotos,
             'photos' => ClinicalRecordPhotoResource::collection($this->whenLoaded('photos')),
             'addenda' => AddendumResource::collection($this->whenLoaded('addenda')),
         ];

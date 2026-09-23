@@ -163,14 +163,20 @@ it('PUT /api/v1/equipment/{id} retorna 404 para equipamento de outra clínica', 
 
 // ─── DELETE /api/v1/equipment/{equipment} ────────────────────────────────────
 
-it('DELETE /api/v1/equipment/{id} inativa equipamento', function (): void {
-    $equipment = Equipment::factory()->create(['clinic_id' => $this->clinic->id]);
+it('DELETE /api/v1/equipment/{id} exclui equipamento e o tira da listagem e do lookup', function (): void {
+    $equipment = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'Laser Removido']);
 
     Passport::actingAs($this->admin);
 
     $this->deleteJson("/api/v1/equipment/{$equipment->id}")->assertNoContent();
 
-    expect($equipment->fresh()->is_active)->toBeFalse();
+    $this->assertSoftDeleted('equipment', ['id' => $equipment->id]);
+
+    $listados = collect($this->getJson('/api/v1/equipment')->assertOk()->json('data'))->pluck('name');
+    $lookup = collect($this->getJson('/api/v1/equipment/lookup')->assertOk()->json('data'))->pluck('name');
+
+    expect($listados)->not->toContain('Laser Removido')
+        ->and($lookup)->not->toContain('Laser Removido');
 });
 
 it('DELETE /api/v1/equipment/{id} retorna 404 para equipamento de outra clínica', function (): void {
@@ -180,4 +186,51 @@ it('DELETE /api/v1/equipment/{id} retorna 404 para equipamento de outra clínica
     Passport::actingAs($this->admin);
 
     $this->deleteJson("/api/v1/equipment/{$otherEquipment->id}")->assertNotFound();
+});
+
+// ─── GET /api/v1/equipment/lookup ────────────────────────────────────────────
+
+it('GET /api/v1/equipment/lookup devolve só id e nome dos ativos da clínica, ordenados por nome', function (): void {
+    Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'Ultrassom']);
+    Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'Criolipolise']);
+    Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'Laser CO2']);
+    Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'Maca Aposentada', 'is_active' => false]);
+    Equipment::factory()->create(['clinic_id' => Clinic::factory()->create()->id, 'name' => 'Aparelho Alheio']);
+
+    Passport::actingAs($this->admin);
+
+    $data = $this->getJson('/api/v1/equipment/lookup')->assertOk()->json('data');
+
+    expect(array_column($data, 'name'))->toBe(['Criolipolise', 'Laser CO2', 'Ultrassom'])
+        ->and(array_keys($data[0]))->toBe(['id', 'name']);
+});
+
+it('GET /api/v1/equipment/lookup devolve mais de quinze equipamentos numa resposta só, sem envelope de paginação', function (): void {
+    Equipment::factory()->count(20)->create(['clinic_id' => $this->clinic->id]);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson('/api/v1/equipment/lookup')->assertOk();
+
+    expect($response->json('data'))->toHaveCount(20)
+        ->and(array_keys($response->json()))->toBe(['data']);
+});
+
+it('GET /api/v1/equipment/lookup exige autenticação e recusa quem não é admin nem owner', function (): void {
+    $this->getJson('/api/v1/equipment/lookup')
+        ->assertUnauthorized()
+        ->assertJsonPath('code', 'UNAUTHENTICATED');
+
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+
+    foreach (['receptionist', 'professional', 'client'] as $role) {
+        $actor = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+        $actor->assignRole($role);
+
+        Passport::actingAs($actor);
+
+        $this->getJson('/api/v1/equipment/lookup')
+            ->assertForbidden()
+            ->assertJsonPath('code', 'FORBIDDEN');
+    }
 });

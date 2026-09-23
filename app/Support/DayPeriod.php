@@ -39,6 +39,11 @@ final readonly class DayPeriod
         return $this->local()->addDay()->utc();
     }
 
+    public function previous(): self
+    {
+        return self::on($this->local()->subDay()->format('Y-m-d'), $this->timezone);
+    }
+
     private function local(): CarbonImmutable
     {
         return $this->start->setTimezone($this->timezone);

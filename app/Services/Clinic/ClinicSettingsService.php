@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services\Clinic;
 
 use App\Enums\Weekday;
-use App\Exceptions\ClinicScheduleException;
 use App\Models\Clinic;
 use App\Models\ClinicBusinessHour;
 use App\Models\User;
@@ -59,6 +58,8 @@ class ClinicSettingsService
 
         unset($data['business_hours']);
 
+        $data = $this->flattenNotifications($this->flattenAddress($data));
+
         return DB::transaction(function () use ($clinic, $data, $schedule): ClinicSettingsUpdate {
             $before = $this->scheduleShape($clinic->id);
 
@@ -84,6 +85,43 @@ class ClinicSettingsService
                 $this->flaggedPayload($flagged),
             );
         });
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function flattenNotifications(array $data): array
+    {
+        if (! isset($data['notifications'])) {
+            return $data;
+        }
+
+        $notifications = $data['notifications'];
+        unset($data['notifications']);
+
+        return [
+            ...$data,
+            'notify_appointment_reminder' => $notifications['appointment_reminder'],
+            'notify_appointment_confirmation' => $notifications['appointment_confirmation'],
+            'notify_schedule_review' => $notifications['schedule_review'],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function flattenAddress(array $data): array
+    {
+        if (! isset($data['address'])) {
+            return $data;
+        }
+
+        $address = $data['address'];
+        unset($data['address']);
+
+        return [...$data, ...$address];
     }
 
     /**
@@ -135,19 +173,21 @@ class ClinicSettingsService
     /**
      * Anexa a grade da semana, em ordem de dia, à clínica devolvida.
      *
-     * Semana incompleta falha alto, pelo mesmo motivo que a gravação: o
-     * contrato promete os sete dias, e devolver menos faria a tela desenhar uma
-     * semana com buracos como se fosse a configuração real.
-     *
-     * @throws ClinicScheduleException
+     * Dia sem linha na grade sai como fechado: é assim que a clínica sem grade
+     * nenhuma consegue abrir a tela e gravar a primeira.
      */
     private function withSchedule(Clinic $clinic): Clinic
     {
-        $schedule = $this->businessHours->forClinic($clinic->id)->sortKeys()->values();
+        $saved = $this->businessHours->forClinic($clinic->id);
 
-        if ($schedule->count() !== count(Weekday::cases())) {
-            throw ClinicScheduleException::incompleteWeek($clinic->id);
-        }
+        $schedule = collect(Weekday::cases())
+            ->sortBy(fn (Weekday $weekday): int => $weekday->value)
+            ->map(fn (Weekday $weekday): ClinicBusinessHour => $saved->get($weekday->value) ?? new ClinicBusinessHour([
+                'clinic_id' => $clinic->id,
+                'weekday' => $weekday,
+                'is_open' => false,
+            ]))
+            ->values();
 
         return $clinic->setRelation('businessHours', $schedule);
     }

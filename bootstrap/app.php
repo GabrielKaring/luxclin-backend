@@ -9,7 +9,6 @@ use App\Http\Middleware\EnsureOnboardingCompleted;
 use App\Http\Middleware\ForceJsonResponse;
 use App\Http\Middleware\SetPermissionTeamId;
 use App\Services\Observability\RateLimitReporter;
-use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -24,6 +23,7 @@ use Spatie\Permission\Exceptions\UnauthorizedException;
 use Spatie\Permission\Middleware\PermissionMiddleware;
 use Spatie\Permission\Middleware\RoleMiddleware;
 use Spatie\Permission\Middleware\RoleOrPermissionMiddleware;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -76,7 +76,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $isApi = static fn (Request $r): bool => $r->is('api/*') || $r->expectsJson();
 
         // Duas exceções distintas levam ao mesmo 403: a AuthorizationException do
-        // Laravel e a UnauthorizedException do Spatie (lançada pelos middlewares
+        // Laravel, que chega aqui já convertida em AccessDeniedHttpException, e a
+        // UnauthorizedException do Spatie (lançada pelos middlewares
         // role:/permission:), que não estende a primeira.
         $forbidden = static fn (): JsonResponse => response()->json([
             'error' => true,
@@ -149,7 +150,7 @@ return Application::configure(basePath: dirname(__DIR__))
             }
         });
 
-        $exceptions->render(function (AuthorizationException $_, Request $request) use ($isApi, $forbidden) {
+        $exceptions->render(function (AccessDeniedHttpException $_, Request $request) use ($isApi, $forbidden) {
             if ($isApi($request)) {
                 return $forbidden();
             }

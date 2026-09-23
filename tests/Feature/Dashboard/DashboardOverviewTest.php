@@ -70,6 +70,23 @@ function dashboardQueryCount(User $actor): int
     return count(DB::getQueryLog());
 }
 
+function dashboardWarmPermissionCache(User ...$actors): void
+{
+    foreach ($actors as $actor) {
+        dashboardQueryCount($actor);
+    }
+}
+
+function dashboardEmptyOccupancy(): array
+{
+    return ['rate' => null, 'busy_minutes' => 0, 'available_minutes' => 0, 'rooms' => []];
+}
+
+function dashboardRevenue(float $today = 0.0, float $previous = 0.0, ?int $deltaPercent = null): array
+{
+    return ['today' => $today, 'previous' => $previous, 'delta_percent' => $deltaPercent];
+}
+
 function dashboardCounts(array $overrides = []): array
 {
     $zeroed = array_fill_keys(AppointmentStatus::values(), 0);
@@ -86,11 +103,11 @@ beforeEach(function (): void {
 
 describe('GET /api/v1/dashboard', function (): void {
     it('soma no total todos os status do dia, inclusive cancelados e faltas', function (): void {
-        dashboardAppointment($this->clinic, '2026-06-15 08:00:00', AppointmentStatus::Pending);
-        dashboardAppointment($this->clinic, '2026-06-15 09:00:00', AppointmentStatus::Completed);
-        dashboardAppointment($this->clinic, '2026-06-15 10:00:00', AppointmentStatus::Completed);
-        dashboardAppointment($this->clinic, '2026-06-15 11:00:00', AppointmentStatus::Cancelled);
-        dashboardAppointment($this->clinic, '2026-06-15 13:00:00', AppointmentStatus::NoShow);
+        dashboardAppointment($this->clinic, '2026-06-15 08:00:00', AppointmentStatus::Pending, ['price' => 100.0]);
+        dashboardAppointment($this->clinic, '2026-06-15 09:00:00', AppointmentStatus::Completed, ['price' => 100.0]);
+        dashboardAppointment($this->clinic, '2026-06-15 10:00:00', AppointmentStatus::Completed, ['price' => 100.0]);
+        dashboardAppointment($this->clinic, '2026-06-15 11:00:00', AppointmentStatus::Cancelled, ['price' => 100.0]);
+        dashboardAppointment($this->clinic, '2026-06-15 13:00:00', AppointmentStatus::NoShow, ['price' => 100.0]);
 
         Passport::actingAs($this->admin);
 
@@ -106,6 +123,15 @@ describe('GET /api/v1/dashboard', function (): void {
                         'cancelled' => 1,
                         'no_show' => 1,
                     ]),
+                    'comparison' => [
+                        'date' => '2026-06-14',
+                        'total' => 0,
+                        'by_status' => dashboardCounts(),
+                        'delta' => 5,
+                        'delta_percent' => null,
+                    ],
+                    'occupancy' => dashboardEmptyOccupancy(),
+                    'revenue' => dashboardRevenue(200.0),
                 ],
                 'month' => ['period' => '2026-06', 'procedures_completed' => 2],
                 'inactive_resources' => [],
@@ -122,10 +148,94 @@ describe('GET /api/v1/dashboard', function (): void {
                     'date' => '2026-06-15',
                     'total' => 0,
                     'by_status' => dashboardCounts(),
+                    'comparison' => [
+                        'date' => '2026-06-14',
+                        'total' => 0,
+                        'by_status' => dashboardCounts(),
+                        'delta' => 0,
+                        'delta_percent' => null,
+                    ],
+                    'occupancy' => dashboardEmptyOccupancy(),
+                    'revenue' => dashboardRevenue(),
                 ],
                 'month' => ['period' => '2026-06', 'procedures_completed' => 0],
                 'inactive_resources' => [],
             ]]);
+    });
+
+    it('compara o dia com o anterior, em percentual e em números absolutos', function (): void {
+        dashboardAppointment($this->clinic, '2026-06-14 08:00:00', AppointmentStatus::Completed);
+        dashboardAppointment($this->clinic, '2026-06-14 09:00:00', AppointmentStatus::Pending);
+        dashboardAppointment($this->clinic, '2026-06-14 10:00:00', AppointmentStatus::Pending);
+        dashboardAppointment($this->clinic, '2026-06-14 11:00:00', AppointmentStatus::Pending);
+
+        dashboardAppointment($this->clinic, '2026-06-15 08:00:00', AppointmentStatus::Confirmed);
+        dashboardAppointment($this->clinic, '2026-06-15 09:00:00', AppointmentStatus::Confirmed);
+        dashboardAppointment($this->clinic, '2026-06-15 10:00:00', AppointmentStatus::Pending);
+        dashboardAppointment($this->clinic, '2026-06-15 11:00:00', AppointmentStatus::Pending);
+        dashboardAppointment($this->clinic, '2026-06-15 13:00:00', AppointmentStatus::Pending);
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson(DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonPath('data.today.total', 5)
+            ->assertJsonPath('data.today.comparison.date', '2026-06-14')
+            ->assertJsonPath('data.today.comparison.total', 4)
+            ->assertJsonPath('data.today.comparison.by_status.pending', 3)
+            ->assertJsonPath('data.today.comparison.delta', 1)
+            ->assertJsonPath('data.today.comparison.delta_percent', 25);
+    });
+
+    it('soma a receita realizada do dia e compara com a do dia anterior', function (): void {
+        dashboardAppointment($this->clinic, '2026-06-14 09:00:00', AppointmentStatus::Completed, ['price' => 400.0]);
+        dashboardAppointment($this->clinic, '2026-06-15 09:00:00', AppointmentStatus::Completed, ['price' => 300.0]);
+        dashboardAppointment($this->clinic, '2026-06-15 10:00:00', AppointmentStatus::Completed, ['price' => 200.0]);
+        dashboardAppointment($this->clinic, '2026-06-15 11:00:00', AppointmentStatus::Pending, ['price' => 900.0]);
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson(DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonPath('data.today.revenue.today', 500)
+            ->assertJsonPath('data.today.revenue.previous', 400)
+            ->assertJsonPath('data.today.revenue.delta_percent', 25);
+    });
+
+    it('não entrega receita a quem não alcança o relatório financeiro', function (): void {
+        dashboardAppointment($this->clinic, '2026-06-15 09:00:00', AppointmentStatus::Completed, ['price' => 300.0]);
+
+        Passport::actingAs(dashboardMember($this->clinic, 'receptionist'));
+
+        $this->getJson(DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonPath('data.today.revenue', null)
+            ->assertJsonPath('data.today.total', 1);
+    });
+
+    it('não devolve percentual quando o dia anterior não teve movimento', function (): void {
+        dashboardAppointment($this->clinic, '2026-06-15 08:00:00', AppointmentStatus::Pending);
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson(DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonPath('data.today.comparison.total', 0)
+            ->assertJsonPath('data.today.comparison.delta', 1)
+            ->assertJsonPath('data.today.comparison.delta_percent', null);
+    });
+
+    it('conta o dia anterior pelo calendário da clínica, não por 24 horas cheias', function (): void {
+        dashboardAppointment($this->clinic, '2026-06-14 23:30:00', AppointmentStatus::Completed);
+        dashboardAppointment($this->clinic, '2026-06-15 00:30:00', AppointmentStatus::Pending);
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson(DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonPath('data.today.total', 1)
+            ->assertJsonPath('data.today.comparison.total', 1)
+            ->assertJsonPath('data.today.comparison.by_status.completed', 1);
     });
 
     it('conta o agendamento conforme o dia no fuso da clínica', function (string $localMoment, int $esperado): void {
@@ -325,6 +435,52 @@ describe('GET /api/v1/dashboard — recursos desativados com agenda pela frente'
             ->assertJsonFragment(['type' => 'equipment', 'id' => $equipment->id, 'name' => $equipment->name])
             ->assertJsonFragment(['type' => 'procedure', 'id' => $procedure->id, 'name' => $procedure->name]);
     });
+
+    it('identifica sala, equipamento e procedimento excluídos pelo tipo correspondente', function (): void {
+        $room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+        $equipment = Equipment::factory()->create(['clinic_id' => $this->clinic->id]);
+        $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
+
+        dashboardAppointment($this->clinic, '2026-06-16 08:00:00', AppointmentStatus::Pending, [
+            'room_id' => $room->id,
+            'equipment_id' => $equipment->id,
+            'procedure_id' => $procedure->id,
+        ]);
+
+        $room->delete();
+        $equipment->delete();
+        $procedure->delete();
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson(DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonCount(3, 'data.inactive_resources')
+            ->assertJsonFragment(['type' => 'room', 'id' => $room->id, 'name' => $room->name])
+            ->assertJsonFragment(['type' => 'equipment', 'id' => $equipment->id, 'name' => $equipment->name])
+            ->assertJsonFragment(['type' => 'procedure', 'id' => $procedure->id, 'name' => $procedure->name]);
+    });
+
+    it('lista a sala desativada e excluída uma vez só, e ignora a excluída sem agenda ou de outra clínica', function (): void {
+        $desativadaEExcluida = dashboardInactiveRoom($this->clinic);
+        dashboardAppointment($this->clinic, '2026-06-16 08:00:00', AppointmentStatus::Pending, ['room_id' => $desativadaEExcluida->id]);
+        $desativadaEExcluida->delete();
+
+        Room::factory()->create(['clinic_id' => $this->clinic->id])->delete();
+
+        $outraClinica = Clinic::factory()->create(['timezone' => DASHBOARD_TIMEZONE]);
+        $roomAlheia = Room::factory()->create(['clinic_id' => $outraClinica->id]);
+        dashboardAppointment($outraClinica, '2026-06-16 08:00:00', AppointmentStatus::Pending, ['room_id' => $roomAlheia->id]);
+        $roomAlheia->delete();
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson(DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonPath('data.inactive_resources', [
+                ['type' => 'room', 'id' => $desativadaEExcluida->id, 'name' => $desativadaEExcluida->name],
+            ]);
+    });
 });
 
 describe('GET /api/v1/dashboard — forma do payload', function (): void {
@@ -340,8 +496,25 @@ describe('GET /api/v1/dashboard — forma do payload', function (): void {
         }, ['admin', 'owner', 'receptionist']);
 
         expect(array_keys($payloads[0]))->toBe(['today', 'month', 'inactive_resources'])
-            ->and($payloads[1])->toBe($payloads[0])
-            ->and($payloads[2])->toBe($payloads[0]);
+            ->and(array_keys($payloads[2]['today']))->toBe(array_keys($payloads[0]['today']))
+            ->and($payloads[1])->toBe($payloads[0]);
+    });
+
+    it('muda só a receita entre o papel que alcança o financeiro e o que não alcança', function (): void {
+        dashboardAppointment($this->clinic, '2026-06-15 09:00:00', AppointmentStatus::Completed, ['price' => 300.0]);
+
+        $payloads = array_map(function (string $role): array {
+            Passport::actingAs(dashboardMember($this->clinic, $role));
+
+            return $this->getJson(DASHBOARD_URL)->assertOk()->json('data');
+        }, ['admin', 'receptionist']);
+
+        $semReceita = $payloads[0];
+        $semReceita['today']['revenue'] = null;
+
+        expect($payloads[0]['today']['revenue'])->toBe(['today' => 300, 'previous' => 0, 'delta_percent' => null])
+            ->and($payloads[1]['today']['revenue'])->toBeNull()
+            ->and($payloads[1])->toBe($semReceita);
     });
 });
 
@@ -363,6 +536,8 @@ describe('GET /api/v1/dashboard — custo no banco', function (): void {
                 'procedure_id' => Procedure::factory()->create(['clinic_id' => $movimentada->id, 'is_active' => false])->id,
             ]);
         }
+
+        dashboardWarmPermissionCache($gerente, $this->admin);
 
         $comVolume = dashboardQueryCount($gerente);
         $enxuta = dashboardQueryCount($this->admin);

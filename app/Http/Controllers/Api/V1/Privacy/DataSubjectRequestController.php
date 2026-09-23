@@ -9,6 +9,8 @@ use App\Http\Requests\Privacy\StoreDataSubjectRequestRequest;
 use App\Http\Resources\ClientResource;
 use App\Http\Resources\ClinicalRecordResource;
 use App\Http\Resources\DataSubjectRequestResource;
+use App\Http\Resources\ExportedClientDocumentResource;
+use App\Http\Resources\ExportedClientNoteResource;
 use App\Models\DataSubjectRequest;
 use App\Models\User;
 use App\Services\Privacy\DataSubjectRequestService;
@@ -52,8 +54,8 @@ class DataSubjectRequestController extends Controller
         return response()->json(['data' => new DataSubjectRequestResource($solicitation)], 201);
     }
 
-    #[Endpoint('Executar exportação', 'Admin/owner executa uma solicitação de exportação e recebe os prontuários do titular')]
-    #[Response(['data' => ['client' => [], 'records' => []]], status: 200)]
+    #[Endpoint('Executar exportação', 'Admin/owner executa uma solicitação de exportação e recebe os prontuários, as anotações e os metadados dos documentos do titular')]
+    #[Response(['data' => ['client' => [], 'records' => [], 'notes' => [], 'documents' => []]], status: 200)]
     public function export(Request $request, DataSubjectRequest $dataSubjectRequest): JsonResponse
     {
         $export = $this->service->executeExport($request->user(), $dataSubjectRequest);
@@ -62,6 +64,8 @@ class DataSubjectRequestController extends Controller
             'data' => [
                 'client' => new ClientResource($export['client']),
                 'records' => ClinicalRecordResource::collection($export['records']),
+                'notes' => ExportedClientNoteResource::collection($export['notes']),
+                'documents' => ExportedClientDocumentResource::collection($export['documents']),
             ],
         ]);
     }

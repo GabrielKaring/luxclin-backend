@@ -176,6 +176,6 @@ describe('próximos atendimentos em aberto do profissional', function (): void {
                 ['Marina Alves', 'Peeling'],
             ])
             ->and(array_keys($upcoming->first()->client->getAttributes()))->toBe(['id', 'name'])
-            ->and(array_keys($upcoming->first()->procedure->getAttributes()))->toBe(['id', 'name']);
+            ->and(array_keys($upcoming->first()->procedure->getAttributes()))->toBe(['id', 'name', 'deleted_at']);
     });
 });

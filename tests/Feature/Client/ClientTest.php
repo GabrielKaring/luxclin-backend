@@ -8,6 +8,7 @@ use App\Models\Clinic;
 use App\Models\Procedure;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -34,6 +35,17 @@ function makeClient(string $clinicId, array $attrs = []): User
     $client->assignRole('client');
 
     return $client;
+}
+
+function attendClient(string $clinicId, string $professionalId, string $clientId): Appointment
+{
+    return Appointment::factory()->create([
+        'clinic_id' => $clinicId,
+        'client_id' => $clientId,
+        'professional_id' => $professionalId,
+        'procedure_id' => Procedure::factory()->create(['clinic_id' => $clinicId])->id,
+        'status' => AppointmentStatus::Completed,
+    ]);
 }
 
 beforeEach(function (): void {
@@ -68,6 +80,23 @@ it('GET /api/v1/clients retorna 403 para profissional sem permissão', function 
     Passport::actingAs($this->professional);
 
     $this->getJson('/api/v1/clients')->assertForbidden();
+});
+
+it('GET /api/v1/clients/{id}/appointments entrega ao profissional o histórico de quem ele atendeu', function (): void {
+    $client = makeClient($this->clinic->id);
+    attendClient($this->clinic->id, $this->professional->id, $client->id);
+
+    Passport::actingAs($this->professional);
+
+    $this->getJson("/api/v1/clients/{$client->id}/appointments")->assertOk();
+});
+
+it('GET /api/v1/clients/{id}/appointments nega ao profissional o paciente que ele não atendeu', function (): void {
+    $client = makeClient($this->clinic->id);
+
+    Passport::actingAs($this->professional);
+
+    $this->getJson("/api/v1/clients/{$client->id}/appointments")->assertNotFound();
 });
 
 it('GET /api/v1/clients não retorna clientes de outra clínica', function (): void {
@@ -412,4 +441,63 @@ it('retorna CPF completo para recepcionista', function (): void {
     $this->getJson("/api/v1/clients/{$client->id}")
         ->assertOk()
         ->assertJsonPath('data.cpf', '529.982.247-25');
+});
+
+// ─── Alcance do profissional ao cadastro do paciente ─────────────────────────
+
+it('entrega ao profissional o cadastro do paciente que ele atendeu, com CPF mascarado e sem data de nascimento', function (): void {
+    $client = makeClient($this->clinic->id, ['cpf' => '52998224725', 'birth_date' => '1990-05-20']);
+    attendClient($this->clinic->id, $this->professional->id, $client->id);
+
+    Passport::actingAs($this->professional);
+
+    $this->getJson("/api/v1/clients/{$client->id}")
+        ->assertOk()
+        ->assertJsonPath('data.id', $client->id)
+        ->assertJsonPath('data.cpf', '***.982.247-**')
+        ->assertJsonPath('data.birth_date', null);
+});
+
+it('nega ao profissional o paciente da própria clínica que ele não atendeu, com o mesmo 404 de paciente inexistente', function (): void {
+    $client = makeClient($this->clinic->id, ['cpf' => '52998224725']);
+    $colleague = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    attendClient($this->clinic->id, $colleague->id, $client->id);
+
+    Passport::actingAs($this->professional);
+
+    $inexistent = $this->getJson('/api/v1/clients/'.Str::uuid())->assertNotFound()->json();
+
+    $this->getJson("/api/v1/clients/{$client->id}")
+        ->assertNotFound()
+        ->assertExactJson($inexistent);
+});
+
+it('entrega o cadastro do paciente a admin, owner e recepcionista sem que tenham atendido', function (): void {
+    $client = makeClient($this->clinic->id, ['cpf' => '52998224725']);
+
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+    $owner = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $owner->assignRole('owner');
+
+    foreach ([$this->admin, $owner, $this->receptionist] as $actor) {
+        Passport::actingAs($actor);
+
+        $this->getJson("/api/v1/clients/{$client->id}")
+            ->assertOk()
+            ->assertJsonPath('data.id', $client->id);
+    }
+});
+
+it('nega o cadastro de cliente de outra clínica a todos os papéis, inclusive ao profissional que o atendeu lá', function (): void {
+    $otherClinic = Clinic::factory()->create();
+    $client = makeClient($otherClinic->id, ['cpf' => '52998224725']);
+    attendClient($otherClinic->id, $this->professional->id, $client->id);
+
+    foreach ([$this->admin, $this->receptionist, $this->professional] as $actor) {
+        Passport::actingAs($actor);
+
+        $this->getJson("/api/v1/clients/{$client->id}")
+            ->assertNotFound()
+            ->assertJsonPath('code', 'NOT_FOUND');
+    }
 });

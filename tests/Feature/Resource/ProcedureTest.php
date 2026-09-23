@@ -314,14 +314,19 @@ it('PUT /api/v1/procedures/{id} retorna 404 para procedimento de outra clínica'
 
 // ─── DELETE /api/v1/procedures/{procedure} ───────────────────────────────────
 
-it('DELETE /api/v1/procedures/{id} inativa procedimento', function (): void {
-    $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
+it('DELETE /api/v1/procedures/{id} exclui procedimento e o tira das listagens', function (): void {
+    $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'Peeling Removido']);
 
     Passport::actingAs($this->admin);
 
     $this->deleteJson("/api/v1/procedures/{$procedure->id}")->assertNoContent();
 
-    expect($procedure->fresh()->is_active)->toBeFalse();
+    $this->assertSoftDeleted('procedures', ['id' => $procedure->id]);
+
+    foreach (['/api/v1/procedures', '/api/v1/procedures?active=true', '/api/v1/procedures?active=false'] as $url) {
+        $names = collect($this->getJson($url)->assertOk()->json('data'))->pluck('name');
+        expect($names)->not->toContain('Peeling Removido');
+    }
 });
 
 it('DELETE /api/v1/procedures/{id} retorna 404 para procedimento de outra clínica', function (): void {
