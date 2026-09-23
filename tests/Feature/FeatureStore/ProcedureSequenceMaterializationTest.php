@@ -275,6 +275,11 @@ it('não deixa o snapshot da clínica e data gravado quando a gravação das seq
 
     $this->app->bind(ProcedureSequenceRepositoryInterface::class, fn (): ProcedureSequenceRepositoryInterface => new class implements ProcedureSequenceRepositoryInterface
     {
+        public function findFor(string $clinicId, CarbonImmutable $featureDate, ?AgeBand $band, string $procedureId): ?ProcedureSequence
+        {
+            return null;
+        }
+
         public function replaceForDate(string $clinicId, CarbonImmutable $featureDate, array $rows): void
         {
             throw new RuntimeException('falha ao gravar sequências');

@@ -4,14 +4,34 @@ declare(strict_types=1);
 
 namespace App\Repositories\Eloquent;
 
+use App\Enums\AgeBand;
 use App\Models\ProcedureSequence;
 use App\Repositories\Contracts\ProcedureSequenceRepositoryInterface;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 class ProcedureSequenceRepository implements ProcedureSequenceRepositoryInterface
 {
     private const INSERT_CHUNK = 1000;
+
+    public function findFor(
+        string $clinicId,
+        CarbonImmutable $featureDate,
+        ?AgeBand $band,
+        string $procedureId,
+    ): ?ProcedureSequence {
+        return ProcedureSequence::query()
+            ->where('clinic_id', $clinicId)
+            ->where('feature_date', $featureDate->toDateString())
+            ->where('procedure_id', $procedureId)
+            ->when(
+                $band === null,
+                fn (Builder $query): Builder => $query->whereNull('age_band'),
+                fn (Builder $query): Builder => $query->where('age_band', $band->value),
+            )
+            ->first();
+    }
 
     /**
      * Substitui, e não mescla: um procedimento que perdeu a coorte desde a última

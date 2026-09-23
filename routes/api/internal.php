@@ -31,4 +31,7 @@ Route::prefix('feature-store')
 
         Route::get('/procedure-propensity', [FeatureStoreController::class, 'propensity'])
             ->name('internal.feature-store.propensity');
+
+        Route::get('/procedure-sequences', [FeatureStoreController::class, 'sequences'])
+            ->name('internal.feature-store.sequences');
     });
