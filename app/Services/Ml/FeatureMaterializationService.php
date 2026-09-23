@@ -11,6 +11,7 @@ use App\Repositories\Contracts\FeatureSnapshotRepositoryInterface;
 use App\Repositories\Contracts\FeatureSourceRepositoryInterface;
 use App\Repositories\Contracts\ProcedureSequenceRepositoryInterface;
 use App\Support\ProcedureFeatureKey;
+use App\Support\ProcedureSequenceTally;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -29,33 +30,31 @@ class FeatureMaterializationService
     ) {}
 
     /**
-     * Monta, grava e mede um bloco de clientes por vez, para que a memória acompanhe o tamanho
-     * do bloco e não o da clínica. Tudo numa transação só: clínica que falhe no meio não fica
-     * com snapshot nem sequência pela metade para a data.
+     * Monta, grava e mede um bloco de clientes por vez, somando as sequências do mesmo bloco, para
+     * que a memória acompanhe o tamanho do bloco e não o da clínica. Snapshot e sequência saem da
+     * mesma leitura de elegíveis, numa transação só: clínica que falhe no meio não fica com
+     * snapshot nem sequência pela metade para a data.
      */
     public function materializeForClinic(
         string $clinicId,
         CarbonImmutable $featureDate,
         int $minHistoryDays,
     ): FeatureCompletenessData {
-        $sequences = $this->sequences->rowsFor(
-            $clinicId,
-            $featureDate,
-            $this->source->eligibleClients($clinicId, $featureDate)->collect(),
-        );
-
-        return DB::transaction(function () use ($clinicId, $featureDate, $minHistoryDays, $sequences): FeatureCompletenessData {
+        return DB::transaction(function () use ($clinicId, $featureDate, $minHistoryDays): FeatureCompletenessData {
             $measure = FeatureCompletenessData::empty();
+            $tally = new ProcedureSequenceTally;
             $yearlyWindowDays = $this->yearlyWindowDays();
 
-            foreach ($this->source->eligibleClients($clinicId, $featureDate)->chunk(self::CLIENTS_CHUNK) as $clients) {
-                $rows = $this->rowsFor($clinicId, $featureDate, $clients->collect()->values(), $yearlyWindowDays);
+            foreach ($this->source->eligibleClients($clinicId, $featureDate)->chunk(self::CLIENTS_CHUNK) as $chunk) {
+                $clients = $chunk->collect()->values();
+                $rows = $this->rowsFor($clinicId, $featureDate, $clients, $yearlyWindowDays);
 
                 $this->snapshots->upsertForDate($clinicId, $featureDate, $rows);
                 $measure = $measure->plus($this->completeness->measure($rows, $minHistoryDays));
+                $this->sequences->accumulate($tally, $clinicId, $featureDate, $clients);
             }
 
-            $this->sequenceStore->replaceForDate($clinicId, $featureDate, $sequences);
+            $this->sequenceStore->replaceForDate($clinicId, $featureDate, $this->sequences->rowsFrom($tally));
 
             return $measure;
         });

@@ -91,7 +91,8 @@ beforeEach(function (): void {
     $this->source->shouldReceive('procedureHistory')->andReturn(collect());
 
     $this->sequences = Mockery::mock(ProcedureSequenceMaterializationService::class);
-    $this->sequences->shouldReceive('rowsFor')->andReturn([]);
+    $this->sequences->shouldReceive('accumulate');
+    $this->sequences->shouldReceive('rowsFrom')->andReturn([]);
 
     $this->sequenceStore = Mockery::mock(ProcedureSequenceRepositoryInterface::class);
 });
