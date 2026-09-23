@@ -11,7 +11,10 @@ use App\Models\User;
 use App\Repositories\Contracts\FeatureSourceRepositoryInterface;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class FeatureSourceRepository implements FeatureSourceRepositoryInterface
 {
@@ -79,10 +82,7 @@ class FeatureSourceRepository implements FeatureSourceRepositoryInterface
 
     public function procedureHistory(string $clinicId, CarbonImmutable $featureDate): Collection
     {
-        return Appointment::query()
-            ->where('appointments.clinic_id', $clinicId)
-            ->where('appointments.status', AppointmentStatus::Completed->value)
-            ->where('appointments.starts_at', '<=', $this->cut($featureDate))
+        return $this->completedUpTo($clinicId, $featureDate)
             ->groupBy('appointments.client_id', 'appointments.procedure_id')
             ->selectRaw('appointments.client_id')
             ->selectRaw('appointments.procedure_id')
@@ -95,6 +95,84 @@ class FeatureSourceRepository implements FeatureSourceRepositoryInterface
                 'times_done' => (int) $row->times_done,
                 'last_done_at' => $row->last_done_at,
             ]);
+    }
+
+    /**
+     * Por paciente e procedimento X, a primeira ocorrência concluída de X e, para cada Y, a primeira
+     * ocorrência concluída de Y posterior a ela dentro do horizonte, em dias de calendário. Quem fez
+     * X sem nada depois vem numa linha só, com Y e os dias nulos, porque ainda conta na coorte.
+     */
+    public function procedureTransitions(string $clinicId, CarbonImmutable $featureDate, int $horizonDays): Collection
+    {
+        $anchors = $this->completedUpTo($clinicId, $featureDate)
+            ->groupBy('appointments.client_id', 'appointments.procedure_id')
+            ->select(['appointments.client_id', 'appointments.procedure_id'])
+            ->selectRaw('min(appointments.starts_at) as first_done_at');
+
+        return $this->nextProceduresAfter($anchors, $clinicId, $featureDate, $horizonDays)
+            ->addSelect('anchor.procedure_id')
+            ->selectRaw('min(next.starts_at::date - anchor.first_done_at::date) as days_to_next')
+            ->groupBy('anchor.procedure_id')
+            ->get()
+            ->map(fn (object $row): object => (object) [
+                'client_id' => $row->client_id,
+                'procedure_id' => $row->procedure_id,
+                'first_done_at' => $row->first_done_at,
+                'next_procedure_id' => $row->next_procedure_id,
+                'days_to_next' => $row->days_to_next === null ? null : (int) $row->days_to_next,
+            ]);
+    }
+
+    /**
+     * A mesma leitura da coorte, ancorada no primeiro atendimento concluído da paciente em vez da
+     * primeira ocorrência de X: é a base do lift, com a mesma janela para não enviesá-lo. Y feito no
+     * próprio primeiro atendimento não conta, como a própria ocorrência de X não conta na coorte.
+     */
+    public function firstAppointmentTransitions(
+        string $clinicId,
+        CarbonImmutable $featureDate,
+        int $horizonDays,
+    ): Collection {
+        $anchors = $this->completedUpTo($clinicId, $featureDate)
+            ->groupBy('appointments.client_id')
+            ->select('appointments.client_id')
+            ->selectRaw('min(appointments.starts_at) as first_done_at');
+
+        return $this->nextProceduresAfter($anchors, $clinicId, $featureDate, $horizonDays)
+            ->get()
+            ->map(fn (object $row): object => (object) [
+                'client_id' => $row->client_id,
+                'first_done_at' => $row->first_done_at,
+                'next_procedure_id' => $row->next_procedure_id,
+            ]);
+    }
+
+    private function nextProceduresAfter(
+        Builder $anchors,
+        string $clinicId,
+        CarbonImmutable $featureDate,
+        int $horizonDays,
+    ): QueryBuilder {
+        $completed = $this->completedUpTo($clinicId, $featureDate)
+            ->select(['appointments.client_id', 'appointments.procedure_id', 'appointments.starts_at']);
+
+        return DB::query()
+            ->fromSub($anchors, 'anchor')
+            ->leftJoinSub($completed, 'next', function (JoinClause $join) use ($horizonDays): void {
+                $join->on('next.client_id', '=', 'anchor.client_id')
+                    ->on('next.starts_at', '>', 'anchor.first_done_at')
+                    ->whereRaw('next.starts_at::date - anchor.first_done_at::date <= ?', [$horizonDays]);
+            })
+            ->groupBy('anchor.client_id', 'anchor.first_done_at', 'next.procedure_id')
+            ->select(['anchor.client_id', 'anchor.first_done_at', 'next.procedure_id as next_procedure_id']);
+    }
+
+    private function completedUpTo(string $clinicId, CarbonImmutable $featureDate): Builder
+    {
+        return Appointment::query()
+            ->where('appointments.clinic_id', $clinicId)
+            ->where('appointments.status', AppointmentStatus::Completed->value)
+            ->where('appointments.starts_at', '<=', $this->cut($featureDate));
     }
 
     private function clientsOf(string $clinicId): Builder

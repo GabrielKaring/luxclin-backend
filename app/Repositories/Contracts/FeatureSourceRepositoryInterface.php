@@ -18,4 +18,12 @@ interface FeatureSourceRepositoryInterface
     ): Collection;
 
     public function procedureHistory(string $clinicId, CarbonImmutable $featureDate): Collection;
+
+    public function procedureTransitions(string $clinicId, CarbonImmutable $featureDate, int $horizonDays): Collection;
+
+    public function firstAppointmentTransitions(
+        string $clinicId,
+        CarbonImmutable $featureDate,
+        int $horizonDays,
+    ): Collection;
 }
