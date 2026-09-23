@@ -10,8 +10,6 @@ use Illuminate\Validation\Rule;
 
 class StoreClientDocumentRequest extends FormRequest
 {
-    private const MAX_SIZE_KB = 7812;
-
     public function authorize(): bool
     {
         return true;
@@ -20,7 +18,7 @@ class StoreClientDocumentRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'file' => ['required', 'file', 'mimetypes:application/pdf,image/jpeg,image/png', 'max:'.self::MAX_SIZE_KB],
+            'file' => ['required', 'file', 'mimetypes:application/pdf,image/jpeg,image/png', 'max:7812'],
             'category' => ['required', 'string', Rule::in(ClientDocumentCategory::values())],
             'name' => ['nullable', 'string', 'max:255'],
         ];
