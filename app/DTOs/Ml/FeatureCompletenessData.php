@@ -17,6 +17,32 @@ readonly class FeatureCompletenessData
         public array $nullsByFeature = [],
     ) {}
 
+    public static function empty(): self
+    {
+        return new self(measuredClients: 0, skippedClients: 0, filledValues: 0, totalValues: 0);
+    }
+
+    /**
+     * Soma a medida de outro bloco de clientes da mesma clínica. Como os blocos são disjuntos,
+     * a soma dá a mesma medida que o conjunto inteiro daria de uma vez.
+     */
+    public function plus(self $other): self
+    {
+        $nulls = $this->nullsByFeature;
+
+        foreach ($other->nullsByFeature as $feature => $count) {
+            $nulls[$feature] = ($nulls[$feature] ?? 0) + $count;
+        }
+
+        return new self(
+            measuredClients: $this->measuredClients + $other->measuredClients,
+            skippedClients: $this->skippedClients + $other->skippedClients,
+            filledValues: $this->filledValues + $other->filledValues,
+            totalValues: $this->totalValues + $other->totalValues,
+            nullsByFeature: $nulls,
+        );
+    }
+
     public function fraction(): ?float
     {
         if ($this->totalValues === 0) {

@@ -28,9 +28,30 @@ function featureStoreClient(string $clinicId, array $attributes = []): User
     return $client;
 }
 
-function featureStoreRowFor(array $rows, string $clientId): ?array
+/**
+ * @return list<array{client_id: string, feature_version: string, history_days: int, feature_values: array<string, float|null>}>
+ */
+function featureStoreRows(string $clinicId, CarbonImmutable $featureDate): array
 {
-    return collect($rows)->firstWhere('client_id', $clientId);
+    return FeatureSnapshot::query()
+        ->where('clinic_id', $clinicId)
+        ->where('feature_date', $featureDate->toDateString())
+        ->get()
+        ->map(fn (FeatureSnapshot $snapshot): array => [
+            'client_id' => $snapshot->client_id,
+            'feature_version' => $snapshot->feature_version,
+            'history_days' => $snapshot->history_days,
+            'feature_values' => array_map(
+                fn (float|int|null $value): ?float => $value === null ? null : (float) $value,
+                $snapshot->feature_values,
+            ),
+        ])
+        ->all();
+}
+
+function featureStoreRowFor(string $clinicId, CarbonImmutable $featureDate, string $clientId): ?array
+{
+    return collect(featureStoreRows($clinicId, $featureDate))->firstWhere('client_id', $clientId);
 }
 
 beforeEach(function (): void {
@@ -95,9 +116,10 @@ it('materializa clientes elegíveis mesmo sem team id de permissão ativo, exclu
 
     app(PermissionRegistrar::class)->setPermissionsTeamId(null);
 
-    $rows = $this->service->materializeForClinic($this->clinic->id, $this->featureDate);
+    $this->service->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0);
 
-    expect(collect($rows)->pluck('client_id')->all())->toBe([$eligible->id]);
+    expect(collect(featureStoreRows($this->clinic->id, $this->featureDate))->pluck('client_id')->all())
+        ->toBe([$eligible->id]);
 });
 
 it('conta agendamento a 364 dias dentro da janela anual, exclui o de 365 dias e ignora o posterior à feature_date', function (): void {
@@ -135,10 +157,9 @@ it('conta agendamento a 364 dias dentro da janela anual, exclui o de 365 dias e 
 
     app(PermissionRegistrar::class)->setPermissionsTeamId(null);
 
-    $row = featureStoreRowFor(
-        $this->service->materializeForClinic($this->clinic->id, $this->featureDate),
-        $client->id,
-    );
+    $this->service->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0);
+
+    $row = featureStoreRowFor($this->clinic->id, $this->featureDate, $client->id);
 
     expect($row['feature_values'][FeatureName::AppointmentsCountLifetime->value])->toBe(2.0)
         ->and($row['feature_values'][FeatureName::AppointmentsCount365d->value])->toBe(1.0)
@@ -160,10 +181,9 @@ it('devolve revenue_365d como 0.0 mas avg_ticket_365d como null quando não há 
 
     app(PermissionRegistrar::class)->setPermissionsTeamId(null);
 
-    $row = featureStoreRowFor(
-        $this->service->materializeForClinic($this->clinic->id, $this->featureDate),
-        $client->id,
-    );
+    $this->service->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0);
+
+    $row = featureStoreRowFor($this->clinic->id, $this->featureDate, $client->id);
 
     expect($row['feature_values'][FeatureName::AvgTicket365d->value])->toBeNull()
         ->and($row['feature_values'][FeatureName::Revenue365d->value])->toBe(0.0);
@@ -203,11 +223,11 @@ it('avg_days_between_appointments_365d fica null com um único agendamento e num
 
     app(PermissionRegistrar::class)->setPermissionsTeamId(null);
 
-    $rows = $this->service->materializeForClinic($this->clinic->id, $this->featureDate);
+    $this->service->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0);
 
-    expect(featureStoreRowFor($rows, $single->id)['feature_values'][FeatureName::AvgDaysBetweenAppointments365d->value])
+    expect(featureStoreRowFor($this->clinic->id, $this->featureDate, $single->id)['feature_values'][FeatureName::AvgDaysBetweenAppointments365d->value])
         ->toBeNull()
-        ->and(featureStoreRowFor($rows, $repeated->id)['feature_values'][FeatureName::AvgDaysBetweenAppointments365d->value])
+        ->and(featureStoreRowFor($this->clinic->id, $this->featureDate, $repeated->id)['feature_values'][FeatureName::AvgDaysBetweenAppointments365d->value])
         ->toBe(30.0);
 });
 
@@ -222,11 +242,11 @@ it('calcula age_band_years pelo limite inferior da faixa etária, com null sem d
 
     app(PermissionRegistrar::class)->setPermissionsTeamId(null);
 
-    $rows = $this->service->materializeForClinic($this->clinic->id, $this->featureDate);
+    $this->service->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0);
 
-    expect(featureStoreRowFor($rows, $withAge->id)['feature_values'][FeatureName::AgeBandYears->value])->toBe(25.0)
-        ->and(featureStoreRowFor($rows, $noBirthDate->id)['feature_values'][FeatureName::AgeBandYears->value])->toBeNull()
-        ->and(featureStoreRowFor($rows, $futureBirth->id)['feature_values'][FeatureName::AgeBandYears->value])->toBeNull();
+    expect(featureStoreRowFor($this->clinic->id, $this->featureDate, $withAge->id)['feature_values'][FeatureName::AgeBandYears->value])->toBe(25.0)
+        ->and(featureStoreRowFor($this->clinic->id, $this->featureDate, $noBirthDate->id)['feature_values'][FeatureName::AgeBandYears->value])->toBeNull()
+        ->and(featureStoreRowFor($this->clinic->id, $this->featureDate, $futureBirth->id)['feature_values'][FeatureName::AgeBandYears->value])->toBeNull();
 });
 
 it('distinct_procedures_lifetime conta só concluídos e bate com a quantidade de chaves procedure_*_count_lifetime', function (): void {
@@ -265,10 +285,9 @@ it('distinct_procedures_lifetime conta só concluídos e bate com a quantidade d
 
     app(PermissionRegistrar::class)->setPermissionsTeamId(null);
 
-    $row = featureStoreRowFor(
-        $this->service->materializeForClinic($this->clinic->id, $this->featureDate),
-        $client->id,
-    );
+    $this->service->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0);
+
+    $row = featureStoreRowFor($this->clinic->id, $this->featureDate, $client->id);
 
     $procedureCountKeys = collect($row['feature_values'])
         ->keys()
@@ -298,10 +317,9 @@ it('calcula history_days a partir do agendamento mais antigo quando ele é anter
 
     app(PermissionRegistrar::class)->setPermissionsTeamId(null);
 
-    $row = featureStoreRowFor(
-        $this->service->materializeForClinic($this->clinic->id, $this->featureDate),
-        $client->id,
-    );
+    $this->service->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0);
+
+    $row = featureStoreRowFor($this->clinic->id, $this->featureDate, $client->id);
 
     expect($row['history_days'])->toBe(50);
 });
@@ -311,10 +329,9 @@ it('grava todas as chaves de FeatureName::values() para cliente sem nenhum hist�
 
     app(PermissionRegistrar::class)->setPermissionsTeamId(null);
 
-    $row = featureStoreRowFor(
-        $this->service->materializeForClinic($this->clinic->id, $this->featureDate),
-        $client->id,
-    );
+    $this->service->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0);
+
+    $row = featureStoreRowFor($this->clinic->id, $this->featureDate, $client->id);
 
     expect(array_keys($row['feature_values']))->toEqualCanonicalizing(FeatureName::values())
         ->and($row['feature_values'][FeatureName::AppointmentsCountLifetime->value])->toBe(0.0)
@@ -323,7 +340,7 @@ it('grava todas as chaves de FeatureName::values() para cliente sem nenhum hist�
         ->and($row['feature_values'][FeatureName::AvgTicket365d->value])->toBeNull();
 });
 
-it('reprocessar a mesma feature_date produz exatamente o mesmo vetor, mesmo dias depois, no relógio real', function (): void {
+it('reprocessar a mesma feature_date produz exatamente o mesmo vetor gravado, mesmo dias depois, no relógio real', function (): void {
     $richClient = featureStoreClient($this->clinic->id);
     $emptyClient = featureStoreClient($this->clinic->id);
     $procedureB = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
@@ -376,14 +393,18 @@ it('reprocessar a mesma feature_date produz exatamente o mesmo vetor, mesmo dias
 
     app(PermissionRegistrar::class)->setPermissionsTeamId(null);
 
-    $firstRun = collect($this->service->materializeForClinic($this->clinic->id, $this->featureDate))
+    $this->service->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0);
+
+    $firstRun = collect(featureStoreRows($this->clinic->id, $this->featureDate))
         ->keyBy('client_id')
         ->sortKeys()
         ->all();
 
     $this->travel(3)->days();
 
-    $secondRun = collect($this->service->materializeForClinic($this->clinic->id, $this->featureDate))
+    $this->service->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0);
+
+    $secondRun = collect(featureStoreRows($this->clinic->id, $this->featureDate))
         ->keyBy('client_id')
         ->sortKeys()
         ->all();
@@ -420,10 +441,9 @@ it('ignora agendamento com soft delete no agregado', function (): void {
 
     app(PermissionRegistrar::class)->setPermissionsTeamId(null);
 
-    $row = featureStoreRowFor(
-        $this->service->materializeForClinic($this->clinic->id, $this->featureDate),
-        $client->id,
-    );
+    $this->service->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0);
+
+    $row = featureStoreRowFor($this->clinic->id, $this->featureDate, $client->id);
 
     expect($row['feature_values'][FeatureName::AppointmentsCountLifetime->value])->toBe(0.0)
         ->and($row['feature_values'][FeatureName::Revenue365d->value])->toBe(0.0);

@@ -82,7 +82,7 @@ describe('procedureTransitions', function (): void {
         transitionsAppointment($this, $this->procedureX, $start->addDays(20));
         transitionsAppointment($this, $this->procedureY, $start->addDays(30));
 
-        $rows = $this->repository->procedureTransitions($this->clinic->id, $this->featureDate, TRANSITIONS_HORIZON_DAYS);
+        $rows = $this->repository->procedureTransitions($this->clinic->id, $this->featureDate, [$this->client->id], TRANSITIONS_HORIZON_DAYS);
 
         expect(transitionTriples($rows))->toBe(sortedTriples([
             [$x, $y, 10],
@@ -102,7 +102,7 @@ describe('procedureTransitions', function (): void {
         transitionsAppointment($this, $this->procedureY, $start->addDays(180)->setTime(15, 0));
         transitionsAppointment($this, $this->procedureZ, $start->addDays(181)->setTime(8, 0));
 
-        $rows = $this->repository->procedureTransitions($this->clinic->id, $this->featureDate, TRANSITIONS_HORIZON_DAYS);
+        $rows = $this->repository->procedureTransitions($this->clinic->id, $this->featureDate, [$this->client->id], TRANSITIONS_HORIZON_DAYS);
 
         expect(transitionTriples($rows))->toBe(sortedTriples([
             [$this->procedureX->id, $this->procedureY->id, 180],
@@ -117,7 +117,7 @@ describe('procedureTransitions', function (): void {
         transitionsAppointment($this, $this->procedureX, $start);
         transitionsAppointment($this, $this->procedureY, $start->addDays(200));
 
-        $rows = $this->repository->procedureTransitions($this->clinic->id, $this->featureDate, TRANSITIONS_HORIZON_DAYS);
+        $rows = $this->repository->procedureTransitions($this->clinic->id, $this->featureDate, [$this->client->id], TRANSITIONS_HORIZON_DAYS);
 
         expect(transitionTriples($rows))->toBe(sortedTriples([
             [$this->procedureX->id, null, null],
@@ -130,7 +130,7 @@ describe('procedureTransitions', function (): void {
         transitionsAppointment($this, $this->procedureY, $this->featureDate->setTime(23, 0));
         transitionsAppointment($this, $this->procedureZ, $this->featureDate->addDay()->setTime(0, 30));
 
-        $rows = $this->repository->procedureTransitions($this->clinic->id, $this->featureDate, TRANSITIONS_HORIZON_DAYS);
+        $rows = $this->repository->procedureTransitions($this->clinic->id, $this->featureDate, [$this->client->id], TRANSITIONS_HORIZON_DAYS);
 
         expect(transitionTriples($rows))->toBe(sortedTriples([
             [$this->procedureX->id, $this->procedureY->id, 5],
@@ -148,7 +148,7 @@ describe('procedureTransitions', function (): void {
         transitionsAppointment($this, $this->procedureY, $start->addDays(3), AppointmentStatus::Cancelled);
         transitionsAppointment($this, $this->procedureY, $start->addDays(4), AppointmentStatus::NoShow);
 
-        $rows = $this->repository->procedureTransitions($this->clinic->id, $this->featureDate, TRANSITIONS_HORIZON_DAYS);
+        $rows = $this->repository->procedureTransitions($this->clinic->id, $this->featureDate, [$this->client->id], TRANSITIONS_HORIZON_DAYS);
 
         expect(transitionTriples($rows))->toBe([[$this->procedureX->id, null, null]]);
     });
@@ -162,7 +162,7 @@ describe('procedureTransitions', function (): void {
         transitionsAppointment($this, $otherProcedure, $start->addDays(5), clinicId: $otherClinic->id);
         transitionsAppointment($this, $otherProcedure, $start->subDays(5), clinicId: $otherClinic->id);
 
-        $rows = $this->repository->procedureTransitions($this->clinic->id, $this->featureDate, TRANSITIONS_HORIZON_DAYS);
+        $rows = $this->repository->procedureTransitions($this->clinic->id, $this->featureDate, [$this->client->id], TRANSITIONS_HORIZON_DAYS);
 
         expect(transitionTriples($rows))->toBe([[$this->procedureX->id, null, null]]);
     });
@@ -178,7 +178,7 @@ describe('firstAppointmentTransitions', function (): void {
         transitionsAppointment($this, $this->procedureY, $start->addDays(20));
         transitionsAppointment($this, $this->procedureZ, $start->addDays(181));
 
-        $rows = $this->repository->firstAppointmentTransitions($this->clinic->id, $this->featureDate, TRANSITIONS_HORIZON_DAYS);
+        $rows = $this->repository->firstAppointmentTransitions($this->clinic->id, $this->featureDate, [$this->client->id], TRANSITIONS_HORIZON_DAYS);
 
         expect($rows)->toHaveCount(1)
             ->and($rows->first()->client_id)->toBe($this->client->id)
@@ -192,7 +192,7 @@ describe('firstAppointmentTransitions', function (): void {
         transitionsAppointment($this, $this->procedureX, $start);
         transitionsAppointment($this, $this->procedureY, $start->addDays(3), AppointmentStatus::NoShow);
 
-        $rows = $this->repository->firstAppointmentTransitions($this->clinic->id, $this->featureDate, TRANSITIONS_HORIZON_DAYS);
+        $rows = $this->repository->firstAppointmentTransitions($this->clinic->id, $this->featureDate, [$this->client->id], TRANSITIONS_HORIZON_DAYS);
 
         expect($rows)->toHaveCount(1)
             ->and($rows->first()->client_id)->toBe($this->client->id)

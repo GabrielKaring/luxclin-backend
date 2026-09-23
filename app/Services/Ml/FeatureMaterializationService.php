@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Services\Ml;
 
+use App\DTOs\Ml\FeatureCompletenessData;
 use App\Enums\AgeBand;
 use App\Enums\FeatureName;
 use App\Repositories\Contracts\FeatureSnapshotRepositoryInterface;
 use App\Repositories\Contracts\FeatureSourceRepositoryInterface;
 use App\Repositories\Contracts\ProcedureSequenceRepositoryInterface;
 use App\Support\ProcedureFeatureKey;
+use App\Support\ProcedureSequenceTally;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -17,28 +19,63 @@ use LogicException;
 
 class FeatureMaterializationService
 {
+    private const CLIENTS_CHUNK = 1000;
+
     public function __construct(
         private readonly FeatureSourceRepositoryInterface $source,
         private readonly FeatureSnapshotRepositoryInterface $snapshots,
         private readonly ProcedureSequenceMaterializationService $sequences,
         private readonly ProcedureSequenceRepositoryInterface $sequenceStore,
+        private readonly FeatureCompletenessService $completeness,
     ) {}
 
-    public function materializeForClinic(string $clinicId, CarbonImmutable $featureDate): array
-    {
-        $clients = $this->source->eligibleClients($clinicId, $featureDate);
+    /**
+     * Monta, grava e mede um bloco de clientes por vez, somando as sequências do mesmo bloco, para
+     * que a memória acompanhe o tamanho do bloco e não o da clínica. Snapshot e sequência saem da
+     * mesma leitura de elegíveis, numa transação só: clínica que falhe no meio não fica com
+     * snapshot nem sequência pela metade para a data.
+     */
+    public function materializeForClinic(
+        string $clinicId,
+        CarbonImmutable $featureDate,
+        int $minHistoryDays,
+    ): FeatureCompletenessData {
+        return DB::transaction(function () use ($clinicId, $featureDate, $minHistoryDays): FeatureCompletenessData {
+            $measure = FeatureCompletenessData::empty();
+            $tally = new ProcedureSequenceTally;
+            $yearlyWindowDays = $this->yearlyWindowDays();
 
-        if ($clients->isEmpty()) {
-            $this->sequenceStore->replaceForDate($clinicId, $featureDate, []);
+            foreach ($this->source->eligibleClients($clinicId, $featureDate)->chunk(self::CLIENTS_CHUNK) as $chunk) {
+                $clients = $chunk->collect()->values();
+                $rows = $this->rowsFor($clinicId, $featureDate, $clients, $yearlyWindowDays);
 
-            return [];
-        }
+                $this->snapshots->upsertForDate($clinicId, $featureDate, $rows);
+                $measure = $measure->plus($this->completeness->measure($rows, $minHistoryDays));
+                $this->sequences->accumulate($tally, $clinicId, $featureDate, $clients);
+            }
 
-        $lifetime = $this->source->appointmentAggregates($clinicId, $featureDate);
-        $yearly = $this->source->appointmentAggregates($clinicId, $featureDate, $this->yearlyWindowDays());
-        $procedures = $this->source->procedureHistory($clinicId, $featureDate)->groupBy('client_id');
+            $this->sequenceStore->replaceForDate($clinicId, $featureDate, $this->sequences->rowsFrom($tally));
 
-        $rows = $clients->map(fn (object $client): array => [
+            return $measure;
+        });
+    }
+
+    /**
+     * @param  Collection<int, object>  $clients
+     * @return list<array<string, mixed>>
+     */
+    private function rowsFor(
+        string $clinicId,
+        CarbonImmutable $featureDate,
+        Collection $clients,
+        int $yearlyWindowDays,
+    ): array {
+        $clientIds = $clients->pluck('id')->all();
+        $lifetime = $this->source->appointmentAggregates($clinicId, $featureDate, $clientIds);
+        $yearly = $this->source->appointmentAggregates($clinicId, $featureDate, $clientIds, $yearlyWindowDays);
+        $procedures = $this->source->procedureHistory($clinicId, $featureDate, $clientIds)->groupBy('client_id');
+
+        return $clients->map(fn (object $client): array => [
             'client_id' => $client->id,
             'feature_version' => (string) config('ml.feature_version'),
             'history_days' => $this->historyDays($client, $lifetime->get($client->id), $featureDate),
@@ -50,15 +87,6 @@ class FeatureMaterializationService
                 $featureDate,
             ),
         ])->all();
-
-        $sequences = $this->sequences->rowsFor($clinicId, $featureDate, $clients);
-
-        DB::transaction(function () use ($clinicId, $featureDate, $rows, $sequences): void {
-            $this->snapshots->upsertForDate($clinicId, $featureDate, $rows);
-            $this->sequenceStore->replaceForDate($clinicId, $featureDate, $sequences);
-        });
-
-        return $rows;
     }
 
     private function yearlyWindowDays(): int

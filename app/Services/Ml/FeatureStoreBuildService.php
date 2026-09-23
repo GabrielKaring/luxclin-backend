@@ -17,7 +17,6 @@ class FeatureStoreBuildService
     public function __construct(
         private readonly ClinicRepositoryInterface $clinics,
         private readonly FeatureMaterializationService $materialization,
-        private readonly FeatureCompletenessService $completeness,
     ) {}
 
     public function buildForDate(CarbonImmutable $featureDate, ?string $clinicId = null): FeatureStoreBuildData
@@ -27,10 +26,7 @@ class FeatureStoreBuildService
         $outcomes = [];
 
         foreach ($this->resolveClinics($clinicId) as $id) {
-            $measure = $this->completeness->measure(
-                $this->materialization->materializeForClinic($id, $featureDate),
-                $minHistoryDays,
-            );
+            $measure = $this->materialization->materializeForClinic($id, $featureDate, $minHistoryDays);
 
             $outcomes[$id] = $measure;
 

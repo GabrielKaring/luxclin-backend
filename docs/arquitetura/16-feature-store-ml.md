@@ -216,7 +216,8 @@ paciente específica mesmo numa coorte grande.
 O produtor **não suprime nada**: coorte de uma paciente sai com a contagem bruta, e os três percentis
 iguais ao intervalo dela. Quem decide o piso de divulgação e de robustez é o serviço de ML (ADR 0015
 daquele repositório), que é quem sabe o que vai exibir. Nenhum identificador de paciente é gravado na
-tabela nem sai no log; o `client_id` só existe em memória, durante a montagem.
+tabela nem sai no log; o `client_id` só existe em memória durante a montagem de cada bloco de
+clientes, e o que passa de um bloco para o outro são só contagens (ver [Volume e memória](#volume-e-memória)).
 
 ### Reprocesso e limpeza
 
@@ -267,6 +268,48 @@ Schedule::command('ml:build-features')
 `--clinic` aceita clínica **inativa** de propósito, porque reprocesso manual é o caso de uso, e valida
 o formato de UUID antes de consultar — sem isso o Postgres estoura com stack trace em vez de
 "clínica não encontrada".
+
+### Volume e memória
+
+A materialização percorre os clientes elegíveis da clínica **em blocos de 1000**, para que a memória
+acompanhe o tamanho do bloco e não o da clínica:
+
+- `FeatureSourceRepository::eligibleClients` devolve uma `LazyCollection` paginada por `users.id`
+  (`lazyById`). As leituras por cliente (agregados, histórico de procedimentos e transições) recebem
+  a lista de ids do bloco, então nenhuma consulta traz a clínica inteira.
+- Por bloco, `FeatureMaterializationService::materializeForClinic` monta e grava o snapshot
+  (`upsertForDate`), mede a completude do bloco e a soma na `FeatureCompletenessData` da clínica.
+- No mesmo bloco, `ProcedureSequenceMaterializationService::accumulate` soma as sequências num
+  `ProcedureSequenceTally`. Como os blocos são disjuntos, somar as contagens distintas de cada um dá
+  a contagem distinta da clínica. Os dias até o próximo procedimento ficam num histograma
+  (dia → pacientes), e os percentis saem dele pela mesma interpolação da lista ordenada. Ao fim,
+  `rowsFrom` monta as linhas e `replaceForDate` grava.
+- Snapshot e sequências saem da **mesma leitura** de elegíveis, dentro de **uma transação por
+  clínica**: clínica que falhe no meio não fica com snapshot nem sequência pela metade para a data.
+
+O que sobra crescendo é o histograma das sequências, cujo teto é dado por escopos (faixas mais o
+geral) × procedimentos² × 181 dias, e não pelo número de clientes.
+
+**Limite de referência:** 20 mil clientes por clínica, com cerca de 12 atendimentos por cliente em
+três anos. Medição feita em clínicas sintéticas com 30 procedimentos, `APP_DEBUG=false`:
+
+| Clientes | Atendimentos | Pico do processo antes | Pico do processo depois | Tempo |
+|---|---|---|---|---|
+| 1 mil | 12 mil | 70 MB | 64 MB | 1 s |
+| 5 mil | 60 mil | 214 MB | 76 MB | 5 s |
+| 20 mil | 240 mil | 752 MB | 90 MB | 26 s |
+
+O resultado (snapshots, sequências e completude) foi comparado byte a byte entre as duas versões nas
+clínicas de 1 mil e 5 mil clientes, e é idêntico.
+
+Duas ressalvas para quem for medir de novo:
+
+- **O `memory_limit` importa.** O Sail roda com `-1` (sem limite), o que esconde o problema; a imagem
+  `php:8.4-cli` sem `php.ini` fica no padrão de **128M**. Antes dos blocos, o job estourava esse
+  limite a partir de cerca de 2,5 mil clientes numa clínica.
+- **Meça com `APP_DEBUG=false`.** Com o debug ligado, a página de erro do Laravel guarda as primeiras
+  101 queries com os bindings, e cada `whereIn` do bloco leva 1000 UUIDs. Isso infla a medição local
+  e não acontece em produção.
 
 ### Armadilha do Spatie, e por que o cliente é buscado por join
 
