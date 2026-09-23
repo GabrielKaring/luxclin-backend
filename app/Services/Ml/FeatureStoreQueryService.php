@@ -7,6 +7,7 @@ namespace App\Services\Ml;
 use App\Models\FeatureSnapshot;
 use App\Repositories\Contracts\FeatureSnapshotRepositoryInterface;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 
 class FeatureStoreQueryService
 {
@@ -14,11 +15,15 @@ class FeatureStoreQueryService
         private readonly FeatureSnapshotRepositoryInterface $snapshots,
     ) {}
 
+    /**
+     * @throws ModelNotFoundException
+     */
     public function vigentSnapshot(
         string $clinicId,
         string $clientId,
         ?CarbonImmutable $featureDate = null,
-    ): ?FeatureSnapshot {
-        return $this->snapshots->vigentForClient($clinicId, $clientId, $featureDate);
+    ): FeatureSnapshot {
+        return $this->snapshots->vigentForClient($clinicId, $clientId, $featureDate)
+            ?? throw new ModelNotFoundException;
     }
 }

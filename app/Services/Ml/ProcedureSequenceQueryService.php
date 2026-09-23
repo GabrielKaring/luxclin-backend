@@ -12,6 +12,7 @@ use App\Repositories\Contracts\FeatureSnapshotRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\ProcedureSequenceRepositoryInterface;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 
 class ProcedureSequenceQueryService
 {
@@ -25,30 +26,23 @@ class ProcedureSequenceQueryService
      * A data vigente é a do snapshot, e não a última em que o procedimento teve coorte: as duas
      * são gravadas na mesma transação, e cair para uma data anterior serviria uma coorte que a
      * materialização mais recente já descartou.
+     *
+     * @throws ModelNotFoundException
      */
     public function forProcedure(
         string $clinicId,
         string $procedureId,
         ?AgeBand $band = null,
         ?CarbonImmutable $featureDate = null,
-    ): ?ProcedureSequenceData {
-        $procedure = $this->procedures->findManyForClinic($clinicId, [$procedureId])->first();
+    ): ProcedureSequenceData {
+        $procedure = $this->procedures->findManyForClinic($clinicId, [$procedureId])->first()
+            ?? throw new ModelNotFoundException;
 
-        if ($procedure === null) {
-            return null;
-        }
+        $vigentDate = $this->snapshots->vigentDate($clinicId, $featureDate)
+            ?? throw new ModelNotFoundException;
 
-        $vigentDate = $this->snapshots->vigentDate($clinicId, $featureDate);
-
-        if ($vigentDate === null) {
-            return null;
-        }
-
-        $sequence = $this->sequences->findFor($clinicId, $vigentDate, $band, $procedure->id);
-
-        if ($sequence === null) {
-            return null;
-        }
+        $sequence = $this->sequences->findFor($clinicId, $vigentDate, $band, $procedure->id)
+            ?? throw new ModelNotFoundException;
 
         $catalog = $this->procedures
             ->findManyForClinic($clinicId, array_column($sequence->next_procedures, 'procedure_id'))

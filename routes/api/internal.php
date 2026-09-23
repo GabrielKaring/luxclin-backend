@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
-use App\Http\Controllers\Api\Internal\FeatureStoreController;
+use App\Http\Controllers\Api\Internal\FeatureSnapshotController;
+use App\Http\Controllers\Api\Internal\ProcedurePropensityController;
+use App\Http\Controllers\Api\Internal\ProcedureSequenceController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -25,13 +27,13 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('feature-store')
     ->middleware(['throttle:internal-feature-store', 'feature-store.token'])
     ->group(function (): void {
-        Route::get('/clients/{client}', [FeatureStoreController::class, 'show'])
+        Route::get('/clients/{client}', [FeatureSnapshotController::class, 'show'])
             ->whereUuid('client')
             ->name('internal.feature-store.show');
 
-        Route::get('/procedure-propensity', [FeatureStoreController::class, 'propensity'])
+        Route::get('/procedure-propensity', [ProcedurePropensityController::class, 'show'])
             ->name('internal.feature-store.propensity');
 
-        Route::get('/procedure-sequences', [FeatureStoreController::class, 'sequences'])
+        Route::get('/procedure-sequences', [ProcedureSequenceController::class, 'show'])
             ->name('internal.feature-store.sequences');
     });

@@ -11,6 +11,7 @@ use App\Models\Procedure;
 use App\Repositories\Contracts\FeatureSnapshotRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 
 class ProcedurePropensityService
 {
@@ -21,15 +22,18 @@ class ProcedurePropensityService
         private readonly ProcedureRepositoryInterface $procedures,
     ) {}
 
+    /**
+     * @throws ModelNotFoundException
+     */
     public function aggregate(
         string $clinicId,
         ?AgeBand $band = null,
         ?CarbonImmutable $featureDate = null,
-    ): ?ProcedurePropensityData {
+    ): ProcedurePropensityData {
         $cohort = $this->snapshots->propensityCohort($clinicId, $band, $featureDate);
 
         if ($cohort === null || $cohort->sampleSize === 0) {
-            return null;
+            throw new ModelNotFoundException;
         }
 
         $catalog = $this->procedures->findManyForClinic(
