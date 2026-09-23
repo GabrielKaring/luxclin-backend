@@ -2161,7 +2161,7 @@ paths:
     post:
       summary: 'Anexar documento'
       operationId: anexarDocumento
-      description: 'Envia um PDF, JPEG ou PNG de até 10 MB para a ficha do paciente'
+      description: 'Envia um PDF, JPEG ou PNG de até 8 MB para a ficha do paciente'
       parameters: []
       responses:
         201:
@@ -2188,7 +2188,7 @@ paths:
                 file:
                   type: string
                   format: binary
-                  description: 'PDF, JPEG ou PNG de até 10 MB. Must be a file. O arquivo value não pode ter mais de 10240 kilobytes.'
+                  description: 'PDF, JPEG ou PNG de até 8 MB. Must be a file. O arquivo value não pode ter mais de 7812 kilobytes.'
                 category:
                   type: string
                   description: 'consent, exam, prescription ou other.'

@@ -10,7 +10,7 @@ use Illuminate\Validation\Rule;
 
 class StoreClientDocumentRequest extends FormRequest
 {
-    private const MAX_SIZE_KB = 10240;
+    private const MAX_SIZE_KB = 7812;
 
     public function authorize(): bool
     {
@@ -31,7 +31,7 @@ class StoreClientDocumentRequest extends FormRequest
         return [
             'file.required' => 'Anexe o arquivo do documento.',
             'file.mimetypes' => 'Envie um PDF, JPEG ou PNG.',
-            'file.max' => 'O arquivo pode ter no máximo 10 MB.',
+            'file.max' => 'O arquivo pode ter no máximo 8 MB.',
             'category.in' => 'Categoria inválida. Use consent, exam, prescription ou other.',
         ];
     }
@@ -39,7 +39,7 @@ class StoreClientDocumentRequest extends FormRequest
     public function bodyParameters(): array
     {
         return [
-            'file' => ['description' => 'PDF, JPEG ou PNG de até 10 MB.'],
+            'file' => ['description' => 'PDF, JPEG ou PNG de até 8 MB.'],
             'category' => ['description' => 'consent, exam, prescription ou other.', 'example' => 'consent'],
             'name' => ['description' => 'Nome exibido na ficha. Sem ele, vale o nome original do arquivo.', 'example' => 'Termo de consentimento assinado'],
         ];

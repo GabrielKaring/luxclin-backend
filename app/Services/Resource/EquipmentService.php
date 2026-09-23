@@ -61,17 +61,17 @@ class EquipmentService
         ]);
     }
 
-    public function deactivate(User $admin, Equipment $equipment): Equipment
+    public function deactivate(Equipment $equipment): Equipment
     {
         return $this->equipment->deactivate($equipment);
     }
 
-    public function activate(User $admin, Equipment $equipment): Equipment
+    public function activate(Equipment $equipment): Equipment
     {
         return $this->equipment->activate($equipment);
     }
 
-    public function delete(User $admin, Equipment $equipment): void
+    public function delete(Equipment $equipment): void
     {
         $this->equipment->delete($equipment);
     }

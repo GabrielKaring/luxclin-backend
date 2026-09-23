@@ -243,11 +243,11 @@ describe('Documentos do paciente', function (): void {
         expect(Storage::disk('clinical')->allFiles())->toBe([]);
     });
 
-    it('recusa arquivo acima de 10 MB', function (): void {
+    it('recusa arquivo acima de 8 MB', function (): void {
         Passport::actingAs($this->admin);
 
         $this->postJson(documentUrl($this->client), [
-            'file' => UploadedFile::fake()->create('exame.pdf', 10241, 'application/pdf'),
+            'file' => UploadedFile::fake()->create('exame.pdf', 7813, 'application/pdf'),
             'category' => 'exam',
         ])
             ->assertUnprocessable()

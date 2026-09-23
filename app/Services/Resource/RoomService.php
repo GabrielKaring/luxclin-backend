@@ -78,17 +78,17 @@ class RoomService
         return $this->rooms->update($room, compact('name', 'capacity'));
     }
 
-    public function deactivate(User $admin, Room $room): Room
+    public function deactivate(Room $room): Room
     {
         return $this->rooms->deactivate($room);
     }
 
-    public function activate(User $admin, Room $room): Room
+    public function activate(Room $room): Room
     {
         return $this->rooms->activate($room);
     }
 
-    public function delete(User $admin, Room $room): void
+    public function delete(Room $room): void
     {
         $this->rooms->delete($room);
     }

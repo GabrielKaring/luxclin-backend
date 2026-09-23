@@ -36,7 +36,7 @@ class ClientDocumentController extends Controller
         ]);
     }
 
-    #[Endpoint('Anexar documento', 'Envia um PDF, JPEG ou PNG de até 10 MB para a ficha do paciente')]
+    #[Endpoint('Anexar documento', 'Envia um PDF, JPEG ou PNG de até 8 MB para a ficha do paciente')]
     #[Response(['data' => []], status: 201)]
     public function store(StoreClientDocumentRequest $request, User $client): JsonResponse
     {

@@ -79,27 +79,27 @@ class EquipmentController extends Controller
 
     #[Endpoint('Excluir equipamento', 'Exclusão lógica: o equipamento sai dos cadastros e o histórico que aponta para ele é preservado')]
     #[Response([], status: 204)]
-    public function destroy(Request $request, Equipment $equipment): JsonResponse
+    public function destroy(Equipment $equipment): JsonResponse
     {
-        $this->equipmentService->delete(admin: $request->user(), equipment: $equipment);
+        $this->equipmentService->delete($equipment);
 
         return response()->json(null, 204);
     }
 
     #[Endpoint('Inativar equipamento', 'Inativa o equipamento (marca is_active=false)')]
     #[Response(['data' => []], status: 200)]
-    public function deactivate(Request $request, Equipment $equipment): JsonResponse
+    public function deactivate(Equipment $equipment): JsonResponse
     {
-        $deactivated = $this->equipmentService->deactivate(admin: $request->user(), equipment: $equipment);
+        $deactivated = $this->equipmentService->deactivate($equipment);
 
         return response()->json(['data' => new EquipmentResource($deactivated)]);
     }
 
     #[Endpoint('Reativar equipamento', 'Reativa o equipamento (marca is_active=true)')]
     #[Response(['data' => []], status: 200)]
-    public function activate(Request $request, Equipment $equipment): JsonResponse
+    public function activate(Equipment $equipment): JsonResponse
     {
-        $activated = $this->equipmentService->activate(admin: $request->user(), equipment: $equipment);
+        $activated = $this->equipmentService->activate($equipment);
 
         return response()->json(['data' => new EquipmentResource($activated)]);
     }
