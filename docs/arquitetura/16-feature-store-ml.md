@@ -2,21 +2,22 @@
 
 O serviço de ML (`luxclin-ml-service`) **não acessa o banco transacional** — é decisão registrada na
 ADR 0001 daquele repositório. Quem calcula feature, portanto, é a API: um job diário materializa o
-vetor de cada cliente numa tabela própria, e rotas internas servem esse vetor e os agregados
-derivados dele por HTTP.
+vetor de cada cliente numa tabela própria, junto com as sequências de procedimento de cada clínica
+numa segunda tabela, e rotas internas servem esse vetor, os agregados derivados dele e as sequências
+por HTTP.
 
 A separação existe para que o modelo nunca leia a base de produção durante a inferência, e para que
 a definição de cada feature viva num lugar só — aqui. O serviço de ML consome números já prontos e
 não sabe como eles foram calculados.
 
 ```
-ml:build-features (03:10)                       serviço de ML
-        │                                             │
-        ▼                                             ▼
+ml:build-features (03:10)                              serviço de ML
+        │                                                    │
+        ▼                                                    ▼
 FeatureSourceRepository ──► FeatureMaterializationService
-        │                              │
-   (banco transacional)                ▼
-                            ml_feature_snapshots ──► GET /api/internal/feature-store/...
+        │                        │   (mesma transação)
+   (banco transacional)          ├──► ml_feature_snapshots ────┐
+                                 └──► ml_procedure_sequences ──┴──► GET /api/internal/feature-store/...
 ```
 
 ## A tabela
@@ -138,6 +139,97 @@ O conjunto é **aberto e esparso**: não existe uma chave por item do catálogo 
 recomenda parte do catálogo para saber o que falta; carregar o catálogo inteiro encheria o vetor de
 nulo e, pior, destruiria a medida de completude — ela passaria a medir o tamanho do catálogo em vez
 da saúde do job.
+
+## Sequências de procedimento
+
+O snapshot guarda, por procedimento, só a contagem e os dias desde a **última** vez. Com isso não se
+reconstrói a ordem nem o intervalo entre dois procedimentos, que é a pergunta "quem fez X fez Y
+depois, em quantos dias". Essa resposta tem materialização própria, `ml_procedure_sequences`, montada
+pelo `ProcedureSequenceMaterializationService` dentro do mesmo `ml:build-features` e gravada na
+**mesma transação** do snapshot: uma clínica que falhe no meio não fica com um sem o outro.
+
+A tabela tem uma linha por `(clinic_id, feature_date, age_band, procedure_id)`. `age_band` nula é o
+**geral** da clínica, e não "faixa desconhecida" — por isso a chave única usa `nullsNotDistinct`, para
+que o geral também não se duplique.
+
+| Coluna | Significado |
+|---|---|
+| `age_band` | Limite inferior da faixa (o mesmo valor do `age_band_years` do vetor), ou nulo para o geral |
+| `procedure_id` | O procedimento X, ponto de partida da sequência |
+| `feature_version` | A mesma do snapshot do dia (`config('ml.feature_version')`) |
+| `horizon_days` | O horizonte de observação, hoje sempre `180` |
+| `cohort_size` | Pacientes distintos da faixa que fizeram X e são observáveis pelo horizonte inteiro |
+| `band_size` | Pacientes distintos da faixa observáveis no mesmo corte: a base do lift |
+| `next_procedures` | Lista jsonb das transições X→Y, uma por Y, descrita abaixo |
+
+Cada item de `next_procedures`:
+
+| Campo | Significado |
+|---|---|
+| `procedure_id` | O procedimento Y |
+| `patients_count` | Pacientes distintos da coorte de X que fizeram Y depois |
+| `band_count` | Pacientes distintos da base (`band_size`) que fizeram Y depois do primeiro atendimento |
+| `days_p25`, `days_median`, `days_p75` | Percentis do intervalo, em dias, entre a primeira X e a primeira Y seguinte |
+
+A lista sai ordenada por `patients_count` decrescente, com empate na ordem do `procedure_id`.
+
+### Regras de contagem
+
+As regras estão fixadas no produtor, e mudar qualquer uma delas muda o significado das colunas —
+portanto exige subir a `feature_version`.
+
+- **Só atendimento concluído**, e nada depois do fim do dia da `feature_date`
+  (`FeatureSourceRepository::procedureTransitions`, pelo mesmo `cut` do snapshot).
+- **Âncora na primeira ocorrência de X.** Para cada paciente, conta a primeira vez que concluiu X; para
+  cada Y, a primeira vez que concluiu Y **estritamente depois** dela. A mesma paciente com X→Y
+  repetido conta uma vez só, com o intervalo até a primeira Y.
+- **X→X conta.** Voltar ao mesmo procedimento é o reagendamento mais comum numa clínica estética.
+- **Horizonte de 180 dias de calendário.** Y só conta se a diferença entre as **datas** das duas
+  ocorrências for de até 180 dias — o dia 180 entra, o 181 não, seja qual for a hora. É a mesma
+  convenção de meia-noite a meia-noite do `daysUntil`, em UTC. O horizonte é a constante
+  `ProcedureSequenceMaterializationService::HORIZON_DAYS`, não variável de ambiente, pelo mesmo motivo
+  da janela das features: ele é parte da definição.
+- **Censura.** Só entra na coorte de X quem teve a primeira X até `feature_date − 180 dias`, isto é,
+  quem pôde ser observado pelo horizonte inteiro. Sem isso, a paciente que fez X na semana passada
+  entraria no denominador sem ter tido tempo de fazer Y, e a proporção cairia conforme a base
+  envelhece, mudando de sentido com a idade da clínica.
+- **Faixa etária na `feature_date`**, pela mesma `AgeBand::onDate` do `age_band_years` do vetor.
+  Paciente sem data de nascimento entra só no geral. Linha de faixa só existe para faixa com alguém
+  elegível.
+- **Mesma elegibilidade do snapshot**: só as clientes que `eligibleClients` devolve — cliente da
+  clínica (papel `client`), cadastrada até a data de corte, sem anonimização e sem pedido de exclusão.
+  Quem ficou de fora não conta em coluna nenhuma.
+
+A **base do lift** (`band_size` e `band_count`) usa a mesma janela, ancorada no primeiro atendimento
+concluído da paciente, de qualquer procedimento
+(`FeatureSourceRepository::firstAppointmentTransitions`): entra quem teve esse primeiro atendimento
+até `feature_date − 180 dias`, e `band_count` de Y conta quem fez Y em até 180 dias **depois** dele. O
+Y feito no próprio primeiro atendimento não conta, assim como a própria ocorrência de X não conta na
+coorte. As duas janelas são simétricas para que `patients_count / cohort_size` contra
+`band_count / band_size` compare coisas iguais; com a base mais larga que a coorte, o lift sairia
+enviesado para baixo.
+
+Os percentis são por interpolação linear entre os vizinhos, a mesma do `percentile_cont` do
+Postgres, arredondados em uma casa. **Mínimo e máximo nunca saem**: apontariam o intervalo de uma
+paciente específica mesmo numa coorte grande.
+
+O produtor **não suprime nada**: coorte de uma paciente sai com a contagem bruta, e os três percentis
+iguais ao intervalo dela. Quem decide o piso de divulgação e de robustez é o serviço de ML (ADR 0015
+daquele repositório), que é quem sabe o que vai exibir. Nenhum identificador de paciente é gravado na
+tabela nem sai no log; o `client_id` só existe em memória, durante a montagem.
+
+### Reprocesso e limpeza
+
+Materializar de novo uma `(clínica, data)` **substitui** as sequências daquele dia
+(`ProcedureSequenceRepository::replaceForDate`, que apaga e insere), em vez de mesclar: procedimento
+que perdeu a coorte desde a última rodada some. Clínica que ficou sem nenhuma cliente elegível também
+tem as sequências da data apagadas — elas foram contadas com quem deixou de ser elegível. O snapshot,
+nesse mesmo caso, não é limpo: é gravado por upsert, e a limpeza dele é o
+`purgeForClient` descrito em [Aproximações temporais](#aproximações-temporais).
+
+As sequências de datas **passadas** não são reprocessadas quando uma paciente é anonimizada: elas não
+carregam identificador, só contagens, mas a contagem daquela data continua incluindo-a até alguém
+rematerializar a data. Valem para elas as mesmas aproximações temporais do snapshot.
 
 ## Completude: o que ela mede de verdade
 
@@ -379,7 +471,7 @@ presente e o agregado descreve o passado; excluído (soft delete) não aparece.
 | `feature_date` futura ou fora de `YYYY-MM-DD` | `422` | Indisponibilidade |
 | Teto de requisições estourado | `429` | Indisponibilidade |
 
-O teto do `429` é **compartilhado** pelas duas rotas internas: o limitador é por tenant e por IP, não
+O teto do `429` é **compartilhado** pelas rotas internas: o limitador é por tenant e por IP, não
 por rota. Como o consumidor chama o agregado junto do snapshot a cada recomendação, o número efetivo
 de pacientes por minuto é, no melhor caso, metade do valor configurado em
 `ml.internal_rate_limit_per_minute` — e um terço quando a faixa não alcança a amostra mínima e ele
@@ -405,6 +497,87 @@ alta, e é ela que precisa ser corrigida para o comportamento desta, não o cont
 (anonimizado ou com pedido de exclusão): o snapshot dele congela numa data antiga enquanto o agregado
 da clínica avança. Não há tratamento hoje, e vale registrar antes de concluir que a fonte está
 quebrada.
+
+### As sequências de procedimento
+
+```
+GET /api/internal/feature-store/procedure-sequences?procedure_id=<uuid>&age_band=35-44&feature_date=YYYY-MM-DD
+Authorization: Bearer <ML_FEATURE_STORE_TOKEN>
+X-Tenant-Id: <clinic_id>
+```
+
+Resposta `200`, **sem o envelope `data`**:
+
+```json
+{
+  "tenant_id": "01a0...",
+  "age_band": "35-44",
+  "procedure_id": "01a0...",
+  "procedure_name": "Limpeza de Pele",
+  "feature_date": "2026-09-22",
+  "feature_version": "v2",
+  "horizon_days": 180,
+  "cohort_size": 42,
+  "band_size": 310,
+  "next_procedures": [
+    {
+      "procedure_id": "01a0...",
+      "procedure_name": "Peeling",
+      "patients_count": 17,
+      "band_count": 58,
+      "days_p25": 21.0,
+      "days_median": 30.5,
+      "days_p75": 44.0,
+      "min_age": 18,
+      "max_age": null
+    }
+  ]
+}
+```
+
+`procedure_id` é obrigatório; `age_band` e `feature_date` são opcionais e se comportam como no
+agregado de propensão: sem faixa, a linha é a do geral e o campo volta `null`; a faixa é o rótulo de
+`AgeBand`, com a mesma armadilha do `65+`. O `tenant_id` é o eco do header, como no agregado.
+
+**A data vigente é a do snapshot**, não a última em que o procedimento teve sequência: resolve-se a
+data mais recente com `feature_date <= corte` entre os snapshots da clínica
+(`FeatureSnapshotRepository::vigentDate`, a mesma resolução do agregado) e busca-se a linha naquela
+data exata. Se o procedimento não tem linha nela, a resposta é `404`, mesmo que exista linha numa data
+anterior. Snapshot e sequências são gravados na mesma transação, então cair para uma data anterior
+serviria uma coorte que a materialização mais recente já descartou.
+
+Consequência operacional: datas materializadas **antes** de as sequências existirem têm snapshot e
+não têm sequência, e respondem `404` até serem rematerializadas. A primeira execução do job resolve a
+data vigente, que é a do dia anterior; histórico só com `ml:build-features --date=<passado>`.
+
+Nome, `min_age` e `max_age` vêm do catálogo **na hora da consulta**, com a mesma semântica do agregado
+de propensão. X fora do catálogo da clínica (inexistente, de outra clínica ou excluído) responde
+`404`; Y fora do catálogo sai da lista, e o resto dela fica na ordem em que foi gravada.
+
+A `feature_version` devolvida é a gravada na linha, que é a do snapshot do mesmo dia. Conferir que ela
+bate com a do snapshot do cliente é papel do consumidor, como no agregado.
+
+| Situação | Status | Como o serviço de ML lê |
+|---|---|---|
+| Sequência encontrada | `200` | Coorte e transições |
+| `procedure_id` fora do catálogo da clínica | `404` | Sem base |
+| Clínica sem nenhum snapshot na data | `404` | Sem base |
+| Sem linha para (procedimento, faixa) na data vigente | `404` | Sem base |
+| `procedure_id` ausente ou fora do formato UUID | `422` | Indisponibilidade |
+| `age_band` fora do enum | `422` | Indisponibilidade (divergência de configuração) |
+| Sem bearer, bearer errado, ou token não configurado | `401` | Indisponibilidade |
+| `X-Tenant-Id` ausente ou malformado | `422` | Indisponibilidade |
+| `feature_date` futura ou fora de `YYYY-MM-DD` | `422` | Indisponibilidade |
+| Teto de requisições estourado | `429` | Indisponibilidade |
+
+### Onde o "não encontrado" é decidido
+
+Os três serviços das rotas internas — `FeatureStoreQueryService`, `ProcedurePropensityService` e
+`ProcedureSequenceQueryService` — lançam `ModelNotFoundException` quando não há o que devolver, como o
+resto da API. O Laravel a converte em `NotFoundHttpException`, que o handler de `bootstrap/app.php`
+entrega como `404` com `code: NOT_FOUND`. Os
+controllers (`FeatureSnapshotController`, `ProcedurePropensityController`,
+`ProcedureSequenceController`) só validam pelo FormRequest, delegam e devolvem o Resource.
 
 ### Autenticação e por que a rota sai do grupo `api`
 
@@ -437,8 +610,10 @@ repassado como argumento de `FeatureStoreQueryService` até
 cliente está em `tests/Feature/FeatureStore/FeatureStoreShowTest.php` — snapshot da clínica A, token
 válido, header da clínica B, esperando `404`; o do agregado, em
 `tests/Feature/FeatureStore/ProcedurePropensityShowTest.php`, onde nem a coorte nem o catálogo da
-outra clínica podem aparecer na resposta. `FeatureSnapshotRepositoryTest.php` e
-`ProcedurePropensityServiceTest.php` cobrem a mesma regra um nível abaixo.
+outra clínica podem aparecer na resposta; e o das sequências, em
+`tests/Feature/FeatureStore/ProcedureSequenceShowTest.php`, com o procedimento e a linha de outra
+clínica respondendo `404`. `FeatureSnapshotRepositoryTest.php`, `ProcedurePropensityServiceTest.php` e
+`ProcedureSequenceQueryServiceTest.php` cobrem a mesma regra um nível abaixo.
 Ver [Multi-tenancy](02-multi-tenancy.md).
 
 ### Fuso horário
