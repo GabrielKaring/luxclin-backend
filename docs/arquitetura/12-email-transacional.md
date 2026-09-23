@@ -5,8 +5,9 @@ de usuário interno, convite de onboarding da clínica, redefinição de senha, 
 e aviso de conta travada. Os cinco são `ShouldQueue`, saem pelo Resend em staging e produção, e
 pelo Mailpit no ambiente local.
 
-Este documento cobre duas coisas que andam juntas: **como o e-mail se parece** e **o que impede o
-sistema de insistir com uma caixa que não recebe mais**.
+Este documento cobre três coisas que andam juntas: **como o e-mail se parece**, **o que impede o
+sistema de insistir com uma caixa que não recebe mais** e **o que impede um ambiente de
+desenvolvimento de falar com o provedor real**.
 
 ## A aparência: layout próprio, não o do framework
 
@@ -51,7 +52,7 @@ domínio verificado no provedor, e a queda de reputação derruba junto os e-mai
 falhar: redefinição de senha e aviso de conta travada. Ou seja, insistir com uma caixa morta não é
 só desperdício, é risco para o caminho crítico de acesso.
 
-A defesa tem duas pontas.
+A defesa tem quatro pontas.
 
 ### 1. O registro de endereço não entregável
 
@@ -89,6 +90,10 @@ válido; quem não se importa com a entrega ignora o valor, e cinco dos seis cha
 A guarda fica **antes de enfileirar**, e não no envio, de propósito: `NotificationSending` só
 dispara dentro do job, ou seja depois de a fila já ter pago o trabalho. O teste que prova isso conta
 jobs (`Queue::fake()` sobre `SendQueuedNotifications`), não e-mails.
+
+Nesse mesmo caminho, e **antes** desta consulta, roda a guarda de configuração da ponta 4. A ordem
+importa: erro de operador vence estado do destinatário, e assim um ambiente mal configurado não
+gasta consulta ao banco por um despacho que não poderia sair de jeito nenhum.
 
 Três consequências que valem saber, porque mudam comportamento de outros módulos:
 
@@ -155,19 +160,35 @@ no caminho por CNPJ, onde a emissão para endereço bloqueado é desejada.
 
 ### 3. A recusa antes de existir devolução
 
-`App\Rules\DeliverableEmailDomain` recusa, no ponto de entrada, endereço cujo domínio não publica
-servidor de e-mail. É a metade que falta às duas anteriores: elas só aprendem **com** a devolução, e
-devolução acumulada é justamente o que queima a reputação. Aqui o erro de digitação morre no
-formulário, com o operador ainda olhando para o campo.
+`App\Rules\DeliverableEmailDomain` recusa, no ponto de entrada, endereço cujo domínio é reservado
+por RFC ou não publica servidor de e-mail. É a metade que falta às duas anteriores: elas só
+aprendem **com** a devolução, e devolução acumulada é justamente o que queima a reputação. Aqui o
+erro de digitação morre no formulário, com o operador ainda olhando para o campo.
+
+A recusa tem duas camadas, e a ordem entre elas é economia: **domínio reservado morre antes da
+consulta de DNS**. As RFC 2606 e 6761 reservam `test`, `example`, `invalid`, `local` e `localhost`
+na raiz, mais `example.com`, `example.net` e `example.org` no segundo nível, e nenhum deles existe
+no DNS, então consultar MX seria pagar rede para confirmar o que a RFC já garante.
+`App\Support\Email::isReservedDomain()` compara o **último label**, e não o pedaço final da
+string, para que `mytest.io` não vire falso positivo, e cobre subdomínio por sufixo. O caminho de
+recusa por domínio reservado é o único que não toca o resolvedor, e existe teste com um duplo que
+estoura se for chamado, justamente para travar isso.
+
+Endereço em domínio reservado é o que o incidente de 17/09/2026 produziu: um teste manual despachou
+para `.test` pela API real do provedor, a devolução foi permanente, e a reputação do domínio
+verificado pagou a conta.
 
 As três não são redundantes. Domínio válido com caixa inexistente passa pela Rule e só se revela na
 devolução; endereço já devolvido nunca chega a ser despachado de novo.
 
-A Rule está em quatro pontos, que são os lugares onde alguém digita endereço que vai receber
-despacho: `CreateUserRequest`, `PortalRegisterRequest`, `ResendInvitationRequest` e o
-`ClinicProvisioningService::provision`, este último com exceção de domínio em vez de 422, porque
-comando não tem resposta HTTP. **O reenvio por CNPJ não tem a guarda**: ali o endereço vem do banco,
-não do teclado, e a reemissão é desejada, porque o comando devolve o link fora do e-mail.
+A recusa está em quatro pontos de entrada, que são os lugares onde alguém digita endereço que vai
+receber despacho. Três deles usam a Rule: `CreateUserRequest`, `PortalRegisterRequest` e
+`ResendInvitationRequest`. O quarto é o `ClinicProvisioningService::provision`, que **não** usa a
+Rule: ele repete a checagem por conta própria, na mesma ordem (reservado antes de MX), e recusa com
+exceção de domínio em vez de 422, porque comando não tem resposta HTTP. A repetição é deliberada:
+ali a validação acontece fora de requisição e precisa recusar antes de abrir a transação que cria
+clínica e owner. **O reenvio por CNPJ não tem a guarda**: ali o endereço vem do banco, não do
+teclado, e a reemissão é desejada, porque o comando devolve o link fora do e-mail.
 
 Recusar na rota pública de registro tem um custo que não é óbvio: passa a existir consulta de DNS
 com domínio escolhido por quem chama, e o `dns_get_record` do PHP **não aceita prazo** — só vale o do
@@ -212,6 +233,77 @@ contrato de repositório, e resolvedor de DNS não é repositório. O padrão pa
 
 Nenhum teste consulta DNS de verdade: o `TestCase` liga o `Tests\Support\FakeMxResolver` por
 padrão, aceitando todo domínio, e quem exercita a recusa declara o domínio.
+
+### 4. A guarda de configuração do ambiente
+
+As três pontas acima cuidam do **destinatário**. Esta cuida de quem **operou o ambiente**, e nasceu
+do mesmo incidente: o convite que saiu pela API real do provedor levava
+`http://localhost:3000/set-password?token=...`, porque `APP_FRONTEND_URL` não estava definida e o
+default de `config/app.php` serve ao desenvolvimento. Nada no sistema impedia isso.
+
+`App\Services\Mail\MailConfigurationGuard` recusa o despacho quando o mailer configurado entrega
+de verdade e a URL do frontend não chega a ninguém. Ela roda em `User::notify()` e
+`User::notifyNow()`, depois de confirmar que `mail` está no `via()` da notificação e antes da
+consulta de entregabilidade.
+
+**Ela lança, e não devolve `false`.** A diferença com a ponta 2 é a natureza do problema: caixa
+morta é fato do mundo, e derrubar a operação que originou o e-mail por causa dela seria desproporcional;
+variável de ambiente faltando é erro de quem subiu o ambiente, e descarte silencioso faria o convite
+sumir sem ninguém notar. Em rota de API a exceção sai como 500 com `MAIL_CONFIGURATION_ERROR`, e o
+motivo nomeia o mailer e o valor atual da variável. Também fica no log, com `mailer` e
+`frontend_url` como contexto, porque o `LoginLockService` engole `Throwable` para não travar conta
+sem conseguir avisar, e ali o log é o único rastro.
+
+**Ela não aborta o boot**, que era a alternativa considerada. A aplicação sobe, serve requisição e
+atende quem já tem sessão; só o despacho de e-mail para. Derrubar a aplicação inteira por uma
+variável de e-mail faltando troca um problema por outro maior.
+
+A classificação é **fail-closed** em cada uma das decisões:
+
+- **Quem não entrega é lista fechada**: os transportes `log` e `array`. Qualquer outro, inclusive
+  transporte de pacote de terceiro que o projeto ainda não usa, conta como entrega real. O contrário
+  deixaria a guarda silenciosamente inerte no dia em que alguém trocasse o provedor.
+- **O que isenta o SMTP é o host, não o transporte**: o Mailpit do Sail usa o mesmo transporte de um
+  SMTP de provedor. Isento é o host local (`mailpit`, `mailhog`, `host.docker.internal`, `0.0.0.0`,
+  `::1`, qualquer coisa em `127.`) ou reservado por RFC, e o host sai da chave `url` do mailer quando
+  ela existe, porque o `MailManager` sobrepõe host e transporte a partir dela antes de construir o
+  transporte. Ler o `host` cru isentaria um SMTP de provedor configurado por URL única num ambiente
+  que herdou o `MAIL_HOST=mailpit` do exemplo.
+- **URL inalcançável inclui mais que `localhost`**: vazia, relativa (`/app`), ilegível para o
+  `parse_url`, host local, e host em domínio reservado pelo mesmo `Email::isReservedDomain()` da
+  ponta 3. Frontend em `https://app.luxclin.test` é tão inalcançável quanto `localhost`.
+
+Fica de fora, conscientemente, o IP privado de rede local (`192.168.x.x`, `10.x.x.x`): quem aponta o
+frontend para o IP da própria LAN sabe o que está fazendo, e recusar isso atrapalharia teste em
+dispositivo na mesma rede.
+
+## O smoke que não toca o provedor real
+
+O incidente não foi falha de código, foi um teste manual batendo na API real do provedor. O
+procedimento existe para que o próximo não repita:
+
+1. **Em desenvolvimento, o e-mail morre no Mailpit.** É o que o `.env.example` já traz
+   (`MAIL_MAILER=smtp`, `MAIL_HOST=mailpit`), e a inspeção é na porta do dashboard do Mailpit,
+   `http://localhost:8025` por padrão, ou a que estiver em `FORWARD_MAILPIT_DASHBOARD_PORT`. Chave
+   real do provedor vive só em staging e produção, em secret, e nunca no `.env` da máquina.
+2. **Confira o `.env` da máquina antes do smoke**, e não o `.env.example`. O que produziu o
+   incidente foi justamente um `.env` local com `MAIL_MAILER=resend` e chave real: o exemplo estava
+   certo e o arquivo de verdade, que é o que vale, não estava. `MAIL_MAILER` e `RESEND_API_KEY` são
+   as duas linhas a olhar.
+3. **Se o smoke precisar tocar a API real**, use os endereços de sandbox do provedor
+   (`delivered@resend.dev` e `bounced@resend.dev`), que exercitam entrega e devolução sem contar na
+   reputação do domínio verificado. `bounced@resend.dev` é a forma certa de exercitar o webhook de
+   devolução de ponta a ponta. Nesse cenário a `APP_FRONTEND_URL` precisa estar pública antes, ou a
+   ponta 4 recusa o despacho e o smoke não sai do lugar (ver o passo 5).
+4. **Nunca use endereço em domínio reservado** para isso. A ponta 3 já recusa no ponto de entrada,
+   mas o que faz esse endereço parecer atraente num teste, o fato de não existir, é exatamente o que
+   o transforma em devolução permanente.
+5. **Antes de apontar qualquer ambiente para um mailer real, confira `APP_FRONTEND_URL`.** A ponta 4
+   recusa o despacho se ela estiver errada, então o sintoma passou a ser e-mail nenhum saindo, com
+   `MAIL_CONFIGURATION_ERROR` no log, em vez de link quebrado chegando a quem foi convidado.
+
+O `worker` do Sail é de longa duração e lê o `.env` do repositório: mudança nessas variáveis só vale
+para ele depois de reiniciar o container.
 
 ## O webhook do provedor
 
@@ -264,6 +356,6 @@ O campo `data.to` é lido em quatro formas, porque a forma é imposta de fora: l
   `data.bounce.type` vem da documentação do provedor; campo ausente ou desconhecido cai em
   indeterminado, que bloqueia com prazo em vez de para sempre, então a suposição errada degrada em
   vez de quebrar.
-- **A validação de endereço antes do envio** (recusar domínio sem MX no ponto de entrada) não faz
-  parte desta entrega. Ela quebraria o harness de contrato do frontend, cujos dados de teste usam um
-  domínio sem MX, e por isso ficou para depois.
+- **A guarda de configuração cobre o link, não o remetente.** Ela recusa quando a URL do frontend
+  não chega a ninguém, mas não confere se o `MAIL_FROM_ADDRESS` está no domínio verificado do
+  provedor: quem recusa esse caso é o próprio provedor, no momento do envio.

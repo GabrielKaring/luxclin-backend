@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Exceptions\MailConfigurationException;
 use App\Exceptions\ResourceConflictException;
 use App\Http\Middleware\EnsureFeatureStoreToken;
 use App\Http\Middleware\EnsureOnboardingCompleted;
@@ -104,6 +105,16 @@ return Application::configure(basePath: dirname(__DIR__))
                     'conflict' => $e->conflict,
                     'suggestions' => $e->suggestions,
                 ], static fn ($value): bool => $value !== null), 409);
+            }
+        });
+
+        $exceptions->render(function (MailConfigurationException $e, Request $request) use ($isApi) {
+            if ($isApi($request)) {
+                return response()->json([
+                    'error' => true,
+                    'code' => 'MAIL_CONFIGURATION_ERROR',
+                    'message' => $e->getMessage(),
+                ], 500);
             }
         });
 

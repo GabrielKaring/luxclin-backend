@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Mail\DeliverabilityGuard;
+use App\Services\Mail\MailConfigurationGuard;
 use App\Support\Email;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -91,7 +92,7 @@ class User extends Authenticatable
 
     public function notify($instance): bool
     {
-        if (! $this->acceptsMailOf($instance)) {
+        if (! $this->mayDispatchMailOf($instance)) {
             return false;
         }
 
@@ -102,7 +103,7 @@ class User extends Authenticatable
 
     public function notifyNow($instance, ?array $channels = null): bool
     {
-        if (! $this->acceptsMailOf($instance)) {
+        if (! $this->mayDispatchMailOf($instance)) {
             return false;
         }
 
@@ -111,13 +112,15 @@ class User extends Authenticatable
         return true;
     }
 
-    private function acceptsMailOf(object $instance): bool
+    private function mayDispatchMailOf(object $instance): bool
     {
         $channels = method_exists($instance, 'via') ? (array) $instance->via($this) : [];
 
         if (! in_array('mail', $channels, true)) {
             return true;
         }
+
+        app(MailConfigurationGuard::class)->ensureCanDispatch();
 
         $address = $this->routeNotificationFor('mail', $instance);
 

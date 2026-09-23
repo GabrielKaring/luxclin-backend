@@ -52,7 +52,7 @@ class ClinicProvisioningService
             throw ClinicProvisioningException::emailAlreadyUsed($ownerEmail);
         }
 
-        $this->refuseOwnerEmailWithoutMx($ownerEmail);
+        $this->refuseUndeliverableOwnerEmail($ownerEmail);
 
         [$clinic, $owner] = DB::transaction(function () use ($clinicName, $document, $ownerName, $ownerEmail): array {
             $clinic = $this->clinics->create([
@@ -85,12 +85,16 @@ class ClinicProvisioningService
         return new ProvisionedClinicData($clinic, $owner, $this->invitationIssuer->issueFor($clinic, $owner));
     }
 
-    private function refuseOwnerEmailWithoutMx(string $ownerEmail): void
+    private function refuseUndeliverableOwnerEmail(string $ownerEmail): void
     {
         $domain = Email::domain($ownerEmail);
 
         if ($domain === null) {
             return;
+        }
+
+        if (Email::isReservedDomain($domain)) {
+            throw ClinicProvisioningException::ownerEmailDomainReserved($ownerEmail, $domain);
         }
 
         if ($this->mx->hasMailExchanger($domain) === false) {

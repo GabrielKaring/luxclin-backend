@@ -22,6 +22,8 @@ class ProcedureResource extends JsonResource
             'room_required' => $this->room_required,
             'available_online' => $this->available_online,
             'is_active' => $this->is_active,
+            'min_age' => $this->min_age,
+            'max_age' => $this->max_age,
             'equipment' => EquipmentResource::collection($this->whenLoaded('equipment')),
             'professionals' => ProfessionalLookupResource::collection($this->whenLoaded('professionals')),
             'created_at' => $this->created_at?->toISOString(),

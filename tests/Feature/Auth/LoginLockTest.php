@@ -133,6 +133,7 @@ function refuseLockMailDelivery(): void
         'mail.mailers.failing' => ['transport' => 'failing'],
         'mail.from.address' => 'noreply@luxclin.test',
         'mail.from.name' => 'Luxclin',
+        'app.frontend_url' => 'https://app.luxclin.com.br',
     ]);
 
     app('mail.manager')->forgetMailers();

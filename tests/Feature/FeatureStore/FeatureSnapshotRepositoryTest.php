@@ -2,10 +2,13 @@
 
 declare(strict_types=1);
 
+use App\Enums\AgeBand;
+use App\Enums\FeatureName;
 use App\Models\Clinic;
 use App\Models\FeatureSnapshot;
 use App\Models\User;
 use App\Repositories\Contracts\FeatureSnapshotRepositoryInterface;
+use App\Support\ProcedureFeatureKey;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Passport\Passport;
@@ -183,5 +186,162 @@ describe('upsertForDate', function (): void {
         $snapshot = FeatureSnapshot::query()->withoutGlobalScopes()->first();
 
         expect($snapshot->clinic_id)->toBe($this->clinic->id);
+    });
+});
+
+describe('propensityCohort', function (): void {
+    it('devolve null quando não há snapshot da clínica até a data pedida', function (?CarbonImmutable $featureDate): void {
+        FeatureSnapshot::factory()->for($this->clinic)->create(['feature_date' => '2026-06-10']);
+
+        $result = $this->repository->propensityCohort($this->clinic->id, featureDate: $featureDate);
+
+        expect($result)->toBeNull();
+    })->with([
+        'data anterior a qualquer snapshot' => [fn (): CarbonImmutable => CarbonImmutable::parse('2026-06-01')],
+        'clínica sem nenhum snapshot' => [fn (): CarbonImmutable => CarbonImmutable::parse('2026-05-01')],
+    ]);
+
+    it('resolve o conjunto vigente pela data mais recente que não ultrapassa a pedida, sem contagem vazar de um conjunto para outro', function (): void {
+        FeatureSnapshot::factory()->for($this->clinic)->create([
+            'feature_date' => '2026-06-01',
+            'feature_version' => 'v1',
+            'feature_values' => [ProcedureFeatureKey::count('p1') => 1],
+        ]);
+
+        FeatureSnapshot::factory()->for($this->clinic)->create([
+            'feature_date' => '2026-06-20',
+            'feature_version' => 'v2',
+            'feature_values' => [
+                ProcedureFeatureKey::count('p1') => 5,
+                ProcedureFeatureKey::count('p2') => 9,
+            ],
+        ]);
+
+        $pastSet = $this->repository->propensityCohort($this->clinic->id, featureDate: CarbonImmutable::parse('2026-06-10'));
+
+        expect($pastSet->featureDate->toDateString())->toBe('2026-06-01')
+            ->and($pastSet->featureVersion)->toBe('v1')
+            ->and($pastSet->clientsByProcedure)->toBe(['p1' => 1]);
+
+        $futureSet = $this->repository->propensityCohort($this->clinic->id, featureDate: CarbonImmutable::parse('2026-07-01'));
+
+        expect($futureSet->featureDate->toDateString())->toBe('2026-06-20')
+            ->and($futureSet->featureVersion)->toBe('v2')
+            ->and($futureSet->clientsByProcedure)->toBe(['p1' => 1, 'p2' => 1]);
+    });
+
+    it('sampleSize e clientsByProcedure só contam clientes da faixa pedida, e procedimento sem realização na faixa fica fora da lista', function (): void {
+        $band = AgeBand::From25To34;
+
+        FeatureSnapshot::factory()->for($this->clinic)->create([
+            'feature_date' => '2026-06-01',
+            'feature_values' => [
+                FeatureName::AgeBandYears->value => $band->value,
+                ProcedureFeatureKey::count('p1') => 2,
+                ProcedureFeatureKey::count('p2') => 0,
+            ],
+        ]);
+
+        FeatureSnapshot::factory()->for($this->clinic)->create([
+            'feature_date' => '2026-06-01',
+            'feature_values' => [
+                FeatureName::AgeBandYears->value => $band->value,
+                ProcedureFeatureKey::count('p1') => 1,
+            ],
+        ]);
+
+        FeatureSnapshot::factory()->for($this->clinic)->create([
+            'feature_date' => '2026-06-01',
+            'feature_values' => [
+                FeatureName::AgeBandYears->value => AgeBand::From45To54->value,
+                ProcedureFeatureKey::count('p1') => 9,
+            ],
+        ]);
+
+        $result = $this->repository->propensityCohort($this->clinic->id, $band, CarbonImmutable::parse('2026-06-01'));
+
+        expect($result->sampleSize)->toBe(2)
+            ->and($result->clientsByProcedure)->toBe(['p1' => 2])
+            ->and($result->clientsByProcedure)->not->toHaveKey('p2');
+    });
+
+    it('sem faixa pedida, o agregado geral inclui clientes sem idade conhecida', function (): void {
+        FeatureSnapshot::factory()->for($this->clinic)->create([
+            'feature_date' => '2026-06-01',
+            'feature_values' => [FeatureName::AgeBandYears->value => AgeBand::From25To34->value],
+        ]);
+
+        FeatureSnapshot::factory()->for($this->clinic)->create([
+            'feature_date' => '2026-06-01',
+            'feature_values' => [FeatureName::AppointmentsCountLifetime->value => 3],
+        ]);
+
+        $result = $this->repository->propensityCohort($this->clinic->id, featureDate: CarbonImmutable::parse('2026-06-01'));
+
+        expect($result->sampleSize)->toBe(2);
+    });
+
+    it('conta só as chaves de contagem de procedimento, ignorando feature textual e a chave de dias desde a última', function (): void {
+        FeatureSnapshot::factory()->for($this->clinic)->create([
+            'feature_date' => '2026-06-01',
+            'feature_values' => [
+                'some_text_feature' => 'lorem ipsum',
+                ProcedureFeatureKey::count('p1') => 3,
+                ProcedureFeatureKey::daysSinceLast('p1') => 15,
+            ],
+        ]);
+
+        $result = $this->repository->propensityCohort($this->clinic->id, featureDate: CarbonImmutable::parse('2026-06-01'));
+
+        expect($result->clientsByProcedure)->toBe(['p1' => 1]);
+    });
+
+    it('conta procedimento cujo identificador contém sublinhado ou coringa de LIKE sem colidir com outra chave', function (): void {
+        FeatureSnapshot::factory()->for($this->clinic)->create([
+            'feature_date' => '2026-06-01',
+            'feature_values' => [
+                ProcedureFeatureKey::count('a_b') => 2,
+                ProcedureFeatureKey::count('c%d') => 1,
+            ],
+        ]);
+
+        $result = $this->repository->propensityCohort($this->clinic->id, featureDate: CarbonImmutable::parse('2026-06-01'));
+
+        expect($result->clientsByProcedure)->toBe(['a_b' => 1, 'c%d' => 1]);
+    });
+
+    it('não mistura snapshot de outra clínica na amostra nem na contagem por procedimento', function (): void {
+        $otherClinic = Clinic::factory()->create();
+
+        FeatureSnapshot::factory()->for($otherClinic)->create([
+            'feature_date' => '2026-06-01',
+            'feature_values' => [ProcedureFeatureKey::count('p1') => 9],
+        ]);
+
+        FeatureSnapshot::factory()->for($this->clinic)->create([
+            'feature_date' => '2026-06-01',
+            'feature_values' => [ProcedureFeatureKey::count('p1') => 1],
+        ]);
+
+        $result = $this->repository->propensityCohort($this->clinic->id, featureDate: CarbonImmutable::parse('2026-06-01'));
+
+        expect($result->sampleSize)->toBe(1)
+            ->and($result->clientsByProcedure)->toBe(['p1' => 1]);
+    });
+
+    it('coorte existente mas vazia na faixa pedida devolve sampleSize zero com data e versão preenchidas', function (): void {
+        FeatureSnapshot::factory()->for($this->clinic)->create([
+            'feature_date' => '2026-06-01',
+            'feature_version' => 'v3',
+            'feature_values' => [FeatureName::AgeBandYears->value => AgeBand::From25To34->value],
+        ]);
+
+        $result = $this->repository->propensityCohort($this->clinic->id, AgeBand::From65Up, CarbonImmutable::parse('2026-06-01'));
+
+        expect($result)->not->toBeNull()
+            ->and($result->sampleSize)->toBe(0)
+            ->and($result->featureVersion)->toBe('v3')
+            ->and($result->featureDate->toDateString())->toBe('2026-06-01')
+            ->and($result->clientsByProcedure)->toBe([]);
     });
 });

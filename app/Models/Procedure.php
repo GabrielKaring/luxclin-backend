@@ -32,6 +32,8 @@ class Procedure extends Model
         'room_required',
         'is_active',
         'equipment_id',
+        'min_age',
+        'max_age',
     ];
 
     protected function casts(): array
@@ -43,6 +45,8 @@ class Procedure extends Model
             'available_online' => 'boolean',
             'room_required' => 'boolean',
             'is_active' => 'boolean',
+            'min_age' => 'integer',
+            'max_age' => 'integer',
         ];
     }
 

@@ -27,6 +27,14 @@ class ClinicProvisioningException extends RuntimeException
         return new self("O e-mail {$email} já está em uso por outro usuário.");
     }
 
+    public static function ownerEmailDomainReserved(string $email, string $domain): self
+    {
+        return new self(
+            "O domínio {$domain}, do e-mail {$email}, é reservado por padrão e não recebe e-mail. ".
+            'Use um endereço real para o owner da clínica.'
+        );
+    }
+
     public static function ownerEmailDomainWithoutMx(string $email, string $domain): self
     {
         return new self(

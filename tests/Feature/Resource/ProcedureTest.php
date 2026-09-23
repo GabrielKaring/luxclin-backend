@@ -354,6 +354,8 @@ it('faz rollback do procedimento quando o vínculo de equipamento falha', functi
         description: null,
         roomRequired: false,
         availableOnline: false,
+        minAge: null,
+        maxAge: null,
         equipmentIds: [(string) Str::uuid()], // equipamento inexistente → viola FK no sync
         professionalIds: [],
     );

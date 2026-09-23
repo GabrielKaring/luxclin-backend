@@ -43,3 +43,26 @@ it('extrai o domínio em minúsculas, ou nulo quando não há exatamente uma arr
     'espaços nas pontas' => ['  ana@dominio.com  ', 'dominio.com'],
     'padrão' => ['ana@dominio.com', 'dominio.com'],
 ]);
+
+it('reconhece domínio reservado por RFC, direto ou como subdomínio', function (string $domain): void {
+    expect(Email::isReservedDomain($domain))->toBeTrue();
+})->with([
+    'TLD test' => ['foo.test'],
+    'subdomínio de example.com' => ['sub.example.com'],
+    'subdomínio aninhado de local' => ['a.b.local'],
+    'TLD localhost' => ['x.localhost'],
+    'TLD invalid' => ['algo.invalid'],
+    'example.com exato' => ['example.com'],
+    'caixa alta e espaços em volta' => ['  EXAMPLE.COM  '],
+]);
+
+it('não reconhece como reservado um domínio real que só se parece', function (string $domain): void {
+    expect(Email::isReservedDomain($domain))->toBeFalse();
+})->with([
+    'test.com não é o TLD test' => ['test.com'],
+    'mytest.io não termina em .test' => ['mytest.io'],
+    'example.com.br não é o second-level reservado' => ['example.com.br'],
+    'localhost.com.br não é o TLD localhost' => ['localhost.com.br'],
+    'notexample.com não é example.com' => ['notexample.com'],
+    'domínio real da clínica' => ['luxclin.app.br'],
+]);

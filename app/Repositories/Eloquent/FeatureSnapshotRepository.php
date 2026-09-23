@@ -4,8 +4,12 @@ declare(strict_types=1);
 
 namespace App\Repositories\Eloquent;
 
+use App\DTOs\Ml\PropensityCohortData;
+use App\Enums\AgeBand;
+use App\Enums\FeatureName;
 use App\Models\FeatureSnapshot;
 use App\Repositories\Contracts\FeatureSnapshotRepositoryInterface;
+use App\Support\ProcedureFeatureKey;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -28,6 +32,83 @@ class FeatureSnapshotRepository implements FeatureSnapshotRepositoryInterface
             )
             ->orderByDesc('feature_date')
             ->first();
+    }
+
+    public function propensityCohort(
+        string $clinicId,
+        ?AgeBand $band = null,
+        ?CarbonImmutable $featureDate = null,
+    ): ?PropensityCohortData {
+        $vigentDate = FeatureSnapshot::query()
+            ->where('clinic_id', $clinicId)
+            ->when(
+                $featureDate !== null,
+                fn (Builder $query): Builder => $query->where('feature_date', '<=', $featureDate->toDateString()),
+            )
+            ->max('feature_date');
+
+        if ($vigentDate === null) {
+            return null;
+        }
+
+        $set = fn (): Builder => FeatureSnapshot::query()
+            ->where('clinic_id', $clinicId)
+            ->where('feature_date', $vigentDate);
+
+        return new PropensityCohortData(
+            featureDate: CarbonImmutable::parse($vigentDate)->startOfDay(),
+            featureVersion: (string) $set()->orderByDesc('updated_at')->value('feature_version'),
+            sampleSize: $set()
+                ->when($band !== null, fn (Builder $query): Builder => $query->whereRaw(
+                    $this->ageBandExpression().' = ?',
+                    [$band->value],
+                ))
+                ->count(),
+            clientsByProcedure: $this->clientsByProcedure($clinicId, $vigentDate, $band),
+        );
+    }
+
+    private function clientsByProcedure(string $clinicId, string $vigentDate, ?AgeBand $band): array
+    {
+        $bandFilter = $band === null ? '' : 'and '.$this->ageBandExpression().' = ?';
+
+        $bindings = [$clinicId, $vigentDate, ProcedureFeatureKey::countKeyPattern()];
+
+        if ($band !== null) {
+            $bindings[] = $band->value;
+        }
+
+        $rows = DB::select(
+            <<<SQL
+            select feature.key as feature_key, count(*) as clients
+            from ml_feature_snapshots
+            cross join lateral jsonb_each_text(feature_values) as feature(key, value)
+            where clinic_id = ?
+              and feature_date = ?
+              and feature.key like ?
+              {$bandFilter}
+              and feature.value::numeric > 0
+            group by feature.key
+            SQL,
+            $bindings,
+        );
+
+        $counts = [];
+
+        foreach ($rows as $row) {
+            $procedureId = ProcedureFeatureKey::procedureIdFromCount($row->feature_key);
+
+            if ($procedureId !== null) {
+                $counts[$procedureId] = (int) $row->clients;
+            }
+        }
+
+        return $counts;
+    }
+
+    private function ageBandExpression(): string
+    {
+        return sprintf("(feature_values->>'%s')::numeric", FeatureName::AgeBandYears->value);
     }
 
     /**

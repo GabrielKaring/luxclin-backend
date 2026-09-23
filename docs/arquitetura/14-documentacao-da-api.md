@@ -135,11 +135,11 @@ repetido entre grupos volta a produzir esse erro.
 
 Antes do CI, a config é defendida por teste: reverter para `only: []`, para `config('app.url')` ou
 para outro `output_path` quebra `ScribeConfigTest` na suíte, e o `OpenApiSpecTest` falha se a spec
-deixar de cobrir algum path público ou voltar a carregar stack trace. A ressalva de "público" é a
-rota interna da feature store, excluída do Scribe por ser contrato serviço-a-serviço e documentada
-em [Feature store de ML](16-feature-store-ml.md); o teste ignora `api/internal/*` e segue cobrando
-todo o resto. O gate pega a deriva do conteúdo; os
-testes pegam a volta atrás na decisão. Duas lacunas conhecidas: o `title` não tem teste que o
+deixar de cobrir algum path público ou voltar a carregar stack trace. A ressalva de "público" são as
+rotas internas da feature store, excluídas do Scribe por serem contrato serviço-a-serviço e
+documentadas em [Feature store de ML](16-feature-store-ml.md); o teste ignora `api/internal/*` e
+segue cobrando todo o resto. O gate pega a deriva do conteúdo; os testes pegam a volta atrás na
+decisão. Duas lacunas conhecidas: o `title` não tem teste que o
 prenda ao literal, e a cobertura de path não distingue verbo, então método novo em path já
 documentado passa pelo teste (mas não pelo gate, que compara o arquivo inteiro).
 
@@ -180,7 +180,7 @@ sail bash -c 'DB_CONNECTION=sqlite DB_DATABASE=:memory: php artisan scribe:gener
 - `'prefixes' => ['api/*']` é mais largo que `api/v1`: pega também rotas fora do prefixo
   versionado (`/api/health`, por exemplo), e qualquer rota que um pacote registre sob `api/` entra
   na spec sozinha. A única subtração é o `exclude` com `api/internal/*`: rota de serviço a serviço
-  não é documentação de frontend, e o contrato dela vive em
+  não é documentação de frontend, e o contrato dessas vive em
   [Feature store de ML](16-feature-store-ml.md).
 - Exemplo derivado do Faker não depende da ordem de extração: o `ParamHelpers::getFaker()` cria um
   gerador novo e re-semeia com `faker_seed => 1234` a cada valor. É por isso que os 26 parâmetros

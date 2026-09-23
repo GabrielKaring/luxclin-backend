@@ -59,6 +59,22 @@ it('POST /api/v1/portal/register recusa e-mail cujo domínio não publica servid
     expect(User::where('email', 'paciente@semmx.app.br')->exists())->toBeFalse();
 });
 
+it('POST /api/v1/portal/register recusa domínio reservado por RFC antes de qualquer consulta de MX, sem criar o cliente', function (): void {
+    $this->postJson('/api/v1/portal/register', [
+        'name' => 'Domínio Reservado',
+        'email' => 'paciente@algo.test',
+        'password' => 'Senha@2026',
+        'password_confirmation' => 'Senha@2026',
+        'cpf' => '111.444.777-35',
+        'phone' => '(48) 99999-0010',
+        'clinic_id' => $this->clinic->id,
+    ])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR');
+
+    expect(User::where('email', 'paciente@algo.test')->exists())->toBeFalse();
+});
+
 it('POST /api/v1/portal/register atribui role client ao novo usuário', function (): void {
     $this->postJson('/api/v1/portal/register', [
         'name' => 'Carlos Paciente',

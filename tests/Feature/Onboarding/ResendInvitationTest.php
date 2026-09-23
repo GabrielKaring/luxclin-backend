@@ -103,6 +103,14 @@ it('recusa e-mail cujo domínio não publica servidor de e-mail, sem consultar o
     Notification::assertNothingSent();
 });
 
+it('recusa e-mail de domínio reservado por RFC sem consultar o owner nem notificar', function (): void {
+    $this->postJson(RESEND_URL, ['email' => 'dono@algo.test'])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR');
+
+    Notification::assertNothingSent();
+});
+
 // ─── Reenvio pedido por quem tem o cadastro pendente ─────────────────────────
 
 it('aceita o pedido de reenvio sem exigir autenticação', function (): void {
