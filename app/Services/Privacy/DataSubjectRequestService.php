@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace App\Services\Privacy;
 
 use App\Exceptions\ResourceConflictException;
+use App\Models\ClientDocument;
+use App\Models\ClientNote;
 use App\Models\ClinicalRecord;
 use App\Models\DataSubjectRequest;
 use App\Models\User;
 use App\Repositories\Contracts\ClientDocumentRepositoryInterface;
+use App\Repositories\Contracts\ClientNoteRepositoryInterface;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
@@ -28,6 +31,7 @@ class DataSubjectRequestService
         private readonly ClientService $clientService,
         private readonly FeatureSnapshotRepositoryInterface $featureSnapshots,
         private readonly ClientDocumentRepositoryInterface $documents,
+        private readonly ClientNoteRepositoryInterface $notes,
     ) {}
 
     /**
@@ -74,10 +78,11 @@ class DataSubjectRequestService
 
     /**
      * Executa uma solicitação de exportação (portabilidade): reúne os
-     * prontuários do titular e conclui a solicitação. Admin/owner executa —
-     * a autorização de papel é garantida na rota.
+     * prontuários, as anotações e os documentos do titular e conclui a
+     * solicitação. Admin/owner executa — a autorização de papel é garantida
+     * na rota.
      *
-     * @return array{client: User, records: Collection<int, ClinicalRecord>}
+     * @return array{client: User, records: Collection<int, ClinicalRecord>, notes: Collection<int, ClientNote>, documents: Collection<int, ClientDocument>}
      *
      * @throws ValidationException|ResourceConflictException
      */
@@ -87,10 +92,12 @@ class DataSubjectRequestService
 
         $client = $request->loadMissing('client')->client;
         $records = $this->records->allForClient($request->client_id);
+        $notes = $this->notes->forClient($request->clinic_id, $request->client_id);
+        $documents = $this->documents->forClient($request->clinic_id, $request->client_id);
 
         $this->requests->markExecuted($request, $actor->id);
 
-        return ['client' => $client, 'records' => $records];
+        return ['client' => $client, 'records' => $records, 'notes' => $notes, 'documents' => $documents];
     }
 
     /**

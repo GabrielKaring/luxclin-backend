@@ -8,6 +8,7 @@ use App\Enums\ClientDocumentCategory;
 use App\Models\ClientDocument;
 use App\Models\User;
 use App\Repositories\Contracts\ClientDocumentRepositoryInterface;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\UploadedFile;
@@ -24,6 +25,8 @@ class ClientDocumentService
     ];
 
     private const NAME_MAX_LENGTH = 255;
+
+    private const FULL_ACCESS_ROLES = ['admin', 'owner'];
 
     public function __construct(
         private readonly ClientDocumentRepositoryInterface $documents,
@@ -83,7 +86,7 @@ class ClientDocumentService
     }
 
     /**
-     * @throws ModelNotFoundException
+     * @throws ModelNotFoundException|AuthorizationException
      */
     public function remove(User $actor, User $client, string $id): void
     {
@@ -95,9 +98,18 @@ class ClientDocumentService
             throw new ModelNotFoundException;
         }
 
+        if (! $this->canDelete($actor, $document)) {
+            throw new AuthorizationException('Só quem enviou ou a administração remove este documento.');
+        }
+
         $this->documents->delete($document);
 
         Storage::disk($document->disk)->delete($document->path);
+    }
+
+    public function canDelete(User $actor, ClientDocument $document): bool
+    {
+        return $document->uploaded_by === $actor->id || $actor->hasAnyRole(self::FULL_ACCESS_ROLES);
     }
 
     private function displayName(?string $name, UploadedFile $file): string

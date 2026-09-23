@@ -116,6 +116,23 @@ describe('GET /api/v1/rooms/occupancy', function (): void {
             ->assertJsonPath('data.busy_minutes', 0);
     });
 
+    it('não devolve taxa quando a clínica não tem grade de funcionamento', function (): void {
+        ClinicBusinessHour::query()->where('clinic_id', $this->clinic->id)->delete();
+        Room::factory()->create(['clinic_id' => $this->clinic->id]);
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson(OCCUPANCY_URL)
+            ->assertOk()
+            ->assertJsonPath('data.rate', null)
+            ->assertJsonPath('data.available_minutes', 0)
+            ->assertJsonPath('data.rooms.0.rate', null);
+
+        $this->getJson('/api/v1/dashboard')
+            ->assertOk()
+            ->assertJsonPath('data.today.occupancy.rate', null);
+    });
+
     it('ignora o que libera a agenda e o atendimento sem sala', function (): void {
         $sala = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 

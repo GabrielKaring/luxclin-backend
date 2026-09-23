@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Resource;
 
 use App\Enums\AppointmentStatus;
+use App\Exceptions\ClinicScheduleException;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Room;
@@ -26,7 +27,11 @@ class OccupancyService
 
     public function forDay(Clinic $clinic, DayPeriod $day): array
     {
-        $window = $this->timeRules->businessWindowFor($clinic, Carbon::parse($day->value, $clinic->timezone));
+        try {
+            $window = $this->timeRules->businessWindowFor($clinic, Carbon::parse($day->value, $clinic->timezone));
+        } catch (ClinicScheduleException) {
+            $window = null;
+        }
         $minutesPerRoom = $window === null ? 0 : (int) $window[0]->diffInMinutes($window[1]);
 
         $rooms = $this->rooms->activeForClinic($clinic->id);

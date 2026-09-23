@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Models\ClientDocument;
+use App\Models\ClientNote;
 use App\Models\Clinic;
 use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordAddendum;
@@ -134,6 +136,64 @@ it('POST export retorna prontuários com adendos e fotos do titular', function (
         ->assertJsonCount(1, 'data.records')
         ->assertJsonCount(1, 'data.records.0.addenda')
         ->assertJsonCount(1, 'data.records.0.photos');
+});
+
+it('POST export inclui as anotações e os metadados dos documentos do titular, sem URL do arquivo', function (): void {
+    ClientNote::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'client_id' => $this->client->id,
+        'author_id' => $this->professional->id,
+        'content' => 'Pele sensível a ácidos',
+    ]);
+    ClientNote::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'client_id' => $this->client->id,
+        'author_id' => $this->professional->id,
+        'content' => 'Anotação removida',
+    ])->delete();
+    ClientDocument::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'client_id' => $this->client->id,
+        'uploaded_by' => $this->professional->id,
+        'name' => 'Termo assinado',
+    ]);
+
+    $outroCliente = User::factory()->create(['clinic_id' => $this->clinic->id]);
+    ClientNote::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'client_id' => $outroCliente->id,
+        'author_id' => $this->professional->id,
+    ]);
+    ClientDocument::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'client_id' => $outroCliente->id,
+    ]);
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->postJson("/api/v1/privacy/requests/{$this->request->id}/export")
+        ->assertOk()
+        ->assertJsonCount(1, 'data.notes')
+        ->assertJsonPath('data.notes.0.content', 'Pele sensível a ácidos')
+        ->assertJsonPath('data.notes.0.author.id', $this->professional->id)
+        ->assertJsonCount(1, 'data.documents')
+        ->assertJsonPath('data.documents.0.name', 'Termo assinado')
+        ->assertJsonPath('data.documents.0.category', 'consent')
+        ->assertJsonPath('data.documents.0.mime_type', 'application/pdf')
+        ->assertJsonPath('data.documents.0.size', 1024)
+        ->assertJsonPath('data.documents.0.uploaded_by.id', $this->professional->id);
+
+    expect($response->json('data.documents.0'))->not->toHaveKeys(['url', 'path', 'disk'])
+        ->and($response->json('data.notes.0'))->not->toHaveKey('can_edit');
+});
+
+it('POST export devolve anotações e documentos vazios quando o titular não tem nenhum', function (): void {
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/export")
+        ->assertOk()
+        ->assertJsonPath('data.notes', [])
+        ->assertJsonPath('data.documents', []);
 });
 
 // ─── Conteúdo / isolamento por titular ───────────────────────────────────────

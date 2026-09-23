@@ -77,7 +77,8 @@ describe('Documentos do paciente', function (): void {
             ->assertJsonPath('data.category_label', 'Termo de consentimento')
             ->assertJsonPath('data.mime_type', 'application/pdf')
             ->assertJsonPath('data.size', 120 * 1024)
-            ->assertJsonPath('data.uploaded_by.id', $this->professional->id);
+            ->assertJsonPath('data.uploaded_by.id', $this->professional->id)
+            ->assertJsonPath('data.can_delete', true);
 
         $document = ClientDocument::query()->findOrFail($response->json('data.id'));
 
@@ -151,8 +152,38 @@ describe('Documentos do paciente', function (): void {
         $this->get('/api/v1/clinical/documents/'.$document->id)->assertForbidden();
     });
 
-    it('remove a linha e o binário do documento', function (): void {
-        $document = storedDocumentFor($this->clinic, $this->client);
+    it('diz na listagem quais documentos o usuário pode remover', function (): void {
+        $colega = documentMember($this->clinic, 'professional');
+        storedDocumentFor($this->clinic, $this->client, [
+            'name' => 'Do colega',
+            'uploaded_by' => $colega->id,
+            'created_at' => '2026-09-10 10:00:00',
+        ]);
+        storedDocumentFor($this->clinic, $this->client, [
+            'name' => 'Próprio',
+            'uploaded_by' => $this->professional->id,
+            'created_at' => '2026-09-01 10:00:00',
+        ]);
+
+        Passport::actingAs($this->professional);
+
+        $this->getJson(documentUrl($this->client))
+            ->assertOk()
+            ->assertJsonPath('data.0.name', 'Do colega')
+            ->assertJsonPath('data.0.can_delete', false)
+            ->assertJsonPath('data.1.name', 'Próprio')
+            ->assertJsonPath('data.1.can_delete', true);
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson(documentUrl($this->client))
+            ->assertOk()
+            ->assertJsonPath('data.0.can_delete', true)
+            ->assertJsonPath('data.1.can_delete', true);
+    });
+
+    it('remove a linha e o binário do documento de quem enviou', function (): void {
+        $document = storedDocumentFor($this->clinic, $this->client, ['uploaded_by' => $this->professional->id]);
 
         Passport::actingAs($this->professional);
 
@@ -161,6 +192,32 @@ describe('Documentos do paciente', function (): void {
         $this->assertDatabaseMissing('client_documents', ['id' => $document->id]);
         Storage::disk('clinical')->assertMissing($document->path);
     });
+
+    it('recusa com 403 a exclusão de documento enviado por outro profissional', function (): void {
+        $colega = documentMember($this->clinic, 'professional');
+        $document = storedDocumentFor($this->clinic, $this->client, ['uploaded_by' => $colega->id]);
+
+        Passport::actingAs($this->professional);
+
+        $this->deleteJson(documentUrl($this->client, $document->id))
+            ->assertForbidden()
+            ->assertJsonPath('code', 'FORBIDDEN');
+
+        $this->assertDatabaseHas('client_documents', ['id' => $document->id]);
+        Storage::disk('clinical')->assertExists($document->path);
+    });
+
+    it('deixa admin e owner removerem documento de outro autor', function (string $role): void {
+        $gestor = documentMember($this->clinic, $role);
+        $document = storedDocumentFor($this->clinic, $this->client, ['uploaded_by' => $this->professional->id]);
+
+        Passport::actingAs($gestor);
+
+        $this->deleteJson(documentUrl($this->client, $document->id))->assertNoContent();
+
+        $this->assertDatabaseMissing('client_documents', ['id' => $document->id]);
+        Storage::disk('clinical')->assertMissing($document->path);
+    })->with(['admin', 'owner']);
 
     it('recusa categoria fora do domínio', function (): void {
         Passport::actingAs($this->admin);

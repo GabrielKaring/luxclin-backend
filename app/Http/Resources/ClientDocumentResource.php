@@ -4,12 +4,18 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Models\ClientDocument;
 use App\Support\ClientDocumentUrl;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 class ClientDocumentResource extends JsonResource
 {
+    public function __construct(ClientDocument $document, private readonly bool $canDelete)
+    {
+        parent::__construct($document);
+    }
+
     public function toArray(Request $request): array
     {
         return [
@@ -24,6 +30,7 @@ class ClientDocumentResource extends JsonResource
                 'id' => $this->uploader->id,
                 'name' => $this->uploader->name,
             ],
+            'can_delete' => $this->canDelete,
             'created_at' => $this->created_at?->toISOString(),
         ];
     }

@@ -503,27 +503,59 @@ describe('PUT legado propaga para a grade', function (): void {
     });
 });
 
-// ─── Grade defeituosa falha alto (500) ───────────────────────────────────────
+// ─── Clínica sem grade completa ──────────────────────────────────────────────
 
-describe('grade incompleta falha alto', function (): void {
-    it('devolve 500 no PUT quando falta a linha de um dia na grade da clínica', function (): void {
+describe('clínica sem grade completa', function (): void {
+    it('devolve o dia sem linha na grade como fechado', function (): void {
+        WeeklyScheduleFixtures::removeWeekday($this->clinic, Weekday::Friday);
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson('/api/v1/clinic/settings')
+            ->assertOk()
+            ->assertJsonCount(7, 'data.business_hours')
+            ->assertJsonPath('data.business_hours.5.weekday', Weekday::Friday->value)
+            ->assertJsonPath('data.business_hours.5.is_open', false)
+            ->assertJsonPath('data.business_hours.5.opening_time', null)
+            ->assertJsonPath('data.business_hours.4.is_open', true);
+
+        expect(scheduleRow($this->clinic->id, Weekday::Friday))->toBeNull();
+    });
+
+    it('grava a primeira grade da clínica que não tem nenhuma', function (): void {
+        foreach (Weekday::cases() as $weekday) {
+            WeeklyScheduleFixtures::removeWeekday($this->clinic, $weekday);
+        }
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson('/api/v1/clinic/settings')
+            ->assertOk()
+            ->assertJsonCount(7, 'data.business_hours')
+            ->assertJsonPath('data.business_hours.1.is_open', false);
+
+        $this->putJson('/api/v1/clinic/settings', [
+            'business_hours' => scheduleGrid([Weekday::Sunday->value => scheduleClosedDay()]),
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.business_hours.0.is_open', false)
+            ->assertJsonPath('data.business_hours.1.is_open', true)
+            ->assertJsonPath('data.business_hours.1.opening_time', '08:00');
+
+        expect(DB::table('clinic_business_hours')->where('clinic_id', $this->clinic->id)->count())->toBe(7)
+            ->and(scheduleRow($this->clinic->id, Weekday::Wednesday)->is_open)->toBeTrue();
+    });
+
+    it('completa a linha que falta ao salvar a grade', function (): void {
         WeeklyScheduleFixtures::removeWeekday($this->clinic, Weekday::Wednesday);
 
         Passport::actingAs($this->admin);
 
         $this->putJson('/api/v1/clinic/settings', ['business_hours' => scheduleGrid()])
-            ->assertStatus(500);
+            ->assertOk()
+            ->assertJsonPath('data.business_hours.3.is_open', true);
 
-        // A transação foi desfeita: nada de meia grade gravada.
-        expect(scheduleRow($this->clinic->id, Weekday::Wednesday))->toBeNull();
-    });
-
-    it('devolve 500 no GET quando a grade não tem os sete dias', function (): void {
-        WeeklyScheduleFixtures::removeWeekday($this->clinic, Weekday::Friday);
-
-        Passport::actingAs($this->admin);
-
-        $this->getJson('/api/v1/clinic/settings')->assertStatus(500);
+        expect(scheduleRow($this->clinic->id, Weekday::Wednesday))->not->toBeNull();
     });
 });
 

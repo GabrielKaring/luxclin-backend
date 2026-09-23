@@ -17,14 +17,4 @@ class ClinicScheduleException extends RuntimeException
     {
         return new self("Dia atendido sem {$field} definido na grade da clínica: {$clinicId}.");
     }
-
-    public static function missingDayRow(string $clinicId, int $weekday): self
-    {
-        return new self("Clínica sem a linha do dia {$weekday} na grade semanal: {$clinicId}.");
-    }
-
-    public static function incompleteWeek(string $clinicId): self
-    {
-        return new self("Grade semanal incompleta na clínica: {$clinicId}.");
-    }
 }
