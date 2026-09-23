@@ -270,13 +270,19 @@ class ClinicalRecordService
         }
     }
 
+    public function canAddPhotos(User $actor, ClinicalRecord $record): bool
+    {
+        return ! $record->isFinalized() && $this->canWriteRecord($actor, $record);
+    }
+
+    private function canWriteRecord(User $actor, ClinicalRecord $record): bool
+    {
+        return $this->hasFullAccess($actor) || $record->professional_id === $actor->id;
+    }
+
     private function ensureCanWriteRecord(User $actor, ClinicalRecord $record): void
     {
-        if ($this->hasFullAccess($actor)) {
-            return;
-        }
-
-        if ($record->professional_id !== $actor->id) {
+        if (! $this->canWriteRecord($actor, $record)) {
             throw new NotFoundHttpException('Prontuário não encontrado.');
         }
     }

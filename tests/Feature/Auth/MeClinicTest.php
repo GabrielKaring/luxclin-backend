@@ -52,12 +52,15 @@ it('informa no perfil que a clínica não trabalha com comissão, ignorando a co
         ->assertJsonPath('data.clinic.uses_commission', false);
 });
 
-it('entrega a configuração de comissão ao profissional, que não pode ler as configurações da clínica', function (): void {
+it('o profissional lê a configuração da clínica e o perfil concorda com ela no uso de comissão', function (): void {
     $clinic = Clinic::factory()->create(['uses_commission' => false]);
 
     Passport::actingAs(meMember($clinic->id, 'professional'));
 
-    $this->getJson('/api/v1/clinic/settings')->assertForbidden();
+    $this->getJson('/api/v1/clinic/settings')
+        ->assertOk()
+        ->assertJsonPath('data.id', $clinic->id)
+        ->assertJsonPath('data.uses_commission', false);
 
     $this->getJson(ME_URL)
         ->assertOk()

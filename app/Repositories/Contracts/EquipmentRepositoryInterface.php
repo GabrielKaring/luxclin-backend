@@ -13,6 +13,14 @@ interface EquipmentRepositoryInterface extends HasUniqueNamePerClinic, ScopedByC
 {
     public function list(string $clinicId, ?string $search = null): LengthAwarePaginator;
 
+    /**
+     * Equipamentos ativos da clínica, ordenados por nome, para alimentar
+     * seletores. Sem paginação, ao contrário do `list`.
+     *
+     * @return Collection<int, Equipment>
+     */
+    public function lookup(string $clinicId): Collection;
+
     public function findForClinic(string $clinicId, string $id): ?Equipment;
 
     public function create(array $data): Equipment;
@@ -20,6 +28,10 @@ interface EquipmentRepositoryInterface extends HasUniqueNamePerClinic, ScopedByC
     public function update(Equipment $equipment, array $data): Equipment;
 
     public function deactivate(Equipment $equipment): Equipment;
+
+    public function activate(Equipment $equipment): Equipment;
+
+    public function delete(Equipment $equipment): void;
 
     /**
      * Desativados que ainda têm agendamento a partir do instante informado.

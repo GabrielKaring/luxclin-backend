@@ -7,6 +7,7 @@ namespace App\Services\Resource;
 use App\Models\Equipment;
 use App\Models\User;
 use App\Repositories\Contracts\EquipmentRepositoryInterface;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 class EquipmentService
@@ -18,6 +19,14 @@ class EquipmentService
     public function list(User $admin, ?string $search = null): LengthAwarePaginator
     {
         return $this->equipment->list($admin->clinic_id, $search);
+    }
+
+    /**
+     * @return Collection<int, Equipment>
+     */
+    public function listForLookup(User $admin): Collection
+    {
+        return $this->equipment->lookup($admin->clinic_id);
     }
 
     public function create(
@@ -52,8 +61,18 @@ class EquipmentService
         ]);
     }
 
-    public function deactivate(User $admin, Equipment $equipment): Equipment
+    public function deactivate(Equipment $equipment): Equipment
     {
         return $this->equipment->deactivate($equipment);
+    }
+
+    public function activate(Equipment $equipment): Equipment
+    {
+        return $this->equipment->activate($equipment);
+    }
+
+    public function delete(Equipment $equipment): void
+    {
+        $this->equipment->delete($equipment);
     }
 }

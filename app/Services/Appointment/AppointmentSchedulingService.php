@@ -8,10 +8,13 @@ use App\Enums\AppointmentStatus;
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Clinic;
+use App\Models\Equipment;
 use App\Models\Procedure;
+use App\Models\Room;
 use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
+use App\Repositories\Contracts\MaintenanceWindowRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\RoomRepositoryInterface;
 use App\Support\DayPeriod;
@@ -46,6 +49,7 @@ class AppointmentSchedulingService
         private readonly ProcedureRoomCompatibility $roomCompatibility,
         private readonly AppointmentTimeRules $timeRules,
         private readonly OnlineBookingRules $onlineBooking,
+        private readonly MaintenanceWindowRepositoryInterface $maintenance,
     ) {}
 
     /**
@@ -196,8 +200,32 @@ class AppointmentSchedulingService
         $this->timeRules->assertWithinBusinessHours($clinic, $startsAt, $endsAt);
 
         $this->assertResourcesCompatible($clinicId, $procedure, $data['professional_id'], $data['room_id']);
+        $this->assertNotUnderMaintenance($clinicId, $data['room_id'], $procedure->equipment_id, $startsAt, $endsAt);
 
         return new AppointmentPlan($clinic, $procedure, $startsAt, $endsAt);
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function assertNotUnderMaintenance(
+        string $clinicId,
+        string $roomId,
+        ?string $equipmentId,
+        Carbon $startsAt,
+        Carbon $endsAt,
+    ): void {
+        if ($this->maintenance->overlaps($clinicId, Room::class, $roomId, $startsAt, $endsAt)) {
+            throw ValidationException::withMessages([
+                'room_id' => ['Sala em manutenção no período escolhido.'],
+            ]);
+        }
+
+        if ($equipmentId !== null && $this->maintenance->overlaps($clinicId, Equipment::class, $equipmentId, $startsAt, $endsAt)) {
+            throw ValidationException::withMessages([
+                'procedure_id' => ['O equipamento deste procedimento está em manutenção no período escolhido.'],
+            ]);
+        }
     }
 
     /**

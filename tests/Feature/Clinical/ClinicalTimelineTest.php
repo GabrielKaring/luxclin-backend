@@ -704,6 +704,20 @@ it('o recorte por atendimento entrega o prontuário com o mesmo contrato de camp
         ->assertJsonPath('data.0.id', $record->id);
 });
 
+it('mantém o nome do procedimento excluído na entrada da linha do tempo', function (): void {
+    $record = makeTimelineRecord($this, $this->professional);
+
+    $this->procedure->update(['name' => 'Massagem Descontinuada']);
+    $this->procedure->delete();
+
+    Passport::actingAs($this->admin);
+
+    $this->getJson("/api/v1/clients/{$this->client->id}/timeline")
+        ->assertOk()
+        ->assertJsonPath('data.0.id', $record->id)
+        ->assertJsonPath('data.0.procedure_name', 'Massagem Descontinuada');
+});
+
 // ─── Desempenho: sem N+1 ─────────────────────────────────────────────────────
 
 it('não dispara queries proporcionais ao número de prontuários com adendos (sem N+1)', function (): void {
@@ -755,4 +769,32 @@ it('não dispara queries proporcionais ao número de prontuários com adendos (s
 
     expect($withTwo['addenda'])->toBe(1);
     expect($withEight)->toBe($withTwo);
+});
+
+it('libera foto só no rascunho que o usuário pode escrever', function (): void {
+    makeTimelineAppointment($this->clinic, $this->otherProfessional, $this->client, $this->procedure, AppointmentStatus::Completed);
+
+    $ownDraft = makeTimelineRecord($this, $this->professional, ClinicalRecord::STATUS_DRAFT);
+    $othersDraft = makeTimelineRecord($this, $this->otherProfessional, ClinicalRecord::STATUS_DRAFT);
+    $finalized = makeTimelineRecord($this, $this->professional);
+
+    $flags = function (User $actor): array {
+        Passport::actingAs($actor);
+
+        return collect($this->getJson("/api/v1/clients/{$this->client->id}/timeline")->assertOk()->json('data'))
+            ->pluck('can_add_photos', 'id')
+            ->all();
+    };
+
+    expect($flags($this->professional))->toMatchArray([
+        $ownDraft->id => true,
+        $othersDraft->id => false,
+        $finalized->id => false,
+    ]);
+
+    expect($flags($this->admin))->toMatchArray([
+        $ownDraft->id => true,
+        $othersDraft->id => true,
+        $finalized->id => false,
+    ]);
 });

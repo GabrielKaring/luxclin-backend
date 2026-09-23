@@ -189,7 +189,7 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->where('professional_id', $professionalId)
             ->whereIn('status', AppointmentStatus::valuesStillOpen())
             ->where('starts_at', '>=', $moment)
-            ->with(['client:id,name', 'procedure:id,name'])
+            ->with(['client:id,name', 'procedure:id,name,deleted_at'])
             ->orderBy('starts_at')
             ->orderBy('id')
             ->limit($limit)

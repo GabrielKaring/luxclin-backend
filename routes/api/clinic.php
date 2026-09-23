@@ -11,11 +11,15 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 |
 | Configuração da própria clínica (fuso e janela de funcionamento).
-| Exigem autenticação e papel 'admin' ou 'owner'.
+| A leitura alcança todo perfil que opera a agenda, porque a grade desenha a
+| faixa de horas a partir do expediente. A escrita segue restrita.
 |
 */
 
-Route::middleware('role:admin|owner')->group(function (): void {
+Route::middleware('role:admin|owner|receptionist|professional')->group(function (): void {
     Route::get('/clinic/settings', [ClinicSettingsController::class, 'show']);
+});
+
+Route::middleware('role:admin|owner')->group(function (): void {
     Route::put('/clinic/settings', [ClinicSettingsController::class, 'update']);
 });

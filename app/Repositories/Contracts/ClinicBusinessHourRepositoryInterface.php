@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Repositories\Contracts;
 
-use App\Exceptions\ClinicScheduleException;
 use App\Models\ClinicBusinessHour;
 use Illuminate\Support\Collection;
 
@@ -31,16 +30,10 @@ interface ClinicBusinessHourRepositoryInterface
     public function seedForClinic(string $clinicId, string $openingTime, string $closingTime): void;
 
     /**
-     * Regrava a grade da clínica com os dias informados.
-     *
-     * Dia sem linha na grade lança, em vez de virar um `UPDATE` que não acerta
-     * nada: salvar a configuração e receber 200 sem ter gravado seria pior do
-     * que falhar — a clínica passaria a operar por uma grade que ninguém sabe
-     * que não existe.
+     * Regrava a grade da clínica com os dias informados, criando a linha do
+     * dia que ainda não existe.
      *
      * @param  list<array{weekday: int, is_open: bool, opening_time: string|null, closing_time: string|null}>  $days
-     *
-     * @throws ClinicScheduleException
      */
     public function syncForClinic(string $clinicId, array $days): void;
 

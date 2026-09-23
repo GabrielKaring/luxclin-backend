@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api\V1\Clinical;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Clinical\TimelineRequest;
 use App\Http\Resources\TimelineEntryResource;
+use App\Models\ClinicalRecord;
 use App\Models\User;
 use App\Services\Clinical\ClinicalRecordService;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -35,6 +36,13 @@ class TimelineController extends Controller
             is_string($appointmentId) ? $appointmentId : null,
         );
 
-        return TimelineEntryResource::collection($timeline);
+        $actor = $request->user();
+
+        return TimelineEntryResource::collection($timeline->through(
+            fn (ClinicalRecord $record): TimelineEntryResource => new TimelineEntryResource(
+                $record,
+                $this->service->canAddPhotos($actor, $record),
+            ),
+        ));
     }
 }

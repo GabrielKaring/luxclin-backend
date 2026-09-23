@@ -54,4 +54,14 @@ class ProcedureService
     {
         return $this->procedures->deactivate($procedure);
     }
+
+    public function activate(Procedure $procedure): Procedure
+    {
+        return $this->procedures->activate($procedure);
+    }
+
+    public function delete(Procedure $procedure): void
+    {
+        $this->procedures->delete($procedure);
+    }
 }

@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Models\ClientDocument;
+use App\Models\ClientNote;
 use App\Models\Clinic;
 use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordAddendum;
@@ -222,6 +224,40 @@ it('POST anonymize remove as linhas de foto do titular e os binários do storage
 
     Storage::disk($disk)->assertMissing($photo->path);
     Storage::disk($disk)->assertMissing($photo->thumbnail_path);
+});
+
+it('POST anonymize remove os documentos do titular e os binários, sem tocar os de outro paciente', function (): void {
+    $disk = config('clinical.disk');
+    $sibling = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+
+    $documento = ClientDocument::factory()->create(['clinic_id' => $this->clinic->id, 'client_id' => $this->client->id]);
+    $alheio = ClientDocument::factory()->create(['clinic_id' => $this->clinic->id, 'client_id' => $sibling->id]);
+    Storage::disk($disk)->put($documento->path, '%PDF-1.4');
+    Storage::disk($disk)->put($alheio->path, '%PDF-1.4');
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")->assertOk();
+
+    $this->assertDatabaseMissing('client_documents', ['id' => $documento->id]);
+    Storage::disk($disk)->assertMissing($documento->path);
+
+    $this->assertDatabaseHas('client_documents', ['id' => $alheio->id]);
+    Storage::disk($disk)->assertExists($alheio->path);
+});
+
+it('POST anonymize preserva as anotações clínicas do titular', function (): void {
+    $nota = ClientNote::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'client_id' => $this->client->id,
+        'author_id' => $this->professional->id,
+    ]);
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")->assertOk();
+
+    $this->assertDatabaseHas('client_notes', ['id' => $nota->id, 'deleted_at' => null]);
 });
 
 // ─── Atomicidade / sem órfãos ────────────────────────────────────────────────

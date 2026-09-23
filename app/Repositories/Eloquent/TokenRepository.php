@@ -16,6 +16,23 @@ class TokenRepository implements TokenRepositoryInterface
 
     private const PURGE_MAX_BATCHES_PER_TABLE = 10;
 
+    public function listSessions(string $userId): array
+    {
+        return Passport::token()->newQuery()
+            ->where('user_id', $userId)
+            ->where('revoked', false)
+            ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+            ->orderByDesc('created_at')
+            ->get(['id', 'name', 'created_at', 'expires_at'])
+            ->map(fn ($token): array => [
+                'id' => (string) $token->id,
+                'name' => $token->name,
+                'created_at' => $token->created_at,
+                'expires_at' => $token->expires_at,
+            ])
+            ->all();
+    }
+
     public function revokeSession(string $accessTokenId): void
     {
         DB::transaction(function () use ($accessTokenId): void {

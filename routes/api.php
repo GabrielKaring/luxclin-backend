@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Auth\MeController;
+use App\Http\Controllers\Api\V1\Client\ClientDocumentFileController;
 use App\Http\Controllers\Api\V1\Clinical\ClinicalPhotoController;
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\UserController;
@@ -45,6 +46,11 @@ Route::prefix('v1')->group(function () {
         ->whereIn('variant', ['full', 'thumb'])
         ->name('clinical.photos.serve');
 
+    Route::get('/clinical/documents/{document}', ClientDocumentFileController::class)
+        ->middleware('signed')
+        ->whereUuid('document')
+        ->name('clinical.documents.serve');
+
     // Rotas protegidas por Passport. O teto por usuário fica no grupo, e não em
     // cada rota, para que rota nova nasça coberta.
     Route::middleware(['auth:api', 'throttle:authenticated'])->group(function () {
@@ -72,7 +78,7 @@ Route::prefix('v1')->group(function () {
             // Módulo de Recursos Físicos (proteção role:admin|owner aplicada dentro do arquivo)
             require base_path('routes/api/resources.php');
 
-            // Configuração da Clínica (proteção role:admin|owner aplicada dentro do arquivo)
+            // Configuração da Clínica (proteção por papel aplicada dentro do arquivo: leitura ampla, escrita restrita)
             require base_path('routes/api/clinic.php');
 
             // Módulo de Prontuário (permissões medical-records.*)

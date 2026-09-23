@@ -28,6 +28,10 @@ interface ProcedureRepositoryInterface extends HasUniqueNamePerClinic, ScopedByC
 
     public function deactivate(Procedure $procedure): Procedure;
 
+    public function activate(Procedure $procedure): Procedure;
+
+    public function delete(Procedure $procedure): void;
+
     public function findActiveForClinic(string $clinicId, string $id): ?Procedure;
 
     public function bookableOnline(string $clinicId): Collection;

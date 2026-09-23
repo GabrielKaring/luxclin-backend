@@ -8,6 +8,7 @@ use App\Enums\AppointmentStatus;
 use App\Exceptions\ResourceConflictException;
 use App\Models\User;
 use App\Repositories\Contracts\ClientRepositoryInterface;
+use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use App\Support\Cpf;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
@@ -18,6 +19,7 @@ class ClientService
 {
     public function __construct(
         private readonly ClientRepositoryInterface $clients,
+        private readonly ClinicalRecordRepositoryInterface $records,
     ) {}
 
     public function list(User $actor, ?string $search = null, ?bool $active = null): LengthAwarePaginator
@@ -58,6 +60,7 @@ class ClientService
     public function find(User $actor, User $client): User
     {
         $this->ensureClientOfClinic($actor, $client);
+        $this->ensureCanReadClient($actor, $client);
 
         return $client;
     }
@@ -72,6 +75,7 @@ class ClientService
     public function appointments(User $actor, User $client, ?AppointmentStatus $status = null): LengthAwarePaginator
     {
         $this->ensureClientOfClinic($actor, $client);
+        $this->ensureCanReadClient($actor, $client);
 
         return $this->clients->paginateAppointments($client, $status);
     }
@@ -109,6 +113,22 @@ class ClientService
     private function ensureClientOfClinic(User $actor, User $client): void
     {
         if ($client->clinic_id !== $actor->clinic_id || ! $client->hasRole('client')) {
+            throw new NotFoundHttpException('Cliente não encontrado.');
+        }
+    }
+
+    /**
+     * Quem tem patients.view alcança qualquer cliente da clínica. O profissional
+     * chega ao cadastro por medical-records.view, vindo do prontuário, e aí vale
+     * a mesma regra que a linha do tempo aplica: só os pacientes que ele atendeu.
+     */
+    private function ensureCanReadClient(User $actor, User $client): void
+    {
+        if ($actor->can('patients.view')) {
+            return;
+        }
+
+        if (! $this->records->professionalHasAttended($actor->id, $client->id)) {
             throw new NotFoundHttpException('Cliente não encontrado.');
         }
     }
