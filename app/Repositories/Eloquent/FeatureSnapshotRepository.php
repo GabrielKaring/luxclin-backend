@@ -39,24 +39,20 @@ class FeatureSnapshotRepository implements FeatureSnapshotRepositoryInterface
         ?AgeBand $band = null,
         ?CarbonImmutable $featureDate = null,
     ): ?PropensityCohortData {
-        $vigentDate = FeatureSnapshot::query()
-            ->where('clinic_id', $clinicId)
-            ->when(
-                $featureDate !== null,
-                fn (Builder $query): Builder => $query->where('feature_date', '<=', $featureDate->toDateString()),
-            )
-            ->max('feature_date');
+        $vigent = $this->vigentDate($clinicId, $featureDate);
 
-        if ($vigentDate === null) {
+        if ($vigent === null) {
             return null;
         }
+
+        $vigentDate = $vigent->toDateString();
 
         $set = fn (): Builder => FeatureSnapshot::query()
             ->where('clinic_id', $clinicId)
             ->where('feature_date', $vigentDate);
 
         return new PropensityCohortData(
-            featureDate: CarbonImmutable::parse($vigentDate)->startOfDay(),
+            featureDate: $vigent,
             featureVersion: (string) $set()->orderByDesc('updated_at')->value('feature_version'),
             sampleSize: $set()
                 ->when($band !== null, fn (Builder $query): Builder => $query->whereRaw(
@@ -66,6 +62,19 @@ class FeatureSnapshotRepository implements FeatureSnapshotRepositoryInterface
                 ->count(),
             clientsByProcedure: $this->clientsByProcedure($clinicId, $vigentDate, $band),
         );
+    }
+
+    public function vigentDate(string $clinicId, ?CarbonImmutable $featureDate = null): ?CarbonImmutable
+    {
+        $date = FeatureSnapshot::query()
+            ->where('clinic_id', $clinicId)
+            ->when(
+                $featureDate !== null,
+                fn (Builder $query): Builder => $query->where('feature_date', '<=', $featureDate->toDateString()),
+            )
+            ->max('feature_date');
+
+        return $date === null ? null : CarbonImmutable::parse($date)->startOfDay();
     }
 
     private function clientsByProcedure(string $clinicId, string $vigentDate, ?AgeBand $band): array

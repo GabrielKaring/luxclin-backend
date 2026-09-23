@@ -10,6 +10,7 @@ use App\Models\Procedure;
 use App\Services\Ml\ProcedurePropensityService;
 use App\Support\ProcedureFeatureKey;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
@@ -103,17 +104,15 @@ it('exclui procedimento apagado por soft delete e mantém procedimento inativo c
     expect($inactiveItem->share)->toBe(0.5);
 });
 
-it('devolve null quando a faixa pedida não tem nenhum cliente e quando a clínica não tem snapshot na data', function (): void {
+it('lança ModelNotFoundException quando a faixa pedida não tem nenhum cliente na data', function (): void {
     snapshotForBand($this->clinic, AgeBand::From45To54, $this->featureDate, []);
 
-    $emptyBand = $this->service->aggregate($this->clinic->id, $this->band, $this->featureDate);
+    $this->service->aggregate($this->clinic->id, $this->band, $this->featureDate);
+})->throws(ModelNotFoundException::class);
 
-    $clinicWithoutSnapshots = Clinic::factory()->create();
-    $noSnapshotAtAll = $this->service->aggregate($clinicWithoutSnapshots->id, $this->band, $this->featureDate);
-
-    expect($emptyBand)->toBeNull()
-        ->and($noSnapshotAtAll)->toBeNull();
-});
+it('lança ModelNotFoundException quando a clínica não tem snapshot na data', function (): void {
+    $this->service->aggregate($this->clinic->id, $this->band, $this->featureDate);
+})->throws(ModelNotFoundException::class);
 
 it('duas chamadas iguais devolvem o mesmo corpo', function (): void {
     $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);

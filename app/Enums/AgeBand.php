@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Enums;
 
+use Carbon\CarbonImmutable;
+
 /**
  * Faixas etárias da feature store.
  */
@@ -34,6 +36,25 @@ enum AgeBand: int
             $years >= 18 => self::From18To24,
             default => self::Under18,
         };
+    }
+
+    /**
+     * Faixa da paciente na data de referência; nula sem data de nascimento ou com nascimento
+     * posterior à data, que é cadastro errado e não idade negativa.
+     */
+    public static function onDate(?string $birthDate, CarbonImmutable $date): ?self
+    {
+        if ($birthDate === null) {
+            return null;
+        }
+
+        $birth = CarbonImmutable::parse($birthDate);
+
+        if ($birth->greaterThan($date)) {
+            return null;
+        }
+
+        return self::forAge((int) $birth->diffInYears($date));
     }
 
     /**
