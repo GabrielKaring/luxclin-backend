@@ -26,7 +26,7 @@ class FeatureMaterializationService
 
     public function materializeForClinic(string $clinicId, CarbonImmutable $featureDate): array
     {
-        $clients = $this->source->eligibleClients($clinicId, $featureDate);
+        $clients = $this->source->eligibleClients($clinicId, $featureDate)->collect();
 
         if ($clients->isEmpty()) {
             $this->sequenceStore->replaceForDate($clinicId, $featureDate, []);
@@ -34,9 +34,10 @@ class FeatureMaterializationService
             return [];
         }
 
-        $lifetime = $this->source->appointmentAggregates($clinicId, $featureDate);
-        $yearly = $this->source->appointmentAggregates($clinicId, $featureDate, $this->yearlyWindowDays());
-        $procedures = $this->source->procedureHistory($clinicId, $featureDate)->groupBy('client_id');
+        $clientIds = $clients->pluck('id')->all();
+        $lifetime = $this->source->appointmentAggregates($clinicId, $featureDate, $clientIds);
+        $yearly = $this->source->appointmentAggregates($clinicId, $featureDate, $clientIds, $this->yearlyWindowDays());
+        $procedures = $this->source->procedureHistory($clinicId, $featureDate, $clientIds)->groupBy('client_id');
 
         $rows = $clients->map(fn (object $client): array => [
             'client_id' => $client->id,

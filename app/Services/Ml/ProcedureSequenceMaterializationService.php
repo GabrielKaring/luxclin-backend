@@ -33,17 +33,18 @@ class ProcedureSequenceMaterializationService
             $client->id => AgeBand::onDate($client->birth_date, $featureDate),
         ]);
 
+        $clientIds = $clients->pluck('id')->all();
         $observableUntil = $featureDate->subDays(self::HORIZON_DAYS)->toDateString();
 
         $observable = fn (object $row): bool => $bands->has($row->client_id)
             && CarbonImmutable::parse($row->first_done_at)->toDateString() <= $observableUntil;
 
         $transitions = $this->source
-            ->procedureTransitions($clinicId, $featureDate, self::HORIZON_DAYS)
+            ->procedureTransitions($clinicId, $featureDate, $clientIds, self::HORIZON_DAYS)
             ->filter($observable);
 
         $base = $this->source
-            ->firstAppointmentTransitions($clinicId, $featureDate, self::HORIZON_DAYS)
+            ->firstAppointmentTransitions($clinicId, $featureDate, $clientIds, self::HORIZON_DAYS)
             ->filter($observable);
 
         $rows = [];

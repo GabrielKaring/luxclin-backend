@@ -15,10 +15,13 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\LazyCollection;
 
 class FeatureSourceRepository implements FeatureSourceRepositoryInterface
 {
-    public function eligibleClients(string $clinicId, CarbonImmutable $featureDate): Collection
+    private const CLIENTS_PAGE = 1000;
+
+    public function eligibleClients(string $clinicId, CarbonImmutable $featureDate): LazyCollection
     {
         return $this->clientsOf($clinicId)
             ->select(['users.id', 'users.birth_date', 'users.created_at'])
@@ -31,7 +34,7 @@ class FeatureSourceRepository implements FeatureSourceRepositoryInterface
                     ->where('data_subject_requests.clinic_id', $clinicId)
                     ->where('data_subject_requests.type', DataSubjectRequest::TYPE_DELETION);
             })
-            ->get()
+            ->lazyById(self::CLIENTS_PAGE, 'users.id', 'id')
             ->map(fn (User $client): object => (object) [
                 'id' => $client->id,
                 'birth_date' => $client->birth_date?->toDateString(),
@@ -42,12 +45,14 @@ class FeatureSourceRepository implements FeatureSourceRepositoryInterface
     public function appointmentAggregates(
         string $clinicId,
         CarbonImmutable $featureDate,
+        array $clientIds,
         ?int $windowDays = null,
     ): Collection {
         $completed = AppointmentStatus::Completed->value;
 
         return Appointment::query()
             ->where('appointments.clinic_id', $clinicId)
+            ->whereIn('appointments.client_id', $clientIds)
             ->where('appointments.starts_at', '<=', $this->cut($featureDate))
             ->when(
                 $windowDays !== null,
@@ -80,9 +85,9 @@ class FeatureSourceRepository implements FeatureSourceRepositoryInterface
             ]);
     }
 
-    public function procedureHistory(string $clinicId, CarbonImmutable $featureDate): Collection
+    public function procedureHistory(string $clinicId, CarbonImmutable $featureDate, array $clientIds): Collection
     {
-        return $this->completedUpTo($clinicId, $featureDate)
+        return $this->completedUpTo($clinicId, $featureDate, $clientIds)
             ->groupBy('appointments.client_id', 'appointments.procedure_id')
             ->selectRaw('appointments.client_id')
             ->selectRaw('appointments.procedure_id')
@@ -97,19 +102,18 @@ class FeatureSourceRepository implements FeatureSourceRepositoryInterface
             ]);
     }
 
-    /**
-     * Por paciente e procedimento X, a primeira ocorrência concluída de X e, para cada Y, a primeira
-     * ocorrência concluída de Y posterior a ela dentro do horizonte, em dias de calendário. Quem fez
-     * X sem nada depois vem numa linha só, com Y e os dias nulos, porque ainda conta na coorte.
-     */
-    public function procedureTransitions(string $clinicId, CarbonImmutable $featureDate, int $horizonDays): Collection
-    {
-        $anchors = $this->completedUpTo($clinicId, $featureDate)
+    public function procedureTransitions(
+        string $clinicId,
+        CarbonImmutable $featureDate,
+        array $clientIds,
+        int $horizonDays,
+    ): Collection {
+        $anchors = $this->completedUpTo($clinicId, $featureDate, $clientIds)
             ->groupBy('appointments.client_id', 'appointments.procedure_id')
             ->select(['appointments.client_id', 'appointments.procedure_id'])
             ->selectRaw('min(appointments.starts_at) as first_done_at');
 
-        return $this->nextProceduresAfter($anchors, $clinicId, $featureDate, $horizonDays)
+        return $this->nextProceduresAfter($anchors, $clinicId, $featureDate, $clientIds, $horizonDays)
             ->addSelect('anchor.procedure_id')
             ->selectRaw('min(next.starts_at::date - anchor.first_done_at::date) as days_to_next')
             ->groupBy('anchor.procedure_id')
@@ -123,22 +127,18 @@ class FeatureSourceRepository implements FeatureSourceRepositoryInterface
             ]);
     }
 
-    /**
-     * A mesma leitura da coorte, ancorada no primeiro atendimento concluído da paciente em vez da
-     * primeira ocorrência de X: é a base do lift, com a mesma janela para não enviesá-lo. Y feito no
-     * próprio primeiro atendimento não conta, como a própria ocorrência de X não conta na coorte.
-     */
     public function firstAppointmentTransitions(
         string $clinicId,
         CarbonImmutable $featureDate,
+        array $clientIds,
         int $horizonDays,
     ): Collection {
-        $anchors = $this->completedUpTo($clinicId, $featureDate)
+        $anchors = $this->completedUpTo($clinicId, $featureDate, $clientIds)
             ->groupBy('appointments.client_id')
             ->select('appointments.client_id')
             ->selectRaw('min(appointments.starts_at) as first_done_at');
 
-        return $this->nextProceduresAfter($anchors, $clinicId, $featureDate, $horizonDays)
+        return $this->nextProceduresAfter($anchors, $clinicId, $featureDate, $clientIds, $horizonDays)
             ->get()
             ->map(fn (object $row): object => (object) [
                 'client_id' => $row->client_id,
@@ -147,13 +147,17 @@ class FeatureSourceRepository implements FeatureSourceRepositoryInterface
             ]);
     }
 
+    /**
+     * @param  list<string>  $clientIds
+     */
     private function nextProceduresAfter(
         Builder $anchors,
         string $clinicId,
         CarbonImmutable $featureDate,
+        array $clientIds,
         int $horizonDays,
     ): QueryBuilder {
-        $completed = $this->completedUpTo($clinicId, $featureDate)
+        $completed = $this->completedUpTo($clinicId, $featureDate, $clientIds)
             ->select(['appointments.client_id', 'appointments.procedure_id', 'appointments.starts_at']);
 
         return DB::query()
@@ -167,10 +171,14 @@ class FeatureSourceRepository implements FeatureSourceRepositoryInterface
             ->select(['anchor.client_id', 'anchor.first_done_at', 'next.procedure_id as next_procedure_id']);
     }
 
-    private function completedUpTo(string $clinicId, CarbonImmutable $featureDate): Builder
+    /**
+     * @param  list<string>  $clientIds
+     */
+    private function completedUpTo(string $clinicId, CarbonImmutable $featureDate, array $clientIds): Builder
     {
         return Appointment::query()
             ->where('appointments.clinic_id', $clinicId)
+            ->whereIn('appointments.client_id', $clientIds)
             ->where('appointments.status', AppointmentStatus::Completed->value)
             ->where('appointments.starts_at', '<=', $this->cut($featureDate));
     }
