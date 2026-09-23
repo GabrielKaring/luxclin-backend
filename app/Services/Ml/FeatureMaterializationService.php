@@ -8,9 +8,11 @@ use App\Enums\AgeBand;
 use App\Enums\FeatureName;
 use App\Repositories\Contracts\FeatureSnapshotRepositoryInterface;
 use App\Repositories\Contracts\FeatureSourceRepositoryInterface;
+use App\Repositories\Contracts\ProcedureSequenceRepositoryInterface;
 use App\Support\ProcedureFeatureKey;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use LogicException;
 
 class FeatureMaterializationService
@@ -18,6 +20,8 @@ class FeatureMaterializationService
     public function __construct(
         private readonly FeatureSourceRepositoryInterface $source,
         private readonly FeatureSnapshotRepositoryInterface $snapshots,
+        private readonly ProcedureSequenceMaterializationService $sequences,
+        private readonly ProcedureSequenceRepositoryInterface $sequenceStore,
     ) {}
 
     public function materializeForClinic(string $clinicId, CarbonImmutable $featureDate): array
@@ -25,6 +29,8 @@ class FeatureMaterializationService
         $clients = $this->source->eligibleClients($clinicId, $featureDate);
 
         if ($clients->isEmpty()) {
+            $this->sequenceStore->replaceForDate($clinicId, $featureDate, []);
+
             return [];
         }
 
@@ -45,7 +51,12 @@ class FeatureMaterializationService
             ),
         ])->all();
 
-        $this->snapshots->upsertForDate($clinicId, $featureDate, $rows);
+        $sequences = $this->sequences->rowsFor($clinicId, $featureDate, $clients);
+
+        DB::transaction(function () use ($clinicId, $featureDate, $rows, $sequences): void {
+            $this->snapshots->upsertForDate($clinicId, $featureDate, $rows);
+            $this->sequenceStore->replaceForDate($clinicId, $featureDate, $sequences);
+        });
 
         return $rows;
     }
@@ -119,17 +130,9 @@ class FeatureMaterializationService
 
     private function ageBand(?string $birthDate, CarbonImmutable $featureDate): ?float
     {
-        if ($birthDate === null) {
-            return null;
-        }
+        $band = AgeBand::onDate($birthDate, $featureDate);
 
-        $birth = CarbonImmutable::parse($birthDate);
-
-        if ($birth->greaterThan($featureDate)) {
-            return null;
-        }
-
-        return (float) AgeBand::forAge((int) $birth->diffInYears($featureDate))->value;
+        return $band === null ? null : (float) $band->value;
     }
 
     private function daysSinceLast(?object $lifetime, CarbonImmutable $featureDate): ?float

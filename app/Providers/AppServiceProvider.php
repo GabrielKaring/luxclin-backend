@@ -18,6 +18,7 @@ use App\Repositories\Contracts\FeatureSourceRepositoryInterface;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
 use App\Repositories\Contracts\LoginAuditLogRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
+use App\Repositories\Contracts\ProcedureSequenceRepositoryInterface;
 use App\Repositories\Contracts\RefreshTokenRotationRepositoryInterface;
 use App\Repositories\Contracts\RoomRepositoryInterface;
 use App\Repositories\Contracts\TokenRepositoryInterface;
@@ -36,6 +37,7 @@ use App\Repositories\Eloquent\FeatureSourceRepository;
 use App\Repositories\Eloquent\InvitationTokenRepository;
 use App\Repositories\Eloquent\LoginAuditLogRepository;
 use App\Repositories\Eloquent\ProcedureRepository;
+use App\Repositories\Eloquent\ProcedureSequenceRepository;
 use App\Repositories\Eloquent\RefreshTokenRotationRepository;
 use App\Repositories\Eloquent\RoomRepository;
 use App\Repositories\Eloquent\TokenRepository;
@@ -80,6 +82,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(LoginAuditLogRepositoryInterface::class, LoginAuditLogRepository::class);
         $this->app->bind(FeatureSnapshotRepositoryInterface::class, FeatureSnapshotRepository::class);
         $this->app->bind(FeatureSourceRepositoryInterface::class, FeatureSourceRepository::class);
+        $this->app->bind(ProcedureSequenceRepositoryInterface::class, ProcedureSequenceRepository::class);
 
         $this->app->bind(MxResolverInterface::class, DnsMxResolver::class);
 
