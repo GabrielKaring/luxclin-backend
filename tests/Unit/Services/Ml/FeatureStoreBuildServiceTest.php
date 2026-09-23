@@ -2,43 +2,39 @@
 
 declare(strict_types=1);
 
-use App\Enums\FeatureName;
+use App\DTOs\Ml\FeatureCompletenessData;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
-use App\Services\Ml\FeatureCompletenessService;
 use App\Services\Ml\FeatureMaterializationService;
 use App\Services\Ml\FeatureStoreBuildService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Log;
 
-function fullFeatureRow(string $clientId): array
+function fullMeasure(): FeatureCompletenessData
 {
-    return [
-        'client_id' => $clientId,
-        'history_days' => 200,
-        'feature_values' => array_fill_keys(
-            array_map(
-                fn (FeatureName $feature): string => $feature->value,
-                FeatureName::alwaysFilled(),
-            ),
-            1.0,
-        ),
-    ];
+    return new FeatureCompletenessData(
+        measuredClients: 1,
+        skippedClients: 0,
+        filledValues: 5,
+        totalValues: 5,
+    );
 }
 
-function brokenFeatureRow(string $clientId): array
+function brokenMeasure(): FeatureCompletenessData
 {
-    $row = fullFeatureRow($clientId);
-    $row['feature_values'][FeatureName::Revenue365d->value] = null;
-    $row['feature_values'][FeatureName::DistinctProceduresLifetime->value] = null;
-
-    return $row;
+    return new FeatureCompletenessData(
+        measuredClients: 1,
+        skippedClients: 0,
+        filledValues: 3,
+        totalValues: 5,
+        nullsByFeature: ['revenue_365d' => 1, 'distinct_procedures_lifetime' => 1],
+    );
 }
 
 beforeEach(function (): void {
     $this->featureDate = CarbonImmutable::parse('2026-06-15');
     $this->clinics = Mockery::mock(ClinicRepositoryInterface::class);
     $this->materialization = Mockery::mock(FeatureMaterializationService::class);
-    $this->service = new FeatureStoreBuildService($this->clinics, $this->materialization, new FeatureCompletenessService);
+    $this->service = new FeatureStoreBuildService($this->clinics, $this->materialization);
 
     config(['ml.min_completeness' => 0.8, 'ml.min_history_days' => 90]);
 });
@@ -47,12 +43,12 @@ it('não interrompe a varredura quando uma clínica fica abaixo do piso de compl
     $this->clinics->shouldReceive('activeIds')->andReturn(['clinic-a', 'clinic-b']);
 
     $this->materialization->shouldReceive('materializeForClinic')
-        ->with('clinic-a', $this->featureDate)
-        ->andReturn([brokenFeatureRow('client-1')]);
+        ->with('clinic-a', $this->featureDate, 90)
+        ->andReturn(brokenMeasure());
 
     $this->materialization->shouldReceive('materializeForClinic')
-        ->with('clinic-b', $this->featureDate)
-        ->andReturn([fullFeatureRow('client-2')]);
+        ->with('clinic-b', $this->featureDate, 90)
+        ->andReturn(fullMeasure());
 
     $result = $this->service->buildForDate($this->featureDate);
 
@@ -65,15 +61,16 @@ it('loga warning com nulls_by_feature quando a completude fica abaixo do piso', 
 
     $this->clinics->shouldReceive('activeIds')->andReturn(['clinic-a']);
     $this->materialization->shouldReceive('materializeForClinic')
-        ->andReturn([brokenFeatureRow('client-1')]);
+        ->with('clinic-a', $this->featureDate, 90)
+        ->andReturn(brokenMeasure());
 
     $this->service->buildForDate($this->featureDate);
 
     Log::shouldHaveReceived('warning')
         ->once()
         ->withArgs(fn (string $message, array $context): bool => $context['nulls_by_feature'] === [
-            FeatureName::Revenue365d->value => 1,
-            FeatureName::DistinctProceduresLifetime->value => 1,
+            'revenue_365d' => 1,
+            'distinct_procedures_lifetime' => 1,
         ]);
 
     Log::shouldNotHaveReceived('info');
@@ -84,7 +81,8 @@ it('loga info sem nulls_by_feature quando a completude fica acima do piso', func
 
     $this->clinics->shouldReceive('activeIds')->andReturn(['clinic-a']);
     $this->materialization->shouldReceive('materializeForClinic')
-        ->andReturn([fullFeatureRow('client-1')]);
+        ->with('clinic-a', $this->featureDate, 90)
+        ->andReturn(fullMeasure());
 
     $this->service->buildForDate($this->featureDate);
 

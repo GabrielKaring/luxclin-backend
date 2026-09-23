@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\DTOs\Ml\FeatureCompletenessData;
 use App\Enums\AgeBand;
 use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
@@ -128,7 +129,7 @@ function sequenceRow(string $clinicId, CarbonImmutable $featureDate, ?AgeBand $b
 it('grava a linha geral de X com coorte, base, contagens por próximo procedimento, percentis de dias e ordenação por contagem e id', function (): void {
     sequenceScenario($this);
 
-    $this->service->materializeForClinic($this->clinic->id, $this->featureDate);
+    $this->service->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0);
 
     $row = sequenceRow($this->clinic->id, $this->featureDate, null, $this->procedureX->id);
 
@@ -151,7 +152,7 @@ it('grava a linha geral de X com coorte, base, contagens por próximo procedimen
 it('grava linha de faixa só para as faixas com paciente, pela idade na feature_date, deixando quem não tem nascimento apenas no geral', function (): void {
     sequenceScenario($this);
 
-    $this->service->materializeForClinic($this->clinic->id, $this->featureDate);
+    $this->service->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0);
 
     $bandsOfX = ProcedureSequence::query()
         ->where('procedure_id', $this->procedureX->id)
@@ -187,7 +188,7 @@ it('deixa fora de todas as contagens cliente anonimizada, com pedido de exclusã
         sequenceVisit($this, $user, $this->procedureY, $this->anchor->addDays(10));
     }
 
-    $this->service->materializeForClinic($this->clinic->id, $this->featureDate);
+    $this->service->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0);
 
     $general = sequenceRow($this->clinic->id, $this->featureDate, null, $this->procedureX->id);
 
@@ -206,7 +207,7 @@ it('conta quem fez X exatamente 180 dias antes da feature_date, mesmo no fim do 
     sequenceVisit($this, $censored, $this->procedureX, $this->featureDate->subDays(179)->setTime(8, 0));
     sequenceVisit($this, $censored, $this->procedureY, $this->featureDate->subDays(169));
 
-    $this->service->materializeForClinic($this->clinic->id, $this->featureDate);
+    $this->service->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0);
 
     $general = sequenceRow($this->clinic->id, $this->featureDate, null, $this->procedureX->id);
 
@@ -230,11 +231,11 @@ it('substitui as linhas da mesma clínica e data ao materializar de novo, sem du
     ]);
     $otherClinic = ProcedureSequence::factory()->on($this->featureDate)->create();
 
-    $this->service->materializeForClinic($this->clinic->id, $this->featureDate);
+    $this->service->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0);
 
     $leavingVisit->update(['status' => AppointmentStatus::Cancelled]);
 
-    $this->service->materializeForClinic($this->clinic->id, $this->featureDate);
+    $this->service->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0);
 
     $sameDate = ProcedureSequence::query()
         ->where('clinic_id', $this->clinic->id)
@@ -259,14 +260,15 @@ it('apaga as sequências da clínica e data ao materializar de novo quando nenhu
     ]);
     $otherClinic = ProcedureSequence::factory()->on($this->featureDate)->create();
 
-    $this->service->materializeForClinic($this->clinic->id, $this->featureDate);
+    $this->service->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0);
 
     $only->update(['anonymized_at' => now()]);
 
-    $this->service->materializeForClinic($this->clinic->id, $this->featureDate);
+    $measure = $this->service->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0);
 
     expect(ProcedureSequence::query()->where('clinic_id', $this->clinic->id)->pluck('id')->all())->toBe([$otherDate->id])
-        ->and(ProcedureSequence::query()->whereKey($otherClinic->id)->exists())->toBeTrue();
+        ->and(ProcedureSequence::query()->whereKey($otherClinic->id)->exists())->toBeTrue()
+        ->and($measure)->toEqual(FeatureCompletenessData::empty());
 });
 
 it('não deixa o snapshot da clínica e data gravado quando a gravação das sequências falha', function (): void {
@@ -286,7 +288,7 @@ it('não deixa o snapshot da clínica e data gravado quando a gravação das seq
         }
     });
 
-    expect(fn () => app(FeatureMaterializationService::class)->materializeForClinic($this->clinic->id, $this->featureDate))
+    expect(fn () => app(FeatureMaterializationService::class)->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0))
         ->toThrow(RuntimeException::class, 'falha ao gravar sequências')
         ->and(FeatureSnapshot::query()->where('clinic_id', $this->clinic->id)->count())->toBe(0);
 });
@@ -294,7 +296,7 @@ it('não deixa o snapshot da clínica e data gravado quando a gravação das seq
 it('não grava nenhum client_id no conteúdo das sequências', function (): void {
     $clients = sequenceScenario($this);
 
-    $this->service->materializeForClinic($this->clinic->id, $this->featureDate);
+    $this->service->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0);
 
     $stored = json_encode(DB::table('ml_procedure_sequences')->get()->all(), JSON_THROW_ON_ERROR);
 
