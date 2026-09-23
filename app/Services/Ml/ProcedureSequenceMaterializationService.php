@@ -28,6 +28,9 @@ class ProcedureSequenceMaterializationService
     ) {}
 
     /**
+     * Soma um bloco de clientes no tally. As contagens distintas só se somam certo entre blocos
+     * disjuntos: a mesma paciente em dois blocos seria contada duas vezes.
+     *
      * @param  Collection<int, object>  $clients  Bloco de clientes elegíveis, com `id` e `birth_date`.
      */
     public function accumulate(

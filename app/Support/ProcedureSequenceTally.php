@@ -16,6 +16,7 @@ use App\Enums\AgeBand;
  */
 final class ProcedureSequenceTally
 {
+    /** @var array<string, ?AgeBand> */
     private array $scopes = [];
 
     /** @var array<string, int> */
