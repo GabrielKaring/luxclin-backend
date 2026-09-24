@@ -12,7 +12,7 @@ class ClientResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
-        $fullAccess = $request->user()?->hasAnyRole(['admin', 'owner', 'receptionist']) ?? false;
+        $fullAccess = $request->user()?->seesFullPatientIdentity() ?? false;
 
         return [
             'id' => $this->id,
@@ -22,7 +22,7 @@ class ClientResource extends JsonResource
             'email' => $this->email,
             'birth_date' => $fullAccess ? $this->birth_date?->toDateString() : null,
             'age' => $this->birth_date?->age,
-            'gender' => $this->gender,
+            'gender' => $this->gender?->value,
             'notes' => $this->notes,
             'guardian_name' => $this->guardian_name,
             'guardian_cpf' => $fullAccess ? Cpf::format($this->guardian_cpf) : Cpf::partial($this->guardian_cpf),

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\Gender;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Mail\DeliverabilityGuard;
 use App\Services\Mail\MailConfigurationGuard;
@@ -66,6 +67,7 @@ class User extends Authenticatable
             'is_active' => 'boolean',
             'is_vip' => 'boolean',
             'birth_date' => 'date',
+            'gender' => Gender::class,
             'anonymized_at' => 'datetime',
             'login_locked_at' => 'datetime',
         ];
@@ -165,5 +167,11 @@ class User extends Authenticatable
     public function proceduresAsProfessional(): BelongsToMany
     {
         return $this->belongsToMany(Procedure::class, 'procedure_professional');
+    }
+
+    /** CPF completo e data de nascimento do paciente; os demais papéis veem o CPF parcial e a idade. */
+    public function seesFullPatientIdentity(): bool
+    {
+        return $this->hasAnyRole(['admin', 'owner', 'receptionist']);
     }
 }

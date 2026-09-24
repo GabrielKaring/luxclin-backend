@@ -54,6 +54,8 @@ use App\Repositories\Eloquent\UserRepository;
 use App\Rules\BcryptSafeLength;
 use App\Services\Mail\Contracts\MxResolverInterface;
 use App\Services\Mail\DnsMxResolver;
+use App\Services\Pdf\Contracts\PdfRendererInterface;
+use App\Services\Pdf\DompdfRenderer;
 use App\Services\Queue\WorkerHeartbeatService;
 use App\Support\Credential;
 use App\Support\Email;
@@ -97,6 +99,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(ProcedureSequenceRepositoryInterface::class, ProcedureSequenceRepository::class);
 
         $this->app->bind(MxResolverInterface::class, DnsMxResolver::class);
+        $this->app->bind(PdfRendererInterface::class, DompdfRenderer::class);
 
         $this->app->singleton(WorkerHeartbeatService::class);
     }
@@ -119,6 +122,7 @@ class AppServiceProvider extends ServiceProvider
         $this->limitAuthenticatedRoutes();
         $this->limitClinicalUpload();
         $this->limitFinancialExport();
+        $this->limitMedicalRecordExport();
         $this->limitTokenRefresh();
         $this->limitCredentialExchange();
         $this->limitInternalFeatureStore();
@@ -222,6 +226,16 @@ class AppServiceProvider extends ServiceProvider
                 ->by(self::userKey($request, 'financial-export:minute')),
             Limit::perHour((int) config('auth.route_throttle.export_per_hour'))
                 ->by(self::userKey($request, 'financial-export:hour')),
+        ]);
+    }
+
+    private function limitMedicalRecordExport(): void
+    {
+        RateLimiter::for('medical-record-export', fn (Request $request): array => [
+            Limit::perMinute((int) config('auth.route_throttle.export_per_minute'))
+                ->by(self::userKey($request, 'medical-record-export:minute')),
+            Limit::perHour((int) config('auth.route_throttle.export_per_hour'))
+                ->by(self::userKey($request, 'medical-record-export:hour')),
         ]);
     }
 

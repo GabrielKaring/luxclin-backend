@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\Client\ClientAlertController;
 use App\Http\Controllers\Api\V1\Client\ClientController;
 use App\Http\Controllers\Api\V1\Client\ClientDocumentController;
 use App\Http\Controllers\Api\V1\Client\ClientNoteController;
+use App\Http\Controllers\Api\V1\Client\MedicalRecordExportController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -34,6 +35,7 @@ Route::get('/clients/{client}/notes', [ClientNoteController::class, 'index'])->m
 Route::post('/clients/{client}/notes', [ClientNoteController::class, 'store'])->middleware('permission:medical-records.create');
 Route::put('/clients/{client}/notes/{id}', [ClientNoteController::class, 'update'])->middleware('permission:medical-records.update')->whereUuid('id');
 Route::delete('/clients/{client}/notes/{id}', [ClientNoteController::class, 'destroy'])->middleware('permission:medical-records.update')->whereUuid('id');
+Route::get('/clients/{client}/medical-record.pdf', MedicalRecordExportController::class)->middleware(['permission:medical-records.view', 'throttle:medical-record-export']);
 Route::get('/clients/{client}/documents', [ClientDocumentController::class, 'index'])->middleware('permission:medical-records.view');
 Route::post('/clients/{client}/documents', [ClientDocumentController::class, 'store'])->middleware(['permission:medical-records.create', 'throttle:clinical-upload']);
 Route::delete('/clients/{client}/documents/{id}', [ClientDocumentController::class, 'destroy'])->middleware('permission:medical-records.update')->whereUuid('id');

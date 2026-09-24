@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Client;
 
+use App\Enums\Gender;
 use App\Rules\ValidCpf;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -29,7 +30,7 @@ abstract class ClientRequest extends FormRequest
                 'max:255',
                 $this->emailUniqueRule(),
             ],
-            'gender' => ['required', Rule::in(['male', 'female', 'other'])],
+            'gender' => ['required', Rule::enum(Gender::class)],
             'notes' => ['nullable', 'string', 'max:1000'],
             'guardian_name' => ['nullable', 'string', 'max:255'],
             'guardian_cpf' => ['nullable', 'string', 'max:14', new ValidCpf],
