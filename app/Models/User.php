@@ -169,7 +169,6 @@ class User extends Authenticatable
         return $this->belongsToMany(Procedure::class, 'procedure_professional');
     }
 
-    /** CPF completo e data de nascimento do paciente; os demais papéis veem o CPF parcial e a idade. */
     public function seesFullPatientIdentity(): bool
     {
         return $this->hasAnyRole(['admin', 'owner', 'receptionist']);

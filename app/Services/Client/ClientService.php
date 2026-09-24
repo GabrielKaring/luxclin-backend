@@ -6,6 +6,7 @@ namespace App\Services\Client;
 
 use App\DTOs\Client\ClientSummaryData;
 use App\Enums\AppointmentStatus;
+use App\Enums\Gender;
 use App\Exceptions\ResourceConflictException;
 use App\Models\User;
 use App\Repositories\Contracts\ClientRepositoryInterface;
@@ -157,7 +158,7 @@ class ClientService
             'birth_date' => $data['birth_date'],
             'phone' => $data['phone'],
             'email' => $data['email'] ?? null,
-            'gender' => $data['gender'],
+            'gender' => Gender::from($data['gender']),
             'notes' => $data['notes'] ?? null,
             'guardian_name' => $data['guardian_name'] ?? null,
             'guardian_cpf' => isset($data['guardian_cpf']) ? Cpf::digits($data['guardian_cpf']) : null,

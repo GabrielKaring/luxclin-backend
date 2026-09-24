@@ -45,9 +45,6 @@ interface ClinicalRecordRepositoryInterface
     public function timeline(string $clientId, int $perPage = 15, ?string $appointmentId = null): LengthAwarePaginator;
 
     /**
-     * Todos os prontuários do paciente, na mesma ordem e com os mesmos dados
-     * de atendimento e adendos da linha do tempo, sem paginar e sem fotos.
-     *
      * @return Collection<int, ClinicalRecord>
      */
     public function historyForClient(string $clientId): Collection;

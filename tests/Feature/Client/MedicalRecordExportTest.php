@@ -338,8 +338,29 @@ describe('GET /api/v1/clients/{client}/medical-record.pdf — conteúdo', functi
         expect($this->renderer->lastData())
             ->sessions->toBe([])
             ->alerts->toBe([])
-            ->notes->toBe([]);
+            ->notes->toBe([])
+            ->summary->toBe([
+                'completed_sessions' => 3,
+                'first_visit' => '03/11/2029',
+                'last_visit' => '09/01/2030',
+                'next_appointment' => '20/01/2030 10:00',
+                'total_investment' => 'R$ 1.234,56',
+            ]);
     });
+
+    it('traduz o sexo do paciente para o rótulo em português e deixa vazio quando não informado', function (?string $gender, ?string $label): void {
+        $patient = mrExportMember($this->clinic->id, 'client', ['gender' => $gender]);
+
+        Passport::actingAs($this->admin);
+
+        $this->get(mrExportUrl($patient))->assertOk();
+
+        expect($this->renderer->lastData()['patient']['gender'])->toBe($label);
+    })->with([
+        'masculino' => ['male', 'Masculino'],
+        'outro' => ['other', 'Outro'],
+        'não informado' => [null, null],
+    ]);
 
     it('exporta paciente sem atendimento, alerta, prontuário nem anotação com as seções vazias', function (): void {
         $blank = mrExportMember($this->clinic->id, 'client', ['birth_date' => null, 'cpf' => null, 'gender' => null, 'is_vip' => false]);

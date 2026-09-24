@@ -26,7 +26,7 @@ use Carbon\CarbonInterface;
 
 class MedicalRecordExportService
 {
-    public const VIEW = 'pdf.medical-record';
+    private const VIEW = 'pdf.medical-record';
 
     private const DATE = 'd/m/Y';
 
@@ -107,7 +107,7 @@ class MedicalRecordExportService
             'phone' => $client->phone,
             'email' => $client->email,
             'cpf' => $fullIdentity ? Cpf::format($client->cpf) : Cpf::partial($client->cpf),
-            'is_vip' => (bool) $client->is_vip,
+            'is_vip' => $client->is_vip,
         ];
     }
 

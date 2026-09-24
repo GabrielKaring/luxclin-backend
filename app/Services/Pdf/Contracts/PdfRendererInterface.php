@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\Pdf\Contracts;
 
-/**
- * Transforma uma view Blade no binário de um PDF.
- */
 interface PdfRendererInterface
 {
     /**
