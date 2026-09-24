@@ -176,7 +176,8 @@ describe('GET /api/v1/clients/{client}/summary — acesso', function (): void {
         $this->getJson("/api/v1/clients/{$target->id}/summary")
             ->assertNotFound()
             ->assertJsonPath('error', true)
-            ->assertJsonPath('code', 'NOT_FOUND');
+            ->assertJsonPath('code', 'NOT_FOUND')
+            ->assertJsonPath('message', 'Recurso não encontrado.');
     })->with([
         'paciente de outra clínica' => [function (): array {
             return [$this->admin, summaryUserWithRole(Clinic::factory()->create()->id, 'client')];
@@ -203,6 +204,7 @@ describe('GET /api/v1/clients/{client}/summary — acesso', function (): void {
         $this->getJson("/api/v1/clients/{$this->patient->id}/summary")
             ->assertForbidden()
             ->assertJsonPath('error', true)
-            ->assertJsonPath('code', 'FORBIDDEN');
+            ->assertJsonPath('code', 'FORBIDDEN')
+            ->assertJsonPath('message', 'Acesso negado.');
     });
 });
