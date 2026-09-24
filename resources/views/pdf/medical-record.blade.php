@@ -1,43 +1,12 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-    <meta charset="utf-8">
-    <title>Prontuário</title>
-    <style>
-        @page { margin: 28px 32px; }
-        body { font-family: 'DejaVu Sans', sans-serif; font-size: 10px; color: #222; line-height: 1.4; }
-        h1 { font-size: 16px; margin: 0 0 2px 0; }
-        h2 { font-size: 12px; margin: 18px 0 6px 0; padding-bottom: 3px; border-bottom: 1px solid #999; }
-        h3 { font-size: 11px; margin: 0; }
-        p { margin: 2px 0; }
-        table { width: 100%; border-collapse: collapse; }
-        td { vertical-align: top; padding: 2px 4px 2px 0; }
-        .muted { color: #666; }
-        .label { width: 28%; color: #666; }
-        .header td { vertical-align: bottom; }
-        .header .issued { text-align: right; }
-        .badge { display: inline-block; padding: 1px 6px; border: 1px solid #555; border-radius: 3px; font-size: 9px; }
-        .badge-open { border-color: #b26a00; color: #b26a00; }
-        .alert { margin-bottom: 4px; }
-        .alert-type { font-weight: bold; }
-        .entry { margin-bottom: 10px; padding: 6px 8px; border: 1px solid #ddd; page-break-inside: avoid; }
-        .entry-head td { padding: 0; }
-        .entry-head .status { text-align: right; }
-        .text { white-space: pre-wrap; }
-        .addendum { margin-top: 6px; padding-left: 8px; border-left: 2px solid #ccc; }
-    </style>
-</head>
-<body>
-    <table class="header">
-        <tr>
-            <td>
-                <h1>{{ $clinic['name'] ?? 'Clínica' }}</h1>
-                <p class="muted">Prontuário do paciente</p>
-            </td>
-            <td class="issued muted">Emitido em {{ $issued_at }}</td>
-        </tr>
-    </table>
+@extends('pdf.layouts.document', [
+    'issuer' => $clinic['name'] ?? 'Clínica',
+    'issuedAt' => $issued_at,
+    'notice' => 'Documento com dados de saúde, de uso restrito ao atendimento do paciente.',
+])
 
+@section('title', 'Prontuário do paciente')
+
+@section('content')
     <h2>Identificação</h2>
     <table>
         <tr><td class="label">Nome</td><td>{{ $patient['name'] }}@if ($patient['is_vip']) <span class="badge">VIP</span>@endif</td></tr>
@@ -62,7 +31,7 @@
 
     <h2>Alertas</h2>
     @forelse ($alerts as $alert)
-        <p class="alert"><span class="alert-type">{{ $alert['type'] }}:</span> <span class="text">{{ $alert['description'] }}</span></p>
+        <p class="panel"><span class="panel-title">{{ $alert['type'] }}:</span> <span class="text">{{ $alert['description'] }}</span></p>
     @empty
         <p class="muted">Nenhum alerta registrado.</p>
     @endforelse
@@ -76,7 +45,7 @@
                         <h3>{{ $session['date'] }} · {{ $session['procedure'] ?? 'Procedimento não informado' }}</h3>
                         <p class="muted">{{ $session['professional'] ?? 'Profissional não informado' }}</p>
                     </td>
-                    <td class="status"><span class="badge{{ $session['finalized'] ? '' : ' badge-open' }}">{{ $session['status'] }}</span></td>
+                    <td class="status"><span class="badge {{ $session['finalized'] ? 'badge-done' : 'badge-open' }}">{{ $session['status'] }}</span></td>
                 </tr>
             </table>
 
@@ -113,5 +82,4 @@
     @empty
         <p class="muted">Nenhuma anotação registrada.</p>
     @endforelse
-</body>
-</html>
+@endsection

@@ -18,6 +18,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\Str;
 use Laravel\Passport\Passport;
 use Spatie\Activitylog\Models\Activity;
@@ -579,6 +580,36 @@ describe('renderização da view do prontuário', function (): void {
             ->toContain('Maria Conceição')
             ->toContain('Peeling Químico')
             ->toContain('Ácido glicólico');
+    });
+
+    it('traz o cabeçalho da marca, a clínica e a emissão no cabeçalho e no rodapé, o aviso de dado de saúde e o contador de página', function (): void {
+        $html = view('pdf.medical-record', mrExportViewData())->render();
+
+        expect(html_entity_decode($html))->toContain('✦')
+            ->and(strip_tags($html))->toContain('Luxclin')
+            ->and(substr_count($html, 'Clínica Aurora'))->toBe(2)
+            ->and(substr_count($html, '14/01/2030 23:30'))->toBe(2)
+            ->and($html)->toContain('Documento com dados de saúde, de uso restrito ao atendimento do paciente.')
+            ->and($html)->toMatch('/content:\s*"Página "\s*counter\(page\)/');
+    });
+
+    it('escapa o nome da clínica no cabeçalho e no rodapé', function (): void {
+        $html = view('pdf.medical-record', mrExportViewData(['clinic' => ['name' => '<b>X</b> & Y']]))->render();
+
+        expect($html)->not->toContain('<b>X</b>')
+            ->and(substr_count($html, '&lt;b&gt;X&lt;/b&gt; &amp; Y'))->toBe(2);
+    });
+
+    it('renderiza outro documento com o mesmo layout sem os dados do prontuário', function (): void {
+        View::addNamespace('fixtures', base_path('tests/Support/views'));
+
+        $html = view('fixtures::pdf.minimal-document', ['issuer' => 'Clínica Aurora', 'issuedAt' => '14/01/2030 23:30'])->render();
+
+        expect(strip_tags($html))->toContain('Luxclin')
+            ->toContain('Extrato de teste')
+            ->toContain('Conteúdo do documento de teste.')
+            ->and(substr_count($html, 'Clínica Aurora'))->toBe(2)
+            ->and($html)->not->toContain('dados de saúde');
     });
 
     it('entrega um PDF de verdade pelo renderizador registrado no container', function (): void {
