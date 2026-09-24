@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Repositories\Contracts;
 
+use App\DTOs\Client\ClientSummaryData;
 use App\Enums\AppointmentStatus;
 use App\Models\User;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
 interface ClientRepositoryInterface
@@ -23,4 +25,6 @@ interface ClientRepositoryInterface
     public function cpfExistsInClinic(string $cpf, string $clinicId, ?string $exceptId = null): bool;
 
     public function paginateAppointments(User $client, ?AppointmentStatus $status = null): LengthAwarePaginator;
+
+    public function summarizeAppointments(User $client, CarbonInterface $now): ClientSummaryData;
 }

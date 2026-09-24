@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Repositories\Eloquent;
 
+use App\DTOs\Client\ClientSummaryData;
 use App\Enums\AppointmentStatus;
 use App\Models\User;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Support\Cpf;
+use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -105,5 +108,30 @@ class ClientRepository implements ClientRepositoryInterface
             ->when($status !== null, fn ($query) => $query->where('status', $status->value))
             ->orderByDesc('starts_at')
             ->paginate(15);
+    }
+
+    public function summarizeAppointments(User $client, CarbonInterface $now): ClientSummaryData
+    {
+        $completed = AppointmentStatus::Completed->value;
+        $open = AppointmentStatus::valuesStillOpen();
+        $openPlaceholders = implode(', ', array_fill(0, count($open), '?'));
+
+        $row = $client->appointmentsAsClient()
+            ->toBase()
+            ->selectRaw('count(*) filter (where status = ?) as completed_sessions', [$completed])
+            ->selectRaw('max(starts_at) filter (where status = ?) as last_visit', [$completed])
+            ->selectRaw('sum(price) filter (where status = ?) as total_investment', [$completed])
+            ->selectRaw(
+                "min(starts_at) filter (where status in ({$openPlaceholders}) and starts_at > ?) as next_appointment",
+                [...$open, $now],
+            )
+            ->first();
+
+        return new ClientSummaryData(
+            completedSessions: (int) $row->completed_sessions,
+            lastVisit: $row->last_visit !== null ? CarbonImmutable::parse($row->last_visit, 'UTC') : null,
+            nextAppointment: $row->next_appointment !== null ? CarbonImmutable::parse($row->next_appointment, 'UTC') : null,
+            totalInvestment: round((float) $row->total_investment, 2),
+        );
     }
 }

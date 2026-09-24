@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 |
 | Acesso governado pelas permissões patients.* (admin, owner e recepcionista).
-| A leitura de um cliente e a dos seus atendimentos aceitam também
+| A leitura de um cliente, a dos seus atendimentos e a do resumo aceitam também
 | medical-records.view, que é como o profissional chega ao paciente pelo
 | prontuário; nesse caminho o ClientService só entrega quem ele atendeu.
 | Clientes são usuários com o papel 'client'.
@@ -25,6 +25,7 @@ Route::get('/clients', [ClientController::class, 'index'])->middleware('permissi
 Route::post('/clients', [ClientController::class, 'store'])->middleware('permission:patients.create');
 Route::get('/clients/{client}', [ClientController::class, 'show'])->middleware('permission:patients.view|medical-records.view');
 Route::get('/clients/{client}/appointments', [ClientController::class, 'appointments'])->middleware('permission:patients.view|medical-records.view');
+Route::get('/clients/{client}/summary', [ClientController::class, 'summary'])->middleware('permission:patients.view|medical-records.view');
 Route::get('/clients/{client}/alerts', [ClientAlertController::class, 'index'])->middleware('permission:patients.view|medical-records.view');
 Route::post('/clients/{client}/alerts', [ClientAlertController::class, 'store'])->middleware('permission:patients.edit|medical-records.create');
 Route::put('/clients/{client}/alerts/{id}', [ClientAlertController::class, 'update'])->middleware('permission:patients.edit|medical-records.update')->whereUuid('id');

@@ -11,6 +11,7 @@ use App\Http\Requests\Client\StoreClientRequest;
 use App\Http\Requests\Client\UpdateClientRequest;
 use App\Http\Resources\ClientAppointmentResource;
 use App\Http\Resources\ClientResource;
+use App\Http\Resources\ClientSummaryResource;
 use App\Models\User;
 use App\Services\Client\ClientService;
 use Illuminate\Http\JsonResponse;
@@ -93,5 +94,14 @@ class ClientController extends Controller
         );
 
         return ClientAppointmentResource::collection($appointments);
+    }
+
+    #[Endpoint('Resumo do cliente', 'Retorna sessões concluídas, última visita, próximo agendamento e investimento total do cliente')]
+    #[Response(['data' => []], status: 200)]
+    public function summary(Request $request, User $client): JsonResponse
+    {
+        $summary = $this->clientService->summary($request->user(), $client);
+
+        return response()->json(['data' => new ClientSummaryResource($summary)]);
     }
 }

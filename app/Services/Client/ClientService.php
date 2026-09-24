@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Services\Client;
 
+use App\DTOs\Client\ClientSummaryData;
 use App\Enums\AppointmentStatus;
 use App\Exceptions\ResourceConflictException;
 use App\Models\User;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use App\Support\Cpf;
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
@@ -78,6 +80,14 @@ class ClientService
         $this->ensureCanReadClient($actor, $client);
 
         return $this->clients->paginateAppointments($client, $status);
+    }
+
+    public function summary(User $actor, User $client): ClientSummaryData
+    {
+        $this->ensureClientOfClinic($actor, $client);
+        $this->ensureCanReadClient($actor, $client);
+
+        return $this->clients->summarizeAppointments($client, CarbonImmutable::now('UTC'));
     }
 
     /**
