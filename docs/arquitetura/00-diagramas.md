@@ -826,15 +826,13 @@ flowchart TD
     C -->|Não| B
     C -->|Sim| D["Jira → Em andamento"]
     D --> E["develop sincronizada<br/>git switch -c feat/lux-NNN-slug"]
-    E --> F["/implement"]
-    F --> G["/review — inline no fluxo principal"]
+    E --> F["/luxclin:implement"]
+    F --> G["/luxclin:gates<br/>review e QA em paralelo"]
     G --> H{"Achados?"}
-    H -->|Sim| F
-    H -->|Não| I["/qa — inline no fluxo principal"]
-    I --> J{"Achados?"}
-    J -->|Sim| F
-    J -->|Não| K["sail bin pint<br/>repo inteiro, não só --dirty"]
-    K --> L["/done"]
+    H -->|Sim| I["/luxclin:fix"]
+    I --> G
+    H -->|Não| K["sail bin pint<br/>repo inteiro, não só --dirty"]
+    K --> L["/luxclin:done"]
     L --> M["Comenta as decisões no Jira"]
     M --> N["Abre PR: O que foi feito /<br/>Como testar / Observações"]
     N --> O["CI"]
@@ -852,10 +850,12 @@ flowchart TD
     classDef ok fill:#dcfce7,stroke:#16a34a,color:#14532d
     classDef gate fill:#ede9fe,stroke:#7c3aed,color:#2e1065
     class T ok
-    class G,I,K gate
+    class G,K gate
 ```
 
-Os gates `/review` e `/qa` rodam **encadeados no fluxo principal**, nunca despachados para um subagente separado.
+O ritual (comandos, agentes de review e QA, estado da tarefa e a trava de conclusão) vem do plugin de
+workflow do Luxclin, versionado no repositório dele, e não de arquivos deste repositório. Os gates de
+review e QA rodam em paralelo, cada um num subagente próprio; a mudança de processo é feita no plugin.
 
 ## 3.2 Branches e proteções
 
