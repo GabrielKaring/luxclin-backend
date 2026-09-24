@@ -127,7 +127,7 @@ class ClientService
     private function ensureClientOfClinic(User $actor, User $client): void
     {
         if ($client->clinic_id !== $actor->clinic_id || ! $client->hasRole('client')) {
-            throw new NotFoundHttpException('Cliente não encontrado.');
+            throw new NotFoundHttpException;
         }
     }
 
@@ -143,7 +143,7 @@ class ClientService
         }
 
         if (! $this->records->professionalHasAttended($actor->id, $client->id)) {
-            throw new NotFoundHttpException('Cliente não encontrado.');
+            throw new NotFoundHttpException;
         }
     }
 

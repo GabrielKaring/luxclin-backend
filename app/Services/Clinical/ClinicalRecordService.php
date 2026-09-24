@@ -234,7 +234,7 @@ class ClinicalRecordService
         $b = $records->get($sessionB);
 
         if ($a === null || $b === null) {
-            throw new NotFoundHttpException('Prontuário não encontrado.');
+            throw new NotFoundHttpException;
         }
 
         return [
@@ -266,7 +266,7 @@ class ClinicalRecordService
         }
 
         if ($appointment->professional_id !== $actor->id) {
-            throw new NotFoundHttpException('Atendimento não encontrado.');
+            throw new NotFoundHttpException;
         }
     }
 
@@ -283,7 +283,7 @@ class ClinicalRecordService
     private function ensureCanWriteRecord(User $actor, ClinicalRecord $record): void
     {
         if (! $this->canWriteRecord($actor, $record)) {
-            throw new NotFoundHttpException('Prontuário não encontrado.');
+            throw new NotFoundHttpException;
         }
     }
 
@@ -294,7 +294,7 @@ class ClinicalRecordService
     private function ensureCanAccessClient(User $actor, User $client): void
     {
         if ($client->clinic_id !== $actor->clinic_id || ! $client->hasRole('client')) {
-            throw new NotFoundHttpException('Cliente não encontrado.');
+            throw new NotFoundHttpException;
         }
 
         if ($this->hasFullAccess($actor)) {
@@ -302,7 +302,7 @@ class ClinicalRecordService
         }
 
         if (! $this->records->professionalHasAttended($actor->id, $client->id)) {
-            throw new NotFoundHttpException('Cliente não encontrado.');
+            throw new NotFoundHttpException;
         }
     }
 

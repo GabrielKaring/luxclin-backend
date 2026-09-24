@@ -6,6 +6,15 @@
 
 @section('title', 'Prontuário do paciente')
 
+@push('styles')
+    .badge-done { border-color: #3F6B4E; color: #3F6B4E; }
+    .badge-open { border-color: #D4900A; color: #7A4A00; }
+    .entry { margin-bottom: 10px; padding: 8px 10px; border: 1px solid #DDD9D3; page-break-inside: avoid; }
+    .entry-head td { padding: 0; }
+    .entry-head .status { text-align: right; }
+    .addendum { margin-top: 6px; padding-left: 8px; border-left: 2px solid #F4BAC5; }
+@endpush
+
 @section('content')
     <h2>Identificação</h2>
     <table>

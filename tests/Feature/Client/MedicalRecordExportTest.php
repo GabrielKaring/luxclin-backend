@@ -633,6 +633,20 @@ describe('renderização da view do prontuário', function (): void {
             ->and($html)->not->toContain('dados de saúde');
     });
 
+    it('aplica os estilos exclusivos do prontuário dentro do style dele e deixa o layout só com a base', function (): void {
+        View::addNamespace('fixtures', base_path('tests/Support/views'));
+
+        $record = view('pdf.medical-record', mrExportViewData())->render();
+        $minimal = view('fixtures::pdf.minimal-document', ['issuer' => 'Clínica Aurora', 'issuedAt' => '14/01/2030 23:30'])->render();
+
+        expect($record)->toMatch('/<style>[^<]*\.addendum\s*\{[^<]*<\/style>/')
+            ->toMatch('/<style>[^<]*\.badge-done\s*\{[^<]*<\/style>/')
+            ->and($minimal)->toMatch('/<style>[^<]*\.panel\s*\{[^<]*<\/style>/')
+            ->not->toContain('.addendum')
+            ->not->toContain('.badge-done')
+            ->not->toContain('.entry-head');
+    });
+
     it('entrega um PDF de verdade pelo renderizador registrado no container', function (): void {
         $this->app->forgetInstance(PdfRendererInterface::class);
 

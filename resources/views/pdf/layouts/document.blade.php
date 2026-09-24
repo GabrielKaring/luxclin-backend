@@ -35,14 +35,10 @@
         .label { width: 28%; color: #9E9A94; }
         .text { white-space: pre-wrap; }
         .badge { display: inline-block; padding: 1px 6px; border: 1px solid #A83A52; color: #A83A52; font-size: 8px; font-weight: bold; }
-        .badge-done { border-color: #3F6B4E; color: #3F6B4E; }
-        .badge-open { border-color: #D4900A; color: #7A4A00; }
         .panel { margin-bottom: 4px; padding: 5px 8px; border-left: 3px solid #D4900A; background-color: #FDF4E7; color: #7A4A00; }
         .panel-title { font-weight: bold; }
-        .entry { margin-bottom: 10px; padding: 8px 10px; border: 1px solid #DDD9D3; page-break-inside: avoid; }
-        .entry-head td { padding: 0; }
-        .entry-head .status { text-align: right; }
-        .addendum { margin-top: 6px; padding-left: 8px; border-left: 2px solid #F4BAC5; }
+
+        @stack('styles')
     </style>
 </head>
 <body>
