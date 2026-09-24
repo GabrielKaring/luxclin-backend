@@ -27,6 +27,7 @@ class ClientResource extends JsonResource
             'guardian_name' => $this->guardian_name,
             'guardian_cpf' => $fullAccess ? Cpf::format($this->guardian_cpf) : Cpf::partial($this->guardian_cpf),
             'is_active' => $this->is_active,
+            'is_vip' => $this->is_vip,
             'created_at' => $this->created_at?->toISOString(),
             'updated_at' => $this->updated_at?->toISOString(),
         ];

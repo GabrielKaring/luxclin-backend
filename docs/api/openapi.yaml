@@ -1486,6 +1486,10 @@ paths:
                   description: 'CPF do responsável (obrigatório para menores de 18 anos). O campo value não pode ter mais de 14 caracteres.'
                   example: 987.654.321-00
                   nullable: true
+                is_vip:
+                  type: boolean
+                  description: 'Marcação manual de paciente VIP. No cadastro, ausente vira false; na atualização, ausente mantém o valor atual.'
+                  example: false
               required:
                 - full_name
                 - cpf
@@ -1584,6 +1588,10 @@ paths:
                   description: 'CPF do responsável (obrigatório para menores de 18 anos). O campo value não pode ter mais de 14 caracteres.'
                   example: 987.654.321-00
                   nullable: true
+                is_vip:
+                  type: boolean
+                  description: 'Marcação manual de paciente VIP. No cadastro, ausente vira false; na atualização, ausente mantém o valor atual.'
+                  example: false
               required:
                 - full_name
                 - cpf
