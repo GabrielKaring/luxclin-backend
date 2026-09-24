@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace App\Services\Client;
 
+use App\DTOs\Client\ClientSummaryData;
 use App\Enums\AppointmentStatus;
+use App\Enums\Gender;
 use App\Exceptions\ResourceConflictException;
 use App\Models\User;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use App\Support\Cpf;
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
@@ -40,6 +43,7 @@ class ClientService
         return $this->clients->create($this->mapAttributes($data, $cpf, [
             'clinic_id' => $actor->clinic_id,
             'is_active' => true,
+            'is_vip' => $data['is_vip'] ?? false,
         ]));
     }
 
@@ -54,7 +58,9 @@ class ClientService
             throw new ResourceConflictException('Já existe um cliente com este CPF nesta clínica.');
         }
 
-        return $this->clients->update($client, $this->mapAttributes($data, $cpf));
+        $extra = array_key_exists('is_vip', $data) ? ['is_vip' => $data['is_vip']] : [];
+
+        return $this->clients->update($client, $this->mapAttributes($data, $cpf, $extra));
     }
 
     public function find(User $actor, User $client): User
@@ -78,6 +84,14 @@ class ClientService
         $this->ensureCanReadClient($actor, $client);
 
         return $this->clients->paginateAppointments($client, $status);
+    }
+
+    public function summary(User $actor, User $client): ClientSummaryData
+    {
+        $this->ensureClientOfClinic($actor, $client);
+        $this->ensureCanReadClient($actor, $client);
+
+        return $this->clients->summarizeAppointments($client, CarbonImmutable::now('UTC'));
     }
 
     /**
@@ -113,7 +127,7 @@ class ClientService
     private function ensureClientOfClinic(User $actor, User $client): void
     {
         if ($client->clinic_id !== $actor->clinic_id || ! $client->hasRole('client')) {
-            throw new NotFoundHttpException('Cliente não encontrado.');
+            throw new NotFoundHttpException;
         }
     }
 
@@ -129,7 +143,7 @@ class ClientService
         }
 
         if (! $this->records->professionalHasAttended($actor->id, $client->id)) {
-            throw new NotFoundHttpException('Cliente não encontrado.');
+            throw new NotFoundHttpException;
         }
     }
 
@@ -144,7 +158,7 @@ class ClientService
             'birth_date' => $data['birth_date'],
             'phone' => $data['phone'],
             'email' => $data['email'] ?? null,
-            'gender' => $data['gender'],
+            'gender' => Gender::from($data['gender']),
             'notes' => $data['notes'] ?? null,
             'guardian_name' => $data['guardian_name'] ?? null,
             'guardian_cpf' => isset($data['guardian_cpf']) ? Cpf::digits($data['guardian_cpf']) : null,

@@ -7,6 +7,7 @@
     "license": "MIT",
     "require": {
         "php": "^8.3",
+        "barryvdh/laravel-dompdf": "^3.1",
         "knuckleswtf/scribe": "^5.0",
         "laravel/framework": "^12.0",
         "laravel/passport": "^13.7",

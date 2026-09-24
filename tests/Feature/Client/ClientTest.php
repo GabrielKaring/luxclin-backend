@@ -501,3 +501,45 @@ it('nega o cadastro de cliente de outra clínica a todos os papéis, inclusive a
             ->assertJsonPath('code', 'NOT_FOUND');
     }
 });
+
+// ─── Gênero no contrato ──────────────────────────────────────────────────────
+
+it('devolve o gênero como a string do contrato na criação, na edição, no detalhe e na listagem', function (): void {
+    Passport::actingAs($this->admin);
+
+    $payload = [
+        'full_name' => 'Maria Souza',
+        'cpf' => CPF_A,
+        'birth_date' => '1990-05-20',
+        'phone' => '48999990000',
+        'gender' => 'female',
+    ];
+
+    $id = $this->postJson('/api/v1/clients', $payload)
+        ->assertCreated()
+        ->assertJsonPath('data.gender', 'female')
+        ->json('data.id');
+
+    $this->putJson("/api/v1/clients/{$id}", [...$payload, 'gender' => 'other'])
+        ->assertOk()
+        ->assertJsonPath('data.gender', 'other');
+
+    $this->getJson("/api/v1/clients/{$id}")->assertOk()->assertJsonPath('data.gender', 'other');
+
+    $this->getJson('/api/v1/clients')->assertOk()->assertJsonPath('data.0.gender', 'other');
+});
+
+it('recusa gênero fora do conjunto com a mensagem traduzida na chave gender', function (): void {
+    Passport::actingAs($this->admin);
+
+    $this->postJson('/api/v1/clients', [
+        'full_name' => 'Maria Souza',
+        'cpf' => CPF_A,
+        'birth_date' => '1990-05-20',
+        'phone' => '48999990000',
+        'gender' => 'Feminino',
+    ])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonPath('details.gender', ['O valor do campo gender é inválido.']);
+});

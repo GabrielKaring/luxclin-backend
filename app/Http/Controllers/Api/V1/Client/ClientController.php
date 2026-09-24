@@ -11,6 +11,7 @@ use App\Http\Requests\Client\StoreClientRequest;
 use App\Http\Requests\Client\UpdateClientRequest;
 use App\Http\Resources\ClientAppointmentResource;
 use App\Http\Resources\ClientResource;
+use App\Http\Resources\ClientSummaryResource;
 use App\Models\User;
 use App\Services\Client\ClientService;
 use Illuminate\Http\JsonResponse;
@@ -19,6 +20,7 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
 use Knuckles\Scribe\Attributes\Response;
+use Knuckles\Scribe\Attributes\ResponseField;
 
 #[Group('Clientes', 'Cadastro e gestão de clientes/pacientes da clínica')]
 class ClientController extends Controller
@@ -93,5 +95,27 @@ class ClientController extends Controller
         );
 
         return ClientAppointmentResource::collection($appointments);
+    }
+
+    #[Endpoint('Resumo do cliente', 'Indicadores do paciente para o cabeçalho da ficha. completed_sessions, first_visit, last_visit e total_investment contam só os atendimentos concluídos: a quantidade, o início do mais antigo, o início do mais recente e a soma dos preços. first_visit é o "paciente desde": a data do primeiro atendimento concluído, não a do cadastro. total_investment é sempre number, e valor sem centavos pode chegar inteiro (720). next_appointment é o início do atendimento pendente ou confirmado mais próximo que começa depois de agora; cancelado, falta, em andamento e concluído ficam fora. Atendimento excluído não conta. Paciente sem atendimento devolve 0, null, null, null e 0. Datas em ISO 8601 UTC. Quem não tem patients.view só lê o paciente que atendeu; os demais recebem 404, como paciente de outra clínica')]
+    #[Response(['data' => [
+        'completed_sessions' => 12,
+        'first_visit' => '2025-03-11T12:00:00.000000Z',
+        'last_visit' => '2026-09-18T14:00:00.000000Z',
+        'next_appointment' => '2026-10-02T13:30:00.000000Z',
+        'total_investment' => 4820.5,
+    ]], status: 200, description: 'Paciente com atendimentos')]
+    #[ResponseField('data.completed_sessions', 'integer', 'Quantidade de atendimentos concluídos')]
+    #[ResponseField('data.first_visit', 'string', 'Início do concluído mais antigo (paciente desde); null sem concluídos', nullable: true)]
+    #[ResponseField('data.last_visit', 'string', 'Início do concluído mais recente; null sem concluídos', nullable: true)]
+    #[ResponseField('data.next_appointment', 'string', 'Início do pendente ou confirmado mais próximo depois de agora; null sem nenhum', nullable: true)]
+    #[ResponseField('data.total_investment', 'number', 'Soma dos preços dos concluídos; sem centavos pode chegar inteiro')]
+    #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403, description: 'Papel sem patients.view nem medical-records.view, como o client.')]
+    #[Response(['error' => true, 'code' => 'NOT_FOUND', 'message' => 'Recurso não encontrado.'], status: 404, description: 'Paciente de outra clínica, alvo que não é cliente ou profissional que não atendeu o paciente.')]
+    public function summary(Request $request, User $client): JsonResponse
+    {
+        $summary = $this->clientService->summary($request->user(), $client);
+
+        return response()->json(['data' => new ClientSummaryResource($summary)]);
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\Gender;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Mail\DeliverabilityGuard;
 use App\Services\Mail\MailConfigurationGuard;
@@ -42,6 +43,7 @@ class User extends Authenticatable
         'password',
         'clinic_id',
         'is_active',
+        'is_vip',
         'cpf',
         'phone',
         'birth_date',
@@ -63,7 +65,9 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
+            'is_vip' => 'boolean',
             'birth_date' => 'date',
+            'gender' => Gender::class,
             'anonymized_at' => 'datetime',
             'login_locked_at' => 'datetime',
         ];
@@ -136,6 +140,7 @@ class User extends Authenticatable
                 'email',
                 'clinic_id',
                 'is_active',
+                'is_vip',
                 'cpf',
                 'phone',
                 'birth_date',
@@ -162,5 +167,10 @@ class User extends Authenticatable
     public function proceduresAsProfessional(): BelongsToMany
     {
         return $this->belongsToMany(Procedure::class, 'procedure_professional');
+    }
+
+    public function seesFullPatientIdentity(): bool
+    {
+        return $this->hasAnyRole(['admin', 'owner', 'receptionist']);
     }
 }

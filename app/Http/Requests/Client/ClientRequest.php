@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Client;
 
+use App\Enums\Gender;
 use App\Rules\ValidCpf;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -29,10 +30,11 @@ abstract class ClientRequest extends FormRequest
                 'max:255',
                 $this->emailUniqueRule(),
             ],
-            'gender' => ['required', Rule::in(['male', 'female', 'other'])],
+            'gender' => ['required', Rule::enum(Gender::class)],
             'notes' => ['nullable', 'string', 'max:1000'],
             'guardian_name' => ['nullable', 'string', 'max:255'],
             'guardian_cpf' => ['nullable', 'string', 'max:14', new ValidCpf],
+            'is_vip' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -57,6 +59,7 @@ abstract class ClientRequest extends FormRequest
             'notes' => ['description' => 'Observações gerais (opcional).', 'example' => 'Alergia a dipirona.'],
             'guardian_name' => ['description' => 'Nome do responsável (obrigatório para menores de 18 anos).', 'example' => 'João Souza'],
             'guardian_cpf' => ['description' => 'CPF do responsável (obrigatório para menores de 18 anos).', 'example' => '987.654.321-00'],
+            'is_vip' => ['description' => 'Marcação manual de paciente VIP. No cadastro, ausente vira false; na atualização, ausente mantém o valor atual.', 'example' => false],
         ];
     }
 }

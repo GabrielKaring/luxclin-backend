@@ -79,27 +79,18 @@ class ClinicalRecordRepository implements ClinicalRecordRepositoryInterface
 
     public function timeline(string $clientId, int $perPage = 15, ?string $appointmentId = null): LengthAwarePaginator
     {
-        // Ordena pela data exibida (starts_at do atendimento), com desempate
-        // por created_at para registros do mesmo atendimento.
-        return ClinicalRecord::query()
-            ->select('clinical_records.*')
-            ->leftJoin('appointments', 'appointments.id', '=', 'clinical_records.appointment_id')
-            ->where('clinical_records.client_id', $clientId)
+        return $this->sessionsOf($clientId)
             ->when(
                 $appointmentId !== null,
                 fn (Builder $query) => $query->where('clinical_records.appointment_id', $appointmentId),
             )
-            ->with([
-                'photos' => fn (HasMany $query) => $query->orderBy('created_at')->orderBy('id'),
-                'addenda' => fn (HasMany $query) => $query->orderBy('created_at')->orderBy('id'),
-                'addenda.author:id,name',
-                'professional:id,name',
-                'appointment:id,starts_at,procedure_id',
-                'appointment.procedure:id,name',
-            ])
-            ->orderByDesc('appointments.starts_at')
-            ->orderByDesc('clinical_records.created_at')
+            ->with(['photos' => fn (HasMany $query) => $query->orderBy('created_at')->orderBy('id')])
             ->paginate($perPage);
+    }
+
+    public function historyForClient(string $clientId): Collection
+    {
+        return $this->sessionsOf($clientId)->get();
     }
 
     public function findManyForClient(string $clientId, array $ids): Collection
@@ -152,5 +143,26 @@ class ClinicalRecordRepository implements ClinicalRecordRepositoryInterface
             ->where('client_id', $clientId)
             ->whereIn('status', [AppointmentStatus::InProgress->value, AppointmentStatus::Completed->value])
             ->exists();
+    }
+
+    /**
+     * Ordena pela data exibida (starts_at do atendimento), com desempate
+     * por created_at para registros do mesmo atendimento.
+     */
+    private function sessionsOf(string $clientId): Builder
+    {
+        return ClinicalRecord::query()
+            ->select('clinical_records.*')
+            ->leftJoin('appointments', 'appointments.id', '=', 'clinical_records.appointment_id')
+            ->where('clinical_records.client_id', $clientId)
+            ->with([
+                'addenda' => fn (HasMany $query) => $query->orderBy('created_at')->orderBy('id'),
+                'addenda.author:id,name',
+                'professional:id,name',
+                'appointment:id,starts_at,procedure_id',
+                'appointment.procedure:id,name',
+            ])
+            ->orderByDesc('appointments.starts_at')
+            ->orderByDesc('clinical_records.created_at');
     }
 }

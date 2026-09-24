@@ -664,7 +664,7 @@ flowchart LR
 flowchart TD
     A(["Agendamento em in_progress"]) --> B["POST /appointments/{id}/records<br/>permission: medical-records.create"]
     B --> V1{"Ator é admin/owner<br/>ou o profissional<br/>do atendimento?"}
-    V1 -->|Não| E1["404 'Atendimento não encontrado.'<br/>não revela existência"]
+    V1 -->|Não| E1["404 'Recurso não encontrado.'<br/>não revela existência"]
     V1 -->|Sim| V2{"allowsClinicalRecord()<br/>in_progress ou completed?"}
     V2 -->|Não| E2["422 'O prontuário só pode ser<br/>criado com o atendimento em<br/>andamento ou concluído.'"]
     V2 -->|Sim| V3{"Atendimento já<br/>tem prontuário?"}
@@ -702,7 +702,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     A(["Profissional abre<br/>/patients/{id}/records"]) --> B{"Cliente é da mesma clínica<br/>e tem papel client?"}
-    B -->|Não| C["404 'Cliente não encontrado.'"]
+    B -->|Não| C["404 'Recurso não encontrado.'"]
     B -->|Sim| D{"Ator é admin/owner?"}
     D -->|Sim| F["Acesso irrestrito"]
     D -->|Não| E{"Profissional já<br/>atendeu este cliente?"}
