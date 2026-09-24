@@ -119,6 +119,7 @@ class ClientRepository implements ClientRepositoryInterface
         $row = $client->appointmentsAsClient()
             ->toBase()
             ->selectRaw('count(*) filter (where status = ?) as completed_sessions', [$completed])
+            ->selectRaw('min(starts_at) filter (where status = ?) as first_visit', [$completed])
             ->selectRaw('max(starts_at) filter (where status = ?) as last_visit', [$completed])
             ->selectRaw('sum(price) filter (where status = ?) as total_investment', [$completed])
             ->selectRaw(
@@ -129,6 +130,7 @@ class ClientRepository implements ClientRepositoryInterface
 
         return new ClientSummaryData(
             completedSessions: (int) $row->completed_sessions,
+            firstVisit: $row->first_visit !== null ? CarbonImmutable::parse($row->first_visit, 'UTC') : null,
             lastVisit: $row->last_visit !== null ? CarbonImmutable::parse($row->last_visit, 'UTC') : null,
             nextAppointment: $row->next_appointment !== null ? CarbonImmutable::parse($row->next_appointment, 'UTC') : null,
             totalInvestment: round((float) $row->total_investment, 2),

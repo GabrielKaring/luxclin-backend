@@ -10,6 +10,7 @@ readonly class ClientSummaryData
 {
     public function __construct(
         public int $completedSessions,
+        public ?CarbonInterface $firstVisit,
         public ?CarbonInterface $lastVisit,
         public ?CarbonInterface $nextAppointment,
         public float $totalInvestment,

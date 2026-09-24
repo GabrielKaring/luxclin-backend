@@ -17,6 +17,7 @@ class ClientSummaryResource extends JsonResource
 
         return [
             'completed_sessions' => $data->completedSessions,
+            'first_visit' => $data->firstVisit?->toISOString(),
             'last_visit' => $data->lastVisit?->toISOString(),
             'next_appointment' => $data->nextAppointment?->toISOString(),
             'total_investment' => $data->totalInvestment,

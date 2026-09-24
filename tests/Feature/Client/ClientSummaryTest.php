@@ -65,6 +65,7 @@ describe('GET /api/v1/clients/{client}/summary — agregado', function (): void 
         $data = $this->getJson("/api/v1/clients/{$this->patient->id}/summary")->assertOk()->json('data');
 
         expect($data['completed_sessions'])->toBe(0)
+            ->and($data['first_visit'])->toBeNull()
             ->and($data['last_visit'])->toBeNull()
             ->and($data['next_appointment'])->toBeNull()
             ->and($data['total_investment'])->toBeNumeric()->toEqual(0);
@@ -80,21 +81,23 @@ describe('GET /api/v1/clients/{client}/summary — agregado', function (): void 
         $data = $this->getJson("/api/v1/clients/{$this->patient->id}/summary")->assertOk()->json('data');
 
         expect($data['completed_sessions'])->toBe(0)
+            ->and($data['first_visit'])->toBeNull()
             ->and($data['last_visit'])->toBeNull()
             ->and(summaryInstant($data['next_appointment']))->toBe('2030-01-16T14:00:00Z')
             ->and($data['total_investment'])->toBeNumeric()->toEqual(0);
     });
 
-    it('conta as sessões concluídas, aponta a mais recente como última visita e soma os preços para paciente só com concluídos', function (): void {
-        summaryAppointment($this->patient, $this->professional, AppointmentStatus::Completed, '2029-11-03 09:00:00', 150.25);
-        summaryAppointment($this->patient, $this->professional, AppointmentStatus::Completed, '2030-01-08 16:30:00', 200.0);
+    it('conta as sessões concluídas, aponta a mais antiga como primeira visita e a mais recente como última, e soma os preços para paciente só com concluídos', function (): void {
         summaryAppointment($this->patient, $this->professional, AppointmentStatus::Completed, '2029-12-20 11:00:00', 369.5);
+        summaryAppointment($this->patient, $this->professional, AppointmentStatus::Completed, '2030-01-08 16:30:00', 200.0);
+        summaryAppointment($this->patient, $this->professional, AppointmentStatus::Completed, '2029-11-03 09:00:00', 150.25);
 
         Passport::actingAs($this->admin);
 
         $data = $this->getJson("/api/v1/clients/{$this->patient->id}/summary")->assertOk()->json('data');
 
         expect($data['completed_sessions'])->toBe(3)
+            ->and($data['first_visit'])->toBe('2029-11-03T09:00:00.000000Z')
             ->and(summaryInstant($data['last_visit']))->toBe('2030-01-08T16:30:00Z')
             ->and($data['next_appointment'])->toBeNull()
             ->and($data['total_investment'])->toEqual(719.75);
@@ -129,6 +132,24 @@ describe('GET /api/v1/clients/{client}/summary — agregado', function (): void 
         expect($data['completed_sessions'])->toBe(1)
             ->and(summaryInstant($data['last_visit']))->toBe('2029-12-01T09:00:00Z')
             ->and($data['total_investment'])->toEqual(400);
+    });
+
+    it('usa como primeira visita o concluído mais antigo, ignorando atendimentos anteriores em outros status, o concluído excluído e o de outro paciente', function (): void {
+        summaryAppointment($this->patient, $this->professional, AppointmentStatus::Cancelled, '2029-06-01 09:00:00');
+        summaryAppointment($this->patient, $this->professional, AppointmentStatus::NoShow, '2029-06-02 09:00:00');
+        summaryAppointment($this->patient, $this->professional, AppointmentStatus::InProgress, '2029-06-03 09:00:00');
+        summaryAppointment($this->patient, $this->professional, AppointmentStatus::Pending, '2029-06-04 09:00:00');
+        summaryAppointment($this->patient, $this->professional, AppointmentStatus::Confirmed, '2029-06-05 09:00:00');
+        summaryAppointment($this->patient, $this->professional, AppointmentStatus::Completed, '2029-05-01 09:00:00')->delete();
+        summaryAppointment(summaryUserWithRole($this->clinic->id, 'client'), $this->professional, AppointmentStatus::Completed, '2029-04-01 09:00:00');
+        summaryAppointment($this->patient, $this->professional, AppointmentStatus::Completed, '2029-12-20 11:00:00');
+        summaryAppointment($this->patient, $this->professional, AppointmentStatus::Completed, '2029-09-10 14:15:00');
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson("/api/v1/clients/{$this->patient->id}/summary")
+            ->assertOk()
+            ->assertJsonPath('data.first_visit', '2029-09-10T14:15:00.000000Z');
     });
 
     it('desconsidera atendimentos excluídos em todos os campos', function (): void {
