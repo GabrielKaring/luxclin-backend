@@ -12,11 +12,15 @@ use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordAddendum;
 use App\Models\Procedure;
 use App\Models\User;
+use App\Repositories\Contracts\MedicalRecordAuditRepositoryInterface;
 use App\Services\Pdf\Contracts\PdfRendererInterface;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Laravel\Passport\Passport;
+use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Support\FakePdfRenderer;
 
@@ -66,6 +70,11 @@ function mrExportRecord(Appointment $appointment, array $attributes = []): Clini
 function mrExportUrl(User $client): string
 {
     return "/api/v1/clients/{$client->id}/medical-record.pdf";
+}
+
+function mrExportAuditEntries(): Collection
+{
+    return Activity::query()->where('log_name', 'medical-records')->orderBy('id')->get();
 }
 
 function mrExportViewData(array $overrides = []): array
@@ -392,7 +401,7 @@ describe('GET /api/v1/clients/{client}/medical-record.pdf — autorização', fu
 });
 
 describe('GET /api/v1/clients/{client}/medical-record.pdf — limite de downloads', function (): void {
-    it('recusa o sexto download do mesmo usuário no minuto com 429, envelope padronizado e Retry-After, sem gerar PDF', function (): void {
+    it('recusa o sexto download do mesmo usuário no minuto com 429, envelope padronizado e Retry-After, sem gerar PDF nem registro de auditoria', function (): void {
         Passport::actingAs($this->admin);
 
         foreach (range(1, MR_EXPORT_PER_MINUTE) as $_) {
@@ -407,7 +416,8 @@ describe('GET /api/v1/clients/{client}/medical-record.pdf — limite de download
             'message' => 'Muitas tentativas. Aguarde alguns instantes e tente de novo.',
         ])
             ->and((int) $response->headers->get('Retry-After'))->toBeGreaterThan(0)->toBeLessThanOrEqual(60)
-            ->and($this->renderer->renders())->toHaveCount(MR_EXPORT_PER_MINUTE);
+            ->and($this->renderer->renders())->toHaveCount(MR_EXPORT_PER_MINUTE)
+            ->and(mrExportAuditEntries())->toHaveCount(MR_EXPORT_PER_MINUTE);
     });
 
     it('não gasta a cota de downloads de um usuário com os downloads de outro', function (): void {
@@ -450,6 +460,95 @@ describe('GET /api/v1/clients/{client}/medical-record.pdf — limite de download
         $this->getJson(mrExportUrl($this->patient))->assertStatus(429);
 
         $this->get('/api/v1/financial/export?period=2030-01')->assertOk();
+    });
+});
+
+describe('GET /api/v1/clients/{client}/medical-record.pdf — auditoria', function (): void {
+    it('registra uma única exportação no log do prontuário, com o paciente como alvo e o ator como autor', function (): void {
+        Passport::actingAs($this->admin);
+
+        $this->get(mrExportUrl($this->patient))->assertOk();
+
+        $entries = mrExportAuditEntries();
+
+        expect($entries)->toHaveCount(1)
+            ->and($entries[0])
+            ->description->toBe('medical_record.exported')
+            ->subject_type->toBe($this->patient->getMorphClass())
+            ->subject_id->toBe($this->patient->id)
+            ->causer_type->toBe($this->admin->getMorphClass())
+            ->causer_id->toBe($this->admin->id);
+    });
+
+    it('guarda só as contagens de sessões, alertas e anotações, sem dado pessoal, texto clínico nem nome de arquivo', function (): void {
+        mrExportRecord($this->oldest, ['notes' => 'Pele reagiu bem.']);
+        mrExportRecord($this->latest, ['notes' => 'Retorno em 15 dias.']);
+        ClientAlert::factory()->allergy()->create([
+            'clinic_id' => $this->clinic->id,
+            'client_id' => $this->patient->id,
+            'description' => 'Dipirona.',
+        ]);
+        foreach (['Prefere horários pela manhã.', 'Pediu nota fiscal.', 'Indicou a irmã.'] as $content) {
+            ClientNote::factory()->create([
+                'clinic_id' => $this->clinic->id,
+                'client_id' => $this->patient->id,
+                'author_id' => $this->admin->id,
+                'content' => $content,
+            ]);
+        }
+
+        Passport::actingAs($this->admin);
+
+        $this->get(mrExportUrl($this->patient))->assertOk();
+
+        $properties = mrExportAuditEntries()->sole()->properties->toArray();
+        ksort($properties);
+
+        $row = implode("\n", array_map(
+            fn (mixed $value): string => (string) $value,
+            (array) DB::table('activity_log')->where('log_name', 'medical-records')->sole(),
+        ));
+
+        expect($properties)->toBe(['alerts' => 1, 'notes' => 3, 'sessions' => 2])
+            ->and($row)
+            ->not->toContain('Maria Souza')
+            ->not->toContain('52998224725')
+            ->not->toContain('529.982.247-25')
+            ->not->toContain('Pele reagiu bem.')
+            ->not->toContain('Dipirona.')
+            ->not->toContain('Prefere horários pela manhã.')
+            ->not->toContain('prontuario-');
+    });
+
+    it('não registra exportação recusada', function (Closure $scenario): void {
+        [$actor, $target, $status] = $scenario->call($this);
+
+        if ($actor !== null) {
+            Passport::actingAs($actor);
+        }
+
+        $this->getJson("/api/v1/clients/{$target}/medical-record.pdf")->assertStatus($status);
+
+        expect(mrExportAuditEntries())->toBeEmpty();
+    })->with([
+        'sem autenticação' => [fn (): array => [null, $this->patient->id, 401]],
+        'papel sem acesso ao prontuário' => [fn (): array => [$this->receptionist, $this->patient->id, 403]],
+        'paciente de outra clínica' => [fn (): array => [$this->admin, $this->foreignPatient->id, 404]],
+        'profissional que não atendeu o paciente' => [fn (): array => [$this->colleague, $this->patient->id, 404]],
+    ]);
+
+    it('não entrega o PDF quando o registro de auditoria falha', function (): void {
+        $this->mock(MedicalRecordAuditRepositoryInterface::class)
+            ->shouldReceive('recordExport')
+            ->andThrow(new RuntimeException('activity_log indisponível'));
+
+        Passport::actingAs($this->admin);
+
+        $response = $this->get(mrExportUrl($this->patient));
+
+        expect($response->getStatusCode())->toBe(500)
+            ->and($response->headers->has('Content-Disposition'))->toBeFalse()
+            ->and($response->getContent())->not->toBe(FakePdfRenderer::CONTENTS);
     });
 });
 

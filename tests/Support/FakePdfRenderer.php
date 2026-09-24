@@ -6,12 +6,6 @@ namespace Tests\Support;
 
 use App\Services\Pdf\Contracts\PdfRendererInterface;
 
-/**
- * Renderizador de PDF que só guarda a view e os dados recebidos.
- *
- * Não passa pela Blade nem pelo dompdf: erro de template ou de layout não
- * aparece aqui. Quem cobre a view renderiza a Blade direto.
- */
 class FakePdfRenderer implements PdfRendererInterface
 {
     public const CONTENTS = "%PDF-1.7\nfake";

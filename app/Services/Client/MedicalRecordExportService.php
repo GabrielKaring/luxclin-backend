@@ -16,6 +16,7 @@ use App\Repositories\Contracts\ClientNoteRepositoryInterface;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
+use App\Repositories\Contracts\MedicalRecordAuditRepositoryInterface;
 use App\Services\Clinic\ClinicProfile;
 use App\Services\Pdf\Contracts\PdfRendererInterface;
 use App\Support\Cpf;
@@ -40,6 +41,7 @@ class MedicalRecordExportService
         private readonly ClinicRepositoryInterface $clinics,
         private readonly ClinicProfile $clinicProfile,
         private readonly PdfRendererInterface $renderer,
+        private readonly MedicalRecordAuditRepositoryInterface $audit,
     ) {}
 
     public function export(User $actor, User $client): MedicalRecordExport
@@ -74,9 +76,19 @@ class MedicalRecordExportService
                 ->all(),
         ];
 
+        $contents = $this->renderer->render(self::VIEW, $data);
+
+        $this->audit->recordExport(
+            $client,
+            $actor,
+            sessions: count($data['sessions']),
+            alerts: count($data['alerts']),
+            notes: count($data['notes']),
+        );
+
         return new MedicalRecordExport(
             filename: 'prontuario-'.$issuedAt->format('Y-m-d').'.pdf',
-            contents: $this->renderer->render(self::VIEW, $data),
+            contents: $contents,
         );
     }
 
