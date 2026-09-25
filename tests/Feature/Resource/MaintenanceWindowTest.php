@@ -78,7 +78,8 @@ describe('Manutenção — agendamento da parada', function (): void {
         ])
             ->assertCreated()
             ->assertJsonPath('data.resource.type', 'equipment')
-            ->assertJsonPath('data.resource.id', $equipamento->id);
+            ->assertJsonPath('data.resource.id', $equipamento->id)
+            ->assertJsonPath('data.flagged_for_review', 0);
     });
 
     it('recusa fim anterior ou igual ao início', function (): void {
@@ -134,7 +135,8 @@ describe('Manutenção — listagem e remoção', function (): void {
         $this->getJson(MAINTENANCE_URL)
             ->assertOk()
             ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.resource.name', 'Sala 4');
+            ->assertJsonPath('data.0.resource.name', 'Sala 4')
+            ->assertJsonMissingPath('data.0.flagged_for_review');
     });
 
     it('lista vigentes e futuras pela data de início antes das encerradas, da que terminou por último', function (): void {

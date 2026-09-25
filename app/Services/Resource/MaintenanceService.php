@@ -11,11 +11,13 @@ use App\Models\User;
 use App\Repositories\Contracts\EquipmentRepositoryInterface;
 use App\Repositories\Contracts\MaintenanceWindowRepositoryInterface;
 use App\Repositories\Contracts\RoomRepositoryInterface;
+use App\Services\Appointment\AppointmentReviewFlagging;
 use App\Services\Clinic\ClinicProfile;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class MaintenanceService
@@ -27,6 +29,7 @@ class MaintenanceService
         private readonly RoomRepositoryInterface $rooms,
         private readonly EquipmentRepositoryInterface $equipment,
         private readonly ClinicProfile $clinic,
+        private readonly AppointmentReviewFlagging $reviewFlagging,
     ) {}
 
     public function list(User $admin): LengthAwarePaginator
@@ -34,7 +37,7 @@ class MaintenanceService
         return $this->windows->list($admin->clinic_id);
     }
 
-    public function schedule(User $admin, array $data): MaintenanceWindow
+    public function schedule(User $admin, array $data): MaintenanceWindowSchedule
     {
         $type = $this->resolveType($data['maintainable_type']);
 
@@ -42,28 +45,32 @@ class MaintenanceService
 
         [$startsAt, $endsAt] = $this->period($admin->clinic_id, $data['starts_at'], $data['ends_at']);
 
-        return $this->windows->create([
-            'clinic_id' => $admin->clinic_id,
-            'maintainable_type' => $type,
-            'maintainable_id' => $data['maintainable_id'],
-            'starts_at' => $startsAt,
-            'ends_at' => $endsAt,
-            'notes' => $data['notes'] ?? null,
-        ]);
+        return DB::transaction(fn (): MaintenanceWindowSchedule => $this->withFlaggedAppointments(
+            $this->windows->create([
+                'clinic_id' => $admin->clinic_id,
+                'maintainable_type' => $type,
+                'maintainable_id' => $data['maintainable_id'],
+                'starts_at' => $startsAt,
+                'ends_at' => $endsAt,
+                'notes' => $data['notes'] ?? null,
+            ]),
+        ));
     }
 
-    public function reschedule(User $admin, string $id, array $data): MaintenanceWindow
+    public function reschedule(User $admin, string $id, array $data): MaintenanceWindowSchedule
     {
         $window = $this->windows->findForClinic($admin->clinic_id, $id)
             ?? throw new ModelNotFoundException;
 
         [$startsAt, $endsAt] = $this->period($admin->clinic_id, $data['starts_at'], $data['ends_at']);
 
-        return $this->windows->update($window, [
-            'starts_at' => $startsAt,
-            'ends_at' => $endsAt,
-            'notes' => $data['notes'] ?? null,
-        ]);
+        return DB::transaction(fn (): MaintenanceWindowSchedule => $this->withFlaggedAppointments(
+            $this->windows->update($window, [
+                'starts_at' => $startsAt,
+                'ends_at' => $endsAt,
+                'notes' => $data['notes'] ?? null,
+            ]),
+        ));
     }
 
     /**
@@ -97,6 +104,15 @@ class MaintenanceService
                 'notes' => $window->notes,
             ])
             ->all();
+    }
+
+    private function withFlaggedAppointments(MaintenanceWindow $window): MaintenanceWindowSchedule
+    {
+        $flagged = $window->maintainable_type === Room::class
+            ? $this->reviewFlagging->flagUnderRoomMaintenance($window, $this->clinic->timezoneOf($window->clinic_id))
+            : 0;
+
+        return new MaintenanceWindowSchedule($window, $flagged);
     }
 
     /**

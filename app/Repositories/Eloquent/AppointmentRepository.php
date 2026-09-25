@@ -182,6 +182,19 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->get();
     }
 
+    public function openInRoomOverlapping(string $clinicId, string $roomId, CarbonInterface $from, CarbonInterface $to, CarbonInterface $moment): Collection
+    {
+        return Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->where('room_id', $roomId)
+            ->whereIn('status', AppointmentStatus::valuesStillOpen())
+            ->where('starts_at', '>', $moment)
+            ->overlapping($from, $to)
+            ->with('room')
+            ->orderBy('starts_at')
+            ->get();
+    }
+
     public function upcomingOpenForProfessional(string $clinicId, string $professionalId, CarbonInterface $moment, int $limit): Collection
     {
         return Appointment::query()
