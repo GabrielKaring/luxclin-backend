@@ -220,6 +220,7 @@ return [
         'city' => 'cidade',
         'state' => 'UF',
         'uses_commission' => 'remuneração por comissão',
+        'category' => 'categoria',
     ],
 
 ];

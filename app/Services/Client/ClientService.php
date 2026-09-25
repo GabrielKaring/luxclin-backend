@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Client;
 
+use App\DTOs\Client\ClientListEntry;
+use App\DTOs\Client\ClientListItem;
 use App\DTOs\Client\ClientSummaryData;
 use App\Enums\AppointmentStatus;
 use App\Enums\Gender;
@@ -11,8 +13,10 @@ use App\Exceptions\ResourceConflictException;
 use App\Models\User;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
+use App\Services\Clinic\ClinicProfile;
 use App\Support\Cpf;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
@@ -20,14 +24,26 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class ClientService
 {
+    private const NEW_CLIENT_WINDOW_DAYS = 30;
+
     public function __construct(
         private readonly ClientRepositoryInterface $clients,
         private readonly ClinicalRecordRepositoryInterface $records,
+        private readonly ClinicProfile $clinic,
     ) {}
 
+    /** @return LengthAwarePaginator<int, ClientListItem> */
     public function list(User $actor, ?string $search = null, ?bool $active = null): LengthAwarePaginator
     {
-        return $this->clients->paginate($actor->clinic_id, $search, $active);
+        $newSince = CarbonImmutable::now($this->clinic->timezoneOf($actor->clinic_id))
+            ->startOfDay()
+            ->subDays(self::NEW_CLIENT_WINDOW_DAYS);
+
+        return $this->clients->paginate($actor->clinic_id, $search, $active)
+            ->through(fn (ClientListEntry $entry): ClientListItem => new ClientListItem(
+                entry: $entry,
+                isNew: $this->isNewSince($entry, $newSince),
+            ));
     }
 
     public function create(User $actor, array $data): User
@@ -92,6 +108,11 @@ class ClientService
         $this->ensureCanReadClient($actor, $client);
 
         return $this->clients->summarizeAppointments($client, CarbonImmutable::now('UTC'));
+    }
+
+    private function isNewSince(ClientListEntry $entry, CarbonInterface $since): bool
+    {
+        return ($entry->firstVisit ?? $entry->client->created_at)?->greaterThanOrEqualTo($since) ?? false;
     }
 
     /**

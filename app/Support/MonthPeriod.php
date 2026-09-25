@@ -35,6 +35,18 @@ final readonly class MonthPeriod
         return $this->local()->addMonth()->utc();
     }
 
+    public function previous(): self
+    {
+        return self::fromValue($this->local()->subMonthNoOverflow()->format('Y-m'), $this->timezone);
+    }
+
+    public function endOfDay(int $day): CarbonImmutable
+    {
+        $local = $this->local();
+
+        return $local->addDays(min($day, $local->daysInMonth))->utc();
+    }
+
     /**
      * Todos os dias do mês em Y-m-d, inclusive os sem movimento — é o eixo
      * completo que o gráfico diário preenche com zero.

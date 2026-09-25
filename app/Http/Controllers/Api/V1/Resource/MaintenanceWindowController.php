@@ -30,22 +30,46 @@ class MaintenanceWindowController extends Controller
         return MaintenanceWindowResource::collection($this->maintenance->list($request->user()));
     }
 
-    #[Endpoint('Agendar manutenção', 'Tira uma sala ou um equipamento de operação no período. Enquanto a janela vale, agendar naquele recurso é recusado')]
-    #[Response(['data' => []], status: 201)]
+    #[Endpoint('Agendar manutenção', 'Tira uma sala ou um equipamento de operação no período. Enquanto a janela vale, agendar naquele recurso é recusado. Na sala, os agendamentos pendentes ou confirmados que caem no período e ainda não começaram voltam para pendente com o motivo em review_reason; flagged_for_review diz quantos foram marcados (sempre 0 em equipamento)')]
+    #[Response([
+        'data' => [
+            'id' => '01900000-0000-7000-8000-000000000010',
+            'resource' => ['type' => 'room', 'id' => '01900000-0000-7000-8000-000000000003'],
+            'starts_at' => '2026-05-25T11:00:00.000000Z',
+            'ends_at' => '2026-05-28T21:00:00.000000Z',
+            'notes' => 'Troca da lâmpada do laser.',
+            'created_at' => '2026-05-20T13:00:00.000000Z',
+            'flagged_for_review' => 2,
+        ],
+    ], status: 201)]
     public function store(StoreMaintenanceWindowRequest $request): JsonResponse
     {
-        $window = $this->maintenance->schedule($request->user(), $request->validated());
+        $schedule = $this->maintenance->schedule($request->user(), $request->validated());
 
-        return response()->json(['data' => new MaintenanceWindowResource($window)], 201);
+        return response()->json([
+            'data' => (new MaintenanceWindowResource($schedule->window))->withFlaggedForReview($schedule->flaggedForReview),
+        ], 201);
     }
 
-    #[Endpoint('Reagendar manutenção', 'Muda o período ou a observação de uma parada já marcada')]
-    #[Response(['data' => []], status: 200)]
+    #[Endpoint('Reagendar manutenção', 'Muda o período ou a observação de uma parada já marcada. Na sala, os agendamentos pendentes ou confirmados que caem no novo período e ainda não começaram voltam para pendente com o motivo em review_reason, e flagged_for_review diz quantos foram marcados; quem foi marcado pelo período anterior continua marcado')]
+    #[Response([
+        'data' => [
+            'id' => '01900000-0000-7000-8000-000000000010',
+            'resource' => ['type' => 'room', 'id' => '01900000-0000-7000-8000-000000000003'],
+            'starts_at' => '2026-05-25T11:00:00.000000Z',
+            'ends_at' => '2026-05-28T21:00:00.000000Z',
+            'notes' => 'Troca da lâmpada do laser.',
+            'created_at' => '2026-05-20T13:00:00.000000Z',
+            'flagged_for_review' => 2,
+        ],
+    ], status: 200)]
     public function update(UpdateMaintenanceWindowRequest $request, string $id): JsonResponse
     {
-        $window = $this->maintenance->reschedule($request->user(), $id, $request->validated());
+        $schedule = $this->maintenance->reschedule($request->user(), $id, $request->validated());
 
-        return response()->json(['data' => new MaintenanceWindowResource($window)]);
+        return response()->json([
+            'data' => (new MaintenanceWindowResource($schedule->window))->withFlaggedForReview($schedule->flaggedForReview),
+        ]);
     }
 
     #[Endpoint('Cancelar manutenção', 'Remove a parada; o recurso volta a aceitar agendamento no período')]

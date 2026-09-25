@@ -237,7 +237,7 @@ it('ordena pelo identificador os procedimentos homônimos que faturaram o mesmo 
 
 // ─── Formato de cada linha ──────────────────────────────────────────────────
 
-it('devolve cada linha com identificador, nome, situação no catálogo, faturamento e quantidade, e nada além disso', function (): void {
+it('devolve cada linha com identificador, nome, categoria, situação no catálogo, faturamento e quantidade, e nada além disso', function (): void {
     $limpeza = byProcedureProcedure($this->clinic->id, 'Limpeza de pele');
 
     byProcedureAppointment($this->clinic->id, $this->professional->id, $limpeza->id, 300.00);
@@ -246,10 +246,10 @@ it('devolve cada linha com identificador, nome, situação no catálogo, faturam
 
     $linhas = $this->getJson(REVENUE_BY_PROCEDURE_URL.'?period=2026-05')
         ->assertOk()
-        ->assertJsonStructure(['data' => ['*' => ['procedure_id', 'name', 'is_deleted', 'revenue', 'appointments_count']]])
+        ->assertJsonStructure(['data' => ['*' => ['procedure_id', 'name', 'category', 'is_deleted', 'revenue', 'appointments_count']]])
         ->json('data');
 
-    expect(array_keys($linhas[0]))->toBe(['procedure_id', 'name', 'is_deleted', 'revenue', 'appointments_count'])
+    expect(array_keys($linhas[0]))->toBe(['procedure_id', 'name', 'category', 'is_deleted', 'revenue', 'appointments_count'])
         ->and($linhas[0]['procedure_id'])->toBe($limpeza->id)
         ->and($linhas[0]['name'])->toBe('Limpeza de pele');
 });
@@ -536,6 +536,42 @@ it('mantém no relatório, com o nome, o procedimento excluído do catálogo dep
         ->and($linhas[0]['name'])->toBe('Limpeza de pele')
         ->and((float) $linhas[0]['revenue'])->toBe(300.0)
         ->and($linhas[0]['appointments_count'])->toBe(1);
+});
+
+it('traz em cada linha a categoria atual do procedimento, e nula para o que não tem categoria', function (): void {
+    $limpeza = byProcedureProcedure($this->clinic->id, 'Limpeza de pele');
+    $avulso = byProcedureProcedure($this->clinic->id, 'Avulso');
+
+    byProcedureAppointment($this->clinic->id, $this->professional->id, $limpeza->id, 300.00);
+    byProcedureAppointment($this->clinic->id, $this->professional->id, $avulso->id, 100.00);
+
+    $limpeza->update(['category' => 'technology']);
+
+    Passport::actingAs($this->admin);
+
+    $categorias = array_column(
+        $this->getJson(REVENUE_BY_PROCEDURE_URL.'?period=2026-05')->assertOk()->json('data'),
+        'category',
+        'name',
+    );
+
+    expect($categorias)->toBe(['Limpeza de pele' => 'technology', 'Avulso' => null]);
+});
+
+it('mantém a categoria do procedimento excluído do catálogo depois do atendimento', function (): void {
+    $limpeza = byProcedureProcedure($this->clinic->id, 'Limpeza de pele');
+    $limpeza->update(['category' => 'body']);
+
+    byProcedureAppointment($this->clinic->id, $this->professional->id, $limpeza->id, 300.00);
+
+    $limpeza->delete();
+
+    Passport::actingAs($this->admin);
+
+    $this->getJson(REVENUE_BY_PROCEDURE_URL.'?period=2026-05')
+        ->assertOk()
+        ->assertJsonPath('data.0.is_deleted', true)
+        ->assertJsonPath('data.0.category', 'body');
 });
 
 it('marca como não excluído o procedimento que continua no catálogo', function (): void {

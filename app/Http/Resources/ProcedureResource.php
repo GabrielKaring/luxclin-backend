@@ -15,6 +15,8 @@ class ProcedureResource extends JsonResource
             'id' => $this->id,
             'name' => $this->name,
             'description' => $this->description,
+            'category' => $this->category?->value,
+            'category_label' => $this->category?->label(),
             'duration_minutes' => $this->duration_minutes,
             'price' => $this->price,
             'commission_type' => $this->commission_type,

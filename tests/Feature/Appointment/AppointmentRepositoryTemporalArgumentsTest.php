@@ -218,8 +218,8 @@ it('soma o faturamento por procedimento do período informado como CarbonImmutab
     );
 
     expect($byProcedure)->toBe([
-        ['procedure_id' => $this->cleaning->id, 'name' => 'Limpeza de Pele', 'is_deleted' => false, 'revenue' => 300.0, 'appointments_count' => 2],
-        ['procedure_id' => $this->peeling->id, 'name' => 'Peeling', 'is_deleted' => false, 'revenue' => 50.0, 'appointments_count' => 1],
+        ['procedure_id' => $this->cleaning->id, 'name' => 'Limpeza de Pele', 'category' => null, 'is_deleted' => false, 'revenue' => 300.0, 'appointments_count' => 2],
+        ['procedure_id' => $this->peeling->id, 'name' => 'Peeling', 'category' => null, 'is_deleted' => false, 'revenue' => 50.0, 'appointments_count' => 1],
     ]);
 });
 

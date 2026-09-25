@@ -10,6 +10,15 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 class MaintenanceWindowResource extends JsonResource
 {
+    private ?int $flaggedForReview = null;
+
+    public function withFlaggedForReview(int $flagged): self
+    {
+        $this->flaggedForReview = $flagged;
+
+        return $this;
+    }
+
     public function toArray(Request $request): array
     {
         return [
@@ -23,6 +32,7 @@ class MaintenanceWindowResource extends JsonResource
             'ends_at' => $this->ends_at?->toISOString(),
             'notes' => $this->notes,
             'created_at' => $this->created_at?->toISOString(),
+            ...($this->flaggedForReview === null ? [] : ['flagged_for_review' => $this->flaggedForReview]),
         ];
     }
 }

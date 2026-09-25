@@ -44,6 +44,11 @@ final readonly class DayPeriod
         return self::on($this->local()->subDay()->format('Y-m-d'), $this->timezone);
     }
 
+    public function dayOfMonth(): int
+    {
+        return $this->local()->day;
+    }
+
     private function local(): CarbonImmutable
     {
         return $this->start->setTimezone($this->timezone);

@@ -8,25 +8,14 @@ use App\Enums\AppointmentStatus;
 use App\Enums\Weekday;
 use App\Models\Appointment;
 use App\Models\Clinic;
+use App\Models\MaintenanceWindow;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use Illuminate\Support\Carbon;
 
-/**
- * Marcação dos agendamentos que a mudança do funcionamento deixou órfãos —
- * aqueles que cabiam na grade anterior e não cabem na nova.
- *
- * Fechar o dia é o caso extremo disso, mas encurtar a janela produz o mesmo
- * estrago: o agendamento das 14h de sábado continua de pé depois de o sábado
- * passar a fechar ao meio-dia, e o cliente aparece na porta de uma clínica
- * fechada.
- *
- * O aviso é gravado no próprio agendamento, e não deduzido da grade na leitura:
- * reabrir o dia depois não desfaz a conversa que a recepção já pode ter tido
- * com o cliente. E como só é marcado quem *deixou* de caber, salvar a mesma
- * configuração duas vezes não rebaixa de novo quem acabou de ser realinhado.
- */
 class AppointmentReviewFlagging
 {
+    private const MAINTENANCE_MOMENT_FORMAT = 'd/m/Y H:i';
+
     public function __construct(
         private readonly AppointmentRepositoryInterface $appointments,
     ) {}
@@ -65,6 +54,37 @@ class AppointmentReviewFlagging
     }
 
     /**
+     * Quem ainda está em aberto na sala e começa durante a manutenção, depois
+     * de agora, volta para pendente com o período da parada.
+     *
+     * @return int quantos foram marcados
+     */
+    public function flagUnderRoomMaintenance(MaintenanceWindow $window, string $timezone): int
+    {
+        $affected = $this->appointments->openInRoomOverlapping(
+            $window->clinic_id,
+            $window->maintainable_id,
+            $window->starts_at,
+            $window->ends_at,
+            now(),
+        );
+
+        foreach ($affected as $appointment) {
+            $this->appointments->update($appointment, [
+                'status' => AppointmentStatus::Pending,
+                'review_reason' => sprintf(
+                    'A sala %s estará em manutenção de %s a %s. Combine um novo horário com o cliente.',
+                    $appointment->room->name,
+                    $window->starts_at->copy()->setTimezone($timezone)->format(self::MAINTENANCE_MOMENT_FORMAT),
+                    $window->ends_at->copy()->setTimezone($timezone)->format(self::MAINTENANCE_MOMENT_FORMAT),
+                ),
+            ]);
+        }
+
+        return $affected->count();
+    }
+
+    /**
      * Intervalo do agendamento no fuso de quem está na clínica.
      *
      * O instante é persistido em UTC, e ler o dia por ele marcaria o
@@ -99,11 +119,6 @@ class AppointmentReviewFlagging
             && $end->lte($start->copy()->setTimeFromTimeString($day['closing_time']));
     }
 
-    /**
-     * Texto que a recepção lê ao ligar para o cliente: diz o que mudou e o que
-     * precisa ser feito, porque é ele que aparece na tela de quem atende o
-     * telefone. Dia que fechou e janela que encurtou são conversas diferentes.
-     */
     private function reason(Weekday $weekday, bool $stillOpen): string
     {
         return $stillOpen

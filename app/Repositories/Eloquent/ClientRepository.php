@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace App\Repositories\Eloquent;
 
+use App\DTOs\Client\ClientListEntry;
 use App\DTOs\Client\ClientSummaryData;
 use App\Enums\AppointmentStatus;
+use App\Models\Appointment;
 use App\Models\User;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Support\Cpf;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Spatie\Permission\PermissionRegistrar;
 
 class ClientRepository implements ClientRepositoryInterface
@@ -28,24 +31,40 @@ class ClientRepository implements ClientRepositoryInterface
 
     public function paginate(string $clinicId, ?string $search = null, ?bool $active = null): LengthAwarePaginator
     {
+        $visits = $this->selectCompletedVisits(
+            Appointment::query()
+                ->toBase()
+                ->where('appointments.clinic_id', $clinicId)
+                ->groupBy('appointments.client_id')
+                ->select('appointments.client_id'),
+        );
+
         return $this->clientsQuery($clinicId)
+            ->leftJoinSub($visits, 'visits', 'visits.client_id', '=', 'users.id')
+            ->select('users.*', 'visits.completed_sessions', 'visits.first_visit', 'visits.last_visit')
             ->when($search, function ($q) use ($search): void {
                 $digits = Cpf::digits($search);
 
                 $q->where(function ($q) use ($search, $digits): void {
-                    $q->where('name', 'ilike', "%{$search}%");
+                    $q->where('users.name', 'ilike', "%{$search}%");
 
                     // Telefone e CPF são armazenados com formatação livre; a busca compara
                     // apenas dígitos (via regexp_replace) para casar independente da máscara.
                     if ($digits !== '') {
                         $q->orWhereRaw("regexp_replace(users.phone, '\\D', '', 'g') ilike ?", ["%{$digits}%"])
-                            ->orWhere('cpf', 'ilike', "%{$digits}%");
+                            ->orWhere('users.cpf', 'ilike', "%{$digits}%");
                     }
                 });
             })
-            ->when($active !== null, fn ($q) => $q->where('is_active', $active))
-            ->orderBy('name')
-            ->paginate(15);
+            ->when($active !== null, fn ($q) => $q->where('users.is_active', $active))
+            ->orderBy('users.name')
+            ->paginate(15)
+            ->through(fn (User $client): ClientListEntry => new ClientListEntry(
+                client: $client,
+                completedSessions: (int) $client->getAttribute('completed_sessions'),
+                firstVisit: $this->utcOrNull($client->getAttribute('first_visit')),
+                lastVisit: $this->utcOrNull($client->getAttribute('last_visit')),
+            ));
     }
 
     public function create(array $data): User
@@ -116,11 +135,7 @@ class ClientRepository implements ClientRepositoryInterface
         $open = AppointmentStatus::valuesStillOpen();
         $openPlaceholders = implode(', ', array_fill(0, count($open), '?'));
 
-        $row = $client->appointmentsAsClient()
-            ->toBase()
-            ->selectRaw('count(*) filter (where status = ?) as completed_sessions', [$completed])
-            ->selectRaw('min(starts_at) filter (where status = ?) as first_visit', [$completed])
-            ->selectRaw('max(starts_at) filter (where status = ?) as last_visit', [$completed])
+        $row = $this->selectCompletedVisits($client->appointmentsAsClient()->toBase())
             ->selectRaw('sum(price) filter (where status = ?) as total_investment', [$completed])
             ->selectRaw(
                 "min(starts_at) filter (where status in ({$openPlaceholders}) and starts_at > ?) as next_appointment",
@@ -130,10 +145,25 @@ class ClientRepository implements ClientRepositoryInterface
 
         return new ClientSummaryData(
             completedSessions: (int) $row->completed_sessions,
-            firstVisit: $row->first_visit !== null ? CarbonImmutable::parse($row->first_visit, 'UTC') : null,
-            lastVisit: $row->last_visit !== null ? CarbonImmutable::parse($row->last_visit, 'UTC') : null,
-            nextAppointment: $row->next_appointment !== null ? CarbonImmutable::parse($row->next_appointment, 'UTC') : null,
+            firstVisit: $this->utcOrNull($row->first_visit),
+            lastVisit: $this->utcOrNull($row->last_visit),
+            nextAppointment: $this->utcOrNull($row->next_appointment),
             totalInvestment: round((float) $row->total_investment, 2),
         );
+    }
+
+    private function selectCompletedVisits(QueryBuilder $appointments): QueryBuilder
+    {
+        $completed = AppointmentStatus::Completed->value;
+
+        return $appointments
+            ->selectRaw('count(*) filter (where status = ?) as completed_sessions', [$completed])
+            ->selectRaw('min(starts_at) filter (where status = ?) as first_visit', [$completed])
+            ->selectRaw('max(starts_at) filter (where status = ?) as last_visit', [$completed]);
+    }
+
+    private function utcOrNull(?string $timestamp): ?CarbonImmutable
+    {
+        return $timestamp !== null ? CarbonImmutable::parse($timestamp, 'UTC') : null;
     }
 }

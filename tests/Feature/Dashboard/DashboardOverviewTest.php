@@ -3,8 +3,10 @@
 declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
+use App\Enums\Weekday;
 use App\Models\Appointment;
 use App\Models\Clinic;
+use App\Models\ClinicBusinessHour;
 use App\Models\Equipment;
 use App\Models\Procedure;
 use App\Models\Room;
@@ -79,7 +81,30 @@ function dashboardWarmPermissionCache(User ...$actors): void
 
 function dashboardEmptyOccupancy(): array
 {
-    return ['rate' => null, 'busy_minutes' => 0, 'available_minutes' => 0, 'rooms' => []];
+    return [
+        'rate' => null,
+        'busy_minutes' => 0,
+        'available_minutes' => 0,
+        'rooms' => [],
+        'comparison' => ['date' => '2026-06-14', 'rate' => null, 'delta_points' => null],
+    ];
+}
+
+function dashboardMonth(int $completed, int $previousCompleted = 0, ?int $deltaPercent = null): array
+{
+    return [
+        'period' => '2026-06',
+        'procedures_completed' => $completed,
+        'comparison' => ['period' => '2026-05', 'procedures_completed' => $previousCompleted, 'delta_percent' => $deltaPercent],
+    ];
+}
+
+function dashboardCloseOn(Clinic $clinic, Weekday $weekday): void
+{
+    ClinicBusinessHour::query()
+        ->where('clinic_id', $clinic->id)
+        ->where('weekday', $weekday->value)
+        ->update(['is_open' => false, 'opening_time' => null, 'closing_time' => null]);
 }
 
 function dashboardRevenue(float $today = 0.0, float $previous = 0.0, ?int $deltaPercent = null): array
@@ -133,7 +158,7 @@ describe('GET /api/v1/dashboard', function (): void {
                     'occupancy' => dashboardEmptyOccupancy(),
                     'revenue' => dashboardRevenue(200.0),
                 ],
-                'month' => ['period' => '2026-06', 'procedures_completed' => 2],
+                'month' => dashboardMonth(2),
                 'inactive_resources' => [],
             ]]);
     });
@@ -158,7 +183,7 @@ describe('GET /api/v1/dashboard', function (): void {
                     'occupancy' => dashboardEmptyOccupancy(),
                     'revenue' => dashboardRevenue(),
                 ],
-                'month' => ['period' => '2026-06', 'procedures_completed' => 0],
+                'month' => dashboardMonth(0),
                 'inactive_resources' => [],
             ]]);
     });
@@ -326,7 +351,7 @@ describe('GET /api/v1/dashboard — bloco do mês', function (): void {
 
         $this->getJson(DASHBOARD_URL)
             ->assertOk()
-            ->assertJsonPath('data.month', ['period' => '2026-06', 'procedures_completed' => 2]);
+            ->assertJsonPath('data.month', dashboardMonth(2));
     });
 
     it('atribui o atendimento concluído ao mês do fuso da clínica', function (string $localMoment, int $esperado): void {
@@ -343,6 +368,126 @@ describe('GET /api/v1/dashboard — bloco do mês', function (): void {
         'noite do último dia de maio local, já junho em UTC' => ['2026-05-31 23:30:00', 0],
         'primeiro instante do mês local seguinte' => ['2026-07-01 00:30:00', 0],
     ]);
+});
+
+describe('GET /api/v1/dashboard — comparação com o período anterior', function (): void {
+    it('compara a ocupação de hoje com a de ontem em pontos percentuais', function (float $horasHoje, float $horasOntem, int $taxaOntem, int $pontos): void {
+        $room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+        dashboardAppointment($this->clinic, '2026-06-15 08:00:00', AppointmentStatus::Confirmed, [
+            'room_id' => $room->id,
+            'ends_at' => dashboardLocal($this->clinic, '2026-06-15 08:00:00')->addMinutes((int) ($horasHoje * 60)),
+        ]);
+        dashboardAppointment($this->clinic, '2026-06-14 08:00:00', AppointmentStatus::Completed, [
+            'room_id' => $room->id,
+            'ends_at' => dashboardLocal($this->clinic, '2026-06-14 08:00:00')->addMinutes((int) ($horasOntem * 60)),
+        ]);
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson(DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonPath('data.today.occupancy.comparison', ['date' => '2026-06-14', 'rate' => $taxaOntem, 'delta_points' => $pontos]);
+    })->with([
+        'hoje acima de ontem' => [6, 3, 30, 30],
+        'hoje abaixo de ontem' => [1.5, 6, 60, -45],
+    ]);
+
+    it('não calcula a diferença de ocupação quando hoje ou ontem a clínica fechou', function (Weekday $fechado, ?int $taxaHoje, ?int $taxaOntem): void {
+        dashboardCloseOn($this->clinic, $fechado);
+
+        $room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+        dashboardAppointment($this->clinic, '2026-06-15 08:00:00', AppointmentStatus::Confirmed, ['room_id' => $room->id]);
+        dashboardAppointment($this->clinic, '2026-06-14 08:00:00', AppointmentStatus::Completed, ['room_id' => $room->id]);
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson(DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonPath('data.today.occupancy.rate', $taxaHoje)
+            ->assertJsonPath('data.today.occupancy.comparison', ['date' => '2026-06-14', 'rate' => $taxaOntem, 'delta_points' => null]);
+    })->with([
+        'ontem fechado' => [Weekday::Sunday, 10, null],
+        'hoje fechado' => [Weekday::Monday, null, 10],
+    ]);
+
+    it('compara os concluídos do mês até hoje com o mesmo trecho do mês anterior, no fuso da clínica', function (): void {
+        dashboardAppointment($this->clinic, '2026-04-30 23:30:00', AppointmentStatus::Completed);
+        dashboardAppointment($this->clinic, '2026-05-01 00:00:00', AppointmentStatus::Completed);
+        dashboardAppointment($this->clinic, '2026-05-10 09:00:00', AppointmentStatus::Cancelled);
+        dashboardAppointment($this->clinic, '2026-05-12 09:00:00', AppointmentStatus::NoShow);
+        dashboardAppointment($this->clinic, '2026-05-15 23:30:00', AppointmentStatus::Completed);
+        dashboardAppointment($this->clinic, '2026-05-16 00:00:00', AppointmentStatus::Completed);
+
+        dashboardAppointment($this->clinic, '2026-06-01 09:00:00', AppointmentStatus::Completed);
+        dashboardAppointment($this->clinic, '2026-06-10 09:00:00', AppointmentStatus::Completed);
+        dashboardAppointment($this->clinic, '2026-06-15 08:00:00', AppointmentStatus::Completed);
+        dashboardAppointment($this->clinic, '2026-06-20 09:00:00', AppointmentStatus::Completed);
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson(DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonPath('data.month', dashboardMonth(4, 2, 50));
+    });
+
+    it('corta o mês anterior no dia local de hoje quando em UTC já é o dia seguinte', function (): void {
+        $this->travelTo(dashboardLocal($this->clinic, '2026-06-15 22:30:00'));
+
+        dashboardAppointment($this->clinic, '2026-05-15 10:00:00', AppointmentStatus::Completed);
+        dashboardAppointment($this->clinic, '2026-05-16 10:00:00', AppointmentStatus::Completed);
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson(DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonPath('data.month.comparison.procedures_completed', 1);
+    });
+
+    it('limita o trecho do mês anterior ao último dia dele', function (string $agora, string $periodo, string $ultimoDiaAnterior, string $inicioDoMesCorrente): void {
+        $this->travelTo(dashboardLocal($this->clinic, $agora));
+
+        dashboardAppointment($this->clinic, $ultimoDiaAnterior, AppointmentStatus::Completed);
+        dashboardAppointment($this->clinic, $inicioDoMesCorrente, AppointmentStatus::Completed);
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson(DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonPath('data.month.comparison', ['period' => $periodo, 'procedures_completed' => 1, 'delta_percent' => 0]);
+    })->with([
+        '31 de julho contra junho de 30 dias' => ['2026-07-31 12:00:00', '2026-06', '2026-06-30 23:30:00', '2026-07-01 00:30:00'],
+        '31 de março contra fevereiro de 28 dias' => ['2026-03-31 12:00:00', '2026-02', '2026-02-28 23:30:00', '2026-03-01 00:30:00'],
+        '31 de março contra fevereiro de 29 dias' => ['2028-03-31 12:00:00', '2028-02', '2028-02-29 23:30:00', '2028-03-01 00:30:00'],
+    ]);
+
+    it('compara janeiro com dezembro do ano anterior', function (): void {
+        $this->travelTo(dashboardLocal($this->clinic, '2027-01-15 12:00:00'));
+
+        dashboardAppointment($this->clinic, '2026-12-15 10:00:00', AppointmentStatus::Completed);
+        dashboardAppointment($this->clinic, '2026-12-16 10:00:00', AppointmentStatus::Completed);
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson(DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonPath('data.month.comparison', ['period' => '2026-12', 'procedures_completed' => 1, 'delta_percent' => -100]);
+    });
+
+    it('não mistura ocupação nem concluídos de outra clínica na comparação', function (): void {
+        Room::factory()->create(['clinic_id' => $this->clinic->id]);
+
+        $outraClinica = Clinic::factory()->create(['timezone' => DASHBOARD_TIMEZONE]);
+        $salaAlheia = Room::factory()->create(['clinic_id' => $outraClinica->id]);
+        dashboardAppointment($outraClinica, '2026-06-14 09:00:00', AppointmentStatus::Completed, ['room_id' => $salaAlheia->id]);
+        dashboardAppointment($outraClinica, '2026-05-05 09:00:00', AppointmentStatus::Completed);
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson(DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonPath('data.today.occupancy.comparison', ['date' => '2026-06-14', 'rate' => 0, 'delta_points' => 0])
+            ->assertJsonPath('data.month.comparison.procedures_completed', 0);
+    });
 });
 
 describe('GET /api/v1/dashboard — recursos desativados com agenda pela frente', function (): void {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\OAuth\Grants\ClinicOnboardingGrant;
+use App\Repositories\Contracts\AppointmentActivityRepositoryInterface;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ClientAlertRepositoryInterface;
 use App\Repositories\Contracts\ClientDocumentRepositoryInterface;
@@ -29,6 +30,7 @@ use App\Repositories\Contracts\RoomRepositoryInterface;
 use App\Repositories\Contracts\TokenRepositoryInterface;
 use App\Repositories\Contracts\UndeliverableAddressRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Repositories\Eloquent\AppointmentActivityRepository;
 use App\Repositories\Eloquent\AppointmentRepository;
 use App\Repositories\Eloquent\ClientAlertRepository;
 use App\Repositories\Eloquent\ClientDocumentRepository;
@@ -85,6 +87,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(ClinicalRecordRepositoryInterface::class, ClinicalRecordRepository::class);
         $this->app->bind(ProcedureRepositoryInterface::class, ProcedureRepository::class);
         $this->app->bind(AppointmentRepositoryInterface::class, AppointmentRepository::class);
+        $this->app->bind(AppointmentActivityRepositoryInterface::class, AppointmentActivityRepository::class);
         $this->app->bind(UserRepositoryInterface::class, UserRepository::class);
         $this->app->bind(CommissionRepositoryInterface::class, CommissionRepository::class);
         $this->app->bind(ClientRepositoryInterface::class, ClientRepository::class);

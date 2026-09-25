@@ -312,6 +312,100 @@ it('PUT /api/v1/procedures/{id} retorna 404 para procedimento de outra clínica'
     ])->assertNotFound();
 });
 
+it('POST /api/v1/procedures grava a categoria e devolve o rótulo em português', function (string $category, string $label): void {
+    Passport::actingAs($this->admin);
+
+    $id = $this->postJson('/api/v1/procedures', [
+        'name' => 'Procedimento Categorizado',
+        'duration_minutes' => 60,
+        'price' => 150.00,
+        'commission_type' => 'percentage',
+        'commission_value' => 20,
+        'category' => $category,
+    ])
+        ->assertCreated()
+        ->assertJsonPath('data.category', $category)
+        ->assertJsonPath('data.category_label', $label)
+        ->json('data.id');
+
+    expect(Procedure::query()->findOrFail($id)->category?->value)->toBe($category);
+})->with([
+    ['facial', 'Facial'],
+    ['body', 'Corporal'],
+    ['technology', 'Tecnologia'],
+    ['injectable', 'Injetáveis'],
+    ['evaluation', 'Avaliação'],
+    ['other', 'Outros'],
+]);
+
+it('POST /api/v1/procedures retorna 422 para categoria fora das opções', function (): void {
+    Passport::actingAs($this->admin);
+
+    $this->postJson('/api/v1/procedures', [
+        'name' => 'Categoria Inventada',
+        'duration_minutes' => 60,
+        'price' => 150.00,
+        'commission_type' => 'percentage',
+        'commission_value' => 20,
+        'category' => 'capilar',
+    ])->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonStructure(['details' => ['category']]);
+
+    expect(Procedure::query()->where('name', 'Categoria Inventada')->exists())->toBeFalse();
+});
+
+it('GET /api/v1/procedures devolve categoria e rótulo nulos para procedimento sem categoria', function (): void {
+    Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'Sem Categoria']);
+
+    Passport::actingAs($this->admin);
+
+    $this->getJson('/api/v1/procedures')
+        ->assertOk()
+        ->assertJsonPath('data.0.name', 'Sem Categoria')
+        ->assertJsonPath('data.0.category', null)
+        ->assertJsonPath('data.0.category_label', null);
+});
+
+it('PUT /api/v1/procedures/{id} troca a categoria do procedimento', function (): void {
+    $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'category' => 'facial']);
+
+    Passport::actingAs($this->admin);
+
+    $this->putJson("/api/v1/procedures/{$procedure->id}", [
+        'name' => $procedure->name,
+        'duration_minutes' => $procedure->duration_minutes,
+        'price' => $procedure->price,
+        'commission_type' => $procedure->commission_type,
+        'commission_value' => $procedure->commission_value,
+        'category' => 'injectable',
+    ])
+        ->assertOk()
+        ->assertJsonPath('data.category', 'injectable')
+        ->assertJsonPath('data.category_label', 'Injetáveis');
+
+    expect($procedure->fresh()->category?->value)->toBe('injectable');
+});
+
+it('PUT /api/v1/procedures/{id} sem categoria deixa o procedimento sem categoria', function (): void {
+    $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'category' => 'facial']);
+
+    Passport::actingAs($this->admin);
+
+    $this->putJson("/api/v1/procedures/{$procedure->id}", [
+        'name' => $procedure->name,
+        'duration_minutes' => $procedure->duration_minutes,
+        'price' => $procedure->price,
+        'commission_type' => $procedure->commission_type,
+        'commission_value' => $procedure->commission_value,
+    ])
+        ->assertOk()
+        ->assertJsonPath('data.category', null)
+        ->assertJsonPath('data.category_label', null);
+
+    expect($procedure->fresh()->category)->toBeNull();
+});
+
 // ─── DELETE /api/v1/procedures/{procedure} ───────────────────────────────────
 
 it('DELETE /api/v1/procedures/{id} exclui procedimento e o tira das listagens', function (): void {

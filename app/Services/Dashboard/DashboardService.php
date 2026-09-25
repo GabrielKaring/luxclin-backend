@@ -14,6 +14,8 @@ use App\Repositories\Contracts\RoomRepositoryInterface;
 use App\Services\Clinic\ClinicProfile;
 use App\Services\Resource\OccupancyService;
 use App\Support\DayPeriod;
+use App\Support\Delta;
+use App\Support\MonthPeriod;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 
@@ -41,10 +43,10 @@ class DashboardService
      *         total: int,
      *         by_status: array<string, int>,
      *         comparison: array{date: string, total: int, by_status: array<string, int>, delta: int, delta_percent: int|null},
-     *         occupancy: array{rate: int|null, busy_minutes: int, available_minutes: int, rooms: list<array{id: string, name: string, rate: int|null, busy_minutes: int}>},
+     *         occupancy: array{rate: int|null, busy_minutes: int, available_minutes: int, rooms: list<array{id: string, name: string, rate: int|null, busy_minutes: int}>, comparison: array{date: string, rate: int|null, delta_points: int|null}},
      *         revenue: array{today: float, previous: float, delta_percent: int|null}|null
      *     },
-     *     month: array{period: string, procedures_completed: int},
+     *     month: array{period: string, procedures_completed: int, comparison: array{period: string, procedures_completed: int, delta_percent: int|null}},
      *     inactive_resources: list<array{type: value-of<ClinicResourceType>, id: string, name: string}>
      * }
      */
@@ -69,12 +71,13 @@ class DashboardService
                 'total' => array_sum($byStatus),
                 'by_status' => $byStatus,
                 'comparison' => $this->comparison($byStatus, AppointmentStatus::countsForAll($previous), $yesterday),
-                'occupancy' => $this->occupancy->forDay($actor->clinic, $day),
+                'occupancy' => $this->occupancy($actor, $day, $yesterday),
                 'revenue' => $this->revenue($actor, $day, $yesterday),
             ],
             'month' => [
                 'period' => $month->value,
                 'procedures_completed' => $thisMonth[AppointmentStatus::Completed->value] ?? 0,
+                'comparison' => $this->monthComparison($clinicId, $month, $day),
             ],
             'inactive_resources' => $this->inactiveResources($clinicId, $day),
         ];
@@ -95,9 +98,47 @@ class DashboardService
         return [
             'today' => $today,
             'previous' => $previous,
-            'delta_percent' => $previous === 0.0
-                ? null
-                : (int) round((($today - $previous) / $previous) * 100),
+            'delta_percent' => Delta::percent($today, $previous),
+        ];
+    }
+
+    /**
+     * @return array{rate: int|null, busy_minutes: int, available_minutes: int, rooms: list<array{id: string, name: string, rate: int|null, busy_minutes: int}>, comparison: array{date: string, rate: int|null, delta_points: int|null}}
+     */
+    private function occupancy(User $actor, DayPeriod $day, DayPeriod $yesterday): array
+    {
+        $today = $this->occupancy->forDay($actor->clinic, $day);
+        $previousRate = $this->occupancy->forDay($actor->clinic, $yesterday)['rate'];
+
+        return [
+            ...$today,
+            'comparison' => [
+                'date' => $yesterday->value,
+                'rate' => $previousRate,
+                'delta_points' => Delta::points($today['rate'], $previousRate),
+            ],
+        ];
+    }
+
+    /**
+     * @return array{period: string, procedures_completed: int, delta_percent: int|null}
+     */
+    private function monthComparison(string $clinicId, MonthPeriod $month, DayPeriod $day): array
+    {
+        $previousMonth = $month->previous();
+        $completed = AppointmentStatus::Completed->value;
+
+        $current = $this->appointments->countByStatusBetween($clinicId, $month->start, $day->end())[$completed] ?? 0;
+        $previous = $this->appointments->countByStatusBetween(
+            $clinicId,
+            $previousMonth->start,
+            $previousMonth->endOfDay($day->dayOfMonth()),
+        )[$completed] ?? 0;
+
+        return [
+            'period' => $previousMonth->value,
+            'procedures_completed' => $previous,
+            'delta_percent' => Delta::percent($current, $previous),
         ];
     }
 
@@ -116,9 +157,7 @@ class DashboardService
             'total' => $previousTotal,
             'by_status' => $previous,
             'delta' => $currentTotal - $previousTotal,
-            'delta_percent' => $previousTotal === 0
-                ? null
-                : (int) round((($currentTotal - $previousTotal) / $previousTotal) * 100),
+            'delta_percent' => Delta::percent($currentTotal, $previousTotal),
         ];
     }
 

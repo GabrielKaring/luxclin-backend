@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\DTOs\Resource;
 
 use App\Enums\CommissionType;
+use App\Enums\ProcedureCategory;
 use Illuminate\Foundation\Http\FormRequest;
 
 readonly class ProcedureData
@@ -26,6 +27,7 @@ readonly class ProcedureData
         public ?int $maxAge,
         public array $equipmentIds,
         public array $professionalIds,
+        public ?ProcedureCategory $category = null,
     ) {}
 
     public static function fromRequest(FormRequest $request): self
@@ -43,6 +45,7 @@ readonly class ProcedureData
             maxAge: $request->filled('max_age') ? (int) $request->input('max_age') : null,
             equipmentIds: $request->input('equipment_ids') ?? [],
             professionalIds: $request->input('professional_ids') ?? [],
+            category: $request->filled('category') ? ProcedureCategory::from($request->input('category')) : null,
         );
     }
 
@@ -61,6 +64,7 @@ readonly class ProcedureData
             'commission_type' => $this->commissionType,
             'commission_value' => $this->commissionValue,
             'description' => $this->description,
+            'category' => $this->category,
             'room_required' => $this->roomRequired,
             'available_online' => $this->availableOnline,
             'min_age' => $this->minAge,

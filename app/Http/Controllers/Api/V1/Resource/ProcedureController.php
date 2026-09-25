@@ -17,16 +17,44 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
 use Knuckles\Scribe\Attributes\Response;
+use Knuckles\Scribe\Attributes\ResponseField;
 
 #[Group('Procedimentos', 'Gestão de procedimentos da clínica')]
 class ProcedureController extends Controller
 {
+    private const CATEGORY_DESCRIPTION = 'Categoria do procedimento: facial, body, technology, injectable, evaluation ou other; null sem categoria';
+
+    private const CATEGORY_LABEL_DESCRIPTION = 'Rótulo da categoria (Facial, Corporal, Tecnologia, Injetáveis, Avaliação ou Outros); null sem categoria';
+
+    private const EXAMPLE = [
+        'id' => '01a0d916-80c0-7320-befd-7c1fa807b511',
+        'name' => 'Limpeza de pele',
+        'description' => 'Limpeza profunda com extração.',
+        'category' => 'facial',
+        'category_label' => 'Facial',
+        'duration_minutes' => 60,
+        'price' => '180.00',
+        'commission_type' => 'percentage',
+        'commission_value' => '10.00',
+        'room_required' => true,
+        'available_online' => true,
+        'is_active' => true,
+        'min_age' => null,
+        'max_age' => null,
+        'equipment' => [],
+        'professionals' => [],
+        'created_at' => '2026-09-25T15:01:59.000000Z',
+        'updated_at' => '2026-09-25T15:01:59.000000Z',
+    ];
+
     public function __construct(
         private readonly ProcedureService $procedureService,
     ) {}
 
     #[Endpoint('Listar procedimentos', 'Retorna procedimentos da clínica com paginação, busca e filtro por ativo')]
-    #[Response(['data' => []], status: 200)]
+    #[Response(['data' => [self::EXAMPLE]], status: 200)]
+    #[ResponseField('data.category', 'string', self::CATEGORY_DESCRIPTION, nullable: true)]
+    #[ResponseField('data.category_label', 'string', self::CATEGORY_LABEL_DESCRIPTION, nullable: true)]
     public function index(IndexProcedureRequest $request): AnonymousResourceCollection
     {
         $procedures = $this->procedureService->list(
@@ -39,7 +67,9 @@ class ProcedureController extends Controller
     }
 
     #[Endpoint('Criar procedimento', 'Cria novo procedimento na clínica')]
-    #[Response(['data' => []], status: 201)]
+    #[Response(['data' => self::EXAMPLE], status: 201)]
+    #[ResponseField('data.category', 'string', self::CATEGORY_DESCRIPTION, nullable: true)]
+    #[ResponseField('data.category_label', 'string', self::CATEGORY_LABEL_DESCRIPTION, nullable: true)]
     public function store(StoreProcedureRequest $request): JsonResponse
     {
         $procedure = $this->procedureService->create(
@@ -51,7 +81,9 @@ class ProcedureController extends Controller
     }
 
     #[Endpoint('Atualizar procedimento', 'Atualiza dados do procedimento')]
-    #[Response(['data' => []], status: 200)]
+    #[Response(['data' => self::EXAMPLE], status: 200)]
+    #[ResponseField('data.category', 'string', self::CATEGORY_DESCRIPTION, nullable: true)]
+    #[ResponseField('data.category_label', 'string', self::CATEGORY_LABEL_DESCRIPTION, nullable: true)]
     public function update(UpdateProcedureRequest $request, Procedure $procedure): JsonResponse
     {
         $updated = $this->procedureService->update(
@@ -72,7 +104,7 @@ class ProcedureController extends Controller
     }
 
     #[Endpoint('Inativar procedimento', 'Inativa o procedimento (marca is_active=false)')]
-    #[Response(['data' => []], status: 200)]
+    #[Response(['data' => [...self::EXAMPLE, 'is_active' => false]], status: 200)]
     public function deactivate(Procedure $procedure): JsonResponse
     {
         $deactivated = $this->procedureService->deactivate($procedure);
@@ -81,7 +113,7 @@ class ProcedureController extends Controller
     }
 
     #[Endpoint('Reativar procedimento', 'Reativa o procedimento (marca is_active=true)')]
-    #[Response(['data' => []], status: 200)]
+    #[Response(['data' => self::EXAMPLE], status: 200)]
     public function activate(Procedure $procedure): JsonResponse
     {
         $activated = $this->procedureService->activate($procedure);
