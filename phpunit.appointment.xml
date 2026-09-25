@@ -16,6 +16,8 @@
             <file>tests/Feature/Portal/PortalAppointmentTest.php</file>
             <file>tests/Unit/Models/AppointmentTest.php</file>
             <file>tests/Feature/Clinic/ClinicScheduleReviewFlaggingTest.php</file>
+            <file>tests/Feature/Resource/MaintenanceWindowReviewFlaggingTest.php</file>
+            <file>tests/Feature/Financial/RevenueByProfessionalTest.php</file>
         </testsuite>
     </testsuites>
     <source>
