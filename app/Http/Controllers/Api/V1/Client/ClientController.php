@@ -26,6 +26,8 @@ use Knuckles\Scribe\Attributes\ResponseField;
 #[Group('Clientes', 'Cadastro e gestão de clientes/pacientes da clínica')]
 class ClientController extends Controller
 {
+    private const EXAMPLE_LAST_VISIT = '2026-09-18T14:00:00.000000Z';
+
     public function __construct(
         private readonly ClientService $clientService,
     ) {}
@@ -46,9 +48,9 @@ class ClientController extends Controller
         'is_active' => true,
         'is_vip' => false,
         'created_at' => '2025-03-01T12:00:00.000000Z',
-        'updated_at' => '2026-09-18T14:00:00.000000Z',
+        'updated_at' => self::EXAMPLE_LAST_VISIT,
         'completed_sessions' => 12,
-        'last_visit' => '2026-09-18T14:00:00.000000Z',
+        'last_visit' => self::EXAMPLE_LAST_VISIT,
         'is_new' => false,
     ]]], status: 200)]
     #[ResponseField('data.completed_sessions', 'integer', 'Quantidade de atendimentos concluídos')]
@@ -124,7 +126,7 @@ class ClientController extends Controller
     #[Response(['data' => [
         'completed_sessions' => 12,
         'first_visit' => '2025-03-11T12:00:00.000000Z',
-        'last_visit' => '2026-09-18T14:00:00.000000Z',
+        'last_visit' => self::EXAMPLE_LAST_VISIT,
         'next_appointment' => '2026-10-02T13:30:00.000000Z',
         'total_investment' => 4820.5,
     ]], status: 200, description: 'Paciente com atendimentos')]

@@ -22,6 +22,10 @@ use Knuckles\Scribe\Attributes\ResponseField;
 #[Group('Procedimentos', 'Gestão de procedimentos da clínica')]
 class ProcedureController extends Controller
 {
+    private const CATEGORY_DESCRIPTION = 'Categoria do procedimento: facial, body, technology, injectable, evaluation ou other; null sem categoria';
+
+    private const CATEGORY_LABEL_DESCRIPTION = 'Rótulo da categoria (Facial, Corporal, Tecnologia, Injetáveis, Avaliação ou Outros); null sem categoria';
+
     private const EXAMPLE = [
         'id' => '01a0d916-80c0-7320-befd-7c1fa807b511',
         'name' => 'Limpeza de pele',
@@ -49,8 +53,8 @@ class ProcedureController extends Controller
 
     #[Endpoint('Listar procedimentos', 'Retorna procedimentos da clínica com paginação, busca e filtro por ativo')]
     #[Response(['data' => [self::EXAMPLE]], status: 200)]
-    #[ResponseField('data.category', 'string', 'Categoria do procedimento: facial, body, technology, injectable, evaluation ou other; null sem categoria', nullable: true)]
-    #[ResponseField('data.category_label', 'string', 'Rótulo da categoria (Facial, Corporal, Tecnologia, Injetáveis, Avaliação ou Outros); null sem categoria', nullable: true)]
+    #[ResponseField('data.category', 'string', self::CATEGORY_DESCRIPTION, nullable: true)]
+    #[ResponseField('data.category_label', 'string', self::CATEGORY_LABEL_DESCRIPTION, nullable: true)]
     public function index(IndexProcedureRequest $request): AnonymousResourceCollection
     {
         $procedures = $this->procedureService->list(
@@ -64,8 +68,8 @@ class ProcedureController extends Controller
 
     #[Endpoint('Criar procedimento', 'Cria novo procedimento na clínica')]
     #[Response(['data' => self::EXAMPLE], status: 201)]
-    #[ResponseField('data.category', 'string', 'Categoria do procedimento: facial, body, technology, injectable, evaluation ou other; null sem categoria', nullable: true)]
-    #[ResponseField('data.category_label', 'string', 'Rótulo da categoria (Facial, Corporal, Tecnologia, Injetáveis, Avaliação ou Outros); null sem categoria', nullable: true)]
+    #[ResponseField('data.category', 'string', self::CATEGORY_DESCRIPTION, nullable: true)]
+    #[ResponseField('data.category_label', 'string', self::CATEGORY_LABEL_DESCRIPTION, nullable: true)]
     public function store(StoreProcedureRequest $request): JsonResponse
     {
         $procedure = $this->procedureService->create(
@@ -78,8 +82,8 @@ class ProcedureController extends Controller
 
     #[Endpoint('Atualizar procedimento', 'Atualiza dados do procedimento')]
     #[Response(['data' => self::EXAMPLE], status: 200)]
-    #[ResponseField('data.category', 'string', 'Categoria do procedimento: facial, body, technology, injectable, evaluation ou other; null sem categoria', nullable: true)]
-    #[ResponseField('data.category_label', 'string', 'Rótulo da categoria (Facial, Corporal, Tecnologia, Injetáveis, Avaliação ou Outros); null sem categoria', nullable: true)]
+    #[ResponseField('data.category', 'string', self::CATEGORY_DESCRIPTION, nullable: true)]
+    #[ResponseField('data.category_label', 'string', self::CATEGORY_LABEL_DESCRIPTION, nullable: true)]
     public function update(UpdateProcedureRequest $request, Procedure $procedure): JsonResponse
     {
         $updated = $this->procedureService->update(

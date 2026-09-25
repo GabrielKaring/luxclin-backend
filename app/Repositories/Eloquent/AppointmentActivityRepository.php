@@ -22,7 +22,7 @@ class AppointmentActivityRepository implements AppointmentActivityRepositoryInte
         $log = (new Activity)->getTable();
 
         // O activity_log não tem clinic_id nem passa pelo escopo de tenant: o
-        // isolamento é todo do join com appointments.clinic_id.
+        // isolamento entre clínicas vem só do join com appointments.clinic_id.
         return Activity::query()
             ->select("{$log}.*")
             ->addSelect([
