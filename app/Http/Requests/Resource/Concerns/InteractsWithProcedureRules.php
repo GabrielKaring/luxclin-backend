@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Resource\Concerns;
 
 use App\Enums\CommissionType;
+use App\Enums\ProcedureCategory;
 use App\Repositories\Contracts\EquipmentRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
@@ -31,6 +32,7 @@ trait InteractsWithProcedureRules
                 new UniqueNameInClinic(ProcedureRepositoryInterface::class, $ignoreId),
             ],
             'description' => ['nullable', 'string', 'max:1000'],
+            'category' => ['nullable', Rule::enum(ProcedureCategory::class)],
             'duration_minutes' => ['required', 'integer', 'min:15', 'max:480'],
             'price' => ['required', 'numeric', 'gt:0'],
             'commission_type' => ['required', Rule::enum(CommissionType::class)],
@@ -58,6 +60,7 @@ trait InteractsWithProcedureRules
         return [
             'name' => ['description' => 'Nome do procedimento (único por clínica).', 'example' => 'Limpeza de Pele'],
             'description' => ['description' => 'Descrição opcional do procedimento.', 'example' => 'Limpeza profunda com extração.'],
+            'category' => ['description' => 'Categoria do procedimento: facial, body, technology, injectable, evaluation ou other. Nulo ou omitido deixa o procedimento sem categoria.', 'example' => 'facial'],
             'duration_minutes' => ['description' => 'Duração em minutos (mín 15, máx 480).', 'example' => 60],
             'price' => ['description' => 'Preço do procedimento em reais.', 'example' => 150.00],
             'commission_type' => ['description' => 'Tipo de comissão: percentage ou fixed.', 'example' => 'percentage'],

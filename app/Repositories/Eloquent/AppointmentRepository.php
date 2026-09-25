@@ -153,11 +153,12 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->selectRaw(
                 'procedures.id AS procedure_id,'
                 .' procedures.name AS name,'
+                .' procedures.category AS category,'
                 .' procedures.deleted_at IS NOT NULL AS is_deleted,'
                 .' SUM(appointments.price) AS revenue,'
                 .' COUNT(*) AS appointments_count',
             )
-            ->groupBy('procedures.id', 'procedures.name')
+            ->groupBy('procedures.id', 'procedures.name', 'procedures.category')
             ->orderByDesc('revenue')
             ->orderBy('procedures.name')
             ->orderBy('procedures.id')
@@ -165,6 +166,7 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->map(fn ($row): array => [
                 'procedure_id' => $row->procedure_id,
                 'name' => $row->name,
+                'category' => $row->category,
                 'is_deleted' => (bool) $row->is_deleted,
                 'revenue' => round((float) $row->revenue, 2),
                 'appointments_count' => (int) $row->appointments_count,

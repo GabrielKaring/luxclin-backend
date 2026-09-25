@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\CommissionType;
+use App\Enums\ProcedureCategory;
 use App\Models\Concerns\HasTenantScope;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -24,6 +25,7 @@ class Procedure extends Model
         'clinic_id',
         'name',
         'description',
+        'category',
         'duration_minutes',
         'price',
         'commission_type',
@@ -40,6 +42,7 @@ class Procedure extends Model
     {
         return [
             'commission_type' => CommissionType::class,
+            'category' => ProcedureCategory::class,
             'price' => 'decimal:2',
             'commission_value' => 'decimal:2',
             'available_online' => 'boolean',
