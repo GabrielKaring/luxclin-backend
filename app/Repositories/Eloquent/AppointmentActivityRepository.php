@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Repositories\Eloquent;
 
+use App\Enums\ActivityLogEvent;
 use App\Models\Appointment;
 use App\Models\User;
 use App\Repositories\Contracts\AppointmentActivityRepositoryInterface;
@@ -37,9 +38,9 @@ class AppointmentActivityRepository implements AppointmentActivityRepositoryInte
             ->whereNull('appointments.deleted_at')
             ->where("{$log}.created_at", '>=', $since)
             ->where(fn (Builder $query): Builder => $query
-                ->where("{$log}.event", 'created')
+                ->where("{$log}.event", ActivityLogEvent::Created->value)
                 ->orWhere(fn (Builder $updated): Builder => $updated
-                    ->where("{$log}.event", 'updated')
+                    ->where("{$log}.event", ActivityLogEvent::Updated->value)
                     ->where(fn (Builder $changed): Builder => $changed
                         ->whereIn("{$log}.properties->attributes->status", $statusValues)
                         ->orWhere(fn (Builder $moved): Builder => $moved

@@ -110,12 +110,9 @@ class ClientService
         return $this->clients->summarizeAppointments($client, CarbonImmutable::now('UTC'));
     }
 
-    /**
-     * Com sessão concluída, conta a primeira delas; sem nenhuma, conta o cadastro.
-     */
     private function isNewSince(ClientListEntry $entry, CarbonInterface $since): bool
     {
-        return ($entry->firstVisit ?? $entry->client->created_at)->greaterThanOrEqualTo($since);
+        return ($entry->firstVisit ?? $entry->client->created_at)?->greaterThanOrEqualTo($since) ?? false;
     }
 
     /**

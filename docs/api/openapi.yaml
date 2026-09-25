@@ -1398,7 +1398,7 @@ paths:
     get:
       summary: 'Listar clientes'
       operationId: listarClientes
-      description: 'Retorna clientes da clínica com paginação, busca (nome, CPF, telefone) e filtro por ativo'
+      description: 'Retorna clientes da clínica com paginação, busca (nome, CPF, telefone) e filtro por ativo. Cada item traz os dados cadastrais e mais três campos: completed_sessions e last_visit contam só os atendimentos concluídos (a quantidade e o início do mais recente; cancelado e excluído não contam). is_new é true quando o primeiro atendimento concluído começou nos últimos 30 dias, ou, sem nenhum concluído, quando o cadastro é dos últimos 30 dias; a janela conta dias corridos no fuso da clínica, com o 30º dia antes de hoje incluído. Datas em ISO 8601 UTC. O detalhe do cliente não traz esses campos'
       parameters: []
       responses:
         200:
@@ -1408,11 +1408,118 @@ paths:
               schema:
                 type: object
                 example:
-                  data: []
+                  data:
+                    -
+                      id: 01a0d8d9-f71d-700c-a452-b58c820d3a2c
+                      full_name: 'Bia Tamoio'
+                      cpf: '***.456.789-**'
+                      phone: '(11) 98765-4321'
+                      email: bia@example.com
+                      birth_date: null
+                      age: 34
+                      gender: female
+                      notes: null
+                      guardian_name: null
+                      guardian_cpf: null
+                      is_active: true
+                      is_vip: false
+                      created_at: '2025-03-01T12:00:00.000000Z'
+                      updated_at: '2026-09-18T14:00:00.000000Z'
+                      completed_sessions: 12
+                      last_visit: '2026-09-18T14:00:00.000000Z'
+                      is_new: false
                 properties:
                   data:
                     type: array
-                    example: []
+                    example:
+                      -
+                        id: 01a0d8d9-f71d-700c-a452-b58c820d3a2c
+                        full_name: 'Bia Tamoio'
+                        cpf: '***.456.789-**'
+                        phone: '(11) 98765-4321'
+                        email: bia@example.com
+                        birth_date: null
+                        age: 34
+                        gender: female
+                        notes: null
+                        guardian_name: null
+                        guardian_cpf: null
+                        is_active: true
+                        is_vip: false
+                        created_at: '2025-03-01T12:00:00.000000Z'
+                        updated_at: '2026-09-18T14:00:00.000000Z'
+                        completed_sessions: 12
+                        last_visit: '2026-09-18T14:00:00.000000Z'
+                        is_new: false
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          example: 01a0d8d9-f71d-700c-a452-b58c820d3a2c
+                        full_name:
+                          type: string
+                          example: 'Bia Tamoio'
+                        cpf:
+                          type: string
+                          example: '***.456.789-**'
+                        phone:
+                          type: string
+                          example: '(11) 98765-4321'
+                        email:
+                          type: string
+                          example: bia@example.com
+                        birth_date:
+                          type: string
+                          example: null
+                          nullable: true
+                        age:
+                          type: integer
+                          example: 34
+                        gender:
+                          type: string
+                          example: female
+                        notes:
+                          type: string
+                          example: null
+                          nullable: true
+                        guardian_name:
+                          type: string
+                          example: null
+                          nullable: true
+                        guardian_cpf:
+                          type: string
+                          example: null
+                          nullable: true
+                        is_active:
+                          type: boolean
+                          example: true
+                        is_vip:
+                          type: boolean
+                          example: false
+                        created_at:
+                          type: string
+                          example: '2025-03-01T12:00:00.000000Z'
+                        updated_at:
+                          type: string
+                          example: '2026-09-18T14:00:00.000000Z'
+                        completed_sessions:
+                          type: integer
+                          example: 12
+                          description: 'Quantidade de atendimentos concluídos'
+                        last_visit:
+                          type: string
+                          example: '2026-09-18T14:00:00.000000Z'
+                          description: 'Início do concluído mais recente; null sem concluídos'
+                          nullable: true
+                        is_new:
+                          type: boolean
+                          example: false
+                          description: 'Primeiro concluído nos últimos 30 dias ou, sem concluídos, cadastro nos últimos 30 dias, no fuso da clínica'
+                    required:
+                      - completed_sessions
+                      - last_visit
+                      - is_new
       tags:
         - Clientes
     post:
@@ -2892,7 +2999,7 @@ paths:
     get:
       summary: 'Faturamento por procedimento'
       operationId: faturamentoPorProcedimento
-      description: 'Faturamento agrupado por procedimento no período, com nome, valor e quantidade de atendimentos, do maior valor para o menor. is_deleted marca o procedimento já excluído do catálogo, que continua no relatório para o total fechar com o faturamento bruto'
+      description: 'Faturamento agrupado por procedimento no período, com nome, valor e quantidade de atendimentos, do maior valor para o menor. category é a categoria atual do procedimento (nula quando ele não tem). is_deleted marca o procedimento já excluído do catálogo, que continua no relatório para o total fechar com o faturamento bruto'
       parameters:
         -
           in: query
@@ -2928,6 +3035,7 @@ paths:
                     -
                       procedure_id: 01900000-0000-7000-8000-000000000003
                       name: 'Limpeza de pele'
+                      category: facial
                       is_deleted: false
                       revenue: 1200
                       appointments_count: 4
@@ -2938,6 +3046,7 @@ paths:
                       -
                         procedure_id: 01900000-0000-7000-8000-000000000003
                         name: 'Limpeza de pele'
+                        category: facial
                         is_deleted: false
                         revenue: 1200
                         appointments_count: 4
@@ -2950,6 +3059,9 @@ paths:
                         name:
                           type: string
                           example: 'Limpeza de pele'
+                        category:
+                          type: string
+                          example: facial
                         is_deleted:
                           type: boolean
                           example: false
@@ -2959,6 +3071,73 @@ paths:
                         appointments_count:
                           type: integer
                           example: 4
+      tags:
+        - Financeiro
+  /api/v1/financial/revenue-by-professional:
+    get:
+      summary: 'Receita e repasse por profissional'
+      operationId: receitaERepassePorProfissional
+      description: 'Receita dos atendimentos concluídos no período agrupada por profissional, da maior receita para a menor (empate pelo nome). sessions conta os atendimentos concluídos; commissions é a soma das comissões do período e vem nula em todos os itens quando a clínica não trabalha com comissão. Profissional sem atendimento concluído no mês não aparece; is_deleted marca o profissional já excluído, que continua no relatório para o total fechar com o faturamento bruto'
+      parameters:
+        -
+          in: query
+          name: period
+          description: 'Período de competência (YYYY-MM). Assume o mês corrente quando ausente.'
+          example: 2026-05
+          required: false
+          schema:
+            type: string
+            description: 'Período de competência (YYYY-MM). Assume o mês corrente quando ausente.'
+            example: 2026-05
+            nullable: true
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    -
+                      professional_id: 01900000-0000-7000-8000-000000000002
+                      name: 'Ana Souza'
+                      is_deleted: false
+                      sessions: 12
+                      gross_revenue: 3650.5
+                      commissions: 365.05
+                properties:
+                  data:
+                    type: array
+                    example:
+                      -
+                        professional_id: 01900000-0000-7000-8000-000000000002
+                        name: 'Ana Souza'
+                        is_deleted: false
+                        sessions: 12
+                        gross_revenue: 3650.5
+                        commissions: 365.05
+                    items:
+                      type: object
+                      properties:
+                        professional_id:
+                          type: string
+                          example: 01900000-0000-7000-8000-000000000002
+                        name:
+                          type: string
+                          example: 'Ana Souza'
+                        is_deleted:
+                          type: boolean
+                          example: false
+                        sessions:
+                          type: integer
+                          example: 12
+                        gross_revenue:
+                          type: number
+                          example: 3650.5
+                        commissions:
+                          type: number
+                          example: 365.05
       tags:
         - Financeiro
   /api/v1/financial/export:
@@ -3121,7 +3300,7 @@ paths:
     post:
       summary: 'Agendar manutenção'
       operationId: agendarManuteno
-      description: 'Tira uma sala ou um equipamento de operação no período. Enquanto a janela vale, agendar naquele recurso é recusado'
+      description: 'Tira uma sala ou um equipamento de operação no período. Enquanto a janela vale, agendar naquele recurso é recusado. Na sala, os agendamentos pendentes ou confirmados que caem no período e ainda não começaram voltam para pendente com o motivo em review_reason; flagged_for_review diz quantos foram marcados (sempre 0 em equipamento)'
       parameters: []
       responses:
         201:
@@ -3131,11 +3310,47 @@ paths:
               schema:
                 type: object
                 example:
-                  data: []
+                  data:
+                    id: 01900000-0000-7000-8000-000000000010
+                    resource:
+                      type: room
+                      id: 01900000-0000-7000-8000-000000000003
+                    starts_at: '2026-05-25T11:00:00.000000Z'
+                    ends_at: '2026-05-28T21:00:00.000000Z'
+                    notes: 'Troca da lâmpada do laser.'
+                    created_at: '2026-05-20T13:00:00.000000Z'
+                    flagged_for_review: 2
                 properties:
                   data:
-                    type: array
-                    example: []
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 01900000-0000-7000-8000-000000000010
+                      resource:
+                        type: object
+                        properties:
+                          type:
+                            type: string
+                            example: room
+                          id:
+                            type: string
+                            example: 01900000-0000-7000-8000-000000000003
+                      starts_at:
+                        type: string
+                        example: '2026-05-25T11:00:00.000000Z'
+                      ends_at:
+                        type: string
+                        example: '2026-05-28T21:00:00.000000Z'
+                      notes:
+                        type: string
+                        example: 'Troca da lâmpada do laser.'
+                      created_at:
+                        type: string
+                        example: '2026-05-20T13:00:00.000000Z'
+                      flagged_for_review:
+                        type: integer
+                        example: 2
       tags:
         - Manutenção
       requestBody:
@@ -3178,7 +3393,7 @@ paths:
     put:
       summary: 'Reagendar manutenção'
       operationId: reagendarManuteno
-      description: 'Muda o período ou a observação de uma parada já marcada'
+      description: 'Muda o período ou a observação de uma parada já marcada. Na sala, os agendamentos pendentes ou confirmados que caem no novo período e ainda não começaram voltam para pendente com o motivo em review_reason, e flagged_for_review diz quantos foram marcados; quem foi marcado pelo período anterior continua marcado'
       parameters: []
       responses:
         200:
@@ -3188,11 +3403,47 @@ paths:
               schema:
                 type: object
                 example:
-                  data: []
+                  data:
+                    id: 01900000-0000-7000-8000-000000000010
+                    resource:
+                      type: room
+                      id: 01900000-0000-7000-8000-000000000003
+                    starts_at: '2026-05-25T11:00:00.000000Z'
+                    ends_at: '2026-05-28T21:00:00.000000Z'
+                    notes: 'Troca da lâmpada do laser.'
+                    created_at: '2026-05-20T13:00:00.000000Z'
+                    flagged_for_review: 2
                 properties:
                   data:
-                    type: array
-                    example: []
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 01900000-0000-7000-8000-000000000010
+                      resource:
+                        type: object
+                        properties:
+                          type:
+                            type: string
+                            example: room
+                          id:
+                            type: string
+                            example: 01900000-0000-7000-8000-000000000003
+                      starts_at:
+                        type: string
+                        example: '2026-05-25T11:00:00.000000Z'
+                      ends_at:
+                        type: string
+                        example: '2026-05-28T21:00:00.000000Z'
+                      notes:
+                        type: string
+                        example: 'Troca da lâmpada do laser.'
+                      created_at:
+                        type: string
+                        example: '2026-05-20T13:00:00.000000Z'
+                      flagged_for_review:
+                        type: integer
+                        example: 2
       tags:
         - Manutenção
       requestBody:
@@ -3447,7 +3698,7 @@ paths:
     get:
       summary: 'Painel administrativo'
       operationId: painelAdministrativo
-      description: 'Indicadores operacionais da clínica autenticada, com dia e mês no fuso da própria clínica. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. comparison repete a contagem do dia anterior, com o delta absoluto e o percentual — nulo quando ontem não teve atendimento, porque sair de zero não tem variação definida. inactive_resources lista sala, equipamento ou procedimento desativado que ainda tem atendimento marcado. occupancy traz a taxa do dia e a de cada sala ativa, nula em dia fechado. revenue traz a receita realizada do dia e só chega a quem tem financial.view-reports; para os demais vem nula, sem mudar a forma da resposta. O relatório financeiro continua sendo o lugar do faturamento detalhado'
+      description: 'Indicadores operacionais da clínica autenticada, com dia e mês no fuso da própria clínica. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. comparison repete a contagem do dia anterior, com o delta absoluto e o percentual — nulo quando ontem não teve atendimento, porque sair de zero não tem variação definida. inactive_resources lista sala, equipamento ou procedimento desativado que ainda tem atendimento marcado. occupancy traz a taxa do dia e a de cada sala ativa, nula em dia fechado; occupancy.comparison traz a taxa de ontem e a diferença em pontos, nula quando um dos dois dias está fechado. month.procedures_completed conta os procedimentos concluídos do mês inteiro; month.comparison traz os concluídos do mês anterior do dia 1º até o mesmo dia de hoje — limitado ao último dia dele —, e o delta_percent compara esse número com o mesmo trecho do mês corrente, do dia 1º até hoje, nulo quando o mês anterior não teve nenhum. revenue traz a receita realizada do dia e só chega a quem tem financial.view-reports; para os demais vem nula, sem mudar a forma da resposta. O relatório financeiro continua sendo o lugar do faturamento detalhado'
       parameters: []
       responses:
         200:
@@ -3490,6 +3741,10 @@ paths:
                             name: 'Sala 1'
                             rate: 82
                             busy_minutes: 270
+                        comparison:
+                          date: '2026-08-27'
+                          rate: 65
+                          delta_points: 7
                       revenue:
                         today: 4820
                         previous: 4300
@@ -3497,6 +3752,10 @@ paths:
                     month:
                       period: 2026-08
                       procedures_completed: 34
+                      comparison:
+                        period: 2026-07
+                        procedures_completed: 25
+                        delta_percent: 36
                     inactive_resources:
                       -
                         type: room
@@ -3607,6 +3866,18 @@ paths:
                                     busy_minutes:
                                       type: integer
                                       example: 270
+                              comparison:
+                                type: object
+                                properties:
+                                  date:
+                                    type: string
+                                    example: '2026-08-27'
+                                  rate:
+                                    type: integer
+                                    example: 65
+                                  delta_points:
+                                    type: integer
+                                    example: 7
                           revenue:
                             type: object
                             properties:
@@ -3628,6 +3899,18 @@ paths:
                           procedures_completed:
                             type: integer
                             example: 34
+                          comparison:
+                            type: object
+                            properties:
+                              period:
+                                type: string
+                                example: 2026-07
+                              procedures_completed:
+                                type: integer
+                                example: 25
+                              delta_percent:
+                                type: integer
+                                example: 36
                       inactive_resources:
                         type: array
                         example:
@@ -3647,6 +3930,98 @@ paths:
                             name:
                               type: string
                               example: 'Sala 2'
+      tags:
+        - Painel
+  /api/v1/dashboard/activity:
+    get:
+      summary: 'Atividade recente'
+      operationId: atividadeRecente
+      description: 'Eventos dos agendamentos da clínica autenticada nos últimos 7 dias, do mais recente para o mais antigo. action é created, rescheduled, confirmed, checked_in, completed, cancelled ou no_show; a volta para pendente e a edição que não muda status nem horário não entram. Quando status e horário mudam juntos, vale o status, exceto a volta para pendente do reagendamento, que sai como rescheduled. actor.kind é system quando ninguém autenticado causou o evento (name nulo), client quando foi o próprio cliente e staff nos demais casos. Cliente e procedimento trazem o nome atual; agendamento excluído some do feed'
+      parameters:
+        -
+          in: query
+          name: limit
+          description: 'Quantidade de eventos (1 a 20). Assume 10 quando ausente. O campo value deve ser no mínimo 1. O campo value não pode ser maior que 20.'
+          example: 10
+          required: false
+          schema:
+            type: integer
+            description: 'Quantidade de eventos (1 a 20). Assume 10 quando ausente. O campo value deve ser no mínimo 1. O campo value não pode ser maior que 20.'
+            example: 10
+            nullable: true
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    -
+                      id: 1024
+                      occurred_at: '2026-09-25T13:40:00.000000Z'
+                      actor:
+                        kind: staff
+                        name: 'Ana Lima'
+                      action: confirmed
+                      appointment:
+                        id: 01900000-0000-7000-8000-000000000010
+                        starts_at: '2026-09-26T17:00:00.000000Z'
+                        client_name: 'Maria Silva'
+                        procedure_name: 'Limpeza de pele'
+                properties:
+                  data:
+                    type: array
+                    example:
+                      -
+                        id: 1024
+                        occurred_at: '2026-09-25T13:40:00.000000Z'
+                        actor:
+                          kind: staff
+                          name: 'Ana Lima'
+                        action: confirmed
+                        appointment:
+                          id: 01900000-0000-7000-8000-000000000010
+                          starts_at: '2026-09-26T17:00:00.000000Z'
+                          client_name: 'Maria Silva'
+                          procedure_name: 'Limpeza de pele'
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                          example: 1024
+                        occurred_at:
+                          type: string
+                          example: '2026-09-25T13:40:00.000000Z'
+                        actor:
+                          type: object
+                          properties:
+                            kind:
+                              type: string
+                              example: staff
+                            name:
+                              type: string
+                              example: 'Ana Lima'
+                        action:
+                          type: string
+                          example: confirmed
+                        appointment:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              example: 01900000-0000-7000-8000-000000000010
+                            starts_at:
+                              type: string
+                              example: '2026-09-26T17:00:00.000000Z'
+                            client_name:
+                              type: string
+                              example: 'Maria Silva'
+                            procedure_name:
+                              type: string
+                              example: 'Limpeza de pele'
       tags:
         - Painel
   /api/v1/dashboard/professional:
@@ -4492,11 +4867,115 @@ paths:
               schema:
                 type: object
                 example:
-                  data: []
+                  data:
+                    -
+                      id: 01a0d916-80c0-7320-befd-7c1fa807b511
+                      name: 'Limpeza de pele'
+                      description: 'Limpeza profunda com extração.'
+                      category: facial
+                      category_label: Facial
+                      duration_minutes: 60
+                      price: '180.00'
+                      commission_type: percentage
+                      commission_value: '10.00'
+                      room_required: true
+                      available_online: true
+                      is_active: true
+                      min_age: null
+                      max_age: null
+                      equipment: []
+                      professionals: []
+                      created_at: '2026-09-25T15:01:59.000000Z'
+                      updated_at: '2026-09-25T15:01:59.000000Z'
                 properties:
                   data:
                     type: array
-                    example: []
+                    example:
+                      -
+                        id: 01a0d916-80c0-7320-befd-7c1fa807b511
+                        name: 'Limpeza de pele'
+                        description: 'Limpeza profunda com extração.'
+                        category: facial
+                        category_label: Facial
+                        duration_minutes: 60
+                        price: '180.00'
+                        commission_type: percentage
+                        commission_value: '10.00'
+                        room_required: true
+                        available_online: true
+                        is_active: true
+                        min_age: null
+                        max_age: null
+                        equipment: []
+                        professionals: []
+                        created_at: '2026-09-25T15:01:59.000000Z'
+                        updated_at: '2026-09-25T15:01:59.000000Z'
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          example: 01a0d916-80c0-7320-befd-7c1fa807b511
+                        name:
+                          type: string
+                          example: 'Limpeza de pele'
+                        description:
+                          type: string
+                          example: 'Limpeza profunda com extração.'
+                        category:
+                          type: string
+                          example: facial
+                          description: 'Categoria do procedimento: facial, body, technology, injectable, evaluation ou other; null sem categoria'
+                          nullable: true
+                        category_label:
+                          type: string
+                          example: Facial
+                          description: 'Rótulo da categoria (Facial, Corporal, Tecnologia, Injetáveis, Avaliação ou Outros); null sem categoria'
+                          nullable: true
+                        duration_minutes:
+                          type: integer
+                          example: 60
+                        price:
+                          type: string
+                          example: '180.00'
+                        commission_type:
+                          type: string
+                          example: percentage
+                        commission_value:
+                          type: string
+                          example: '10.00'
+                        room_required:
+                          type: boolean
+                          example: true
+                        available_online:
+                          type: boolean
+                          example: true
+                        is_active:
+                          type: boolean
+                          example: true
+                        min_age:
+                          type: string
+                          example: null
+                          nullable: true
+                        max_age:
+                          type: string
+                          example: null
+                          nullable: true
+                        equipment:
+                          type: array
+                          example: []
+                        professionals:
+                          type: array
+                          example: []
+                        created_at:
+                          type: string
+                          example: '2026-09-25T15:01:59.000000Z'
+                        updated_at:
+                          type: string
+                          example: '2026-09-25T15:01:59.000000Z'
+                    required:
+                      - category
+                      - category_label
       tags:
         - Procedimentos
     post:
@@ -4512,11 +4991,92 @@ paths:
               schema:
                 type: object
                 example:
-                  data: []
+                  data:
+                    id: 01a0d916-80c0-7320-befd-7c1fa807b511
+                    name: 'Limpeza de pele'
+                    description: 'Limpeza profunda com extração.'
+                    category: facial
+                    category_label: Facial
+                    duration_minutes: 60
+                    price: '180.00'
+                    commission_type: percentage
+                    commission_value: '10.00'
+                    room_required: true
+                    available_online: true
+                    is_active: true
+                    min_age: null
+                    max_age: null
+                    equipment: []
+                    professionals: []
+                    created_at: '2026-09-25T15:01:59.000000Z'
+                    updated_at: '2026-09-25T15:01:59.000000Z'
                 properties:
                   data:
-                    type: array
-                    example: []
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 01a0d916-80c0-7320-befd-7c1fa807b511
+                      name:
+                        type: string
+                        example: 'Limpeza de pele'
+                      description:
+                        type: string
+                        example: 'Limpeza profunda com extração.'
+                      category:
+                        type: string
+                        example: facial
+                        description: 'Categoria do procedimento: facial, body, technology, injectable, evaluation ou other; null sem categoria'
+                        nullable: true
+                      category_label:
+                        type: string
+                        example: Facial
+                        description: 'Rótulo da categoria (Facial, Corporal, Tecnologia, Injetáveis, Avaliação ou Outros); null sem categoria'
+                        nullable: true
+                      duration_minutes:
+                        type: integer
+                        example: 60
+                      price:
+                        type: string
+                        example: '180.00'
+                      commission_type:
+                        type: string
+                        example: percentage
+                      commission_value:
+                        type: string
+                        example: '10.00'
+                      room_required:
+                        type: boolean
+                        example: true
+                      available_online:
+                        type: boolean
+                        example: true
+                      is_active:
+                        type: boolean
+                        example: true
+                      min_age:
+                        type: string
+                        example: null
+                        nullable: true
+                      max_age:
+                        type: string
+                        example: null
+                        nullable: true
+                      equipment:
+                        type: array
+                        example: []
+                      professionals:
+                        type: array
+                        example: []
+                      created_at:
+                        type: string
+                        example: '2026-09-25T15:01:59.000000Z'
+                      updated_at:
+                        type: string
+                        example: '2026-09-25T15:01:59.000000Z'
+                    required:
+                      - category
+                      - category_label
       tags:
         - Procedimentos
       requestBody:
@@ -4534,6 +5094,18 @@ paths:
                   type: string
                   description: 'Descrição opcional do procedimento. O campo value não pode ter mais de 1000 caracteres.'
                   example: 'Limpeza profunda com extração.'
+                  nullable: true
+                category:
+                  type: string
+                  description: 'Categoria do procedimento: facial, body, technology, injectable, evaluation ou other. Nulo ou omitido deixa o procedimento sem categoria.'
+                  example: facial
+                  enum:
+                    - facial
+                    - body
+                    - technology
+                    - injectable
+                    - evaluation
+                    - other
                   nullable: true
                 duration_minutes:
                   type: integer
@@ -4606,11 +5178,92 @@ paths:
               schema:
                 type: object
                 example:
-                  data: []
+                  data:
+                    id: 01a0d916-80c0-7320-befd-7c1fa807b511
+                    name: 'Limpeza de pele'
+                    description: 'Limpeza profunda com extração.'
+                    category: facial
+                    category_label: Facial
+                    duration_minutes: 60
+                    price: '180.00'
+                    commission_type: percentage
+                    commission_value: '10.00'
+                    room_required: true
+                    available_online: true
+                    is_active: true
+                    min_age: null
+                    max_age: null
+                    equipment: []
+                    professionals: []
+                    created_at: '2026-09-25T15:01:59.000000Z'
+                    updated_at: '2026-09-25T15:01:59.000000Z'
                 properties:
                   data:
-                    type: array
-                    example: []
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 01a0d916-80c0-7320-befd-7c1fa807b511
+                      name:
+                        type: string
+                        example: 'Limpeza de pele'
+                      description:
+                        type: string
+                        example: 'Limpeza profunda com extração.'
+                      category:
+                        type: string
+                        example: facial
+                        description: 'Categoria do procedimento: facial, body, technology, injectable, evaluation ou other; null sem categoria'
+                        nullable: true
+                      category_label:
+                        type: string
+                        example: Facial
+                        description: 'Rótulo da categoria (Facial, Corporal, Tecnologia, Injetáveis, Avaliação ou Outros); null sem categoria'
+                        nullable: true
+                      duration_minutes:
+                        type: integer
+                        example: 60
+                      price:
+                        type: string
+                        example: '180.00'
+                      commission_type:
+                        type: string
+                        example: percentage
+                      commission_value:
+                        type: string
+                        example: '10.00'
+                      room_required:
+                        type: boolean
+                        example: true
+                      available_online:
+                        type: boolean
+                        example: true
+                      is_active:
+                        type: boolean
+                        example: true
+                      min_age:
+                        type: string
+                        example: null
+                        nullable: true
+                      max_age:
+                        type: string
+                        example: null
+                        nullable: true
+                      equipment:
+                        type: array
+                        example: []
+                      professionals:
+                        type: array
+                        example: []
+                      created_at:
+                        type: string
+                        example: '2026-09-25T15:01:59.000000Z'
+                      updated_at:
+                        type: string
+                        example: '2026-09-25T15:01:59.000000Z'
+                    required:
+                      - category
+                      - category_label
       tags:
         - Procedimentos
       requestBody:
@@ -4628,6 +5281,18 @@ paths:
                   type: string
                   description: 'Descrição opcional do procedimento. O campo value não pode ter mais de 1000 caracteres.'
                   example: 'Limpeza profunda com extração.'
+                  nullable: true
+                category:
+                  type: string
+                  description: 'Categoria do procedimento: facial, body, technology, injectable, evaluation ou other. Nulo ou omitido deixa o procedimento sem categoria.'
+                  example: facial
+                  enum:
+                    - facial
+                    - body
+                    - technology
+                    - injectable
+                    - evaluation
+                    - other
                   nullable: true
                 duration_minutes:
                   type: integer
@@ -4726,11 +5391,85 @@ paths:
               schema:
                 type: object
                 example:
-                  data: []
+                  data:
+                    id: 01a0d916-80c0-7320-befd-7c1fa807b511
+                    name: 'Limpeza de pele'
+                    description: 'Limpeza profunda com extração.'
+                    category: facial
+                    category_label: Facial
+                    duration_minutes: 60
+                    price: '180.00'
+                    commission_type: percentage
+                    commission_value: '10.00'
+                    room_required: true
+                    available_online: true
+                    is_active: true
+                    min_age: null
+                    max_age: null
+                    equipment: []
+                    professionals: []
+                    created_at: '2026-09-25T15:01:59.000000Z'
+                    updated_at: '2026-09-25T15:01:59.000000Z'
                 properties:
                   data:
-                    type: array
-                    example: []
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 01a0d916-80c0-7320-befd-7c1fa807b511
+                      name:
+                        type: string
+                        example: 'Limpeza de pele'
+                      description:
+                        type: string
+                        example: 'Limpeza profunda com extração.'
+                      category:
+                        type: string
+                        example: facial
+                      category_label:
+                        type: string
+                        example: Facial
+                      duration_minutes:
+                        type: integer
+                        example: 60
+                      price:
+                        type: string
+                        example: '180.00'
+                      commission_type:
+                        type: string
+                        example: percentage
+                      commission_value:
+                        type: string
+                        example: '10.00'
+                      room_required:
+                        type: boolean
+                        example: true
+                      available_online:
+                        type: boolean
+                        example: true
+                      is_active:
+                        type: boolean
+                        example: true
+                      min_age:
+                        type: string
+                        example: null
+                        nullable: true
+                      max_age:
+                        type: string
+                        example: null
+                        nullable: true
+                      equipment:
+                        type: array
+                        example: []
+                      professionals:
+                        type: array
+                        example: []
+                      created_at:
+                        type: string
+                        example: '2026-09-25T15:01:59.000000Z'
+                      updated_at:
+                        type: string
+                        example: '2026-09-25T15:01:59.000000Z'
       tags:
         - Procedimentos
     parameters:
@@ -4756,11 +5495,85 @@ paths:
               schema:
                 type: object
                 example:
-                  data: []
+                  data:
+                    id: 01a0d916-80c0-7320-befd-7c1fa807b511
+                    name: 'Limpeza de pele'
+                    description: 'Limpeza profunda com extração.'
+                    category: facial
+                    category_label: Facial
+                    duration_minutes: 60
+                    price: '180.00'
+                    commission_type: percentage
+                    commission_value: '10.00'
+                    room_required: true
+                    available_online: true
+                    is_active: false
+                    min_age: null
+                    max_age: null
+                    equipment: []
+                    professionals: []
+                    created_at: '2026-09-25T15:01:59.000000Z'
+                    updated_at: '2026-09-25T15:01:59.000000Z'
                 properties:
                   data:
-                    type: array
-                    example: []
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 01a0d916-80c0-7320-befd-7c1fa807b511
+                      name:
+                        type: string
+                        example: 'Limpeza de pele'
+                      description:
+                        type: string
+                        example: 'Limpeza profunda com extração.'
+                      category:
+                        type: string
+                        example: facial
+                      category_label:
+                        type: string
+                        example: Facial
+                      duration_minutes:
+                        type: integer
+                        example: 60
+                      price:
+                        type: string
+                        example: '180.00'
+                      commission_type:
+                        type: string
+                        example: percentage
+                      commission_value:
+                        type: string
+                        example: '10.00'
+                      room_required:
+                        type: boolean
+                        example: true
+                      available_online:
+                        type: boolean
+                        example: true
+                      is_active:
+                        type: boolean
+                        example: false
+                      min_age:
+                        type: string
+                        example: null
+                        nullable: true
+                      max_age:
+                        type: string
+                        example: null
+                        nullable: true
+                      equipment:
+                        type: array
+                        example: []
+                      professionals:
+                        type: array
+                        example: []
+                      created_at:
+                        type: string
+                        example: '2026-09-25T15:01:59.000000Z'
+                      updated_at:
+                        type: string
+                        example: '2026-09-25T15:01:59.000000Z'
       tags:
         - Procedimentos
     parameters:

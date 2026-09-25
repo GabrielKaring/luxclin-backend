@@ -121,9 +121,6 @@ class DashboardService
     }
 
     /**
-     * O mês corrente ainda não acabou: compara do dia 1º até hoje com o mesmo
-     * trecho do mês anterior, e não com o mês anterior inteiro.
-     *
      * @return array{period: string, procedures_completed: int, delta_percent: int|null}
      */
     private function monthComparison(string $clinicId, MonthPeriod $month, DayPeriod $day): array

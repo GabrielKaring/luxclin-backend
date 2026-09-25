@@ -6,6 +6,7 @@ namespace App\Services\Dashboard;
 
 use App\DTOs\Dashboard\AppointmentActivityEntry;
 use App\Enums\ActivityActorKind;
+use App\Enums\ActivityLogEvent;
 use App\Enums\AppointmentActivity;
 use App\Enums\AppointmentStatus;
 use App\Models\User;
@@ -17,8 +18,6 @@ use Spatie\Activitylog\Models\Activity;
 
 class DashboardActivityService
 {
-    public const DEFAULT_LIMIT = 10;
-
     private const WINDOW_DAYS = 7;
 
     private const CLIENT_ROLE = 'client';
@@ -30,17 +29,16 @@ class DashboardActivityService
     /**
      * @return Collection<int, AppointmentActivityEntry>
      */
-    public function recent(User $actor, ?int $limit = null): Collection
+    public function recent(User $actor, int $limit): Collection
     {
         return $this->activities
             ->recentForClinic(
                 $actor->clinic_id,
                 Carbon::now()->subDays(self::WINDOW_DAYS),
-                $limit ?? self::DEFAULT_LIMIT,
+                $limit,
                 AppointmentActivity::statusValuesInFeed(),
             )
-            ->map(fn (Activity $activity): AppointmentActivityEntry => $this->entry($activity))
-            ->values();
+            ->map(fn (Activity $activity): AppointmentActivityEntry => $this->entry($activity));
     }
 
     private function entry(Activity $activity): AppointmentActivityEntry
@@ -69,13 +67,9 @@ class DashboardActivityService
         return $causer->hasRole(self::CLIENT_ROLE) ? ActivityActorKind::Client : ActivityActorKind::Staff;
     }
 
-    /**
-     * Quando status e horário mudam juntos, vale o status — a menos que ele
-     * volte para pendente, que é o efeito do próprio reagendamento.
-     */
     private function action(Activity $activity): AppointmentActivity
     {
-        if ($activity->event === 'created') {
+        if ($activity->event === ActivityLogEvent::Created->value) {
             return AppointmentActivity::Created;
         }
 

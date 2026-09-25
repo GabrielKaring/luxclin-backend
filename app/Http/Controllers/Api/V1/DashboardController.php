@@ -19,7 +19,7 @@ class DashboardController extends Controller
         private readonly DashboardService $dashboard,
     ) {}
 
-    #[Endpoint('Painel administrativo', 'Indicadores operacionais da clínica autenticada, com dia e mês no fuso da própria clínica. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. comparison repete a contagem do dia anterior, com o delta absoluto e o percentual — nulo quando ontem não teve atendimento, porque sair de zero não tem variação definida. inactive_resources lista sala, equipamento ou procedimento desativado que ainda tem atendimento marcado. occupancy traz a taxa do dia e a de cada sala ativa, nula em dia fechado; occupancy.comparison traz a taxa de ontem e a diferença em pontos, nula quando um dos dois dias está fechado. month.comparison conta os procedimentos concluídos do dia 1º até o mesmo dia do mês anterior — limitado ao último dia dele — contra o mesmo trecho do mês corrente, com o percentual nulo quando o mês anterior não teve nenhum. revenue traz a receita realizada do dia e só chega a quem tem financial.view-reports; para os demais vem nula, sem mudar a forma da resposta. O relatório financeiro continua sendo o lugar do faturamento detalhado')]
+    #[Endpoint('Painel administrativo', 'Indicadores operacionais da clínica autenticada, com dia e mês no fuso da própria clínica. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. comparison repete a contagem do dia anterior, com o delta absoluto e o percentual — nulo quando ontem não teve atendimento, porque sair de zero não tem variação definida. inactive_resources lista sala, equipamento ou procedimento desativado que ainda tem atendimento marcado. occupancy traz a taxa do dia e a de cada sala ativa, nula em dia fechado; occupancy.comparison traz a taxa de ontem e a diferença em pontos, nula quando um dos dois dias está fechado. month.procedures_completed conta os procedimentos concluídos do mês inteiro; month.comparison traz os concluídos do mês anterior do dia 1º até o mesmo dia de hoje — limitado ao último dia dele —, e o delta_percent compara esse número com o mesmo trecho do mês corrente, do dia 1º até hoje, nulo quando o mês anterior não teve nenhum. revenue traz a receita realizada do dia e só chega a quem tem financial.view-reports; para os demais vem nula, sem mudar a forma da resposta. O relatório financeiro continua sendo o lugar do faturamento detalhado')]
     #[Response(['data' => [
         'today' => [
             'date' => '2026-08-28',
@@ -65,7 +65,7 @@ class DashboardController extends Controller
         'month' => [
             'period' => '2026-08',
             'procedures_completed' => 34,
-            'comparison' => ['period' => '2026-07', 'procedures_completed' => 25, 'delta_percent' => 24],
+            'comparison' => ['period' => '2026-07', 'procedures_completed' => 25, 'delta_percent' => 36],
         ],
         'inactive_resources' => [
             ['type' => 'room', 'id' => '01900000-0000-7000-8000-000000000003', 'name' => 'Sala 2'],
