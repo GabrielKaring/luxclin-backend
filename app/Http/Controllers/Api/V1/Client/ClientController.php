@@ -10,6 +10,7 @@ use App\Http\Requests\Client\ClientAppointmentsRequest;
 use App\Http\Requests\Client\StoreClientRequest;
 use App\Http\Requests\Client\UpdateClientRequest;
 use App\Http\Resources\ClientAppointmentResource;
+use App\Http\Resources\ClientListItemResource;
 use App\Http\Resources\ClientResource;
 use App\Http\Resources\ClientSummaryResource;
 use App\Models\User;
@@ -29,8 +30,30 @@ class ClientController extends Controller
         private readonly ClientService $clientService,
     ) {}
 
-    #[Endpoint('Listar clientes', 'Retorna clientes da clínica com paginação, busca (nome, CPF, telefone) e filtro por ativo')]
-    #[Response(['data' => []], status: 200)]
+    #[Endpoint('Listar clientes', 'Retorna clientes da clínica com paginação, busca (nome, CPF, telefone) e filtro por ativo. Cada item traz os dados cadastrais e mais três campos: completed_sessions e last_visit contam só os atendimentos concluídos (a quantidade e o início do mais recente; cancelado e excluído não contam). is_new é true quando o primeiro atendimento concluído começou nos últimos 30 dias, ou, sem nenhum concluído, quando o cadastro é dos últimos 30 dias; a janela conta dias corridos no fuso da clínica, com o 30º dia antes de hoje incluído. Datas em ISO 8601 UTC. O detalhe do cliente não traz esses campos')]
+    #[Response(['data' => [[
+        'id' => '01a0d8d9-f71d-700c-a452-b58c820d3a2c',
+        'full_name' => 'Bia Tamoio',
+        'cpf' => '***.456.789-**',
+        'phone' => '(11) 98765-4321',
+        'email' => 'bia@example.com',
+        'birth_date' => null,
+        'age' => 34,
+        'gender' => 'female',
+        'notes' => null,
+        'guardian_name' => null,
+        'guardian_cpf' => null,
+        'is_active' => true,
+        'is_vip' => false,
+        'created_at' => '2025-03-01T12:00:00.000000Z',
+        'updated_at' => '2026-09-18T14:00:00.000000Z',
+        'completed_sessions' => 12,
+        'last_visit' => '2026-09-18T14:00:00.000000Z',
+        'is_new' => false,
+    ]]], status: 200)]
+    #[ResponseField('data.completed_sessions', 'integer', 'Quantidade de atendimentos concluídos')]
+    #[ResponseField('data.last_visit', 'string', 'Início do concluído mais recente; null sem concluídos', nullable: true)]
+    #[ResponseField('data.is_new', 'boolean', 'Primeiro concluído nos últimos 30 dias ou, sem concluídos, cadastro nos últimos 30 dias, no fuso da clínica')]
     public function index(Request $request): AnonymousResourceCollection
     {
         $active = match ($request->query('active')) {
@@ -45,7 +68,7 @@ class ClientController extends Controller
             active: $active,
         );
 
-        return ClientResource::collection($clients);
+        return ClientListItemResource::collection($clients);
     }
 
     #[Endpoint('Criar cliente', 'Cadastra novo cliente/paciente na clínica')]

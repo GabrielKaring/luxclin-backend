@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Repositories\Contracts;
 
+use App\DTOs\Client\ClientListEntry;
 use App\DTOs\Client\ClientSummaryData;
 use App\Enums\AppointmentStatus;
 use App\Models\User;
@@ -12,6 +13,7 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
 interface ClientRepositoryInterface
 {
+    /** @return LengthAwarePaginator<int, ClientListEntry> */
     public function paginate(string $clinicId, ?string $search = null, ?bool $active = null): LengthAwarePaginator;
 
     public function create(array $data): User;

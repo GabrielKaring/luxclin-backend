@@ -20,10 +20,6 @@ enum AppointmentActivity: string
 
     case NoShow = 'no_show';
 
-    /**
-     * Voltar para pendente é a agenda pedindo revisão, não um passo do
-     * atendimento, então não vira item do feed.
-     */
     public static function fromStatus(AppointmentStatus $status): ?self
     {
         return match ($status) {
