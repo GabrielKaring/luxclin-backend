@@ -133,6 +133,19 @@ class CommissionRepository implements CommissionRepositoryInterface
         ];
     }
 
+    public function sumAmountsByProfessionalForPeriod(string $clinicId, string $period): array
+    {
+        return Commission::withoutGlobalScopes()
+            ->where('clinic_id', $clinicId)
+            ->where('period', $period)
+            ->toBase()
+            ->selectRaw('professional_id, SUM(amount) AS total_amount')
+            ->groupBy('professional_id')
+            ->pluck('total_amount', 'professional_id')
+            ->map(fn ($total): float => round((float) $total, 2))
+            ->all();
+    }
+
     /**
      * Forma do extrato sobre a query base. A página e a exportação descrevem o
      * mesmo extrato, então divergir aqui faria o CSV contar uma história

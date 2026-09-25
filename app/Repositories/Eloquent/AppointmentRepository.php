@@ -174,6 +174,37 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->all();
     }
 
+    public function sumCompletedPriceByProfessionalBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until): array
+    {
+        return Appointment::query()
+            ->where('appointments.clinic_id', $clinicId)
+            ->where('appointments.status', AppointmentStatus::Completed)
+            ->where('appointments.starts_at', '>=', $from)
+            ->where('appointments.starts_at', '<', $until)
+            ->join('users', 'users.id', '=', 'appointments.professional_id')
+            ->toBase()
+            ->selectRaw(
+                'users.id AS professional_id,'
+                .' users.name AS name,'
+                .' users.deleted_at IS NOT NULL AS is_deleted,'
+                .' COUNT(*) AS sessions,'
+                .' SUM(appointments.price) AS gross_revenue',
+            )
+            ->groupBy('users.id', 'users.name')
+            ->orderByDesc('gross_revenue')
+            ->orderBy('users.name')
+            ->orderBy('users.id')
+            ->get()
+            ->map(fn ($row): array => [
+                'professional_id' => $row->professional_id,
+                'name' => $row->name,
+                'is_deleted' => (bool) $row->is_deleted,
+                'sessions' => (int) $row->sessions,
+                'gross_revenue' => round((float) $row->gross_revenue, 2),
+            ])
+            ->all();
+    }
+
     public function openStartingAfter(string $clinicId, CarbonInterface $moment): Collection
     {
         return Appointment::query()

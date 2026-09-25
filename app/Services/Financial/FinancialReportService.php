@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Services\Financial;
 
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
+use App\Repositories\Contracts\CommissionRepositoryInterface;
 use App\Services\Clinic\ClinicProfile;
 
 class FinancialReportService
 {
     public function __construct(
         private readonly AppointmentRepositoryInterface $appointments,
+        private readonly CommissionRepositoryInterface $commissions,
         private readonly ClinicProfile $clinic,
     ) {}
 
@@ -56,6 +58,31 @@ class FinancialReportService
             $month->start,
             $month->end(),
             $professionalId,
+        );
+    }
+
+    /**
+     * Receita e repasse por profissional no período, da maior receita para a
+     * menor. Só entra quem concluiu atendimento no mês; na clínica que não
+     * trabalha com comissão o repasse sai nulo, e não zero.
+     *
+     * @return list<array{professional_id: string, name: string, is_deleted: bool, sessions: int, gross_revenue: float, commissions: float|null}>
+     */
+    public function getRevenueByProfessional(string $clinicId, ?string $period = null): array
+    {
+        $month = $this->clinic->monthFor($clinicId, $period);
+
+        $revenue = $this->appointments->sumCompletedPriceByProfessionalBetween($clinicId, $month->start, $month->end());
+        $commissions = $this->clinic->usesCommission($clinicId)
+            ? $this->commissions->sumAmountsByProfessionalForPeriod($clinicId, $month->value)
+            : null;
+
+        return array_map(
+            fn (array $row): array => [
+                ...$row,
+                'commissions' => $commissions === null ? null : ($commissions[$row['professional_id']] ?? 0.0),
+            ],
+            $revenue,
         );
     }
 }

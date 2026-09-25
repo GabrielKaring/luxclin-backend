@@ -83,4 +83,9 @@ interface AppointmentRepositoryInterface
      * @return list<array{procedure_id: string, name: string, category: string|null, is_deleted: bool, revenue: float, appointments_count: int}>
      */
     public function sumCompletedPriceByProcedureBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): array;
+
+    /**
+     * @return list<array{professional_id: string, name: string, is_deleted: bool, sessions: int, gross_revenue: float}>
+     */
+    public function sumCompletedPriceByProfessionalBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until): array;
 }
