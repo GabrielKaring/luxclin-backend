@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\V1\DashboardActivityController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\ProfessionalDashboardController;
 use Illuminate\Support\Facades\Route;
@@ -18,6 +19,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware('role:admin|owner|receptionist')->group(function (): void {
     Route::get('/dashboard', DashboardController::class);
+    Route::get('/dashboard/activity', DashboardActivityController::class);
 });
 
 Route::middleware('role:professional')->group(function (): void {
