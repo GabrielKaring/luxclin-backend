@@ -59,8 +59,9 @@ qualquer reformulação contratual, deixaria o produto **menos** conforme, não 
   anonimização aconteceu.
 - **Fica:** o prontuário e seus adendos. É o histórico clínico que a lei manda guardar — ele
   permanece, só que desligado da identidade da pessoa.
-- **Também é removido:** as fotos clínicas. Uma foto identifica a pessoa de novo, então ela sai
-  junto (o registro e o arquivo da imagem).
+- **Também é removido:** as fotos clínicas, inclusive as de prontuário excluído. Uma foto
+  identifica a pessoa de novo, então ela sai junto (o registro e o arquivo da imagem).
+- **Também são removidos:** os documentos do cliente (o registro e o arquivo).
 
 Registrar o momento da anonimização serve como comprovação de que o pedido foi atendido e evita
 que a mesma pessoa seja processada duas vezes.
@@ -96,20 +97,26 @@ deixaria a pessoa reconhecível pelo log.
 
 - **O ato não grava PII.** A troca dos dados pessoais roda sem log de model. No lugar fica um
   evento próprio: `log_name = privacy`, `description = subject.anonymized`, com o titular como
-  subject, o administrador como causer e só o `data_subject_request_id` nas propriedades.
+  subject, o administrador ou dono como causer e só o `data_subject_request_id` nas propriedades.
 - **O histórico é expurgado, não apagado.** Na mesma transação, os logs ligados ao titular perdem
   as chaves com PII: do User, `name`, `email`, `cpf`, `phone`, `birth_date`, `gender`,
-  `guardian_name` e `guardian_cpf`; do documento, o `name`; da foto, o `original_name`. O
-  documento e a foto são ligados ao titular pelo log `created` ou `deleted` deles (`client_id` e
-  `clinical_record_id`). A linha, o evento, o causer e as chaves que não são PII continuam, e a
-  auditoria segue de pé.
+  `guardian_name` e `guardian_cpf`; do documento, o `name`; da anotação, o `content`; do alerta,
+  a `description`; da foto, o `original_name`. O documento, a anotação e o alerta são ligados ao
+  titular pelo `client_id` do log `created` ou `deleted` deles, e a foto pelo
+  `clinical_record_id`, inclusive de prontuário excluído. A linha, o evento, o causer e as chaves
+  que não são PII continuam, e a auditoria segue de pé.
+- **O log do prontuário é retido.** A trilha de alteração do prontuário é exigida pelo CFM
+  (Res. 1821/2007) e o conteúdo atual dele já fica guardado, então o expurgo não toca esses logs.
+- **O ator é da mesma clínica, ou não há ator.** A busca dos prontuários do titular passa pelo
+  tenant scope: o expurgo espera um usuário autenticado da clínica do titular (a rota) ou nenhum
+  usuário autenticado (a migration). Com um ator de outra clínica, os logs das fotos ficariam de fora.
 - **Quem já tinha sido anonimizado** antes dessa regra é tratado pela migration
   `2026_09_28_000001_expunge_pii_from_activity_log_of_anonymized_subjects`, que aplica o mesmo
   expurgo a todo usuário com `anonymized_at`, inclusive os removidos. Ela não tem volta.
 
-**Atenção:** atributo novo com PII no `logOnly` do User, do documento ou da foto precisa entrar
-nas listas do `PrivacyAuditRepository` e no teste do expurgo. Sem isso, ele volta a ficar no log
-depois da anonimização.
+**Atenção:** atributo novo com PII no log do User, do documento, da anotação, do alerta ou da foto
+precisa entrar nas listas do `PrivacyAuditRepository` e no teste do expurgo. Sem isso, ele volta a
+ficar no log depois da anonimização.
 
 ## A outra metade: exportação (portabilidade)
 

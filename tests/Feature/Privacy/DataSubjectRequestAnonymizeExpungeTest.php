@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Models\ClientAlert;
 use App\Models\ClientDocument;
+use App\Models\ClientNote;
 use App\Models\Clinic;
 use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordPhoto;
@@ -46,6 +48,13 @@ const EXPUNGE_DOCUMENT_NAMES = ['Laudo Marcela Quintino.pdf', 'Exame sigiloso Qu
 
 const EXPUNGE_PHOTO_NAME = 'marcela-quintino-rosto-antes.jpg';
 
+const EXPUNGE_FREE_TEXTS = ['Marcela Quintino relatou alergia a dipirona', 'Marcela Quintino corrigiu: alergia a ibuprofeno'];
+
+const EXPUNGE_FREE_TEXT_KINDS = [
+    'nota' => [ClientNote::class, 'content'],
+    'alerta' => [ClientAlert::class, 'description'],
+];
+
 function expungeClient(Clinic $clinic, array $attributes = []): User
 {
     app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
@@ -87,6 +96,14 @@ function expungePhoto(Clinic $clinic, User $client, string $originalName): Clini
         'disk' => config('clinical.disk'),
         'original_name' => $originalName,
     ]);
+}
+
+function expungeFreeText(Clinic $clinic, User $client, string $kind, string $text): Model
+{
+    [$model, $key] = EXPUNGE_FREE_TEXT_KINDS[$kind];
+    $extra = $model === ClientNote::class ? ['author_id' => User::factory()->create(['clinic_id' => $clinic->id])->id] : [];
+
+    return $model::factory()->create(['clinic_id' => $clinic->id, 'client_id' => $client->id, $key => $text, ...$extra]);
 }
 
 function expungeLogsOf(string $subjectType, string $subjectId): Collection
@@ -209,7 +226,16 @@ describe('expurgo do histórico do titular na anonimização', function (): void
         $strangerDocument->update(['name' => 'Laudo de outra clínica renomeado.pdf']);
         $strangerPhoto = expungePhoto($otherClinic, $stranger, 'outra-clinica.jpg');
 
-        $untouched = [$neighbour->id, $neighbourDocument->id, $neighbourPhoto->id, $stranger->id, $strangerDocument->id, $strangerPhoto->id];
+        $freeTexts = [];
+        foreach ([[$this->clinic, $neighbour], [$otherClinic, $stranger]] as [$clinic, $owner]) {
+            foreach (array_keys(EXPUNGE_FREE_TEXT_KINDS) as $kind) {
+                $item = expungeFreeText($clinic, $owner, $kind, EXPUNGE_FREE_TEXTS[0]);
+                $item->update([EXPUNGE_FREE_TEXT_KINDS[$kind][1] => EXPUNGE_FREE_TEXTS[1]]);
+                $freeTexts[] = $item->id;
+            }
+        }
+
+        $untouched = [$neighbour->id, $neighbourDocument->id, $neighbourPhoto->id, $stranger->id, $strangerDocument->id, $strangerPhoto->id, ...$freeTexts];
         $before = expungeRawRows($untouched);
 
         Passport::actingAs($this->admin);
@@ -359,5 +385,68 @@ describe('expurgo de documento e foto sem log de criação', function (): void {
         $repository->expungeSubjectPii($this->client->fresh());
 
         expect(expungeRawRows([$document->id, $photo->id]))->toBe($firstRun);
+    });
+});
+
+describe('expurgo do texto livre de nota e alerta do titular', function (): void {
+    it('remove o texto atual e o anterior da :dataset de todos os logs dela, mantendo as linhas e as chaves sem texto', function (string $kind): void {
+        [, $key] = EXPUNGE_FREE_TEXT_KINDS[$kind];
+        $item = expungeFreeText($this->clinic, $this->client, $kind, EXPUNGE_FREE_TEXTS[0]);
+        $item->update([$key => EXPUNGE_FREE_TEXTS[1]]);
+        $before = expungeLogsOf($item->getMorphClass(), $item->id)->pluck('event', 'id')->all();
+
+        Passport::actingAs($this->admin);
+
+        $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")->assertOk();
+
+        $logs = expungeLogsOf($item->getMorphClass(), $item->id);
+        $properties = $logs->map(fn (Activity $log): string => $log->properties->toJson(JSON_UNESCAPED_UNICODE))->implode("\n");
+        $created = $logs->firstWhere('event', 'created')->properties['attributes'];
+
+        expect($logs->pluck('event', 'id')->all())->toBe($before)
+            ->and($before)->toBe(array_combine(array_keys($before), ['created', 'updated']))
+            ->and($properties)->not->toContain(EXPUNGE_FREE_TEXTS[0])
+            ->and($properties)->not->toContain(EXPUNGE_FREE_TEXTS[1])
+            ->and($created)->not->toHaveKey($key)
+            ->and($created['client_id'])->toBe($this->client->id)
+            ->and($created)->toMatchArray($kind === 'nota' ? ['author_id' => $item->author_id] : ['type' => $item->type->value]);
+    })->with(array_keys(EXPUNGE_FREE_TEXT_KINDS));
+
+    it('remove o texto da :dataset excluída do titular quando o log de criação não existe', function (string $kind): void {
+        [, $key] = EXPUNGE_FREE_TEXT_KINDS[$kind];
+        $item = expungeFreeText($this->clinic, $this->client, $kind, EXPUNGE_FREE_TEXTS[0]);
+        $item->update([$key => EXPUNGE_FREE_TEXTS[1]]);
+        $item->delete();
+        expungeForgetCreatedLog($item);
+
+        Passport::actingAs($this->admin);
+
+        $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")->assertOk();
+
+        $logs = expungeLogsOf($item->getMorphClass(), $item->id);
+        $properties = $logs->map(fn (Activity $log): string => $log->properties->toJson(JSON_UNESCAPED_UNICODE))->implode("\n");
+
+        expect($logs->pluck('event')->all())->toBe(['updated', 'deleted'])
+            ->and($properties)->not->toContain(EXPUNGE_FREE_TEXTS[0])
+            ->and($properties)->not->toContain(EXPUNGE_FREE_TEXTS[1])
+            ->and($logs->firstWhere('event', 'deleted')->properties['old']['client_id'])->toBe($this->client->id);
+    })->with(array_keys(EXPUNGE_FREE_TEXT_KINDS));
+
+    it('mantém idêntico o log do prontuário do titular, com notas, observações e produtos aplicados', function (): void {
+        $record = ClinicalRecord::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'client_id' => $this->client->id,
+            'professional_id' => User::factory()->create(['clinic_id' => $this->clinic->id])->id,
+            'notes' => EXPUNGE_FREE_TEXTS[0],
+        ]);
+        $record->update(['notes' => EXPUNGE_FREE_TEXTS[1], 'skin_observations' => ['Marcela com melasma'], 'applied_products' => ['Peeling Quintino']]);
+        $before = expungeRawRows([$record->id]);
+
+        Passport::actingAs($this->admin);
+
+        $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")->assertOk();
+
+        expect(array_column($before, 'event'))->toBe(['created', 'updated'])
+            ->and(expungeRawRows([$record->id]))->toBe($before);
     });
 });

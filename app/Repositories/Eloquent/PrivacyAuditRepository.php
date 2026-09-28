@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Repositories\Eloquent;
 
 use App\Enums\ActivityLogEvent;
+use App\Models\ClientAlert;
 use App\Models\ClientDocument;
+use App\Models\ClientNote;
 use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordPhoto;
 use App\Models\DataSubjectRequest;
@@ -32,7 +34,11 @@ class PrivacyAuditRepository implements PrivacyAuditRepositoryInterface
         'guardian_cpf',
     ];
 
-    private const DOCUMENT_PII_KEYS = ['name'];
+    private const CLIENT_LINKED_PII_KEYS = [
+        ClientDocument::class => ['name'],
+        ClientNote::class => ['content'],
+        ClientAlert::class => ['description'],
+    ];
 
     private const PHOTO_PII_KEYS = ['original_name'];
 
@@ -55,10 +61,12 @@ class PrivacyAuditRepository implements PrivacyAuditRepositoryInterface
             self::USER_PII_KEYS,
         );
 
-        $this->expunge(
-            $this->logsOfSubjectsLinkedBy((new ClientDocument)->getMorphClass(), 'client_id', [$subject->id]),
-            self::DOCUMENT_PII_KEYS,
-        );
+        foreach (self::CLIENT_LINKED_PII_KEYS as $model => $keys) {
+            $this->expunge(
+                $this->logsOfSubjectsLinkedBy((new $model)->getMorphClass(), 'client_id', [$subject->id]),
+                $keys,
+            );
+        }
 
         $this->expunge(
             $this->logsOfSubjectsLinkedBy(

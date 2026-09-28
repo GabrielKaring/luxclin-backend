@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Models\ClientAlert;
 use App\Models\ClientDocument;
+use App\Models\ClientNote;
 use App\Models\Clinic;
 use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordPhoto;
@@ -54,11 +56,30 @@ function legacySubject(Clinic $clinic, int $n = 1): array
     ]);
     $photo->delete();
 
+    $noteTexts = ["Heloísa Prado relatou enxaqueca {$n}", "Heloísa Prado corrigiu: sem enxaqueca {$n}"];
+    $note = ClientNote::factory()->create([
+        'clinic_id' => $clinic->id,
+        'client_id' => $client->id,
+        'author_id' => $record->professional_id,
+        'content' => $noteTexts[0],
+    ]);
+    $note->update(['content' => $noteTexts[1]]);
+
+    $alertTexts = ["Heloísa Prado alérgica a látex {$n}", "Heloísa Prado alérgica a iodo {$n}"];
+    $alert = ClientAlert::factory()->create([
+        'clinic_id' => $clinic->id,
+        'client_id' => $client->id,
+        'description' => $alertTexts[0],
+    ]);
+    $alert->update(['description' => $alertTexts[1]]);
+
     return [
         'client' => $client,
         'document' => $document,
         'photo' => $photo,
-        'pii' => [...array_values($pii), ...array_values($previous), ...$documentNames, $photoName],
+        'note' => $note,
+        'alert' => $alert,
+        'pii' => [...array_values($pii), ...array_values($previous), ...$documentNames, $photoName, ...$noteTexts, ...$alertTexts],
     ];
 }
 
@@ -76,7 +97,7 @@ function legacyAnonymize(User $client): void
 function legacyRows(array $subject): array
 {
     return DB::table('activity_log')
-        ->whereIn('subject_id', [$subject['client']->id, $subject['document']->id, $subject['photo']->id])
+        ->whereIn('subject_id', [$subject['client']->id, $subject['document']->id, $subject['photo']->id, $subject['note']->id, $subject['alert']->id])
         ->orderBy('id')
         ->get()
         ->map(fn ($row): array => (array) $row)
