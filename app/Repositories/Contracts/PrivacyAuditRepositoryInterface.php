@@ -10,4 +10,6 @@ use App\Models\User;
 interface PrivacyAuditRepositoryInterface
 {
     public function recordAnonymization(User $subject, User $actor, DataSubjectRequest $request): void;
+
+    public function expungeSubjectPii(User $subject): void;
 }

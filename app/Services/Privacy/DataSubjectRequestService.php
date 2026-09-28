@@ -64,11 +64,6 @@ class DataSubjectRequestService
     }
 
     /**
-     * Lista as solicitações de um titular específico a pedido de admin/owner.
-     * Valida que o titular pertence à clínica ativa e é de fato um cliente
-     * antes de listar — sem isso, o binding aceitaria um id de outra clínica
-     * como oráculo de existência.
-     *
      * @return Collection<int, DataSubjectRequest>
      */
     public function listForClientAsStaff(User $actor, User $client): Collection
@@ -79,11 +74,6 @@ class DataSubjectRequestService
     }
 
     /**
-     * Executa uma solicitação de exportação (portabilidade): reúne os
-     * prontuários, as anotações e os documentos do titular e conclui a
-     * solicitação. Admin/owner executa — a autorização de papel é garantida
-     * na rota.
-     *
      * @return array{client: User, records: Collection<int, ClinicalRecord>, notes: Collection<int, ClientNote>, documents: Collection<int, ClientDocument>}
      *
      * @throws ValidationException|ResourceConflictException
@@ -103,21 +93,6 @@ class DataSubjectRequestService
     }
 
     /**
-     * Executa uma solicitação de exclusão anonimizando o titular: apaga a PII
-     * do cliente e remove os binários de foto do storage, preservando os
-     * registros clínicos (retenção legal — sem hard delete). Admin/owner
-     * executa — a autorização de papel é garantida na rota.
-     *
-     * A feature store, ao contrário do prontuário, é apagada de vez: snapshot
-     * é dado derivado e não tem retenção legal própria. Os dois regimes
-     * convivem neste método de propósito — o que a lei manda guardar fica, o
-     * que é subproduto some.
-     *
-     * A purga é necessária porque o filtro do job de materialização só impede
-     * **gerar** vetor novo: sem apagar o que já está gravado, o último snapshot
-     * anterior à exclusão continuaria sendo servido pela rota interna por tempo
-     * indeterminado, já que nada reprocessa data passada automaticamente.
-     *
      * @throws ValidationException|ResourceConflictException
      */
     public function executeAnonymization(User $actor, DataSubjectRequest $request): DataSubjectRequest
@@ -133,15 +108,12 @@ class DataSubjectRequestService
             $this->documents->deleteMany($documents);
             $this->clients->anonymize($client);
             $this->privacyAudit->recordAnonymization($client, $actor, $request);
+            $this->privacyAudit->expungeSubjectPii($client);
             $this->featureSnapshots->purgeForClient($request->clinic_id, $request->client_id);
 
             return $this->requests->markExecuted($request, $actor->id)->load('executedBy');
         });
 
-        // Binários fora da transação: storage não é transacional, então removê-los
-        // só após o commit evita linhas órfãs apontando para arquivos já apagados
-        // caso a transação falhe. O resíduo possível é o inverso (arquivo órfão,
-        // sem vínculo em banco), retryável e sem PII referenciável.
         foreach ($photos as $photo) {
             Storage::disk($photo->disk)->delete(array_filter([$photo->path, $photo->thumbnail_path]));
         }
