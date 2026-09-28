@@ -82,3 +82,15 @@ describe('AgeBand::forAge e label — consistência nas fronteiras', function ()
         '65 cai em 65+' => [65, '65+'],
     ]);
 });
+
+describe('AgeBand — faixas que recebem recomendação', function (): void {
+    it('deixa só a faixa de menores fora da recomendação', function (AgeBand $band): void {
+        expect($band->receivesRecommendation())->toBe($band !== AgeBand::Under18);
+    })->with(collect(AgeBand::cases())->mapWithKeys(
+        fn (AgeBand $band) => [$band->name => [$band]]
+    )->all());
+
+    it('lista os rótulos recomendáveis na ordem de labels, sem 0-17', function (): void {
+        expect(AgeBand::recommendableLabels())->toBe(array_slice(AgeBand::labels(), 1));
+    });
+});

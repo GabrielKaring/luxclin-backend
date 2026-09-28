@@ -92,6 +92,9 @@ Route::prefix('v1')->group(function () {
 
             // Módulo de Privacidade/LGPD (proteção de papéis aplicada dentro do arquivo)
             require base_path('routes/api/privacy.php');
+
+            // Analytics e recomendação (proteção role:admin|owner aplicada dentro do arquivo)
+            require base_path('routes/api/analytics.php');
         });
     });
 });
