@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Analytics\AgeBandController;
+use App\Http\Controllers\Api\V1\Analytics\ProcedurePropensityController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -16,4 +17,5 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware('role:admin|owner')->prefix('analytics')->group(function (): void {
     Route::get('/age-bands', AgeBandController::class);
+    Route::get('/procedure-propensity', [ProcedurePropensityController::class, 'byAgeBand']);
 });

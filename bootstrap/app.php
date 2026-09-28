@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Exceptions\MailConfigurationException;
+use App\Exceptions\MlServiceUnavailableException;
 use App\Exceptions\ResourceConflictException;
 use App\Http\Middleware\EnsureFeatureStoreToken;
 use App\Http\Middleware\EnsureOnboardingCompleted;
@@ -115,6 +116,16 @@ return Application::configure(basePath: dirname(__DIR__))
                     'code' => 'MAIL_CONFIGURATION_ERROR',
                     'message' => $e->getMessage(),
                 ], 500);
+            }
+        });
+
+        $exceptions->render(function (MlServiceUnavailableException $_, Request $request) use ($isApi) {
+            if ($isApi($request)) {
+                return response()->json([
+                    'error' => true,
+                    'code' => 'SERVICE_UNAVAILABLE',
+                    'message' => 'O serviço de recomendação está indisponível. Tente novamente em instantes.',
+                ], 503);
             }
         });
 

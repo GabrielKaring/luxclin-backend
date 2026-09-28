@@ -1,0 +1,50 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api\V1\Analytics;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Analytics\ShowAgeBandPropensityRequest;
+use App\Http\Resources\AgeBandRecommendationResource;
+use App\Services\Analytics\ProcedureRecommendationService;
+use Knuckles\Scribe\Attributes\Endpoint;
+use Knuckles\Scribe\Attributes\Group;
+use Knuckles\Scribe\Attributes\Response;
+
+#[Group('Analytics', 'Recomendação de procedimentos calculada pelo serviço de ML')]
+class ProcedurePropensityController extends Controller
+{
+    public function __construct(
+        private readonly ProcedureRecommendationService $recommendations,
+    ) {}
+
+    #[Endpoint('Propensão por faixa etária', 'Procedimentos mais prováveis para a faixa etária na clínica autenticada, em ordem de propensão. low_confidence indica amostra pequena na faixa')]
+    #[Response(['data' => [
+        'age_band' => '25-34',
+        'feature_date' => '2026-09-27',
+        'feature_version' => 'v2',
+        'model_version' => 'age-band-popularity-0.1.0',
+        'low_confidence' => false,
+        'recommendations' => [
+            [
+                'procedure_id' => '01900000-0000-7000-8000-000000000020',
+                'procedure_name' => 'Limpeza de pele',
+                'propensity_score' => 0.42,
+                'evidence' => [
+                    'share_percent' => 42.0,
+                    'sample_size' => 50,
+                    'summary' => '42.0% das 50 pacientes de 25-34 anos nesta clínica realizaram Limpeza de pele.',
+                ],
+            ],
+        ],
+    ]], status: 200)]
+    #[Response(['error' => true, 'code' => 'NOT_FOUND', 'message' => 'Recurso não encontrado.'], status: 404)]
+    #[Response(['error' => true, 'code' => 'SERVICE_UNAVAILABLE', 'message' => 'O serviço de recomendação está indisponível. Tente novamente em instantes.'], status: 503)]
+    public function byAgeBand(ShowAgeBandPropensityRequest $request): AgeBandRecommendationResource
+    {
+        return new AgeBandRecommendationResource(
+            $this->recommendations->forAgeBand($request->user(), $request->ageBand())
+        );
+    }
+}

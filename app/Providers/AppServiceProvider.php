@@ -58,6 +58,8 @@ use App\Repositories\Eloquent\TokenRepository;
 use App\Repositories\Eloquent\UndeliverableAddressRepository;
 use App\Repositories\Eloquent\UserRepository;
 use App\Rules\BcryptSafeLength;
+use App\Services\Analytics\Contracts\PropensityClientInterface;
+use App\Services\Analytics\HttpPropensityClient;
 use App\Services\Mail\Contracts\MxResolverInterface;
 use App\Services\Mail\DnsMxResolver;
 use App\Services\Pdf\Contracts\PdfRendererInterface;
@@ -109,6 +111,7 @@ class AppServiceProvider extends ServiceProvider
 
         $this->app->bind(MxResolverInterface::class, DnsMxResolver::class);
         $this->app->bind(PdfRendererInterface::class, DompdfRenderer::class);
+        $this->app->bind(PropensityClientInterface::class, HttpPropensityClient::class);
 
         $this->app->singleton(WorkerHeartbeatService::class);
     }
