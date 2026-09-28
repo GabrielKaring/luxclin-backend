@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Models\Concerns\HasTenantScope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -74,6 +75,15 @@ class ClinicalRecord extends Model
     public function addenda(): HasMany
     {
         return $this->hasMany(ClinicalRecordAddendum::class);
+    }
+
+    /**
+     * @param  Builder<ClinicalRecord>  $query
+     * @return Builder<ClinicalRecord>
+     */
+    public function scopeOfClientWithTrashed(Builder $query, string $clientId): Builder
+    {
+        return $query->withTrashed()->where('client_id', $clientId);
     }
 
     public function isFinalized(): bool

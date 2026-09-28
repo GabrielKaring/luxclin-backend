@@ -89,6 +89,24 @@ describe('auditoria do ato de anonimização', function (): void {
             ->and($evento->properties->toArray())->toBe(['data_subject_request_id' => $this->request->id]);
     })->with(['admin', 'owner']);
 
+    it('não grava nenhuma linha de atualização do titular no log padrão', function (): void {
+        Passport::actingAs($this->admin);
+
+        $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")->assertOk();
+
+        expect($this->client->fresh()->anonymized_at)->not->toBeNull();
+
+        $atualizacoes = Activity::query()
+            ->where('id', '>', $this->lastActivityId)
+            ->where('log_name', config('activitylog.default_log_name'))
+            ->where('subject_type', $this->client->getMorphClass())
+            ->where('subject_id', $this->client->id)
+            ->where('event', 'updated')
+            ->count();
+
+        expect($atualizacoes)->toBe(0);
+    });
+
     it('continua registrando a conclusão da solicitação com status, executor e data de execução', function (): void {
         Passport::actingAs($this->admin);
 

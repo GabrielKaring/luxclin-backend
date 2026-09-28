@@ -72,7 +72,7 @@ class PrivacyAuditRepository implements PrivacyAuditRepositoryInterface
             $this->logsOfSubjectsLinkedBy(
                 (new ClinicalRecordPhoto)->getMorphClass(),
                 'clinical_record_id',
-                ClinicalRecord::withTrashed()->where('client_id', $subject->id)->pluck('id')->all(),
+                ClinicalRecord::ofClientWithTrashed($subject->id)->pluck('id')->all(),
             ),
             self::PHOTO_PII_KEYS,
         );

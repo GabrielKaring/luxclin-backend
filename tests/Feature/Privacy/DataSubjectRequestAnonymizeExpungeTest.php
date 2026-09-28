@@ -214,6 +214,23 @@ describe('expurgo do histórico do titular na anonimização', function (): void
         }
     });
 
+    it('remove o nome original da foto de prontuário excluído do titular do log de criação e do log de exclusão gravado pelo ato', function (): void {
+        $photo = expungePhoto($this->clinic, $this->client, EXPUNGE_PHOTO_NAME);
+        ClinicalRecord::query()->findOrFail($photo->clinical_record_id)->delete();
+
+        expect(expungeLogsOf($photo->getMorphClass(), $photo->id)->sole()->properties->toJson())->toContain(EXPUNGE_PHOTO_NAME);
+
+        Passport::actingAs($this->admin);
+
+        $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")->assertOk();
+
+        $logs = expungeLogsOf($photo->getMorphClass(), $photo->id);
+
+        expect($logs->pluck('event')->all())->toBe(['created', 'deleted'])
+            ->and($logs->map(fn (Activity $log): string => $log->properties->toJson())->implode("\n"))->not->toContain(EXPUNGE_PHOTO_NAME)
+            ->and($logs->firstWhere('event', 'deleted')->properties['old']['clinical_record_id'])->toBe($photo->clinical_record_id);
+    });
+
     it('não altera nenhum log de outro titular da mesma clínica nem de titular de outra clínica', function (): void {
         $neighbour = expungeClient($this->clinic, ['name' => 'Vizinha Mesma Clínica']);
         $neighbour->update(['name' => 'Vizinha Renomeada']);
