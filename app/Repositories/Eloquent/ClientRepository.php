@@ -93,7 +93,7 @@ class ClientRepository implements ClientRepositoryInterface
 
     public function anonymize(User $client): User
     {
-        $client->update([
+        activity()->withoutLogs(fn () => $client->update([
             'name' => 'Titular anonimizado',
             'email' => "anon-{$client->id}@anonimizado.invalid",
             'cpf' => null,
@@ -105,7 +105,7 @@ class ClientRepository implements ClientRepositoryInterface
             'guardian_cpf' => null,
             'is_active' => false,
             'anonymized_at' => now(),
-        ]);
+        ]));
 
         return $client->fresh();
     }

@@ -16,6 +16,7 @@ use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
 use App\Repositories\Contracts\FeatureSnapshotRepositoryInterface;
+use App\Repositories\Contracts\PrivacyAuditRepositoryInterface;
 use App\Services\Client\ClientService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -32,6 +33,7 @@ class DataSubjectRequestService
         private readonly FeatureSnapshotRepositoryInterface $featureSnapshots,
         private readonly ClientDocumentRepositoryInterface $documents,
         private readonly ClientNoteRepositoryInterface $notes,
+        private readonly PrivacyAuditRepositoryInterface $privacyAudit,
     ) {}
 
     /**
@@ -130,6 +132,7 @@ class DataSubjectRequestService
             $this->records->deletePhotos($photos);
             $this->documents->deleteMany($documents);
             $this->clients->anonymize($client);
+            $this->privacyAudit->recordAnonymization($client, $actor, $request);
             $this->featureSnapshots->purgeForClient($request->clinic_id, $request->client_id);
 
             return $this->requests->markExecuted($request, $actor->id)->load('executedBy');
