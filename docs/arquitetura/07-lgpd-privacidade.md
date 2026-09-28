@@ -88,6 +88,29 @@ Duas proteções simples evitam erro:
   recusado, com uma mensagem explicando a inconsistência.
 - Reexecutar um pedido que já foi concluído também é recusado — a operação não é refeita.
 
+## O que o histórico de auditoria guarda
+
+O `activity_log` registra as mudanças dos models, e antes da anonimização ele guardava a PII do
+titular em `properties.old` e `properties.attributes`. Anonimizar sem limpar esse histórico
+deixaria a pessoa reconhecível pelo log.
+
+- **O ato não grava PII.** A troca dos dados pessoais roda sem log de model. No lugar fica um
+  evento próprio: `log_name = privacy`, `description = subject.anonymized`, com o titular como
+  subject, o administrador como causer e só o `data_subject_request_id` nas propriedades.
+- **O histórico é expurgado, não apagado.** Na mesma transação, os logs ligados ao titular perdem
+  as chaves com PII: do User, `name`, `email`, `cpf`, `phone`, `birth_date`, `gender`,
+  `guardian_name` e `guardian_cpf`; do documento, o `name`; da foto, o `original_name`. O
+  documento e a foto são ligados ao titular pelo log `created` ou `deleted` deles (`client_id` e
+  `clinical_record_id`). A linha, o evento, o causer e as chaves que não são PII continuam, e a
+  auditoria segue de pé.
+- **Quem já tinha sido anonimizado** antes dessa regra é tratado pela migration
+  `2026_09_28_000001_expunge_pii_from_activity_log_of_anonymized_subjects`, que aplica o mesmo
+  expurgo a todo usuário com `anonymized_at`, inclusive os removidos. Ela não tem volta.
+
+**Atenção:** atributo novo com PII no `logOnly` do User, do documento ou da foto precisa entrar
+nas listas do `PrivacyAuditRepository` e no teste do expurgo. Sem isso, ele volta a ficar no log
+depois da anonimização.
+
 ## A outra metade: exportação (portabilidade)
 
 O mesmo recurso atende outro direito do cliente: **receber uma cópia dos próprios dados**. Nesse
@@ -105,6 +128,7 @@ titular.
 
 *Referência de implementação (para quem for mexer no código): rotas em `routes/api/privacy.php`,
 regra em `app/Services/Privacy/DataSubjectRequestService.php`, anonimização da PII em
-`app/Repositories/Eloquent/ClientRepository.php`, campo `anonymized_at` na migration
+`app/Repositories/Eloquent/ClientRepository.php`, evento e expurgo do log em
+`app/Repositories/Eloquent/PrivacyAuditRepository.php`, campo `anonymized_at` na migration
 `2026_07_17_000002_add_anonymized_at_to_users_table` e testes em
 `tests/Feature/Privacy/DataSubjectRequestAnonymizeTest.php` (LUX-139).*
