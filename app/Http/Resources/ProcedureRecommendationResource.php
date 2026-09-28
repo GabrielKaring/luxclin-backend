@@ -8,13 +8,11 @@ use App\DTOs\Analytics\ProcedureRecommendationData;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
+/**
+ * @property ProcedureRecommendationData $resource
+ */
 class ProcedureRecommendationResource extends JsonResource
 {
-    public function __construct(ProcedureRecommendationData $resource)
-    {
-        parent::__construct($resource);
-    }
-
     public function toArray(Request $request): array
     {
         return [

@@ -8,13 +8,11 @@ use App\DTOs\Analytics\ClientRecommendationData;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
+/**
+ * @property ClientRecommendationData $resource
+ */
 class ClientRecommendationResource extends JsonResource
 {
-    public function __construct(ClientRecommendationData $resource)
-    {
-        parent::__construct($resource);
-    }
-
     public function toArray(Request $request): array
     {
         return [

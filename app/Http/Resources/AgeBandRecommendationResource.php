@@ -8,13 +8,11 @@ use App\DTOs\Analytics\AgeBandRecommendationData;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
+/**
+ * @property AgeBandRecommendationData $resource
+ */
 class AgeBandRecommendationResource extends JsonResource
 {
-    public function __construct(AgeBandRecommendationData $resource)
-    {
-        parent::__construct($resource);
-    }
-
     public function toArray(Request $request): array
     {
         return [
