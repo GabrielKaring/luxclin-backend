@@ -818,11 +818,11 @@ paths:
                       -
                         procedure_id: 01900000-0000-7000-8000-000000000020
                         procedure_name: 'Limpeza de pele'
-                        propensity_score: 0.42
+                        propensity_score: 0.4231
                         evidence:
-                          share_percent: 42
-                          sample_size: 50
-                          summary: '42.0% das 50 pacientes de 25-34 anos nesta clínica realizaram Limpeza de pele.'
+                          share_percent: 42.3
+                          sample_size: 52
+                          summary: '42.3% das 52 pacientes de 25-34 anos nesta clínica realizaram Limpeza de pele.'
                 properties:
                   data:
                     type: object
@@ -848,11 +848,11 @@ paths:
                           -
                             procedure_id: 01900000-0000-7000-8000-000000000020
                             procedure_name: 'Limpeza de pele'
-                            propensity_score: 0.42
+                            propensity_score: 0.4231
                             evidence:
-                              share_percent: 42
-                              sample_size: 50
-                              summary: '42.0% das 50 pacientes de 25-34 anos nesta clínica realizaram Limpeza de pele.'
+                              share_percent: 42.3
+                              sample_size: 52
+                              summary: '42.3% das 52 pacientes de 25-34 anos nesta clínica realizaram Limpeza de pele.'
                         items:
                           type: object
                           properties:
@@ -864,19 +864,19 @@ paths:
                               example: 'Limpeza de pele'
                             propensity_score:
                               type: number
-                              example: 0.42
+                              example: 0.4231
                             evidence:
                               type: object
                               properties:
                                 share_percent:
-                                  type: integer
-                                  example: 42
+                                  type: number
+                                  example: 42.3
                                 sample_size:
                                   type: integer
-                                  example: 50
+                                  example: 52
                                 summary:
                                   type: string
-                                  example: '42.0% das 50 pacientes de 25-34 anos nesta clínica realizaram Limpeza de pele.'
+                                  example: '42.3% das 52 pacientes de 25-34 anos nesta clínica realizaram Limpeza de pele.'
         403:
           description: ''
           content:
@@ -975,7 +975,7 @@ paths:
     get:
       summary: 'Propensão por paciente'
       operationId: propensoPorPaciente
-      description: 'Procedimentos mais prováveis para o paciente da clínica autenticada, em ordem de propensão. age_band é nula quando o paciente não tem idade conhecida; missing_age e below_minimum_age explicam a ausência de recomendação'
+      description: 'Procedimentos mais prováveis para o paciente da clínica autenticada, em ordem de propensão. age_band é nula quando nenhuma faixa foi servida: com idade desconhecida (missing_age) ou faixa sem amostra mínima, a lista vem do agregado geral da clínica com low_confidence; abaixo da idade mínima (below_minimum_age), a lista vem vazia'
       parameters: []
       responses:
         200:
@@ -998,11 +998,11 @@ paths:
                       -
                         procedure_id: 01900000-0000-7000-8000-000000000020
                         procedure_name: 'Limpeza de pele'
-                        propensity_score: 0.42
+                        propensity_score: 0.4231
                         evidence:
-                          share_percent: 42
-                          sample_size: 50
-                          summary: '42.0% das 50 pacientes de 25-34 anos nesta clínica realizaram Limpeza de pele.'
+                          share_percent: 42.3
+                          sample_size: 52
+                          summary: '42.3% das 52 pacientes de 25-34 anos nesta clínica realizaram Limpeza de pele.'
                 properties:
                   data:
                     type: object
@@ -1037,11 +1037,11 @@ paths:
                           -
                             procedure_id: 01900000-0000-7000-8000-000000000020
                             procedure_name: 'Limpeza de pele'
-                            propensity_score: 0.42
+                            propensity_score: 0.4231
                             evidence:
-                              share_percent: 42
-                              sample_size: 50
-                              summary: '42.0% das 50 pacientes de 25-34 anos nesta clínica realizaram Limpeza de pele.'
+                              share_percent: 42.3
+                              sample_size: 52
+                              summary: '42.3% das 52 pacientes de 25-34 anos nesta clínica realizaram Limpeza de pele.'
                         items:
                           type: object
                           properties:
@@ -1053,19 +1053,19 @@ paths:
                               example: 'Limpeza de pele'
                             propensity_score:
                               type: number
-                              example: 0.42
+                              example: 0.4231
                             evidence:
                               type: object
                               properties:
                                 share_percent:
-                                  type: integer
-                                  example: 42
+                                  type: number
+                                  example: 42.3
                                 sample_size:
                                   type: integer
-                                  example: 50
+                                  example: 52
                                 summary:
                                   type: string
-                                  example: '42.0% das 50 pacientes de 25-34 anos nesta clínica realizaram Limpeza de pele.'
+                                  example: '42.3% das 52 pacientes de 25-34 anos nesta clínica realizaram Limpeza de pele.'
         403:
           description: ''
           content:

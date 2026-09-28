@@ -33,11 +33,11 @@ class ProcedurePropensityController extends Controller
             [
                 'procedure_id' => '01900000-0000-7000-8000-000000000020',
                 'procedure_name' => 'Limpeza de pele',
-                'propensity_score' => 0.42,
+                'propensity_score' => 0.4231,
                 'evidence' => [
-                    'share_percent' => 42.0,
-                    'sample_size' => 50,
-                    'summary' => '42.0% das 50 pacientes de 25-34 anos nesta clínica realizaram Limpeza de pele.',
+                    'share_percent' => 42.3,
+                    'sample_size' => 52,
+                    'summary' => '42.3% das 52 pacientes de 25-34 anos nesta clínica realizaram Limpeza de pele.',
                 ],
             ],
         ],
@@ -53,7 +53,7 @@ class ProcedurePropensityController extends Controller
         );
     }
 
-    #[Endpoint('Propensão por paciente', 'Procedimentos mais prováveis para o paciente da clínica autenticada, em ordem de propensão. age_band é nula quando o paciente não tem idade conhecida; missing_age e below_minimum_age explicam a ausência de recomendação')]
+    #[Endpoint('Propensão por paciente', 'Procedimentos mais prováveis para o paciente da clínica autenticada, em ordem de propensão. age_band é nula quando nenhuma faixa foi servida: com idade desconhecida (missing_age) ou faixa sem amostra mínima, a lista vem do agregado geral da clínica com low_confidence; abaixo da idade mínima (below_minimum_age), a lista vem vazia')]
     #[Response(['data' => [
         'client_id' => '01900000-0000-7000-8000-000000000010',
         'feature_date' => '2026-09-27',
@@ -67,11 +67,11 @@ class ProcedurePropensityController extends Controller
             [
                 'procedure_id' => '01900000-0000-7000-8000-000000000020',
                 'procedure_name' => 'Limpeza de pele',
-                'propensity_score' => 0.42,
+                'propensity_score' => 0.4231,
                 'evidence' => [
-                    'share_percent' => 42.0,
-                    'sample_size' => 50,
-                    'summary' => '42.0% das 50 pacientes de 25-34 anos nesta clínica realizaram Limpeza de pele.',
+                    'share_percent' => 42.3,
+                    'sample_size' => 52,
+                    'summary' => '42.3% das 52 pacientes de 25-34 anos nesta clínica realizaram Limpeza de pele.',
                 ],
             ],
         ],

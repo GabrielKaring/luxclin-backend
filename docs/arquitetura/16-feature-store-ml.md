@@ -775,10 +775,27 @@ entram na exceção.
 A lista vem de `AgeBand::recommendableLabels()`: todas as faixas de `AgeBand` menos a `0-17`. É ela
 que o `GET /age-bands` devolve, que o FormRequest aceita e que a validação da resposta por paciente
 usa. O `ML_AGE_BANDS` do serviço de ML é configurável e **não** é sincronizado com o enum. Se os dois
-divergirem, a divergência aparece, não passa em silêncio: faixa que o ML recusa responde fora de
-`200` e vira `503`, e faixa que ele devolve fora do enum é corpo fora de forma, também `503`.
+divergirem, a divergência aparece, não passa em silêncio. Pelo contrato do serviço de ML, faixa fora
+do `ML_AGE_BANDS` é recusada com `400` (`UnknownAgeBandError`), e a API traduz qualquer status que não
+seja `200` nem `404` em `503`. Faixa que o ML devolve fora do enum é corpo fora de forma, também `503`.
 
-Na resposta por paciente, `age_band` só pode ser um rótulo recomendável ou `null`. Paciente sem
-idade conhecida, ou abaixo da idade mínima, volta com `age_band: null`, e `missing_age` e
-`below_minimum_age` dizem qual dos dois. Um `0-17` vindo do ML é tratado como corpo fora do contrato:
-a faixa de menor de idade não chega à tela.
+Na resposta por paciente, `age_band` só pode ser um rótulo recomendável ou `null`. Um `0-17` vindo do
+ML é tratado como corpo fora do contrato: a faixa de menor de idade não chega à tela. Quando o
+`age_band` vem nulo, e o que acompanha o nulo, é decisão do serviço de ML
+(`get_patient_propensity` e `_aggregate_for`, em `app/services/propensity_service.py` do
+`luxclin-ml-service`). A API valida a forma e repassa. Pelo contrato de lá, o nulo tem três causas:
+
+| Caso | `missing_age` | `below_minimum_age` | `low_confidence` | `recommendations` |
+|---|---|---|---|---|
+| Idade desconhecida | `true` | `false` | `true` | Do agregado geral da clínica |
+| Abaixo da idade mínima | `false` | `true` | `false` | Sempre vazia |
+| Idade conhecida, mas a faixa não tem a amostra mínima ou a idade não casa faixa do `ML_AGE_BANDS` | `false` | `false` | `true` | Do agregado geral da clínica |
+
+`age_band: null` significa "nenhuma faixa foi servida", não "sem recomendação". Nos casos que recaem
+no agregado geral, a lista vem preenchida. Com o filtro clínico desligado, que é o padrão
+(`ML_PROPENSITY_CLINICAL_FILTER_ENABLED=false`), ela só fica vazia se a clínica não tiver agregado
+geral ou se a amostra dele estiver abaixo do piso de divulgação. Com o filtro ligado, `is_allowed_for`
+também pode esvaziá-la. Ele confere cada procedimento contra a faixa da paciente, e paciente sem idade
+conhecida só recebe procedimento declarado livre para qualquer idade (`min_age` zero e `max_age`
+nulo). É o `low_confidence` que separa as recaídas do caso barrado, e `missing_age` só separa as
+duas recaídas entre si.
