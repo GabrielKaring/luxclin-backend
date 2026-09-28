@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Analytics;
 
 use App\DTOs\Analytics\AgeBandRecommendationData;
+use App\DTOs\Analytics\ClientRecommendationData;
 use App\DTOs\Analytics\ProcedureRecommendationData;
 use App\DTOs\Analytics\RecommendationEvidenceData;
 use App\Enums\AgeBand;
@@ -19,6 +20,8 @@ use Illuminate\Validation\Rule;
 class HttpPropensityClient implements PropensityClientInterface
 {
     private const AGE_BAND_ROUTE = '/api/ml/procedure-propensity';
+
+    private const CLIENT_ROUTE = '/api/ml/procedure-propensity/{client_id}';
 
     private const FEATURE_DATE_FORMAT = 'Y-m-d';
 
@@ -45,13 +48,44 @@ class HttpPropensityClient implements PropensityClientInterface
         );
     }
 
+    public function forClient(string $clinicId, string $clientId): ?ClientRecommendationData
+    {
+        $body = $this->get(self::CLIENT_ROUTE, $clinicId, parameters: ['client_id' => $clientId]);
+
+        if ($body === null) {
+            return null;
+        }
+
+        $this->ensureShape(self::CLIENT_ROUTE, $body, [
+            'client_id' => ['required', 'string', Rule::in([$clientId])],
+            'age_band' => ['present', 'nullable', 'string', Rule::in(AgeBand::recommendableLabels())],
+            'missing_age' => ['required', 'boolean:strict'],
+            'below_minimum_age' => ['required', 'boolean:strict'],
+            ...$this->resultRules(),
+        ]);
+
+        return new ClientRecommendationData(
+            clientId: $clientId,
+            featureDate: $this->featureDate($body),
+            featureVersion: $body['feature_version'],
+            modelVersion: $body['model_version'],
+            ageBand: $this->clientAgeBand($body['age_band']),
+            missingAge: $body['missing_age'],
+            belowMinimumAge: $body['below_minimum_age'],
+            lowConfidence: $body['low_confidence'],
+            recommendations: $this->recommendations($body['recommendations']),
+        );
+    }
+
     /**
-     * Corpo decodificado da resposta 200, ou `null` para o 404 do serviço de ML.
+     * Corpo decodificado da resposta 200, ou `null` para o 404 do serviço de ML. A rota vai
+     * para o log como template, sem os parâmetros.
      *
      * @param  array<string, string>  $query
+     * @param  array<string, string>  $parameters
      * @return array<mixed>|null
      */
-    private function get(string $route, string $clinicId, array $query): ?array
+    private function get(string $route, string $clinicId, array $query = [], array $parameters = []): ?array
     {
         $url = (string) config('services.ml_service.url');
         $token = (string) config('services.ml_service.token');
@@ -68,6 +102,7 @@ class HttpPropensityClient implements PropensityClientInterface
                 ->withHeaders(['X-Tenant-Id' => $clinicId])
                 ->acceptJson()
                 ->withoutRedirecting()
+                ->withUrlParameters($parameters)
                 ->connectTimeout($timeout)
                 ->timeout($timeout)
                 ->get($route, $query);
@@ -123,6 +158,15 @@ class HttpPropensityClient implements PropensityClientInterface
             'recommendations.*.evidence.sample_size' => ['required', 'integer:strict', 'min:0'],
             'recommendations.*.evidence.summary' => ['required', 'string'],
         ];
+    }
+
+    private function clientAgeBand(?string $label): ?AgeBand
+    {
+        if ($label === null) {
+            return null;
+        }
+
+        return AgeBand::fromLabel($label) ?? throw MlServiceUnavailableException::malformedBody(self::CLIENT_ROUTE);
     }
 
     /**

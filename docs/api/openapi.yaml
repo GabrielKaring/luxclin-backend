@@ -14,6 +14,9 @@ tags:
     name: 'Alertas do paciente'
     description: 'Alergias e ressalvas de conduta que a equipe precisa ver antes de atender'
   -
+    name: Analytics
+    description: 'Recomendação de procedimentos: as faixas etárias que a recebem e a propensão calculada pelo serviço de ML'
+  -
     name: 'Anotações clínicas'
     description: 'Anotações livres da equipe sobre o paciente, com autoria'
   -
@@ -716,6 +719,421 @@ paths:
         name: id
         description: 'The ID of the alert.'
         example: BcECdBDA-CdED-bFEA-CbCE-BcCdeBfbbebc
+        required: true
+        schema:
+          type: string
+  /api/v1/analytics/age-bands:
+    get:
+      summary: 'Listar faixas etárias'
+      operationId: listarFaixasEtrias
+      description: 'Faixas etárias que recebem recomendação de procedimentos, em ordem crescente'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    - 18-24
+                    - 25-34
+                    - 35-44
+                    - 45-54
+                    - 55-64
+                    - 65+
+                properties:
+                  data:
+                    type: array
+                    example:
+                      - 18-24
+                      - 25-34
+                      - 35-44
+                      - 45-54
+                      - 55-64
+                      - 65+
+                    items:
+                      type: string
+        403:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+      tags:
+        - Analytics
+  /api/v1/analytics/procedure-propensity:
+    get:
+      summary: 'Propensão por faixa etária'
+      operationId: propensoPorFaixaEtria
+      description: 'Procedimentos mais prováveis para a faixa etária na clínica autenticada, em ordem de propensão. low_confidence indica amostra pequena na faixa'
+      parameters:
+        -
+          in: query
+          name: age_band
+          description: 'Faixa etária, entre as listadas em /analytics/age-bands.'
+          example: 25-34
+          required: true
+          schema:
+            type: string
+            description: 'Faixa etária, entre as listadas em /analytics/age-bands.'
+            example: 25-34
+            enum:
+              - 18-24
+              - 25-34
+              - 35-44
+              - 45-54
+              - 55-64
+              - 65+
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    age_band: 25-34
+                    feature_date: '2026-09-27'
+                    feature_version: v2
+                    model_version: age-band-popularity-0.1.0
+                    low_confidence: false
+                    recommendations:
+                      -
+                        procedure_id: 01900000-0000-7000-8000-000000000020
+                        procedure_name: 'Limpeza de pele'
+                        propensity_score: 0.42
+                        evidence:
+                          share_percent: 42
+                          sample_size: 50
+                          summary: '42.0% das 50 pacientes de 25-34 anos nesta clínica realizaram Limpeza de pele.'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      age_band:
+                        type: string
+                        example: 25-34
+                      feature_date:
+                        type: string
+                        example: '2026-09-27'
+                      feature_version:
+                        type: string
+                        example: v2
+                      model_version:
+                        type: string
+                        example: age-band-popularity-0.1.0
+                      low_confidence:
+                        type: boolean
+                        example: false
+                      recommendations:
+                        type: array
+                        example:
+                          -
+                            procedure_id: 01900000-0000-7000-8000-000000000020
+                            procedure_name: 'Limpeza de pele'
+                            propensity_score: 0.42
+                            evidence:
+                              share_percent: 42
+                              sample_size: 50
+                              summary: '42.0% das 50 pacientes de 25-34 anos nesta clínica realizaram Limpeza de pele.'
+                        items:
+                          type: object
+                          properties:
+                            procedure_id:
+                              type: string
+                              example: 01900000-0000-7000-8000-000000000020
+                            procedure_name:
+                              type: string
+                              example: 'Limpeza de pele'
+                            propensity_score:
+                              type: number
+                              example: 0.42
+                            evidence:
+                              type: object
+                              properties:
+                                share_percent:
+                                  type: integer
+                                  example: 42
+                                sample_size:
+                                  type: integer
+                                  example: 50
+                                summary:
+                                  type: string
+                                  example: '42.0% das 50 pacientes de 25-34 anos nesta clínica realizaram Limpeza de pele.'
+        403:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        404:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+        422:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    age_band:
+                      - 'A faixa etária informada não recebe recomendação.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      age_band:
+                        type: array
+                        example:
+                          - 'A faixa etária informada não recebe recomendação.'
+                        items:
+                          type: string
+        503:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: SERVICE_UNAVAILABLE
+                  message: 'O serviço de recomendação está indisponível. Tente novamente em instantes.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: SERVICE_UNAVAILABLE
+                  message:
+                    type: string
+                    example: 'O serviço de recomendação está indisponível. Tente novamente em instantes.'
+      tags:
+        - Analytics
+  '/api/v1/analytics/procedure-propensity/clients/{client_id}':
+    get:
+      summary: 'Propensão por paciente'
+      operationId: propensoPorPaciente
+      description: 'Procedimentos mais prováveis para o paciente da clínica autenticada, em ordem de propensão. age_band é nula quando o paciente não tem idade conhecida; missing_age e below_minimum_age explicam a ausência de recomendação'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    client_id: 01900000-0000-7000-8000-000000000010
+                    feature_date: '2026-09-27'
+                    feature_version: v2
+                    model_version: age-band-popularity-0.1.0
+                    age_band: 25-34
+                    missing_age: false
+                    below_minimum_age: false
+                    low_confidence: false
+                    recommendations:
+                      -
+                        procedure_id: 01900000-0000-7000-8000-000000000020
+                        procedure_name: 'Limpeza de pele'
+                        propensity_score: 0.42
+                        evidence:
+                          share_percent: 42
+                          sample_size: 50
+                          summary: '42.0% das 50 pacientes de 25-34 anos nesta clínica realizaram Limpeza de pele.'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      client_id:
+                        type: string
+                        example: 01900000-0000-7000-8000-000000000010
+                      feature_date:
+                        type: string
+                        example: '2026-09-27'
+                      feature_version:
+                        type: string
+                        example: v2
+                      model_version:
+                        type: string
+                        example: age-band-popularity-0.1.0
+                      age_band:
+                        type: string
+                        example: 25-34
+                      missing_age:
+                        type: boolean
+                        example: false
+                      below_minimum_age:
+                        type: boolean
+                        example: false
+                      low_confidence:
+                        type: boolean
+                        example: false
+                      recommendations:
+                        type: array
+                        example:
+                          -
+                            procedure_id: 01900000-0000-7000-8000-000000000020
+                            procedure_name: 'Limpeza de pele'
+                            propensity_score: 0.42
+                            evidence:
+                              share_percent: 42
+                              sample_size: 50
+                              summary: '42.0% das 50 pacientes de 25-34 anos nesta clínica realizaram Limpeza de pele.'
+                        items:
+                          type: object
+                          properties:
+                            procedure_id:
+                              type: string
+                              example: 01900000-0000-7000-8000-000000000020
+                            procedure_name:
+                              type: string
+                              example: 'Limpeza de pele'
+                            propensity_score:
+                              type: number
+                              example: 0.42
+                            evidence:
+                              type: object
+                              properties:
+                                share_percent:
+                                  type: integer
+                                  example: 42
+                                sample_size:
+                                  type: integer
+                                  example: 50
+                                summary:
+                                  type: string
+                                  example: '42.0% das 50 pacientes de 25-34 anos nesta clínica realizaram Limpeza de pele.'
+        403:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        404:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+        503:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: SERVICE_UNAVAILABLE
+                  message: 'O serviço de recomendação está indisponível. Tente novamente em instantes.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: SERVICE_UNAVAILABLE
+                  message:
+                    type: string
+                    example: 'O serviço de recomendação está indisponível. Tente novamente em instantes.'
+      tags:
+        - Analytics
+    parameters:
+      -
+        in: path
+        name: client_id
+        description: 'The ID of the client.'
+        example: architecto
         required: true
         schema:
           type: string

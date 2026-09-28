@@ -3,16 +3,11 @@
 declare(strict_types=1);
 
 use App\Models\Clinic;
-use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
-use Illuminate\Log\Events\MessageLogged;
-use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Laravel\Passport\Passport;
-use Spatie\Permission\PermissionRegistrar;
 
 uses(RefreshDatabase::class);
 
@@ -26,17 +21,6 @@ beforeEach(function (): void {
         'services.ml_service.token' => PROPENSITY_ML_TOKEN,
     ]);
 });
-
-function propensityMember(string $role): User
-{
-    $clinic = Clinic::factory()->create();
-    app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
-
-    $user = User::factory()->create(['clinic_id' => $clinic->id, 'is_active' => true]);
-    $user->assignRole($role);
-
-    return $user;
-}
 
 function mlAgeBandBody(array $overrides = []): array
 {
@@ -63,19 +47,6 @@ function mlAgeBandBody(array $overrides = []): array
             ],
         ],
     ], $overrides);
-}
-
-function captureLogLines(): Closure
-{
-    $lines = [];
-
-    Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$lines): void {
-        $lines[] = $event->message.' '.json_encode(Arr::except($event->context, 'exception')).' '.($event->context['exception'] ?? '');
-    });
-
-    return function () use (&$lines): string {
-        return implode("\n", $lines);
-    };
 }
 
 describe('GET /api/v1/analytics/procedure-propensity', function (): void {

@@ -18,4 +18,5 @@ use Illuminate\Support\Facades\Route;
 Route::middleware('role:admin|owner')->prefix('analytics')->group(function (): void {
     Route::get('/age-bands', AgeBandController::class);
     Route::get('/procedure-propensity', [ProcedurePropensityController::class, 'byAgeBand']);
+    Route::get('/procedure-propensity/clients/{client}', [ProcedurePropensityController::class, 'byClient']);
 });
