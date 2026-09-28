@@ -59,8 +59,11 @@ qualquer reformulação contratual, deixaria o produto **menos** conforme, não 
   anonimização aconteceu.
 - **Fica:** o prontuário e seus adendos. É o histórico clínico que a lei manda guardar — ele
   permanece, só que desligado da identidade da pessoa.
-- **Também é removido:** as fotos clínicas. Uma foto identifica a pessoa de novo, então ela sai
-  junto (o registro e o arquivo da imagem).
+- **Também é removido:** as fotos clínicas, inclusive as de prontuário excluído. Uma foto
+  identifica a pessoa de novo, então ela sai junto (o registro e o arquivo da imagem).
+- **Também são removidos:** os documentos do cliente (o registro e o arquivo).
+- **Continuam na tabela:** as notas e os alertas do cliente, com o texto atual. Só o log deles é
+  limpo (ver "O que o histórico de auditoria guarda").
 
 Registrar o momento da anonimização serve como comprovação de que o pedido foi atendido e evita
 que a mesma pessoa seja processada duas vezes.
@@ -77,16 +80,49 @@ O processo tem dois passos, de propósito:
 
 ## Como a execução acontece
 
-Ao executar, tudo é feito de uma vez só (ou tudo, ou nada): as fotos são apagadas, o prontuário é
-preservado, os dados pessoais do cliente são substituídos e o pedido é marcado como concluído,
-guardando quem executou. Se qualquer etapa falhar, nada fica pela metade — não dá para acabar com
-os dados pessoais apagados mas as fotos ainda no lugar, nem o contrário.
+Ao executar, os registros no banco mudam de uma vez só (ou tudo, ou nada): as fotos e os documentos
+são removidos, o prontuário é preservado, os dados pessoais do cliente são substituídos, o log é
+expurgado e o pedido é marcado como concluído, guardando quem executou. Se qualquer etapa falhar,
+nada fica pela metade — não dá para acabar com os dados pessoais apagados mas as fotos ainda no
+lugar, nem o contrário.
+
+Os arquivos das fotos e dos documentos ficam fora da transação: são apagados do storage só depois
+do commit. Se essa etapa falhar, o banco já está anonimizado e o arquivo pode sobrar no disco.
 
 Duas proteções simples evitam erro:
 
 - Pedir "anonimizar" sobre um pedido que era de outro tipo (por exemplo, de exportação) é
   recusado, com uma mensagem explicando a inconsistência.
 - Reexecutar um pedido que já foi concluído também é recusado — a operação não é refeita.
+
+## O que o histórico de auditoria guarda
+
+O `activity_log` registra as mudanças dos models, e antes da anonimização ele guardava a PII do
+titular em `properties.old` e `properties.attributes`. Anonimizar sem limpar esse histórico
+deixaria a pessoa reconhecível pelo log.
+
+- **O ato não grava PII.** A troca dos dados pessoais roda sem log de model. No lugar fica um
+  evento próprio: `log_name = privacy`, `description = subject.anonymized`, com o titular como
+  subject, o administrador ou dono como causer e só o `data_subject_request_id` nas propriedades.
+- **O histórico é expurgado, não apagado.** Na mesma transação, os logs ligados ao titular perdem
+  as chaves com PII: do User, `name`, `email`, `cpf`, `phone`, `birth_date`, `gender`,
+  `guardian_name` e `guardian_cpf`; do documento, o `name`; da anotação, o `content`; do alerta,
+  a `description`; da foto, o `original_name`. O documento, a anotação e o alerta são ligados ao
+  titular pelo `client_id` do log `created` ou `deleted` deles, e a foto pelo
+  `clinical_record_id`, inclusive de prontuário excluído. A linha, o evento, o causer e as chaves
+  que não são PII continuam, e a auditoria segue de pé.
+- **O log do prontuário é retido.** A trilha de alteração do prontuário é exigida pelo CFM
+  (Resolução CFM nº 1.821/2007) e o conteúdo atual dele já fica guardado, então o expurgo não toca esses logs.
+- **O ator é da mesma clínica, ou não há ator.** A busca dos prontuários do titular passa pelo
+  tenant scope: o expurgo espera um usuário autenticado da clínica do titular (a rota) ou nenhum
+  usuário autenticado (a migration). Com um ator de outra clínica, os logs das fotos ficariam de fora.
+- **Quem já tinha sido anonimizado** antes dessa regra é tratado pela migration
+  `2026_09_28_000001_expunge_pii_from_activity_log_of_anonymized_subjects`, que aplica o mesmo
+  expurgo a todo usuário com `anonymized_at`, inclusive os removidos. Ela não tem volta.
+
+**Atenção:** atributo novo com PII no log do User, do documento, da anotação, do alerta ou da foto
+precisa entrar nas listas do `PrivacyAuditRepository` e no teste do expurgo. Sem isso, ele volta a
+ficar no log depois da anonimização.
 
 ## A outra metade: exportação (portabilidade)
 
@@ -105,6 +141,10 @@ titular.
 
 *Referência de implementação (para quem for mexer no código): rotas em `routes/api/privacy.php`,
 regra em `app/Services/Privacy/DataSubjectRequestService.php`, anonimização da PII em
-`app/Repositories/Eloquent/ClientRepository.php`, campo `anonymized_at` na migration
+`app/Repositories/Eloquent/ClientRepository.php`, evento e expurgo do log em
+`app/Repositories/Eloquent/PrivacyAuditRepository.php`, campo `anonymized_at` na migration
 `2026_07_17_000002_add_anonymized_at_to_users_table` e testes em
-`tests/Feature/Privacy/DataSubjectRequestAnonymizeTest.php` (LUX-139).*
+`tests/Feature/Privacy/DataSubjectRequestAnonymizeTest.php` (LUX-139),
+`tests/Feature/Privacy/DataSubjectRequestAnonymizeAuditTest.php`,
+`tests/Feature/Privacy/DataSubjectRequestAnonymizeExpungeTest.php` e
+`tests/Feature/Privacy/ExpungeAnonymizedSubjectsMigrationTest.php`.*

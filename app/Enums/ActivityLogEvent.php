@@ -9,4 +9,6 @@ enum ActivityLogEvent: string
     case Created = 'created';
 
     case Updated = 'updated';
+
+    case Deleted = 'deleted';
 }

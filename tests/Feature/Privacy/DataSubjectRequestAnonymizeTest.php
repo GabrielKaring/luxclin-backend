@@ -226,6 +226,46 @@ it('POST anonymize remove as linhas de foto do titular e os binários do storage
     Storage::disk($disk)->assertMissing($photo->thumbnail_path);
 });
 
+it('POST anonymize remove a linha, o binário e o thumb da foto de prontuário excluído do titular', function (): void {
+    $record = makeAnonRecordFor($this->clinic, $this->client, $this->professional);
+    $photo = makeAnonPhotoFor($this->clinic, $record);
+    $record->delete();
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")->assertOk();
+
+    $disk = config('clinical.disk');
+    $this->assertDatabaseMissing('clinical_record_photos', ['id' => $photo->id]);
+    Storage::disk($disk)->assertMissing($photo->path);
+    Storage::disk($disk)->assertMissing($photo->thumbnail_path);
+});
+
+it('POST anonymize não toca a foto de prontuário excluído de outro titular da mesma clínica nem de outra clínica', function (): void {
+    $neighbour = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $otherClinic = Clinic::factory()->create();
+    $stranger = User::factory()->create(['clinic_id' => $otherClinic->id, 'is_active' => true]);
+    $strangerProfessional = User::factory()->create(['clinic_id' => $otherClinic->id, 'is_active' => true]);
+
+    $neighbourRecord = makeAnonRecordFor($this->clinic, $neighbour, $this->professional);
+    $strangerRecord = makeAnonRecordFor($otherClinic, $stranger, $strangerProfessional);
+    $photos = [makeAnonPhotoFor($this->clinic, $neighbourRecord), makeAnonPhotoFor($otherClinic, $strangerRecord)];
+    $neighbourRecord->delete();
+    $strangerRecord->delete();
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")->assertOk();
+
+    $disk = config('clinical.disk');
+
+    foreach ($photos as $photo) {
+        $this->assertDatabaseHas('clinical_record_photos', ['id' => $photo->id]);
+        Storage::disk($disk)->assertExists($photo->path);
+        Storage::disk($disk)->assertExists($photo->thumbnail_path);
+    }
+});
+
 it('POST anonymize remove os documentos do titular e os binários, sem tocar os de outro paciente', function (): void {
     $disk = config('clinical.disk');
     $sibling = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);

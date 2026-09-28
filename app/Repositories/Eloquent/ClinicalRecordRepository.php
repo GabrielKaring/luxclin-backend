@@ -35,7 +35,7 @@ class ClinicalRecordRepository implements ClinicalRecordRepositoryInterface
     public function photosForClient(string $clientId): Collection
     {
         return ClinicalRecordPhoto::query()
-            ->whereIn('clinical_record_id', ClinicalRecord::query()->where('client_id', $clientId)->select('id'))
+            ->whereIn('clinical_record_id', ClinicalRecord::ofClientWithTrashed($clientId)->select('id'))
             ->get();
     }
 
