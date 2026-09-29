@@ -93,6 +93,8 @@ class UserRepository implements UserRepositoryInterface
         return [
             'roles',
             'professionalProfile',
+            'currentAbsence',
+            'nextAbsence',
             'proceduresAsProfessional' => fn (BelongsToMany $procedures) => $procedures
                 ->select('procedures.id', 'procedures.category')
                 ->where('procedures.is_active', true)

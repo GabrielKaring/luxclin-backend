@@ -7,6 +7,7 @@ use App\Enums\ProcedureCategory;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Procedure;
+use App\Models\ProfessionalAbsence;
 use App\Models\ProfessionalProfile;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -34,6 +35,17 @@ function listingProcedure(Clinic $clinic, User $professional, array $attributes 
     $professional->proceduresAsProfessional()->attach($procedure->id);
 
     return $procedure;
+}
+
+function listingAbsence(User $professional, string $startsAt, string $endsAt, ?string $reason = null): ProfessionalAbsence
+{
+    return ProfessionalAbsence::factory()->create([
+        'clinic_id' => $professional->clinic_id,
+        'user_id' => $professional->id,
+        'starts_at' => CarbonImmutable::parse($startsAt, 'UTC'),
+        'ends_at' => CarbonImmutable::parse($endsAt, 'UTC'),
+        'reason' => $reason,
+    ]);
 }
 
 function listingAppointment(Clinic $clinic, User $professional, AppointmentStatus $status, string $startsAt): Appointment
@@ -87,6 +99,8 @@ describe('GET /api/v1/professionals — payload', function (): void {
                 'specialties' => [],
                 'procedure_ids' => [],
                 'upcoming_appointments_count' => 0,
+                'current_absence' => null,
+                'next_absence' => null,
             ]]]);
     });
 
@@ -151,6 +165,35 @@ describe('GET /api/v1/professionals — payload', function (): void {
             ->assertJsonPath('data.0.upcoming_appointments_count', 2);
     });
 
+    it('devolve como em curso a ausência que começa agora e como próxima a mais cedo das que ainda não começaram', function (): void {
+        $professional = listingMember($this->clinic, 'professional', ['name' => 'Ana Lima']);
+        listingMember($this->clinic, 'professional', ['name' => 'Bia Sem Ausência']);
+
+        listingAbsence($professional, '2026-09-20 03:00:00', '2026-09-29 12:00:00');
+        $current = listingAbsence($professional, '2026-09-29 12:00:00', '2026-09-30 03:00:00', 'Consulta médica');
+        listingAbsence($professional, '2026-11-01 03:00:00', '2026-11-05 03:00:00');
+        $next = listingAbsence($professional, '2026-10-10 03:00:00', '2026-10-12 03:00:00', 'Férias');
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson('/api/v1/professionals')
+            ->assertOk()
+            ->assertJsonPath('data.0.current_absence', [
+                'id' => $current->id,
+                'starts_at' => '2026-09-29T12:00:00.000000Z',
+                'ends_at' => '2026-09-30T03:00:00.000000Z',
+                'reason' => 'Consulta médica',
+            ])
+            ->assertJsonPath('data.0.next_absence', [
+                'id' => $next->id,
+                'starts_at' => '2026-10-10T03:00:00.000000Z',
+                'ends_at' => '2026-10-12T03:00:00.000000Z',
+                'reason' => 'Férias',
+            ])
+            ->assertJsonPath('data.1.current_absence', null)
+            ->assertJsonPath('data.1.next_absence', null);
+    });
+
     it('devolve o mesmo payload para admin, owner e recepcionista', function (string $role): void {
         $professional = listingMember($this->clinic, 'professional', ['name' => 'Ana Lima']);
         ProfessionalProfile::factory()->create(['clinic_id' => $this->clinic->id, 'user_id' => $professional->id]);
@@ -201,6 +244,8 @@ describe('GET /api/v1/professionals — isolamento e consultas', function (): vo
                 ProfessionalProfile::factory()->create(['clinic_id' => $this->clinic->id, 'user_id' => $professional->id]);
                 listingProcedure($this->clinic, $professional, ['category' => ProcedureCategory::Facial]);
                 listingAppointment($this->clinic, $professional, AppointmentStatus::Pending, '2026-10-01 09:00:00');
+                listingAbsence($professional, '2026-09-29 11:00:00', '2026-09-30 03:00:00');
+                listingAbsence($professional, '2026-10-10 03:00:00', '2026-10-12 03:00:00');
             }
         };
 

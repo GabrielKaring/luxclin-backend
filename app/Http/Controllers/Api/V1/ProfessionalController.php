@@ -19,7 +19,7 @@ use Knuckles\Scribe\Attributes\Group;
 use Knuckles\Scribe\Attributes\Response;
 use Knuckles\Scribe\Attributes\ResponseField;
 
-#[Group('Profissionais', 'Equipe que atende na clínica: listagem (também usada nos filtros de agenda e financeiro), cadastro com convite, edição e desativação')]
+#[Group('Profissionais', 'Equipe que atende na clínica: listagem (também usada nos filtros de agenda e financeiro), cadastro com convite, edição, desativação e ausências')]
 class ProfessionalController extends Controller
 {
     private const EXAMPLE = [
@@ -34,6 +34,8 @@ class ProfessionalController extends Controller
         'specialties' => [['value' => 'facial', 'label' => 'Facial'], ['value' => 'injectable', 'label' => 'Injetáveis']],
         'procedure_ids' => ['uuid'],
         'upcoming_appointments_count' => 3,
+        'current_absence' => ['id' => 'uuid', 'starts_at' => '2026-09-28T03:00:00.000000Z', 'ends_at' => '2026-09-30T03:00:00.000000Z', 'reason' => 'Atestado'],
+        'next_absence' => ['id' => 'uuid', 'starts_at' => '2026-10-05T03:00:00.000000Z', 'ends_at' => '2026-10-10T03:00:00.000000Z', 'reason' => 'Férias'],
     ];
 
     public function __construct(
@@ -51,6 +53,8 @@ class ProfessionalController extends Controller
     #[ResponseField('data.specialties', 'object[]', 'Categorias distintas dos procedimentos ativos vinculados, na ordem das categorias; procedimento sem categoria não entra')]
     #[ResponseField('data.procedure_ids', 'string[]', 'Procedimentos ativos vinculados ao profissional')]
     #[ResponseField('data.upcoming_appointments_count', 'integer', 'Agendamentos pendentes ou confirmados que ainda vão começar')]
+    #[ResponseField('data.current_absence', 'object', 'Ausência em curso agora; null quando não há', nullable: true)]
+    #[ResponseField('data.next_absence', 'object', 'Ausência mais próxima que ainda não começou; null quando não há', nullable: true)]
     public function index(Request $request): AnonymousResourceCollection
     {
         return ProfessionalResource::collection(

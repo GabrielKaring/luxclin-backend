@@ -57,7 +57,7 @@ tags:
     description: 'Gestão de procedimentos da clínica'
   -
     name: Profissionais
-    description: 'Equipe que atende na clínica: listagem (também usada nos filtros de agenda e financeiro), cadastro com convite, edição e desativação'
+    description: 'Equipe que atende na clínica: listagem (também usada nos filtros de agenda e financeiro), cadastro com convite, edição, desativação e ausências'
   -
     name: Prontuário
     description: 'Registro da evolução clínica do paciente'
@@ -6101,6 +6101,16 @@ paths:
                       procedure_ids:
                         - uuid
                       upcoming_appointments_count: 3
+                      current_absence:
+                        id: uuid
+                        starts_at: '2026-09-28T03:00:00.000000Z'
+                        ends_at: '2026-09-30T03:00:00.000000Z'
+                        reason: Atestado
+                      next_absence:
+                        id: uuid
+                        starts_at: '2026-10-05T03:00:00.000000Z'
+                        ends_at: '2026-10-10T03:00:00.000000Z'
+                        reason: Férias
                 properties:
                   data:
                     type: array
@@ -6124,6 +6134,16 @@ paths:
                         procedure_ids:
                           - uuid
                         upcoming_appointments_count: 3
+                        current_absence:
+                          id: uuid
+                          starts_at: '2026-09-28T03:00:00.000000Z'
+                          ends_at: '2026-09-30T03:00:00.000000Z'
+                          reason: Atestado
+                        next_absence:
+                          id: uuid
+                          starts_at: '2026-10-05T03:00:00.000000Z'
+                          ends_at: '2026-10-10T03:00:00.000000Z'
+                          reason: Férias
                     items:
                       type: object
                       properties:
@@ -6189,6 +6209,40 @@ paths:
                           type: integer
                           example: 3
                           description: 'Agendamentos pendentes ou confirmados que ainda vão começar'
+                        current_absence:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              example: uuid
+                            starts_at:
+                              type: string
+                              example: '2026-09-28T03:00:00.000000Z'
+                            ends_at:
+                              type: string
+                              example: '2026-09-30T03:00:00.000000Z'
+                            reason:
+                              type: string
+                              example: Atestado
+                          description: 'Ausência em curso agora; null quando não há'
+                          nullable: true
+                        next_absence:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              example: uuid
+                            starts_at:
+                              type: string
+                              example: '2026-10-05T03:00:00.000000Z'
+                            ends_at:
+                              type: string
+                              example: '2026-10-10T03:00:00.000000Z'
+                            reason:
+                              type: string
+                              example: Férias
+                          description: 'Ausência mais próxima que ainda não começou; null quando não há'
+                          nullable: true
                     required:
                       - email
                       - is_owner
@@ -6199,6 +6253,8 @@ paths:
                       - specialties
                       - procedure_ids
                       - upcoming_appointments_count
+                      - current_absence
+                      - next_absence
       tags:
         - Profissionais
     post:
@@ -6233,6 +6289,16 @@ paths:
                     procedure_ids:
                       - uuid
                     upcoming_appointments_count: 0
+                    current_absence:
+                      id: uuid
+                      starts_at: '2026-09-28T03:00:00.000000Z'
+                      ends_at: '2026-09-30T03:00:00.000000Z'
+                      reason: Atestado
+                    next_absence:
+                      id: uuid
+                      starts_at: '2026-10-05T03:00:00.000000Z'
+                      ends_at: '2026-10-10T03:00:00.000000Z'
+                      reason: Férias
                 properties:
                   data:
                     type: object
@@ -6288,6 +6354,36 @@ paths:
                       upcoming_appointments_count:
                         type: integer
                         example: 0
+                      current_absence:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: uuid
+                          starts_at:
+                            type: string
+                            example: '2026-09-28T03:00:00.000000Z'
+                          ends_at:
+                            type: string
+                            example: '2026-09-30T03:00:00.000000Z'
+                          reason:
+                            type: string
+                            example: Atestado
+                      next_absence:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: uuid
+                          starts_at:
+                            type: string
+                            example: '2026-10-05T03:00:00.000000Z'
+                          ends_at:
+                            type: string
+                            example: '2026-10-10T03:00:00.000000Z'
+                          reason:
+                            type: string
+                            example: Férias
       tags:
         - Profissionais
       requestBody:
@@ -6361,6 +6457,16 @@ paths:
                         procedure_ids:
                           - uuid
                         upcoming_appointments_count: 3
+                        current_absence:
+                          id: uuid
+                          starts_at: '2026-09-28T03:00:00.000000Z'
+                          ends_at: '2026-09-30T03:00:00.000000Z'
+                          reason: Atestado
+                        next_absence:
+                          id: uuid
+                          starts_at: '2026-10-05T03:00:00.000000Z'
+                          ends_at: '2026-10-10T03:00:00.000000Z'
+                          reason: Férias
                     properties:
                       data:
                         type: object
@@ -6416,6 +6522,36 @@ paths:
                           upcoming_appointments_count:
                             type: integer
                             example: 3
+                          current_absence:
+                            type: object
+                            properties:
+                              id:
+                                type: string
+                                example: uuid
+                              starts_at:
+                                type: string
+                                example: '2026-09-28T03:00:00.000000Z'
+                              ends_at:
+                                type: string
+                                example: '2026-09-30T03:00:00.000000Z'
+                              reason:
+                                type: string
+                                example: Atestado
+                          next_absence:
+                            type: object
+                            properties:
+                              id:
+                                type: string
+                                example: uuid
+                              starts_at:
+                                type: string
+                                example: '2026-10-05T03:00:00.000000Z'
+                              ends_at:
+                                type: string
+                                example: '2026-10-10T03:00:00.000000Z'
+                              reason:
+                                type: string
+                                example: Férias
                   -
                     description: desativação
                     type: object
@@ -6439,6 +6575,16 @@ paths:
                         procedure_ids:
                           - uuid
                         upcoming_appointments_count: 3
+                        current_absence:
+                          id: uuid
+                          starts_at: '2026-09-28T03:00:00.000000Z'
+                          ends_at: '2026-09-30T03:00:00.000000Z'
+                          reason: Atestado
+                        next_absence:
+                          id: uuid
+                          starts_at: '2026-10-05T03:00:00.000000Z'
+                          ends_at: '2026-10-10T03:00:00.000000Z'
+                          reason: Férias
                         flagged_for_review: 3
                     properties:
                       data:
@@ -6495,6 +6641,36 @@ paths:
                           upcoming_appointments_count:
                             type: integer
                             example: 3
+                          current_absence:
+                            type: object
+                            properties:
+                              id:
+                                type: string
+                                example: uuid
+                              starts_at:
+                                type: string
+                                example: '2026-09-28T03:00:00.000000Z'
+                              ends_at:
+                                type: string
+                                example: '2026-09-30T03:00:00.000000Z'
+                              reason:
+                                type: string
+                                example: Atestado
+                          next_absence:
+                            type: object
+                            properties:
+                              id:
+                                type: string
+                                example: uuid
+                              starts_at:
+                                type: string
+                                example: '2026-10-05T03:00:00.000000Z'
+                              ends_at:
+                                type: string
+                                example: '2026-10-10T03:00:00.000000Z'
+                              reason:
+                                type: string
+                                example: Férias
                           flagged_for_review:
                             type: integer
                             example: 3
@@ -6563,6 +6739,286 @@ paths:
         name: professional_id
         description: 'The ID of the professional.'
         example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/professionals/{professional_id}/absences':
+    get:
+      summary: 'Listar ausências do profissional'
+      operationId: listarAusnciasDoProfissional
+      description: 'Ausências que ainda não terminaram, pela data de início. Usuário de outra clínica ou que não atende dá 404'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    -
+                      id: uuid
+                      starts_at: '2026-10-05T03:00:00.000000Z'
+                      ends_at: '2026-10-10T03:00:00.000000Z'
+                      reason: Férias
+                properties:
+                  data:
+                    type: array
+                    example:
+                      -
+                        id: uuid
+                        starts_at: '2026-10-05T03:00:00.000000Z'
+                        ends_at: '2026-10-10T03:00:00.000000Z'
+                        reason: Férias
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          example: uuid
+                        starts_at:
+                          type: string
+                          example: '2026-10-05T03:00:00.000000Z'
+                          description: 'Início da ausência, em UTC'
+                        ends_at:
+                          type: string
+                          example: '2026-10-10T03:00:00.000000Z'
+                          description: 'Fim da ausência, em UTC'
+                        reason:
+                          type: string
+                          example: Férias
+                          description: Motivo
+                          nullable: true
+                    required:
+                      - starts_at
+                      - ends_at
+                      - reason
+      tags:
+        - Profissionais
+    post:
+      summary: 'Marcar ausência do profissional'
+      operationId: marcarAusnciaDoProfissional
+      description: 'Registra um período em que o profissional não atende. O período é lido no fuso da clínica. Sobrepor outra ausência do mesmo profissional dá 422; sobrepor agendamentos pendentes ou confirmados dele dá 409 com appointments_count, e cancelados, faltas, concluídos e em atendimento não barram'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    id: uuid
+                    starts_at: '2026-10-05T03:00:00.000000Z'
+                    ends_at: '2026-10-10T03:00:00.000000Z'
+                    reason: Férias
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: uuid
+                      starts_at:
+                        type: string
+                        example: '2026-10-05T03:00:00.000000Z'
+                      ends_at:
+                        type: string
+                        example: '2026-10-10T03:00:00.000000Z'
+                      reason:
+                        type: string
+                        example: Férias
+        409:
+          description: 'agendamentos abertos no período'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                  message: 'O profissional tem agendamentos pendentes ou confirmados no período da ausência.'
+                  conflict: appointments
+                  suggestions: []
+                  appointments_count: 2
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+                  message:
+                    type: string
+                    example: 'O profissional tem agendamentos pendentes ou confirmados no período da ausência.'
+                  conflict:
+                    type: string
+                    example: appointments
+                  suggestions:
+                    type: array
+                    example: []
+                  appointments_count:
+                    type: integer
+                    example: 2
+      tags:
+        - Profissionais
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                starts_at:
+                  type: string
+                  description: 'Início da ausência, no fuso da clínica. O campo value deve ser uma data válida.'
+                  example: '2026-10-05 00:00:00'
+                ends_at:
+                  type: string
+                  description: 'Fim da ausência, no fuso da clínica; precisa ser depois do início e ainda não ter passado. O campo value deve ser uma data válida.'
+                  example: '2026-10-10 00:00:00'
+                reason:
+                  type: string
+                  description: 'Motivo da ausência. O campo value não pode ter mais de 255 caracteres.'
+                  example: Férias
+                  nullable: true
+              required:
+                - starts_at
+                - ends_at
+    parameters:
+      -
+        in: path
+        name: professional_id
+        description: 'The ID of the professional.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/professionals/{professional_id}/absences/{absence}':
+    put:
+      summary: 'Alterar ausência do profissional'
+      operationId: alterarAusnciaDoProfissional
+      description: 'Muda o período ou o motivo, com as mesmas regras do cadastro; a própria ausência não conta como sobreposição. Ausência de outro profissional ou de outra clínica dá 404'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    id: uuid
+                    starts_at: '2026-10-05T03:00:00.000000Z'
+                    ends_at: '2026-10-10T03:00:00.000000Z'
+                    reason: Férias
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: uuid
+                      starts_at:
+                        type: string
+                        example: '2026-10-05T03:00:00.000000Z'
+                      ends_at:
+                        type: string
+                        example: '2026-10-10T03:00:00.000000Z'
+                      reason:
+                        type: string
+                        example: Férias
+        409:
+          description: 'agendamentos abertos no período'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                  message: 'O profissional tem agendamentos pendentes ou confirmados no período da ausência.'
+                  conflict: appointments
+                  suggestions: []
+                  appointments_count: 2
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+                  message:
+                    type: string
+                    example: 'O profissional tem agendamentos pendentes ou confirmados no período da ausência.'
+                  conflict:
+                    type: string
+                    example: appointments
+                  suggestions:
+                    type: array
+                    example: []
+                  appointments_count:
+                    type: integer
+                    example: 2
+      tags:
+        - Profissionais
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                starts_at:
+                  type: string
+                  description: 'Início da ausência, no fuso da clínica. O campo value deve ser uma data válida.'
+                  example: '2026-10-05 00:00:00'
+                ends_at:
+                  type: string
+                  description: 'Fim da ausência, no fuso da clínica; precisa ser depois do início e ainda não ter passado. O campo value deve ser uma data válida.'
+                  example: '2026-10-10 00:00:00'
+                reason:
+                  type: string
+                  description: 'Motivo da ausência. O campo value não pode ter mais de 255 caracteres.'
+                  example: Férias
+                  nullable: true
+              required:
+                - starts_at
+                - ends_at
+    delete:
+      summary: 'Excluir ausência do profissional'
+      operationId: excluirAusnciaDoProfissional
+      description: 'Remove a ausência. Ausência de outro profissional ou de outra clínica dá 404'
+      parameters: []
+      responses:
+        204:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                example: []
+      tags:
+        - Profissionais
+    parameters:
+      -
+        in: path
+        name: professional_id
+        description: 'The ID of the professional.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+      -
+        in: path
+        name: absence
+        description: 'The absence.'
+        example: BcECdBDA-CdED-bFEA-CbCE-BcCdeBfbbebc
         required: true
         schema:
           type: string

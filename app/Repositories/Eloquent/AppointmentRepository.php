@@ -252,4 +252,14 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->orderBy('starts_at')
             ->get();
     }
+
+    public function countOpenForProfessionalOverlapping(string $clinicId, string $professionalId, CarbonInterface $from, CarbonInterface $to): int
+    {
+        return Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->where('professional_id', $professionalId)
+            ->whereIn('status', AppointmentStatus::valuesStillOpen())
+            ->overlapping($from, $to)
+            ->count();
+    }
 }

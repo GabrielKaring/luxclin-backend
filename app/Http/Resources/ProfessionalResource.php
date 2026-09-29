@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Resources;
 
 use App\Enums\ProcedureCategory;
+use App\Models\ProfessionalAbsence;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -42,7 +43,14 @@ class ProfessionalResource extends JsonResource
             ),
             'procedure_ids' => $procedures->pluck('id')->values(),
             'upcoming_appointments_count' => $this->upcoming_appointments_count,
+            'current_absence' => $this->absenceOrNull($this->currentAbsence),
+            'next_absence' => $this->absenceOrNull($this->nextAbsence),
             ...($this->flaggedForReview === null ? [] : ['flagged_for_review' => $this->flaggedForReview]),
         ];
+    }
+
+    private function absenceOrNull(?ProfessionalAbsence $absence): ?ProfessionalAbsenceResource
+    {
+        return $absence === null ? null : new ProfessionalAbsenceResource($absence);
     }
 }

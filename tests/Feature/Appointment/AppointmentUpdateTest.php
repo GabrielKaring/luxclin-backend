@@ -315,7 +315,8 @@ it('devolve 409 conflict=professional com sugestões ao reagendar sobre outro co
         ->assertJsonPath('code', 'RESOURCE_CONFLICT')
         ->assertJsonPath('conflict', 'professional');
 
-    expect($response->json('suggestions'))->not->toBeEmpty();
+    expect($response->json('suggestions'))->not->toBeEmpty()
+        ->and(array_keys($response->json()))->toBe(['error', 'code', 'message', 'conflict', 'suggestions']);
 
     // Nada foi alterado: o agendamento continua às 10:00.
     $this->assertDatabaseHas('appointments', [

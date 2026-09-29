@@ -105,6 +105,7 @@ return Application::configure(basePath: dirname(__DIR__))
                     'message' => $e->getMessage(),
                     'conflict' => $e->conflict,
                     'suggestions' => $e->suggestions,
+                    'appointments_count' => $e->appointmentsCount,
                 ], static fn ($value): bool => $value !== null), 409);
             }
         });

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\V1\ProfessionalAbsenceController;
 use App\Http\Controllers\Api\V1\ProfessionalController;
 use Illuminate\Support\Facades\Route;
 
@@ -11,7 +12,7 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 |
 | Listagem da equipe (também usada pelos filtros da agenda e do financeiro),
-| cadastro com convite e edição.
+| cadastro com convite, edição e ausências.
 |
 */
 
@@ -24,4 +25,14 @@ Route::middleware('role:admin|owner')->group(function (): void {
     Route::put('/professionals/{professional}', [ProfessionalController::class, 'update'])
         ->whereUuid('professional')
         ->can('update-professional', 'professional');
+
+    Route::prefix('/professionals/{professional}/absences')
+        ->whereUuid(['professional', 'absence'])
+        ->can('update-professional', 'professional')
+        ->group(function (): void {
+            Route::get('/', [ProfessionalAbsenceController::class, 'index']);
+            Route::post('/', [ProfessionalAbsenceController::class, 'store']);
+            Route::put('/{absence}', [ProfessionalAbsenceController::class, 'update']);
+            Route::delete('/{absence}', [ProfessionalAbsenceController::class, 'destroy']);
+        });
 });
