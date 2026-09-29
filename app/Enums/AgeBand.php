@@ -82,6 +82,26 @@ enum AgeBand: int
         return array_map(fn (self $band): string => $band->label(), self::cases());
     }
 
+    public function receivesRecommendation(): bool
+    {
+        return match ($this) {
+            self::Under18 => false,
+            self::From18To24, self::From25To34, self::From35To44,
+            self::From45To54, self::From55To64, self::From65Up => true,
+        };
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function recommendableLabels(): array
+    {
+        return array_values(array_map(
+            fn (self $band): string => $band->label(),
+            array_filter(self::cases(), fn (self $band): bool => $band->receivesRecommendation()),
+        ));
+    }
+
     public static function fromLabel(string $label): ?self
     {
         foreach (self::cases() as $band) {

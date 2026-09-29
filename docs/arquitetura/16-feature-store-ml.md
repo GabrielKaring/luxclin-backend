@@ -10,6 +10,9 @@ A separação existe para que o modelo nunca leia a base de produção durante a
 a definição de cada feature viva num lugar só — aqui. O serviço de ML consome números já prontos e
 não sabe como eles foram calculados.
 
+O caminho de volta — a API pedindo a recomendação ao serviço de ML para mostrar à clínica — está em
+[O sentido inverso](#o-sentido-inverso-a-api-consulta-o-serviço-de-ml), no fim deste documento.
+
 ```
 ml:build-features (03:10)                              serviço de ML
         │                                                    │
@@ -677,3 +680,122 @@ frontend lê. Como consequência, o `OpenApiSpecTest` cobra o invariante de cobe
 que está fora do prefixo versionado, como `/api/health`. A justificativa da exclusão está em
 `config/scribe.php`. Este documento é o contrato das rotas internas. Ver
 [Documentação da API](14-documentacao-da-api.md).
+
+## O sentido inverso: a API consulta o serviço de ML
+
+Tudo acima é o serviço de ML lendo a API. As rotas de analytics são o caminho oposto: a tela da
+clínica pede a recomendação à API, e a API pergunta ao serviço de ML. O front nunca fala com o ML
+direto — é o backend que conhece o endereço, guarda a credencial e decide o tenant.
+
+```
+front ──► GET /api/v1/analytics/...  ──► ProcedureRecommendationService ──► HttpPropensityClient
+             (role:admin|owner)                  │                               │
+                                       ClientService::find              GET /api/ml/procedure-propensity...
+                                        (só na rota por paciente)       Bearer <ML_SERVICE_TOKEN>
+                                                                        X-Tenant-Id: <clinic_id>
+```
+
+### As rotas
+
+Ficam em `routes/api/analytics.php`, dentro do grupo autenticado com onboarding concluído, e todas
+exigem `role:admin|owner`.
+
+| Rota | O que devolve | Chama o ML? |
+|---|---|---|
+| `GET /api/v1/analytics/age-bands` | As faixas que recebem recomendação, de `AgeBand::recommendableLabels()` | Não |
+| `GET /api/v1/analytics/procedure-propensity?age_band=25-34` | A propensão por faixa etária na clínica | Sim |
+| `GET /api/v1/analytics/procedure-propensity/clients/{client}` | A propensão para uma paciente da clínica | Sim, depois de conferir a paciente |
+
+As três estão na spec OpenAPI, ao contrário das rotas internas: é contrato do frontend.
+
+### A credencial
+
+`config('services.ml_service')` lê três variáveis: `ML_SERVICE_URL`, `ML_SERVICE_TOKEN` e
+`ML_SERVICE_TIMEOUT`. O token vai como `Authorization: Bearer` e não se confunde com o
+`ML_FEATURE_STORE_TOKEN` de `config/ml.php`, que é a credencial do sentido oposto. Ele existe só no
+servidor: não vai para resposta, para log nem para a mensagem da exceção. URL ou token vazios não
+disparam requisição nenhuma — a consulta falha fechada, com `503`.
+
+O timeout, em segundos, vale para a conexão e para a consulta inteira, com padrão de 5 e piso de 1.
+O piso existe porque no cliente HTTP `0` é esperar sem limite; por isso `0` ou valor vazio caem no
+padrão, e negativo ou texto caem no piso. Não há nova tentativa: é consulta interativa, alguém está
+olhando a tela, e o front já oferece "Tentar novamente". O cliente também não segue redirect: um `3xx`
+quer dizer que o serviço não está onde a configuração aponta, e segui-lo esconderia isso. Aqui ele
+vira indisponibilidade.
+
+### O tenant
+
+`X-Tenant-Id` sai sempre do `clinic_id` do usuário autenticado, passado pelo
+`ProcedureRecommendationService` ao `HttpPropensityClient`. Nada da requisição do front chega a esse
+header.
+
+Na rota por paciente, a paciente passa por `ClientService::find` **antes** da chamada ao ML — a
+mesma conferência das rotas de cliente. Paciente de outra clínica, ou usuário que não é paciente,
+responde `404` sem que o ML seja consultado. Deixar a checagem para o ML dependeria de ele filtrar
+pelo header corretamente, e um erro lá viraria vazamento aqui. Na rota por faixa, a faixa é
+validada pelo `ShowAgeBandPropensityRequest`: fora da lista, `422` e nenhuma chamada.
+
+### A lista branca da resposta
+
+O corpo do ML não passa adiante. O `HttpPropensityClient` valida a forma, monta os DTOs de
+`app/DTOs/Analytics/`, e a resposta sai pelos Resources (`AgeBandRecommendationResource`,
+`ClientRecommendationResource` e `ProcedureRecommendationResource`), que listam campo a campo o que o
+front recebe. Um campo que o ML passar a mandar amanhã fica de fora até alguém o declarar aqui — a
+resposta da API não muda porque o outro serviço mudou.
+
+### A tradução de erros
+
+| O que o ML fez | O que a API responde |
+|---|---|
+| `200` com corpo na forma do contrato | `200` com `{"data": ...}` |
+| `404` | `404` `NOT_FOUND` |
+| Qualquer outro status, `3xx` e `2xx` diferente de `200` inclusive | `503` `SERVICE_UNAVAILABLE` |
+| Não respondeu no tempo limite, ou recusou a conexão | `503` `SERVICE_UNAVAILABLE` |
+| `200` com corpo fora de forma | `503` `SERVICE_UNAVAILABLE` |
+| `200` com `client_id` ou `age_band` diferentes dos pedidos | `503` `SERVICE_UNAVAILABLE` |
+
+O `404` é o único que vira "não encontrado": é o ML dizendo que não tem o agregado da faixa ou a
+paciente naquela clínica. Todo o resto é a `MlServiceUnavailableException`, entregue pelo handler de
+`bootstrap/app.php` com uma mensagem fixa. O corpo do ML nunca é repassado, nem no erro — mensagem de
+outro serviço não é contrato deste, e poderia carregar o que o front não deve ver.
+
+A conferência do `client_id` e do `age_band` devolvidos não é zelo: uma resposta de outra paciente
+ou de outra faixa, se passasse, apareceria na tela como se fosse a pedida. Tratar isso como
+indisponibilidade é a leitura segura.
+
+### O que vai para o log
+
+A exceção carrega só a rota como **template** — `/api/ml/procedure-propensity/{client_id}`, com o
+placeholder e não o id — e o status recebido, quando houve um; `context()` expõe esses dois campos, e
+é isso que o reporte de exceção grava. Nem a requisição, que leva o bearer, nem o id da paciente
+entram na exceção.
+
+### As faixas
+
+A lista vem de `AgeBand::recommendableLabels()`: todas as faixas de `AgeBand` menos a `0-17`. É ela
+que o `GET /age-bands` devolve, que o FormRequest aceita e que a validação da resposta por paciente
+usa. O `ML_AGE_BANDS` do serviço de ML é configurável e **não** é sincronizado com o enum. Se os dois
+divergirem, a divergência aparece, não passa em silêncio. Pelo contrato do serviço de ML, faixa fora
+do `ML_AGE_BANDS` é recusada com `400` (`UnknownAgeBandError`), e a API traduz qualquer status que não
+seja `200` nem `404` em `503`. Faixa que o ML devolve fora do enum é corpo fora de forma, também `503`.
+
+Na resposta por paciente, `age_band` só pode ser um rótulo recomendável ou `null`. Um `0-17` vindo do
+ML é tratado como corpo fora do contrato: a faixa de menor de idade não chega à tela. Quando o
+`age_band` vem nulo, e o que acompanha o nulo, é decisão do serviço de ML
+(`get_patient_propensity` e `_aggregate_for`, em `app/services/propensity_service.py` do
+`luxclin-ml-service`). A API valida a forma e repassa. Pelo contrato de lá, o nulo tem três causas:
+
+| Caso | `missing_age` | `below_minimum_age` | `low_confidence` | `recommendations` |
+|---|---|---|---|---|
+| Idade desconhecida | `true` | `false` | `true` | Do agregado geral da clínica |
+| Abaixo da idade mínima | `false` | `true` | `false` | Sempre vazia |
+| Idade conhecida, mas a faixa não tem a amostra mínima ou a idade não casa faixa do `ML_AGE_BANDS` | `false` | `false` | `true` | Do agregado geral da clínica |
+
+`age_band: null` significa "nenhuma faixa foi servida", não "sem recomendação". Nos casos que recaem
+no agregado geral, a lista vem preenchida. Com o filtro clínico desligado, que é o padrão
+(`ML_PROPENSITY_CLINICAL_FILTER_ENABLED=false`), ela só fica vazia se a clínica não tiver agregado
+geral ou se a amostra dele estiver abaixo do piso de divulgação. Com o filtro ligado, `is_allowed_for`
+também pode esvaziá-la. Ele confere cada procedimento contra a faixa da paciente, e paciente sem idade
+conhecida só recebe procedimento declarado livre para qualquer idade (`min_age` zero e `max_age`
+nulo). É o `low_confidence` que separa as recaídas do caso barrado, e `missing_age` só separa as
+duas recaídas entre si.

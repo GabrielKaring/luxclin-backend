@@ -58,7 +58,9 @@ return [
     | Endereço e credencial que o backend usa ao chamar o serviço de ML. O token
     | vai como `Authorization: Bearer` e é um dos valores aceitos pelo
     | `ML_SERVICE_TOKEN` daquele serviço, que aceita mais de um para a troca do
-    | segredo em duas etapas; aqui fica só o que está em uso.
+    | segredo em duas etapas; aqui fica só o que está em uso. O timeout, em
+    | segundos, é o teto da consulta inteira, sem nova tentativa, e nunca fica
+    | abaixo de 1: no cliente HTTP, 0 é esperar sem limite.
     |
     | Não confundir com o `ML_FEATURE_STORE_TOKEN` de `config/ml.php`, que é o
     | sentido oposto: a credencial que o serviço de ML apresenta ao backend.
@@ -67,6 +69,7 @@ return [
     'ml_service' => [
         'url' => env('ML_SERVICE_URL'),
         'token' => env('ML_SERVICE_TOKEN'),
+        'timeout' => max(1, (int) (env('ML_SERVICE_TIMEOUT') ?: 5)),
     ],
 
 ];

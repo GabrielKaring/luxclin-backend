@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-const ML_SERVICE_CLIENT_ENV_KEYS = ['ML_SERVICE_URL', 'ML_SERVICE_TOKEN', 'ML_FEATURE_STORE_TOKEN'];
+const ML_SERVICE_CLIENT_ENV_KEYS = ['ML_SERVICE_URL', 'ML_SERVICE_TOKEN', 'ML_SERVICE_TIMEOUT', 'ML_FEATURE_STORE_TOKEN'];
 
 /**
  * @param  array<string, string>  $overrides
@@ -63,6 +63,7 @@ it('lê o endereço e o token do serviço de ML das variáveis de ambiente', fun
     expect($config['services']['ml_service'])->toBe([
         'url' => 'http://ml.interno:8001',
         'token' => 'token-do-cliente',
+        'timeout' => 5,
     ]);
 });
 
@@ -70,8 +71,20 @@ it('deixa endereço e token nulos quando as variáveis não existem, sem default
     expect(mlServiceClientConfig()['services']['ml_service'])->toBe([
         'url' => null,
         'token' => null,
+        'timeout' => 5,
     ]);
 });
+
+it('nunca deixa o timeout do cliente do ML abaixo de um segundo, porque zero no cliente HTTP é esperar sem limite', function (string $envValue, int $expected): void {
+    expect(mlServiceClientConfig(['ML_SERVICE_TIMEOUT' => $envValue])['services']['ml_service']['timeout'])->toBe($expected);
+})->with([
+    'vazio cai no default' => ['', 5],
+    'zero cai no default' => ['0', 5],
+    'não numérico' => ['abc', 1],
+    'negativo' => ['-1', 1],
+    'fração de segundo' => ['0.5', 1],
+    'valor válido é respeitado' => ['3', 3],
+]);
 
 it('não preenche o token do cliente do ML com o token da feature store, nem o contrário', function (): void {
     $onlyClientToken = mlServiceClientConfig(['ML_SERVICE_TOKEN' => 'token-do-cliente']);

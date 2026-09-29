@@ -1,6 +1,13 @@
 <?php
 
 declare(strict_types=1);
+
+use App\Models\Clinic;
+use App\Models\User;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Event;
+use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
 /*
@@ -30,4 +37,28 @@ function procedurePayload(array $extra = []): array
         'commission_type' => 'percentage',
         'commission_value' => 20,
     ], $extra);
+}
+
+function propensityMember(string $role): User
+{
+    $clinic = Clinic::factory()->create();
+    app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
+
+    $user = User::factory()->create(['clinic_id' => $clinic->id, 'is_active' => true]);
+    $user->assignRole($role);
+
+    return $user;
+}
+
+function captureLogLines(): Closure
+{
+    $lines = [];
+
+    Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$lines): void {
+        $lines[] = $event->message.' '.json_encode(Arr::except($event->context, 'exception')).' '.($event->context['exception'] ?? '');
+    });
+
+    return function () use (&$lines): string {
+        return implode("\n", $lines);
+    };
 }
