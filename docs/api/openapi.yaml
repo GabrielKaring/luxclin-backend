@@ -6007,7 +6007,7 @@ paths:
     get:
       summary: 'Listar profissionais'
       operationId: listarProfissionais
-      description: 'Lista os profissionais da clínica autenticada, ordenados por nome'
+      description: 'Lista quem atende na clínica autenticada (papel professional ou owner), incluindo inativos, ordenados por nome'
       parameters: []
       responses:
         200:

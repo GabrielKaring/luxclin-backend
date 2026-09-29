@@ -317,6 +317,7 @@ it('aceita a única sala oferecida pelo lookup e recusa qualquer outra', functio
 
 it('aceita todo profissional oferecido pelo lookup do procedimento', function (): void {
     $segundo = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $segundo->assignRole('professional');
     $this->procedure->professionals()->attach([$this->professional->id, $segundo->id]);
 
     $oferecidos = app(AppointmentLookupService::class)

@@ -10,7 +10,7 @@ use App\Repositories\Contracts\EquipmentRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Rules\BelongsToClinic;
-use App\Rules\HasRoleInClinic;
+use App\Rules\IsClinicProfessional;
 use App\Rules\UniqueNameInClinic;
 use App\Rules\ValidCommissionValue;
 use Illuminate\Validation\Rule;
@@ -47,7 +47,7 @@ trait InteractsWithProcedureRules
             'professional_ids.*' => [
                 'uuid',
                 new BelongsToClinic(UserRepositoryInterface::class),
-                new HasRoleInClinic('professional', 'owner'),
+                new IsClinicProfessional,
             ],
         ];
     }

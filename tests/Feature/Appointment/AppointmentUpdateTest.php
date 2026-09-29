@@ -31,6 +31,7 @@ beforeEach(function (): void {
 
     $this->patient = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
     $this->professional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $this->professional->assignRole('professional');
 
     $this->room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 
@@ -329,6 +330,8 @@ it('sugere no 409 o horário que o próprio agendamento ocupa hoje', function ()
     $appointment = bookedAt(11);
 
     $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
+
+    $otherProfessional->assignRole('professional');
     bookedAt(9, overrides: [
         'professional_id' => $otherProfessional->id,
         'client_id' => User::factory()->create(['clinic_id' => $this->clinic->id])->id,
@@ -576,7 +579,7 @@ it('recusa payload inválido apontando o campo certo', function (string $case, s
         'antecedencia' => ['starts_at' => '2026-09-09T09:30:00'],
         'janela' => ['starts_at' => '2026-09-10T19:00:00'],
         'profissional-incompativel' => [
-            'professional_id' => User::factory()->create(['clinic_id' => $this->clinic->id])->id,
+            'professional_id' => tap(User::factory()->create(['clinic_id' => $this->clinic->id]))->assignRole('professional')->id,
         ],
         'sala-incompativel' => (function (): array {
             $equipmentRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
@@ -727,6 +730,7 @@ describe('trilha de auditoria da edição do agendamento', function (): void {
 
     it('mantém registrando status, horários, profissional e motivo de revisão no reagendamento', function (): void {
         $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+        $otherProfessional->assignRole('professional');
         $this->procedure->professionals()->attach($otherProfessional->id);
 
         $appointment = bookedAt(10, 60, [

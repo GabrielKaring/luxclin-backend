@@ -20,7 +20,7 @@ class ProfessionalController extends Controller
         private readonly UserService $userService,
     ) {}
 
-    #[Endpoint('Listar profissionais', 'Lista os profissionais da clínica autenticada, ordenados por nome')]
+    #[Endpoint('Listar profissionais', 'Lista quem atende na clínica autenticada (papel professional ou owner), incluindo inativos, ordenados por nome')]
     #[Response(['data' => [['id' => 'uuid', 'name' => 'Ana Lima']]], status: 200)]
     public function __invoke(Request $request): AnonymousResourceCollection
     {

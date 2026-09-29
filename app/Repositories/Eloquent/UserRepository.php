@@ -10,11 +10,15 @@ use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Support\Email;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 
 class UserRepository implements UserRepositoryInterface
 {
     use ChecksExistsInClinic;
+
+    private const PROFESSIONAL_ROLES = ['professional', 'owner'];
 
     public function existsInClinic(string $id, string $clinicId): bool
     {
@@ -52,9 +56,7 @@ class UserRepository implements UserRepositoryInterface
 
     public function professionalsForClinic(string $clinicId): Collection
     {
-        return User::query()
-            ->where('clinic_id', $clinicId)
-            ->role('professional')
+        return $this->withRoleInClinic($clinicId, self::PROFESSIONAL_ROLES)
             ->orderBy('name')
             ->orderBy('id')
             ->get();
@@ -102,11 +104,24 @@ class UserRepository implements UserRepositoryInterface
             ->count();
     }
 
+    public function isProfessionalInClinic(string $userId, string $clinicId): bool
+    {
+        return $this->hasRoleInClinic($userId, $clinicId, self::PROFESSIONAL_ROLES);
+    }
+
     public function hasRoleInClinic(string $userId, string $clinicId, array $roles): bool
     {
-        // A relação roles() do Spatie filtra o pivô pelo team ativo no registrar
-        // (estado ambiente do request). Aqui a clínica vem por parâmetro, então o
-        // vínculo é consultado direto para o filtro ser sempre o $clinicId pedido.
+        return $this->withRoleInClinic($clinicId, $roles)->whereKey($userId)->exists();
+    }
+
+    /**
+     * Consulta o pivô direto: a relação roles() do Spatie filtraria pelo team ambiente, não pelo $clinicId.
+     *
+     * @param  list<string>  $roles
+     * @return Builder<User>
+     */
+    private function withRoleInClinic(string $clinicId, array $roles): Builder
+    {
         $pivotTable = config('permission.table_names.model_has_roles');
         $rolesTable = config('permission.table_names.roles');
         $morphKey = config('permission.column_names.model_morph_key');
@@ -114,17 +129,15 @@ class UserRepository implements UserRepositoryInterface
         $roleKey = config('permission.column_names.role_pivot_key') ?? 'role_id';
 
         return User::query()
-            ->join($pivotTable, function ($join) use ($pivotTable, $morphKey): void {
-                $join->on("{$pivotTable}.{$morphKey}", '=', 'users.id')
-                    ->where("{$pivotTable}.model_type", '=', (new User)->getMorphClass());
-            })
-            ->join($rolesTable, "{$rolesTable}.id", '=', "{$pivotTable}.{$roleKey}")
-            ->whereKey($userId)
             ->where('users.clinic_id', $clinicId)
-            ->where("{$pivotTable}.{$teamKey}", $clinicId)
-            ->where("{$rolesTable}.guard_name", 'api')
-            ->whereIn("{$rolesTable}.name", $roles)
-            ->exists();
+            ->whereExists(fn (QueryBuilder $query) => $query
+                ->from($pivotTable)
+                ->join($rolesTable, "{$rolesTable}.id", '=', "{$pivotTable}.{$roleKey}")
+                ->whereColumn("{$pivotTable}.{$morphKey}", 'users.id')
+                ->where("{$pivotTable}.model_type", (new User)->getMorphClass())
+                ->where("{$pivotTable}.{$teamKey}", $clinicId)
+                ->where("{$rolesTable}.guard_name", 'api')
+                ->whereIn("{$rolesTable}.name", $roles));
     }
 
     public function findByCpfAndClinic(string $cpf, string $clinicId): ?User

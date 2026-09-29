@@ -7,7 +7,7 @@ namespace App\Http\Requests\Portal;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Rules\BelongsToClinic;
-use App\Rules\HasRoleInClinic;
+use App\Rules\IsClinicProfessional;
 use Illuminate\Foundation\Http\FormRequest;
 
 class PortalStoreAppointmentRequest extends FormRequest
@@ -24,7 +24,7 @@ class PortalStoreAppointmentRequest extends FormRequest
                 'required',
                 'uuid',
                 new BelongsToClinic(UserRepositoryInterface::class),
-                new HasRoleInClinic('professional', 'owner'),
+                new IsClinicProfessional,
             ],
             'procedure_id' => ['required', 'uuid', new BelongsToClinic(ProcedureRepositoryInterface::class)],
             'starts_at' => ['required', 'date'],

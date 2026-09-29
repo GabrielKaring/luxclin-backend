@@ -44,6 +44,7 @@ beforeEach(function (): void {
 
     $this->client = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
     $this->professional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $this->professional->assignRole('professional');
 
     $this->room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 
@@ -150,6 +151,7 @@ it('aceita apenas uma de duas criações concorrentes no mesmo horário', functi
 
 it('identifica a sala como recurso conflitante quando só ela colide', function (): void {
     $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $otherProfessional->assignRole('professional');
 
     raceOnInsert(['professional_id' => $otherProfessional->id]);
 
@@ -171,6 +173,8 @@ it('identifica o equipamento como recurso conflitante quando só ele colide', fu
     $this->procedure->professionals()->attach($this->professional->id);
 
     $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+
+    $otherProfessional->assignRole('professional');
     $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 
     raceOnInsert([

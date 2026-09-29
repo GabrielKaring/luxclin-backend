@@ -26,6 +26,8 @@ interface UserRepositoryInterface extends ScopedByClinic
      */
     public function professionalsForClinic(string $clinicId): Collection;
 
+    public function isProfessionalInClinic(string $userId, string $clinicId): bool;
+
     public function create(array $data): User;
 
     public function update(User $user, array $data): User;

@@ -37,6 +37,7 @@ function bootClinic(array $clinicAttrs = [])
 
     $test->client = User::factory()->create(['clinic_id' => $test->clinic->id, 'is_active' => true]);
     $test->professional = User::factory()->create(['clinic_id' => $test->clinic->id, 'is_active' => true]);
+    $test->professional->assignRole('professional');
 
     $test->room = Room::factory()->create(['clinic_id' => $test->clinic->id]);
 

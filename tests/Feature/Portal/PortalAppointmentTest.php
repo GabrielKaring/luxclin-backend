@@ -184,18 +184,19 @@ it('POST /api/v1/portal/appointments retorna 422 quando o profissional informado
         ->toContain('O usuário informado não possui o papel necessário nesta clínica.');
 });
 
-it('POST /api/v1/portal/appointments retorna 422 quando o profissional informado é recepcionista da própria clínica', function (): void {
-    $receptionist = User::factory()->create([
+it('POST /api/v1/portal/appointments retorna 422 quando o profissional informado é da equipe administrativa da própria clínica', function (string $role): void {
+    $staff = User::factory()->create([
         'clinic_id' => $this->clinic->id,
         'is_active' => true,
     ]);
     app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-    $receptionist->assignRole('receptionist');
+    $staff->assignRole($role);
+    PortalFixtures::enableProfessional($this->procedure, $staff);
 
     Passport::actingAs($this->client);
 
     $response = $this->postJson('/api/v1/portal/appointments', [
-        'professional_id' => $receptionist->id,
+        'professional_id' => $staff->id,
         'procedure_id' => $this->procedure->id,
         'starts_at' => Carbon::now()->addDays(2)->toIso8601String(),
     ])->assertUnprocessable()
@@ -203,7 +204,7 @@ it('POST /api/v1/portal/appointments retorna 422 quando o profissional informado
 
     expect($response->json('details.professional_id'))
         ->toContain('O usuário informado não possui o papel necessário nesta clínica.');
-});
+})->with(['receptionist', 'admin']);
 
 it('POST /api/v1/portal/appointments recusa profissional que não realiza o procedimento escolhido', function (): void {
     // Profissional legítimo da clínica, mas sem vínculo com o procedimento: o
