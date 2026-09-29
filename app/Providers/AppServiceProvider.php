@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\OAuth\Grants\ClinicOnboardingGrant;
+use App\Policies\ProfessionalPolicy;
 use App\Repositories\Contracts\AppointmentActivityRepositoryInterface;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ClientAlertRepositoryInterface;
@@ -26,6 +27,7 @@ use App\Repositories\Contracts\MedicalRecordAuditRepositoryInterface;
 use App\Repositories\Contracts\PrivacyAuditRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\ProcedureSequenceRepositoryInterface;
+use App\Repositories\Contracts\ProfessionalProfileRepositoryInterface;
 use App\Repositories\Contracts\RefreshTokenRotationRepositoryInterface;
 use App\Repositories\Contracts\RoomRepositoryInterface;
 use App\Repositories\Contracts\TokenRepositoryInterface;
@@ -52,6 +54,7 @@ use App\Repositories\Eloquent\MedicalRecordAuditRepository;
 use App\Repositories\Eloquent\PrivacyAuditRepository;
 use App\Repositories\Eloquent\ProcedureRepository;
 use App\Repositories\Eloquent\ProcedureSequenceRepository;
+use App\Repositories\Eloquent\ProfessionalProfileRepository;
 use App\Repositories\Eloquent\RefreshTokenRotationRepository;
 use App\Repositories\Eloquent\RoomRepository;
 use App\Repositories\Eloquent\TokenRepository;
@@ -70,6 +73,7 @@ use App\Support\Email;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
@@ -93,6 +97,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(AppointmentRepositoryInterface::class, AppointmentRepository::class);
         $this->app->bind(AppointmentActivityRepositoryInterface::class, AppointmentActivityRepository::class);
         $this->app->bind(UserRepositoryInterface::class, UserRepository::class);
+        $this->app->bind(ProfessionalProfileRepositoryInterface::class, ProfessionalProfileRepository::class);
         $this->app->bind(CommissionRepositoryInterface::class, CommissionRepository::class);
         $this->app->bind(ClientRepositoryInterface::class, ClientRepository::class);
         $this->app->bind(ClinicRepositoryInterface::class, ClinicRepository::class);
@@ -139,7 +144,13 @@ class AppServiceProvider extends ServiceProvider
         $this->limitCredentialExchange();
         $this->limitInternalFeatureStore();
         $this->definePasswordPolicy();
+        $this->defineAbilities();
         $this->recordWorkerHeartbeat();
+    }
+
+    private function defineAbilities(): void
+    {
+        Gate::define('update-professional', [ProfessionalPolicy::class, 'update']);
     }
 
     private function trustBffProxy(): void

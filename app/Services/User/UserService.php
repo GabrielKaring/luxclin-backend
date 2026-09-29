@@ -8,8 +8,8 @@ use App\Models\User;
 use App\Notifications\InviteUserNotification;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Mail\DeliverabilityGuard;
+use Closure;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
@@ -29,18 +29,6 @@ class UserService
     }
 
     /**
-     * Profissionais da clínica do usuário autenticado, para os filtros da agenda
-     * e do financeiro. Inclui inativos: o financeiro precisa resolver o nome de
-     * quem atendeu no passado e desde então foi desativado.
-     *
-     * @return Collection<int, User>
-     */
-    public function listProfessionals(User $actor): Collection
-    {
-        return $this->users->professionalsForClinic($actor->clinic_id);
-    }
-
-    /**
      * @param  array{phone: ?string}  $data
      */
     public function updateOwnProfile(User $user, array $data): User
@@ -48,7 +36,10 @@ class UserService
         return $this->users->update($user, ['phone' => $data['phone']]);
     }
 
-    public function create(User $admin, string $name, string $email, string $role): User
+    /**
+     * @param  (Closure(User): void)|null  $withinTransaction
+     */
+    public function create(User $admin, string $name, string $email, string $role, ?Closure $withinTransaction = null): User
     {
         if ($this->users->emailExistsIncludingTrashed($email)) {
             throw ValidationException::withMessages(['email' => 'E-mail já está em uso.']);
@@ -62,7 +53,7 @@ class UserService
 
         app(PermissionRegistrar::class)->setPermissionsTeamId($admin->clinic_id);
 
-        $user = DB::transaction(function () use ($name, $email, $admin, $role): User {
+        $user = DB::transaction(function () use ($name, $email, $admin, $role, $withinTransaction): User {
             $user = $this->users->create([
                 'name' => $name,
                 'email' => $email,
@@ -73,6 +64,10 @@ class UserService
             ]);
 
             $user->assignRole($role);
+
+            if ($withinTransaction !== null) {
+                $withinTransaction($user);
+            }
 
             return $user;
         });

@@ -28,6 +28,19 @@ interface UserRepositoryInterface extends ScopedByClinic
 
     public function isProfessionalInClinic(string $userId, string $clinicId): bool;
 
+    /**
+     * Carrega no profissional as relações e contagens que a listagem traz.
+     */
+    public function loadProfessionalListing(User $professional): User;
+
+    /**
+     * Substitui só os vínculos do profissional com procedimentos ativos; os com
+     * procedimentos inativos ou removidos continuam.
+     *
+     * @param  list<string>  $procedureIds
+     */
+    public function syncActiveProceduresAsProfessional(User $professional, array $procedureIds): void;
+
     public function create(array $data): User;
 
     public function update(User $user, array $data): User;

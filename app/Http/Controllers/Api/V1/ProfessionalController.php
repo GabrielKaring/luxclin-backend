@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\DTOs\Professional\ProfessionalData;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Professional\StoreProfessionalRequest;
+use App\Http\Requests\Professional\UpdateProfessionalRequest;
 use App\Http\Resources\ProfessionalResource;
-use App\Services\User\UserService;
+use App\Models\User;
+use App\Services\Professional\ProfessionalService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Knuckles\Scribe\Attributes\Endpoint;
@@ -14,15 +19,10 @@ use Knuckles\Scribe\Attributes\Group;
 use Knuckles\Scribe\Attributes\Response;
 use Knuckles\Scribe\Attributes\ResponseField;
 
-#[Group('Profissionais', 'Listagem dos profissionais da clínica para filtros de agenda e financeiro')]
+#[Group('Profissionais', 'Equipe que atende na clínica: listagem (também usada nos filtros de agenda e financeiro), cadastro com convite e edição')]
 class ProfessionalController extends Controller
 {
-    public function __construct(
-        private readonly UserService $userService,
-    ) {}
-
-    #[Endpoint('Listar profissionais', 'Lista quem atende na clínica autenticada (papel professional ou owner), incluindo inativos, ordenados por nome')]
-    #[Response(['data' => [[
+    private const EXAMPLE = [
         'id' => 'uuid',
         'name' => 'Ana Lima',
         'email' => 'ana@example.com',
@@ -34,7 +34,14 @@ class ProfessionalController extends Controller
         'specialties' => [['value' => 'facial', 'label' => 'Facial'], ['value' => 'injectable', 'label' => 'Injetáveis']],
         'procedure_ids' => ['uuid'],
         'upcoming_appointments_count' => 3,
-    ]]], status: 200)]
+    ];
+
+    public function __construct(
+        private readonly ProfessionalService $professionalService,
+    ) {}
+
+    #[Endpoint('Listar profissionais', 'Lista quem atende na clínica autenticada (papel professional ou owner), incluindo inativos, ordenados por nome')]
+    #[Response(['data' => [self::EXAMPLE]], status: 200)]
     #[ResponseField('data.email', 'string', 'E-mail de acesso')]
     #[ResponseField('data.is_owner', 'boolean', 'Tem o papel owner na clínica')]
     #[ResponseField('data.is_active', 'boolean', 'Conta ativa; a listagem inclui inativos')]
@@ -44,10 +51,35 @@ class ProfessionalController extends Controller
     #[ResponseField('data.specialties', 'object[]', 'Categorias distintas dos procedimentos ativos vinculados, na ordem das categorias; procedimento sem categoria não entra')]
     #[ResponseField('data.procedure_ids', 'string[]', 'Procedimentos ativos vinculados ao profissional')]
     #[ResponseField('data.upcoming_appointments_count', 'integer', 'Agendamentos pendentes ou confirmados que ainda vão começar')]
-    public function __invoke(Request $request): AnonymousResourceCollection
+    public function index(Request $request): AnonymousResourceCollection
     {
         return ProfessionalResource::collection(
-            $this->userService->listProfessionals($request->user())
+            $this->professionalService->list($request->user())
         );
+    }
+
+    #[Endpoint('Cadastrar profissional', 'Cria o usuário com papel professional, a função, o registro e os vínculos com procedimentos, e envia o convite para definir a senha. E-mail já usado, inclusive por conta removida, dá 422')]
+    #[Response(['data' => [...self::EXAMPLE, 'pending_activation' => true, 'upcoming_appointments_count' => 0]], status: 201)]
+    public function store(StoreProfessionalRequest $request): JsonResponse
+    {
+        $professional = $this->professionalService->create(
+            admin: $request->user(),
+            email: $request->validated('email'),
+            data: ProfessionalData::fromRequest($request),
+        );
+
+        return response()->json(['data' => new ProfessionalResource($professional)], 201);
+    }
+
+    #[Endpoint('Editar profissional', 'Atualiza nome, função, registro e vínculos com procedimentos de quem atende na clínica, inclusive do próprio usuário. O e-mail não é editável. procedure_ids substitui os vínculos com procedimentos ativos (omitido remove todos) e preserva os vínculos com procedimentos inativos. Usuário de outra clínica ou que não atende dá 404')]
+    #[Response(['data' => self::EXAMPLE], status: 200)]
+    public function update(UpdateProfessionalRequest $request, User $professional): JsonResponse
+    {
+        $updated = $this->professionalService->update(
+            professional: $professional,
+            data: ProfessionalData::fromRequest($request),
+        );
+
+        return response()->json(['data' => new ProfessionalResource($updated)]);
     }
 }

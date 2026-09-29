@@ -10,10 +10,18 @@ use Illuminate\Support\Facades\Route;
 | Rotas de Profissionais
 |--------------------------------------------------------------------------
 |
-| Listagem que alimenta os filtros da agenda e do financeiro.
+| Listagem da equipe (também usada pelos filtros da agenda e do financeiro),
+| cadastro com convite e edição.
 |
 */
 
 Route::middleware('role:admin|owner|receptionist')->group(function (): void {
-    Route::get('/professionals', ProfessionalController::class);
+    Route::get('/professionals', [ProfessionalController::class, 'index']);
+});
+
+Route::middleware('role:admin|owner')->group(function (): void {
+    Route::post('/professionals', [ProfessionalController::class, 'store']);
+    Route::put('/professionals/{professional}', [ProfessionalController::class, 'update'])
+        ->whereUuid('professional')
+        ->can('update-professional', 'professional');
 });

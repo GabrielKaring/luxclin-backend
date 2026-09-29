@@ -10,6 +10,7 @@ use App\Repositories\Concerns\ChecksExistsInClinic;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Support\Email;
 use Carbon\CarbonInterface;
+use Closure;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -59,21 +60,56 @@ class UserRepository implements UserRepositoryInterface
     public function professionalsForClinic(string $clinicId): Collection
     {
         return $this->withRoleInClinic($clinicId, self::PROFESSIONAL_ROLES)
-            ->with([
-                'roles',
-                'professionalProfile',
-                'proceduresAsProfessional' => fn (BelongsToMany $procedures) => $procedures
-                    ->select('procedures.id', 'procedures.category')
-                    ->where('procedures.is_active', true)
-                    ->orderBy('procedures.name'),
-            ])
-            ->withCount(['appointmentsAsProfessional as upcoming_appointments_count' => fn (Builder $appointments) => $appointments
-                ->whereIn('status', AppointmentStatus::valuesStillOpen())
-                ->where('starts_at', '>', now()),
-            ])
+            ->with($this->professionalListingRelations())
+            ->withCount($this->professionalListingCounts())
             ->orderBy('name')
             ->orderBy('id')
             ->get();
+    }
+
+    public function loadProfessionalListing(User $professional): User
+    {
+        return $professional
+            ->load($this->professionalListingRelations())
+            ->loadCount($this->professionalListingCounts());
+    }
+
+    public function syncActiveProceduresAsProfessional(User $professional, array $procedureIds): void
+    {
+        $linkedActive = $professional->proceduresAsProfessional()
+            ->where('procedures.is_active', true)
+            ->pluck('procedures.id')
+            ->all();
+
+        $professional->proceduresAsProfessional()->detach(array_values(array_diff($linkedActive, $procedureIds)));
+        $professional->proceduresAsProfessional()->syncWithoutDetaching($procedureIds);
+    }
+
+    /**
+     * @return array<int|string, mixed>
+     */
+    private function professionalListingRelations(): array
+    {
+        return [
+            'roles',
+            'professionalProfile',
+            'proceduresAsProfessional' => fn (BelongsToMany $procedures) => $procedures
+                ->select('procedures.id', 'procedures.category')
+                ->where('procedures.is_active', true)
+                ->orderBy('procedures.name'),
+        ];
+    }
+
+    /**
+     * @return array<string, Closure>
+     */
+    private function professionalListingCounts(): array
+    {
+        return [
+            'appointmentsAsProfessional as upcoming_appointments_count' => fn (Builder $appointments) => $appointments
+                ->whereIn('status', AppointmentStatus::valuesStillOpen())
+                ->where('starts_at', '>', now()),
+        ];
     }
 
     public function create(array $data): User

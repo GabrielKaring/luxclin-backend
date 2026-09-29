@@ -243,7 +243,10 @@ it('PUT /api/v1/users/{id} retorna 404 para usuário de outra clínica', functio
         'name' => 'Hack',
         'role' => 'admin',
         'is_active' => true,
-    ])->assertNotFound();
+    ])
+        ->assertNotFound()
+        ->assertJsonPath('error', true)
+        ->assertJsonPath('code', 'NOT_FOUND');
 });
 
 it('PUT /api/v1/users/{id} retorna 403 para não-admin', function (): void {

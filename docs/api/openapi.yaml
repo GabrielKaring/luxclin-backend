@@ -57,7 +57,7 @@ tags:
     description: 'Gestão de procedimentos da clínica'
   -
     name: Profissionais
-    description: 'Listagem dos profissionais da clínica para filtros de agenda e financeiro'
+    description: 'Equipe que atende na clínica: listagem (também usada nos filtros de agenda e financeiro), cadastro com convite e edição'
   -
     name: Prontuário
     description: 'Registro da evolução clínica do paciente'
@@ -6137,6 +6137,259 @@ paths:
                       - upcoming_appointments_count
       tags:
         - Profissionais
+    post:
+      summary: 'Cadastrar profissional'
+      operationId: cadastrarProfissional
+      description: 'Cria o usuário com papel professional, a função, o registro e os vínculos com procedimentos, e envia o convite para definir a senha. E-mail já usado, inclusive por conta removida, dá 422'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    id: uuid
+                    name: 'Ana Lima'
+                    email: ana@example.com
+                    is_owner: false
+                    is_active: true
+                    pending_activation: true
+                    job_title: 'Biomédica esteta'
+                    council_registration: 'CRBM 12345'
+                    specialties:
+                      -
+                        value: facial
+                        label: Facial
+                      -
+                        value: injectable
+                        label: Injetáveis
+                    procedure_ids:
+                      - uuid
+                    upcoming_appointments_count: 0
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: uuid
+                      name:
+                        type: string
+                        example: 'Ana Lima'
+                      email:
+                        type: string
+                        example: ana@example.com
+                      is_owner:
+                        type: boolean
+                        example: false
+                      is_active:
+                        type: boolean
+                        example: true
+                      pending_activation:
+                        type: boolean
+                        example: true
+                      job_title:
+                        type: string
+                        example: 'Biomédica esteta'
+                      council_registration:
+                        type: string
+                        example: 'CRBM 12345'
+                      specialties:
+                        type: array
+                        example:
+                          -
+                            value: facial
+                            label: Facial
+                          -
+                            value: injectable
+                            label: Injetáveis
+                        items:
+                          type: object
+                          properties:
+                            value:
+                              type: string
+                              example: facial
+                            label:
+                              type: string
+                              example: Facial
+                      procedure_ids:
+                        type: array
+                        example:
+                          - uuid
+                        items:
+                          type: string
+                      upcoming_appointments_count:
+                        type: integer
+                        example: 0
+      tags:
+        - Profissionais
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: 'Nome completo do profissional. O campo value deve ter ao menos 2 caracteres. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Ana Lima'
+                job_title:
+                  type: string
+                  description: 'Função exibida na equipe (até 80 caracteres). O campo value não pode ter mais de 80 caracteres.'
+                  example: 'Biomédica esteta'
+                council_registration:
+                  type: string
+                  description: 'Registro no conselho de classe (até 40 caracteres). Nulo ou omitido deixa sem registro. O campo value não pode ter mais de 40 caracteres.'
+                  example: 'CRBM 12345'
+                  nullable: true
+                procedure_ids:
+                  type: array
+                  description: 'O campo value deve ser um UUID válido.'
+                  example:
+                    - 6ff8f7f6-1eb3-3525-be4a-3932c805afed
+                  items:
+                    type: string
+                email:
+                  type: string
+                  description: 'E-mail de acesso, único no sistema; recebe o convite para definir a senha. O campo value deve ser um e-mail válido. O campo value não pode ter mais de 255 caracteres.'
+                  example: ana@luxclin.app.br
+              required:
+                - name
+                - job_title
+                - email
+  '/api/v1/professionals/{professional_id}':
+    put:
+      summary: 'Editar profissional'
+      operationId: editarProfissional
+      description: 'Atualiza nome, função, registro e vínculos com procedimentos de quem atende na clínica, inclusive do próprio usuário. O e-mail não é editável. procedure_ids substitui os vínculos com procedimentos ativos (omitido remove todos) e preserva os vínculos com procedimentos inativos. Usuário de outra clínica ou que não atende dá 404'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    id: uuid
+                    name: 'Ana Lima'
+                    email: ana@example.com
+                    is_owner: false
+                    is_active: true
+                    pending_activation: false
+                    job_title: 'Biomédica esteta'
+                    council_registration: 'CRBM 12345'
+                    specialties:
+                      -
+                        value: facial
+                        label: Facial
+                      -
+                        value: injectable
+                        label: Injetáveis
+                    procedure_ids:
+                      - uuid
+                    upcoming_appointments_count: 3
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: uuid
+                      name:
+                        type: string
+                        example: 'Ana Lima'
+                      email:
+                        type: string
+                        example: ana@example.com
+                      is_owner:
+                        type: boolean
+                        example: false
+                      is_active:
+                        type: boolean
+                        example: true
+                      pending_activation:
+                        type: boolean
+                        example: false
+                      job_title:
+                        type: string
+                        example: 'Biomédica esteta'
+                      council_registration:
+                        type: string
+                        example: 'CRBM 12345'
+                      specialties:
+                        type: array
+                        example:
+                          -
+                            value: facial
+                            label: Facial
+                          -
+                            value: injectable
+                            label: Injetáveis
+                        items:
+                          type: object
+                          properties:
+                            value:
+                              type: string
+                              example: facial
+                            label:
+                              type: string
+                              example: Facial
+                      procedure_ids:
+                        type: array
+                        example:
+                          - uuid
+                        items:
+                          type: string
+                      upcoming_appointments_count:
+                        type: integer
+                        example: 3
+      tags:
+        - Profissionais
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: 'Nome completo do profissional. O campo value deve ter ao menos 2 caracteres. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Ana Lima'
+                job_title:
+                  type: string
+                  description: 'Função exibida na equipe (até 80 caracteres). O campo value não pode ter mais de 80 caracteres.'
+                  example: 'Biomédica esteta'
+                council_registration:
+                  type: string
+                  description: 'Registro no conselho de classe (até 40 caracteres). Nulo ou omitido deixa sem registro. O campo value não pode ter mais de 40 caracteres.'
+                  example: 'CRBM 12345'
+                  nullable: true
+                procedure_ids:
+                  type: array
+                  description: 'O campo value deve ser um UUID válido.'
+                  example:
+                    - 6ff8f7f6-1eb3-3525-be4a-3932c805afed
+                  items:
+                    type: string
+              required:
+                - name
+                - job_title
+    parameters:
+      -
+        in: path
+        name: professional_id
+        description: 'The ID of the professional.'
+        example: architecto
+        required: true
+        schema:
+          type: string
   '/api/v1/clinical/photos/{photo_id}/{variant}':
     get:
       summary: 'Servir foto clínica'
