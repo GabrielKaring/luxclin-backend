@@ -163,7 +163,11 @@ class AppointmentSchedulingService
      *                                     hora seria recusado por causa do horário;
      *                                     manter o profissional dispensa a recusa
      *                                     de inativo, senão o agendamento de quem
-     *                                     foi desativado não poderia ser remarcado
+     *                                     foi desativado não poderia ser remarcado;
+     *                                     manter profissional e intervalo dispensa
+     *                                     a recusa por ausência, senão o agendamento
+     *                                     que já caía numa ausência lançada depois
+     *                                     não poderia nem ter a observação corrigida
      *
      * @throws ModelNotFoundException
      * @throws ValidationException
@@ -200,11 +204,18 @@ class AppointmentSchedulingService
         // procedimento mais longo pode estourar o fechamento da clínica.
         $this->timeRules->assertWithinBusinessHours($clinic, $startsAt, $endsAt);
 
-        if ($current === null || strcasecmp($current->professional_id, $data['professional_id']) !== 0) {
+        $assigning = $current === null || strcasecmp($current->professional_id, $data['professional_id']) !== 0;
+
+        if ($assigning) {
             $this->assignment->assertActive($data['professional_id']);
         }
 
         $this->assertResourcesCompatible($clinicId, $procedure, $data['professional_id'], $data['room_id']);
+
+        if ($assigning || $startsAt->ne($current->starts_at) || $endsAt->ne($current->ends_at)) {
+            $this->assignment->assertNotAbsent($clinicId, $data['professional_id'], $startsAt, $endsAt);
+        }
+
         $this->assertNotUnderMaintenance($clinicId, $data['room_id'], $procedure->equipment_id, $startsAt, $endsAt);
 
         return new AppointmentPlan($clinic, $procedure, $startsAt, $endsAt);

@@ -56,13 +56,19 @@ class PortalAppointmentController extends Controller
         return response()->json(['data' => $slots]);
     }
 
-    #[Endpoint('Agendar procedimento', 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id. Profissional inativo dá 422 em professional_id.')]
+    #[Endpoint('Agendar procedimento', 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id. Profissional inativo dá 422 em professional_id, e o horário que se sobrepõe a uma ausência do profissional também.')]
     #[Response(['data' => []], status: 201)]
     #[Response([
         'error' => true,
         'code' => 'VALIDATION_ERROR',
         'message' => 'Os dados fornecidos são inválidos.',
         'details' => ['procedure_id' => ['Este procedimento não está disponível para agendamento online.']],
+    ], status: 422)]
+    #[Response([
+        'error' => true,
+        'code' => 'VALIDATION_ERROR',
+        'message' => 'Os dados fornecidos são inválidos.',
+        'details' => ['professional_id' => ['O profissional estará ausente no período escolhido.']],
     ], status: 422)]
     public function store(PortalStoreAppointmentRequest $request): JsonResponse
     {

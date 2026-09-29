@@ -95,6 +95,8 @@ class AppointmentService
         // pode é o atendimento cair fora do funcionamento da clínica.
         $this->timeRules->assertWithinBusinessHours($clinic, $startsAt, $endsAt);
 
+        $this->assignment->assertNotAbsent($clinicId, $data['professional_id'], $startsAt, $endsAt);
+
         $this->assertProfessionalAvailable($clinicId, $data['professional_id'], $startsAt, $endsAt);
 
         try {

@@ -4,13 +4,16 @@ declare(strict_types=1);
 
 namespace App\Services\Appointment;
 
+use App\Repositories\Contracts\ProfessionalAbsenceRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use Carbon\CarbonInterface;
 use Illuminate\Validation\ValidationException;
 
 class ProfessionalAssignmentRules
 {
     public function __construct(
         private readonly UserRepositoryInterface $users,
+        private readonly ProfessionalAbsenceRepositoryInterface $absences,
     ) {}
 
     public function isActive(string $professionalId): bool
@@ -26,6 +29,18 @@ class ProfessionalAssignmentRules
         if (! $this->isActive($professionalId)) {
             throw ValidationException::withMessages([
                 'professional_id' => ['O profissional está inativo.'],
+            ]);
+        }
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    public function assertNotAbsent(string $clinicId, string $professionalId, CarbonInterface $startsAt, CarbonInterface $endsAt): void
+    {
+        if ($this->absences->overlapsForProfessional($clinicId, $professionalId, $startsAt, $endsAt)) {
+            throw ValidationException::withMessages([
+                'professional_id' => ['O profissional estará ausente no período escolhido.'],
             ]);
         }
     }
