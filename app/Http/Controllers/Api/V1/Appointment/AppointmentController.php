@@ -68,7 +68,7 @@ class AppointmentController extends Controller
         ]);
     }
 
-    #[Endpoint('Disponibilidade', 'Retorna os slots livres do dia considerando os 3 recursos. Profissional inativo devolve lista vazia')]
+    #[Endpoint('Disponibilidade', 'Retorna os slots livres do dia considerando os 3 recursos. Horário que se sobrepõe a ausência do profissional, a manutenção do equipamento do procedimento ou a manutenção de todas as salas livres não é oferecido. Profissional inativo devolve lista vazia')]
     #[Response(['data' => ['2026-07-10T14:00:00-03:00']], status: 200)]
     public function availability(AvailabilityRequest $request): JsonResponse
     {

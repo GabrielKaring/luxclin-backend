@@ -9,13 +9,16 @@ use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Equipment;
+use App\Models\MaintenanceWindow;
 use App\Models\Procedure;
+use App\Models\ProfessionalAbsence;
 use App\Models\Room;
 use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\MaintenanceWindowRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
+use App\Repositories\Contracts\ProfessionalAbsenceRepositoryInterface;
 use App\Repositories\Contracts\RoomRepositoryInterface;
 use App\Support\DayPeriod;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -51,6 +54,7 @@ class AppointmentSchedulingService
         private readonly OnlineBookingRules $onlineBooking,
         private readonly MaintenanceWindowRepositoryInterface $maintenance,
         private readonly ProfessionalAssignmentRules $assignment,
+        private readonly ProfessionalAbsenceRepositoryInterface $absences,
     ) {}
 
     /**
@@ -305,7 +309,8 @@ class AppointmentSchedulingService
 
     /**
      * Slots livres do dia considerando os três recursos (profissional,
-     * equipamento do procedimento e ao menos uma sala ativa disponível).
+     * equipamento do procedimento e ao menos uma sala ativa disponível), fora
+     * de ausência do profissional e de manutenção da sala e do equipamento.
      *
      * @return list<string> horários de início em ISO 8601
      *
@@ -356,14 +361,14 @@ class AppointmentSchedulingService
         }
 
         $roomIds = $this->rooms->activeIds($clinicId);
-        $busy = $this->busyOn($clinic, $day);
+        $occupancy = $this->occupancyOn($clinic, $day);
         $minStart = $this->timeRules->minimumStart();
 
         /** @var array<string, User> $holderByStart */
         $holderByStart = [];
 
         foreach ($this->procedures->activeProfessionals($procedure) as $professional) {
-            foreach ($this->scanFreeSlots($window, $busy, $minStart, $professional->id, $procedure, $roomIds) as $iso) {
+            foreach ($this->scanFreeSlots($window, $occupancy, $minStart, $professional->id, $procedure, $roomIds) as $iso) {
                 $holderByStart[$iso] ??= $professional;
             }
         }
@@ -421,7 +426,7 @@ class AppointmentSchedulingService
     /**
      * Varre o dia na granularidade da grade e devolve os horários em que o
      * profissional, o equipamento e ao menos uma das salas informadas estão
-     * livres, respeitando a janela daquele dia na grade semanal e a antecedência
+     * livres e fora de ausência e de manutenção, respeitando a janela daquele dia na grade semanal e a antecedência
      * mínima. Dia não atendido não tem slot algum: a varredura nem começa.
      *
      * @param  list<string>  $roomIds  salas candidatas — uma única quando a
@@ -439,34 +444,35 @@ class AppointmentSchedulingService
             return [];
         }
 
-        return $this->scanFreeSlots($window, $this->busyOn($clinic, $day, $ignoreId), $this->timeRules->minimumStart(), $professionalId, $procedure, $roomIds);
+        return $this->scanFreeSlots($window, $this->occupancyOn($clinic, $day, $ignoreId), $this->timeRules->minimumStart(), $professionalId, $procedure, $roomIds);
     }
 
     /**
-     * Agenda ativa do dia na clínica inteira. Não depende do profissional, então
-     * quem varre vários profissionais no mesmo dia lê uma vez só.
-     *
-     * @return Collection<int, Appointment>
+     * Ocupação do dia na clínica inteira. Não depende do profissional nem da
+     * sala, então quem varre vários profissionais no mesmo dia lê uma vez só.
      */
-    private function busyOn(Clinic $clinic, Carbon $day, ?string $ignoreId = null): Collection
+    private function occupancyOn(Clinic $clinic, Carbon $day, ?string $ignoreId = null): DayOccupancy
     {
-        return $this->appointments->activeBetween(
-            $clinic->id,
-            $day->copy()->utc(),
-            $day->copy()->endOfDay()->utc(),
-        )->reject(fn (Appointment $a): bool => $a->id === $ignoreId);
+        $from = $day->copy()->utc();
+        $to = $day->copy()->endOfDay()->utc();
+
+        return new DayOccupancy(
+            appointments: $this->appointments->activeBetween($clinic->id, $from, $to)
+                ->reject(fn (Appointment $a): bool => $a->id === $ignoreId),
+            maintenance: $this->maintenance->overlappingBetween($clinic->id, $from, $to),
+            absences: $this->absences->overlappingBetween($clinic->id, $from, $to),
+        );
     }
 
     /**
-     * Varredura em memória de um profissional sobre a janela e a agenda já
+     * Varredura em memória de um profissional sobre a janela e a ocupação já
      * carregadas.
      *
      * @param  array{0: Carbon, 1: Carbon}  $window
-     * @param  Collection<int, Appointment>  $busy
      * @param  list<string>  $roomIds
      * @return list<string> horários de início em ISO 8601
      */
-    private function scanFreeSlots(array $window, Collection $busy, Carbon $minStart, string $professionalId, Procedure $procedure, array $roomIds): array
+    private function scanFreeSlots(array $window, DayOccupancy $occupancy, Carbon $minStart, string $professionalId, Procedure $procedure, array $roomIds): array
     {
         [$opening, $closing] = $window;
 
@@ -479,7 +485,7 @@ class AppointmentSchedulingService
             $slotEnd = $slotStart->copy()->addMinutes($procedure->duration_minutes);
 
             if ($slotStart->gte($minStart)
-                && $this->slotIsFree($busy, $roomIds, $professionalId, $procedure->equipment_id, $slotStart, $slotEnd)
+                && $this->slotIsFree($occupancy, $roomIds, $professionalId, $procedure->equipment_id, $slotStart, $slotEnd)
             ) {
                 $slots[] = $slotStart->toIso8601String();
             }
@@ -689,21 +695,21 @@ class AppointmentSchedulingService
     }
 
     /**
-     * Um slot está livre quando o profissional e o equipamento (se houver) não
-     * têm sobreposição e existe ao menos uma sala ativa sem sobreposição.
+     * Um slot está livre quando o profissional não está ocupado nem ausente, o
+     * equipamento (se houver) não está em uso nem em manutenção, e sobra ao
+     * menos uma sala candidata sem agendamento e sem manutenção.
      *
-     * @param  Collection<int, Appointment>  $busy
      * @param  list<string>  $roomIds
      */
     private function slotIsFree(
-        Collection $busy,
+        DayOccupancy $occupancy,
         array $roomIds,
         string $professionalId,
         ?string $equipmentId,
         Carbon $slotStart,
         Carbon $slotEnd,
     ): bool {
-        $overlapping = $busy->filter(
+        $overlapping = $occupancy->appointments->filter(
             fn (Appointment $a): bool => $a->overlaps($slotStart, $slotEnd)
         );
 
@@ -711,18 +717,32 @@ class AppointmentSchedulingService
             fn (Appointment $a): bool => $a->professional_id === $professionalId
         );
 
-        if ($professionalBusy) {
+        $professionalAbsent = $occupancy->absences->contains(
+            fn (ProfessionalAbsence $absence): bool => $absence->user_id === $professionalId
+                && $absence->overlaps($slotStart, $slotEnd)
+        );
+
+        if ($professionalBusy || $professionalAbsent) {
             return false;
         }
 
-        if ($equipmentId !== null && $overlapping->contains(
-            fn (Appointment $a): bool => $a->equipment_id === $equipmentId
+        $maintained = $occupancy->maintenance->filter(
+            fn (MaintenanceWindow $window): bool => $window->overlaps($slotStart, $slotEnd)
+        );
+
+        if ($equipmentId !== null && (
+            $overlapping->contains(fn (Appointment $a): bool => $a->equipment_id === $equipmentId)
+            || $maintained->contains(fn (MaintenanceWindow $window): bool => $window->maintainable_type === Equipment::class
+                && $window->maintainable_id === $equipmentId)
         )) {
             return false;
         }
 
-        $occupiedRoomIds = $overlapping->pluck('room_id')->filter()->all();
+        $unavailableRoomIds = [
+            ...$overlapping->pluck('room_id')->filter()->all(),
+            ...$maintained->where('maintainable_type', Room::class)->pluck('maintainable_id')->all(),
+        ];
 
-        return count(array_diff($roomIds, $occupiedRoomIds)) > 0;
+        return count(array_diff($roomIds, $unavailableRoomIds)) > 0;
     }
 }

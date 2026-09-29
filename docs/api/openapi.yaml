@@ -87,7 +87,7 @@ paths:
     get:
       summary: Disponibilidade
       operationId: disponibilidade
-      description: 'Retorna os slots livres do dia considerando os 3 recursos. Profissional inativo devolve lista vazia'
+      description: 'Retorna os slots livres do dia considerando os 3 recursos. Horário que se sobrepõe a ausência do profissional, a manutenção do equipamento do procedimento ou a manutenção de todas as salas livres não é oferecido. Profissional inativo devolve lista vazia'
       parameters:
         -
           in: query
@@ -4962,7 +4962,7 @@ paths:
     get:
       summary: 'Horários disponíveis'
       operationId: horriosDisponveis
-      description: 'Lista os horários livres do dia para o procedimento escolhido. O profissional devolvido é quem atenderia o horário; a tela o apresenta como informação, não como escolha, e o devolve ao agendar. Dia fechado na grade da clínica devolve lista vazia.'
+      description: 'Lista os horários livres do dia para o procedimento escolhido. O profissional devolvido é quem atenderia o horário; a tela o apresenta como informação, não como escolha, e o devolve ao agendar. Horário que se sobrepõe a ausência do profissional, a manutenção do equipamento do procedimento ou a manutenção de todas as salas livres não é oferecido. Dia fechado na grade da clínica devolve lista vazia.'
       parameters:
         -
           in: query

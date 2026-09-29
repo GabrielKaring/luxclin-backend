@@ -21,6 +21,14 @@ class ProfessionalAbsenceRepository implements ProfessionalAbsenceRepositoryInte
             ->get();
     }
 
+    public function overlappingBetween(string $clinicId, CarbonInterface $from, CarbonInterface $to): Collection
+    {
+        return ProfessionalAbsence::query()
+            ->where('clinic_id', $clinicId)
+            ->overlapping($from, $to)
+            ->get();
+    }
+
     public function overlapsForProfessional(
         string $clinicId,
         string $professionalId,
@@ -29,8 +37,7 @@ class ProfessionalAbsenceRepository implements ProfessionalAbsenceRepositoryInte
         ?string $ignoreId = null,
     ): bool {
         return $this->forProfessional($clinicId, $professionalId)
-            ->where('starts_at', '<', $to)
-            ->where('ends_at', '>', $from)
+            ->overlapping($from, $to)
             ->when($ignoreId, fn (Builder $query) => $query->whereKeyNot($ignoreId))
             ->exists();
     }

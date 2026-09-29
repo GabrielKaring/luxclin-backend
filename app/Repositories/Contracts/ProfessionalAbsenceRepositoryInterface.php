@@ -17,6 +17,13 @@ interface ProfessionalAbsenceRepositoryInterface
      */
     public function notEndedForProfessional(string $clinicId, string $professionalId, CarbonInterface $moment): Collection;
 
+    /**
+     * Ausências de todos os profissionais da clínica que se sobrepõem a [from, to).
+     *
+     * @return Collection<int, ProfessionalAbsence>
+     */
+    public function overlappingBetween(string $clinicId, CarbonInterface $from, CarbonInterface $to): Collection;
+
     public function overlapsForProfessional(
         string $clinicId,
         string $professionalId,

@@ -24,6 +24,13 @@ interface MaintenanceWindowRepositoryInterface
     public function activeAt(string $clinicId, CarbonInterface $moment): Collection;
 
     /**
+     * Janelas da clínica, de sala ou de equipamento, que se sobrepõem a [from, to).
+     *
+     * @return Collection<int, MaintenanceWindow>
+     */
+    public function overlappingBetween(string $clinicId, CarbonInterface $from, CarbonInterface $to): Collection;
+
+    /**
      * @param  class-string  $maintainableType
      */
     public function overlaps(
