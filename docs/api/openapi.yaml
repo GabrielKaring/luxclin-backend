@@ -6021,6 +6021,22 @@ paths:
                     -
                       id: uuid
                       name: 'Ana Lima'
+                      email: ana@example.com
+                      is_owner: false
+                      is_active: true
+                      pending_activation: false
+                      job_title: 'Biomédica esteta'
+                      council_registration: 'CRBM 12345'
+                      specialties:
+                        -
+                          value: facial
+                          label: Facial
+                        -
+                          value: injectable
+                          label: Injetáveis
+                      procedure_ids:
+                        - uuid
+                      upcoming_appointments_count: 3
                 properties:
                   data:
                     type: array
@@ -6028,6 +6044,22 @@ paths:
                       -
                         id: uuid
                         name: 'Ana Lima'
+                        email: ana@example.com
+                        is_owner: false
+                        is_active: true
+                        pending_activation: false
+                        job_title: 'Biomédica esteta'
+                        council_registration: 'CRBM 12345'
+                        specialties:
+                          -
+                            value: facial
+                            label: Facial
+                          -
+                            value: injectable
+                            label: Injetáveis
+                        procedure_ids:
+                          - uuid
+                        upcoming_appointments_count: 3
                     items:
                       type: object
                       properties:
@@ -6037,6 +6069,72 @@ paths:
                         name:
                           type: string
                           example: 'Ana Lima'
+                        email:
+                          type: string
+                          example: ana@example.com
+                          description: 'E-mail de acesso'
+                        is_owner:
+                          type: boolean
+                          example: false
+                          description: 'Tem o papel owner na clínica'
+                        is_active:
+                          type: boolean
+                          example: true
+                          description: 'Conta ativa; a listagem inclui inativos'
+                        pending_activation:
+                          type: boolean
+                          example: false
+                          description: 'Convite ainda não aceito (e-mail não verificado)'
+                        job_title:
+                          type: string
+                          example: 'Biomédica esteta'
+                          description: 'Função; null sem perfil profissional'
+                          nullable: true
+                        council_registration:
+                          type: string
+                          example: 'CRBM 12345'
+                          description: 'Registro no conselho de classe; null sem perfil ou sem registro'
+                          nullable: true
+                        specialties:
+                          type: array
+                          example:
+                            -
+                              value: facial
+                              label: Facial
+                            -
+                              value: injectable
+                              label: Injetáveis
+                          description: 'Categorias distintas dos procedimentos ativos vinculados, na ordem das categorias; procedimento sem categoria não entra'
+                          items:
+                            type: object
+                            properties:
+                              value:
+                                type: string
+                                example: facial
+                              label:
+                                type: string
+                                example: Facial
+                        procedure_ids:
+                          type: array
+                          example:
+                            - uuid
+                          description: 'Procedimentos ativos vinculados ao profissional'
+                          items:
+                            type: string
+                        upcoming_appointments_count:
+                          type: integer
+                          example: 3
+                          description: 'Agendamentos pendentes ou confirmados que ainda vão começar'
+                    required:
+                      - email
+                      - is_owner
+                      - is_active
+                      - pending_activation
+                      - job_title
+                      - council_registration
+                      - specialties
+                      - procedure_ids
+                      - upcoming_appointments_count
       tags:
         - Profissionais
   '/api/v1/clinical/photos/{photo_id}/{variant}':

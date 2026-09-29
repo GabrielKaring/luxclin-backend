@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -164,9 +165,19 @@ class User extends Authenticatable
         return $this->hasMany(Appointment::class, 'client_id');
     }
 
+    public function appointmentsAsProfessional(): HasMany
+    {
+        return $this->hasMany(Appointment::class, 'professional_id');
+    }
+
     public function proceduresAsProfessional(): BelongsToMany
     {
         return $this->belongsToMany(Procedure::class, 'procedure_professional');
+    }
+
+    public function professionalProfile(): HasOne
+    {
+        return $this->hasOne(ProfessionalProfile::class);
     }
 
     public function seesFullPatientIdentity(): bool

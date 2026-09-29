@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Repositories\Eloquent;
 
+use App\Enums\AppointmentStatus;
 use App\Models\User;
 use App\Repositories\Concerns\ChecksExistsInClinic;
 use App\Repositories\Contracts\UserRepositoryInterface;
@@ -12,6 +13,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 
 class UserRepository implements UserRepositoryInterface
@@ -57,6 +59,18 @@ class UserRepository implements UserRepositoryInterface
     public function professionalsForClinic(string $clinicId): Collection
     {
         return $this->withRoleInClinic($clinicId, self::PROFESSIONAL_ROLES)
+            ->with([
+                'roles',
+                'professionalProfile',
+                'proceduresAsProfessional' => fn (BelongsToMany $procedures) => $procedures
+                    ->select('procedures.id', 'procedures.category')
+                    ->where('procedures.is_active', true)
+                    ->orderBy('procedures.name'),
+            ])
+            ->withCount(['appointmentsAsProfessional as upcoming_appointments_count' => fn (Builder $appointments) => $appointments
+                ->whereIn('status', AppointmentStatus::valuesStillOpen())
+                ->where('starts_at', '>', now()),
+            ])
             ->orderBy('name')
             ->orderBy('id')
             ->get();
