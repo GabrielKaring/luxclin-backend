@@ -102,7 +102,9 @@ it('recusa profissional vinculado porém inativo', function (): void {
 
     createAppointment()
         ->assertUnprocessable()
-        ->assertJsonValidationErrors('professional_id', 'details');
+        ->assertJsonPath('details.professional_id', ['O profissional está inativo.']);
+
+    $this->assertDatabaseCount('appointments', 0);
 });
 
 it('aceita professional_id em uuid maiúsculo quando o profissional está habilitado', function (): void {
@@ -365,35 +367,35 @@ it('reporta o profissional antes da sala quando ambos são incompatíveis', func
         ->assertJsonMissingPath('details.room_id');
 });
 
-// ─── hasActiveProfessional: isolamento de tenant ─────────────────────────────
+// ─── hasProfessional: isolamento de tenant ───────────────────────────────────
 
-it('hasActiveProfessional recusa profissional de outra clínica mesmo com o vínculo no pivô', function (): void {
+it('hasProfessional recusa profissional de outra clínica mesmo com o vínculo no pivô', function (): void {
     $outraClinica = Clinic::factory()->create();
     $estrangeiro = User::factory()->create(['clinic_id' => $outraClinica->id, 'is_active' => true]);
 
     // Vínculo forçado direto no pivô: o repositório precisa reafirmar a clínica.
     $this->procedure->professionals()->attach($estrangeiro->id);
 
-    expect(app(ProcedureRepositoryInterface::class)->hasActiveProfessional($this->procedure, $estrangeiro->id))
+    expect(app(ProcedureRepositoryInterface::class)->hasProfessional($this->procedure, $estrangeiro->id))
         ->toBeFalse();
 });
 
-it('hasActiveProfessional aceita profissional ativo da própria clínica', function (): void {
+it('hasProfessional aceita profissional ativo da própria clínica', function (): void {
     $this->procedure->professionals()->attach($this->professional->id);
 
-    expect(app(ProcedureRepositoryInterface::class)->hasActiveProfessional($this->procedure, $this->professional->id))
+    expect(app(ProcedureRepositoryInterface::class)->hasProfessional($this->procedure, $this->professional->id))
         ->toBeTrue();
 });
 
-it('hasActiveProfessional recusa profissional inativo da própria clínica', function (): void {
+it('hasProfessional aceita profissional inativo vinculado da própria clínica', function (): void {
     $this->procedure->professionals()->attach($this->professional->id);
     $this->professional->update(['is_active' => false]);
 
-    expect(app(ProcedureRepositoryInterface::class)->hasActiveProfessional($this->procedure, $this->professional->id))
-        ->toBeFalse();
+    expect(app(ProcedureRepositoryInterface::class)->hasProfessional($this->procedure, $this->professional->id))
+        ->toBeTrue();
 });
 
-it('hasActiveProfessional recusa profissional sem vínculo no pivô', function (): void {
-    expect(app(ProcedureRepositoryInterface::class)->hasActiveProfessional($this->procedure, $this->professional->id))
+it('hasProfessional recusa profissional sem vínculo no pivô', function (): void {
+    expect(app(ProcedureRepositoryInterface::class)->hasProfessional($this->procedure, $this->professional->id))
         ->toBeFalse();
 });

@@ -9,6 +9,7 @@ use App\Enums\Weekday;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\MaintenanceWindow;
+use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use Illuminate\Support\Carbon;
 
@@ -77,6 +78,29 @@ class AppointmentReviewFlagging
                     $appointment->room->name,
                     $window->starts_at->copy()->setTimezone($timezone)->format(self::MAINTENANCE_MOMENT_FORMAT),
                     $window->ends_at->copy()->setTimezone($timezone)->format(self::MAINTENANCE_MOMENT_FORMAT),
+                ),
+            ]);
+        }
+
+        return $affected->count();
+    }
+
+    /**
+     * Quem ainda está em aberto com o profissional e começa depois de agora
+     * volta para pendente, para ser remarcado com outro ou cancelado.
+     *
+     * @return int quantos foram marcados
+     */
+    public function flagForDeactivatedProfessional(User $professional): int
+    {
+        $affected = $this->appointments->openForProfessionalStartingAfter($professional->clinic_id, $professional->id, now());
+
+        foreach ($affected as $appointment) {
+            $this->appointments->update($appointment, [
+                'status' => AppointmentStatus::Pending,
+                'review_reason' => sprintf(
+                    'O profissional %s foi desativado. Remarque com outro profissional ou cancele.',
+                    $professional->name,
                 ),
             ]);
         }

@@ -7,6 +7,7 @@ namespace App\Services\User;
 use App\Models\User;
 use App\Notifications\InviteUserNotification;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Services\Appointment\AppointmentReviewFlagging;
 use App\Services\Mail\DeliverabilityGuard;
 use Closure;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -21,6 +22,7 @@ class UserService
     public function __construct(
         private readonly UserRepositoryInterface $users,
         private readonly DeliverabilityGuard $deliverability,
+        private readonly AppointmentReviewFlagging $reviewFlagging,
     ) {}
 
     public function list(User $admin, ?string $search = null): LengthAwarePaginator
@@ -84,15 +86,30 @@ class UserService
 
         app(PermissionRegistrar::class)->setPermissionsTeamId($admin->clinic_id);
 
-        $updated = DB::transaction(function () use ($user, $name, $isActive, $role): User {
-            $updated = $this->users->update($user, ['name' => $name, 'is_active' => $isActive]);
+        DB::transaction(function () use ($user, $name, $isActive, $role): void {
+            $this->updateWithActivation($user, ['name' => $name], $isActive);
 
-            $updated->syncRoles([$role]);
-
-            return $updated;
+            $user->syncRoles([$role]);
         });
 
-        return $updated->fresh(['roles']);
+        return $user->fresh(['roles']);
+    }
+
+    /**
+     * Grava os atributos junto com o status. Na passagem de ativo para inativo,
+     * os agendamentos futuros em aberto do usuário vão para revisão; reativar
+     * não os devolve. Roda na transação de quem chama.
+     *
+     * @param  array<string, mixed>  $attributes
+     * @return int|null quantos foram para revisão, ou null quando a chamada não desativou
+     */
+    public function updateWithActivation(User $user, array $attributes, bool $isActive): ?int
+    {
+        $deactivating = $user->is_active && ! $isActive;
+
+        $this->users->update($user, [...$attributes, 'is_active' => $isActive]);
+
+        return $deactivating ? $this->reviewFlagging->flagForDeactivatedProfessional($user) : null;
     }
 
     private function assertNotLastAdmin(User $admin, User $user, bool $isActive): void

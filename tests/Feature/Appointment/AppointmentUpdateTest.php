@@ -629,6 +629,41 @@ it('recusa payload inválido apontando o campo certo', function (string $case, s
     'procedimento inativo tem precedência sobre sala inativa' => ['procedimento-e-sala-inativos', 'procedure_id', 'não encontrado ou inativo'],
 ]);
 
+// ─── Profissional inativo ────────────────────────────────────────────────────
+
+it('recusa trocar o profissional do agendamento por um inativo', function (): void {
+    $inactive = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => false]);
+    $inactive->assignRole('professional');
+    $this->procedure->professionals()->attach($inactive->id);
+
+    $appointment = bookedAt(10);
+
+    putAppointment($appointment, ['professional_id' => $inactive->id])
+        ->assertUnprocessable()
+        ->assertJsonPath('details.professional_id', ['O profissional está inativo.']);
+
+    expect($appointment->fresh()->professional_id)->toBe($this->professional->id);
+});
+
+it('aceita editar o agendamento mantendo o profissional que foi desativado', function (string $case, int $expectedHour): void {
+    $appointment = bookedAt(10);
+    $this->professional->update(['is_active' => false]);
+
+    $overrides = match ($case) {
+        'mesmo-horario' => ['notes' => 'Aguardando remarcação'],
+        'remarcando' => ['starts_at' => '2026-09-10T15:00:00'],
+        'uuid-maiusculo' => ['professional_id' => strtoupper($this->professional->id)],
+    };
+
+    putAppointment($appointment, $overrides)->assertOk();
+
+    expect($appointment->fresh()->starts_at->eq(utcAt($expectedHour)))->toBeTrue();
+})->with([
+    'mesmo horário' => ['mesmo-horario', 10],
+    'remarcando' => ['remarcando', 15],
+    'uuid do profissional em maiúsculas' => ['uuid-maiusculo', 10],
+]);
+
 // ─── Autorização ─────────────────────────────────────────────────────────────
 
 it('devolve 403 para papéis sem permissão de editar agendamento', function (string $role): void {

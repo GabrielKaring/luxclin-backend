@@ -67,14 +67,14 @@ beforeEach(function (): void {
 });
 
 describe('PUT /api/v1/professionals/{id} — edição', function (): void {
-    it('atualiza nome, função e registro e ignora e-mail e is_active enviados no corpo', function (): void {
+    it('atualiza nome, função e registro, ignora o e-mail enviado e mantém o status quando is_active é omitido', function (): void {
         Passport::actingAs($this->admin);
 
         $this->putJson("/api/v1/professionals/{$this->professional->id}", updatePayload([
             'email' => 'outro@luxclin.app.br',
-            'is_active' => false,
         ]))
             ->assertOk()
+            ->assertJsonMissingPath('data.flagged_for_review')
             ->assertJsonPath('data.id', $this->professional->id)
             ->assertJsonPath('data.name', 'Ana Souza')
             ->assertJsonPath('data.email', 'ana@luxclin.app.br')
@@ -162,6 +162,49 @@ describe('PUT /api/v1/professionals/{id} — edição', function (): void {
 
         expect(DB::table('professional_profiles')->where('user_id', $this->professional->id)->value('job_title'))->toBe('Esteticista');
     });
+});
+
+describe('PUT /api/v1/professionals/{id} — status', function (): void {
+    it('responde 403 a quem muda o status do owner ou o próprio, sem alterar o alvo', function (string $actor): void {
+        $owner = updateMember($this->clinic, 'owner');
+
+        Passport::actingAs($actor === 'admin' ? $this->admin : $owner);
+
+        $this->putJson("/api/v1/professionals/{$owner->id}", updatePayload(['is_active' => false]))
+            ->assertForbidden()
+            ->assertJsonPath('code', 'FORBIDDEN');
+
+        expect($owner->fresh()->is_active)->toBeTrue()
+            ->and($owner->fresh()->name)->not->toBe('Ana Souza');
+    })->with([
+        'admin desativando o owner' => 'admin',
+        'owner desativando a si mesmo' => 'owner',
+    ]);
+
+    it('aceita reenviar o status atual do owner, por quem ele for', function (string $actor): void {
+        $owner = updateMember($this->clinic, 'owner');
+
+        Passport::actingAs($actor === 'admin' ? $this->admin : $owner);
+
+        $this->putJson("/api/v1/professionals/{$owner->id}", updatePayload(['is_active' => true]))
+            ->assertOk()
+            ->assertJsonPath('data.name', 'Ana Souza')
+            ->assertJsonMissingPath('data.flagged_for_review');
+    })->with(['admin', 'owner']);
+
+    it('recusa com 422 is_active que não é booleano', function (mixed $value): void {
+        Passport::actingAs($this->admin);
+
+        $this->putJson("/api/v1/professionals/{$this->professional->id}", updatePayload(['is_active' => $value]))
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'VALIDATION_ERROR')
+            ->assertJsonValidationErrors('is_active', 'details');
+
+        expect($this->professional->fresh()->is_active)->toBeTrue();
+    })->with([
+        'texto' => 'abc',
+        'nulo' => null,
+    ]);
 });
 
 describe('PUT /api/v1/professionals/{id} — alvo inexistente para quem edita', function (): void {

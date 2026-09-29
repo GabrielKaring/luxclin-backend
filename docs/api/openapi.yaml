@@ -57,7 +57,7 @@ tags:
     description: 'Gestão de procedimentos da clínica'
   -
     name: Profissionais
-    description: 'Equipe que atende na clínica: listagem (também usada nos filtros de agenda e financeiro), cadastro com convite e edição'
+    description: 'Equipe que atende na clínica: listagem (também usada nos filtros de agenda e financeiro), cadastro com convite, edição e desativação'
   -
     name: Prontuário
     description: 'Registro da evolução clínica do paciente'
@@ -87,7 +87,7 @@ paths:
     get:
       summary: Disponibilidade
       operationId: disponibilidade
-      description: 'Retorna os slots livres do dia considerando os 3 recursos'
+      description: 'Retorna os slots livres do dia considerando os 3 recursos. Profissional inativo devolve lista vazia'
       parameters:
         -
           in: query
@@ -284,7 +284,7 @@ paths:
     post:
       summary: 'Criar agendamento'
       operationId: criarAgendamento
-      description: 'Cria um agendamento validando profissional, sala e equipamento'
+      description: 'Cria um agendamento validando profissional, sala e equipamento. Profissional inativo dá 422 em professional_id'
       parameters: []
       responses:
         201:
@@ -319,6 +319,38 @@ paths:
                   conflict:
                     type: string
                     example: room
+        422:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    professional_id:
+                      - 'O profissional está inativo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      professional_id:
+                        type: array
+                        example:
+                          - 'O profissional está inativo.'
+                        items:
+                          type: string
       tags:
         - Agendamentos
       requestBody:
@@ -363,7 +395,7 @@ paths:
     put:
       summary: 'Editar agendamento'
       operationId: editarAgendamento
-      description: 'Reagenda/edita um agendamento revalidando profissional, sala e equipamento'
+      description: 'Reagenda/edita um agendamento revalidando profissional, sala e equipamento. Trocar para um profissional inativo dá 422 em professional_id; manter o profissional que já está no agendamento, mesmo inativo, é aceito, para remarcar o que foi para revisão'
       parameters: []
       responses:
         200:
@@ -398,6 +430,38 @@ paths:
                   conflict:
                     type: string
                     example: room
+        422:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    professional_id:
+                      - 'O profissional está inativo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      professional_id:
+                        type: array
+                        example:
+                          - 'O profissional está inativo.'
+                        items:
+                          type: string
       tags:
         - Agendamentos
       requestBody:
@@ -4974,7 +5038,7 @@ paths:
     post:
       summary: 'Agendar procedimento'
       operationId: agendarProcedimento
-      description: 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id.'
+      description: 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id. Profissional inativo dá 422 em professional_id.'
       parameters: []
       responses:
         201:
@@ -6265,7 +6329,7 @@ paths:
     put:
       summary: 'Editar profissional'
       operationId: editarProfissional
-      description: 'Atualiza nome, função, registro e vínculos com procedimentos de quem atende na clínica, inclusive do próprio usuário. O e-mail não é editável. procedure_ids substitui os vínculos com procedimentos ativos (omitido remove todos) e preserva os vínculos com procedimentos inativos. Usuário de outra clínica ou que não atende dá 404'
+      description: 'Atualiza nome, função, registro, vínculos com procedimentos e status de quem atende na clínica, inclusive do próprio usuário. O e-mail não é editável. procedure_ids substitui os vínculos com procedimentos ativos (omitido remove todos) e preserva os vínculos com procedimentos inativos. is_active omitido mantém o status; mudar o status do owner ou o próprio dá 403, e reenviar o status atual não conta como mudança. Desativar manda para revisão os agendamentos pendentes ou confirmados que ainda vão começar: voltam para pendente com o motivo em review_reason, e flagged_for_review diz quantos foram marcados. Reativar não os devolve. Usuário de outra clínica ou que não atende dá 404'
       parameters: []
       responses:
         200:
@@ -6273,82 +6337,190 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                example:
-                  data:
-                    id: uuid
-                    name: 'Ana Lima'
-                    email: ana@example.com
-                    is_owner: false
-                    is_active: true
-                    pending_activation: false
-                    job_title: 'Biomédica esteta'
-                    council_registration: 'CRBM 12345'
-                    specialties:
-                      -
-                        value: facial
-                        label: Facial
-                      -
-                        value: injectable
-                        label: Injetáveis
-                    procedure_ids:
-                      - uuid
-                    upcoming_appointments_count: 3
-                properties:
-                  data:
+                oneOf:
+                  -
+                    description: 'sem desativação'
                     type: object
-                    properties:
-                      id:
-                        type: string
-                        example: uuid
-                      name:
-                        type: string
-                        example: 'Ana Lima'
-                      email:
-                        type: string
-                        example: ana@example.com
-                      is_owner:
-                        type: boolean
-                        example: false
-                      is_active:
-                        type: boolean
-                        example: true
-                      pending_activation:
-                        type: boolean
-                        example: false
-                      job_title:
-                        type: string
-                        example: 'Biomédica esteta'
-                      council_registration:
-                        type: string
-                        example: 'CRBM 12345'
-                      specialties:
-                        type: array
-                        example:
+                    example:
+                      data:
+                        id: uuid
+                        name: 'Ana Lima'
+                        email: ana@example.com
+                        is_owner: false
+                        is_active: true
+                        pending_activation: false
+                        job_title: 'Biomédica esteta'
+                        council_registration: 'CRBM 12345'
+                        specialties:
                           -
                             value: facial
                             label: Facial
                           -
                             value: injectable
                             label: Injetáveis
-                        items:
-                          type: object
-                          properties:
-                            value:
-                              type: string
-                              example: facial
-                            label:
-                              type: string
-                              example: Facial
-                      procedure_ids:
-                        type: array
-                        example:
+                        procedure_ids:
                           - uuid
-                        items:
-                          type: string
-                      upcoming_appointments_count:
-                        type: integer
-                        example: 3
+                        upcoming_appointments_count: 3
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: uuid
+                          name:
+                            type: string
+                            example: 'Ana Lima'
+                          email:
+                            type: string
+                            example: ana@example.com
+                          is_owner:
+                            type: boolean
+                            example: false
+                          is_active:
+                            type: boolean
+                            example: true
+                          pending_activation:
+                            type: boolean
+                            example: false
+                          job_title:
+                            type: string
+                            example: 'Biomédica esteta'
+                          council_registration:
+                            type: string
+                            example: 'CRBM 12345'
+                          specialties:
+                            type: array
+                            example:
+                              -
+                                value: facial
+                                label: Facial
+                              -
+                                value: injectable
+                                label: Injetáveis
+                            items:
+                              type: object
+                              properties:
+                                value:
+                                  type: string
+                                  example: facial
+                                label:
+                                  type: string
+                                  example: Facial
+                          procedure_ids:
+                            type: array
+                            example:
+                              - uuid
+                            items:
+                              type: string
+                          upcoming_appointments_count:
+                            type: integer
+                            example: 3
+                  -
+                    description: desativação
+                    type: object
+                    example:
+                      data:
+                        id: uuid
+                        name: 'Ana Lima'
+                        email: ana@example.com
+                        is_owner: false
+                        is_active: false
+                        pending_activation: false
+                        job_title: 'Biomédica esteta'
+                        council_registration: 'CRBM 12345'
+                        specialties:
+                          -
+                            value: facial
+                            label: Facial
+                          -
+                            value: injectable
+                            label: Injetáveis
+                        procedure_ids:
+                          - uuid
+                        upcoming_appointments_count: 3
+                        flagged_for_review: 3
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: uuid
+                          name:
+                            type: string
+                            example: 'Ana Lima'
+                          email:
+                            type: string
+                            example: ana@example.com
+                          is_owner:
+                            type: boolean
+                            example: false
+                          is_active:
+                            type: boolean
+                            example: false
+                          pending_activation:
+                            type: boolean
+                            example: false
+                          job_title:
+                            type: string
+                            example: 'Biomédica esteta'
+                          council_registration:
+                            type: string
+                            example: 'CRBM 12345'
+                          specialties:
+                            type: array
+                            example:
+                              -
+                                value: facial
+                                label: Facial
+                              -
+                                value: injectable
+                                label: Injetáveis
+                            items:
+                              type: object
+                              properties:
+                                value:
+                                  type: string
+                                  example: facial
+                                label:
+                                  type: string
+                                  example: Facial
+                          procedure_ids:
+                            type: array
+                            example:
+                              - uuid
+                            items:
+                              type: string
+                          upcoming_appointments_count:
+                            type: integer
+                            example: 3
+                          flagged_for_review:
+                            type: integer
+                            example: 3
+                            description: 'Quantos agendamentos foram para revisão; só vem quando a chamada desativou'
+                        required:
+                          - flagged_for_review
+        403:
+          description: 'mudança de status do owner ou do próprio usuário'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
       tags:
         - Profissionais
       requestBody:
@@ -6378,6 +6550,10 @@ paths:
                     - 6ff8f7f6-1eb3-3525-be4a-3932c805afed
                   items:
                     type: string
+                is_active:
+                  type: boolean
+                  description: 'Status da conta. Omitido mantém o atual. Mudar o status do owner ou o próprio dá 403; desativar manda para revisão os agendamentos futuros pendentes ou confirmados.'
+                  example: true
               required:
                 - name
                 - job_title
@@ -7426,7 +7602,7 @@ paths:
     put:
       summary: 'Editar usuário'
       operationId: editarUsurio
-      description: 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário'
+      description: 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário. Desativar manda para revisão os agendamentos pendentes ou confirmados do usuário que ainda vão começar: voltam para pendente com o motivo em review_reason. Reativar não os devolve'
       parameters: []
       responses:
         200:

@@ -56,7 +56,7 @@ class PortalAppointmentController extends Controller
         return response()->json(['data' => $slots]);
     }
 
-    #[Endpoint('Agendar procedimento', 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id.')]
+    #[Endpoint('Agendar procedimento', 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id. Profissional inativo dá 422 em professional_id.')]
     #[Response(['data' => []], status: 201)]
     #[Response([
         'error' => true,

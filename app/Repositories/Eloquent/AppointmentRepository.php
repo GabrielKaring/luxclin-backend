@@ -241,4 +241,15 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->limit($limit)
             ->get();
     }
+
+    public function openForProfessionalStartingAfter(string $clinicId, string $professionalId, CarbonInterface $moment): Collection
+    {
+        return Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->where('professional_id', $professionalId)
+            ->whereIn('status', AppointmentStatus::valuesStillOpen())
+            ->where('starts_at', '>', $moment)
+            ->orderBy('starts_at')
+            ->get();
+    }
 }

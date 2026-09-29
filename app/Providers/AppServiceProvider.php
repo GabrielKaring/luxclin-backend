@@ -151,6 +151,7 @@ class AppServiceProvider extends ServiceProvider
     private function defineAbilities(): void
     {
         Gate::define('update-professional', [ProfessionalPolicy::class, 'update']);
+        Gate::define('change-professional-activation', [ProfessionalPolicy::class, 'changeActivation']);
     }
 
     private function trustBffProxy(): void

@@ -128,13 +128,12 @@ class ProcedureRepository implements ProcedureRepositoryInterface
             ->get();
     }
 
-    public function hasActiveProfessional(Procedure $procedure, string $professionalId): bool
+    public function hasProfessional(Procedure $procedure, string $professionalId): bool
     {
         // O vínculo não basta: users não tem escopo de tenant, então a clínica
         // do procedimento é reafirmada aqui.
         return $procedure->professionals()
             ->where('users.clinic_id', $procedure->clinic_id)
-            ->where('is_active', true)
             ->whereKey($professionalId)
             ->exists();
     }

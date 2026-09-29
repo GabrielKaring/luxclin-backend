@@ -40,8 +40,9 @@ class AppointmentController extends Controller
         return AppointmentResource::collection($appointments);
     }
 
-    #[Endpoint('Criar agendamento', 'Cria um agendamento validando profissional, sala e equipamento')]
+    #[Endpoint('Criar agendamento', 'Cria um agendamento validando profissional, sala e equipamento. Profissional inativo dá 422 em professional_id')]
     #[Response(['data' => []], status: 201)]
+    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['professional_id' => ['O profissional está inativo.']]], status: 422)]
     #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'conflict' => 'room'], status: 409)]
     public function store(StoreAppointmentRequest $request): JsonResponse
     {
@@ -52,8 +53,9 @@ class AppointmentController extends Controller
         ], 201);
     }
 
-    #[Endpoint('Editar agendamento', 'Reagenda/edita um agendamento revalidando profissional, sala e equipamento')]
+    #[Endpoint('Editar agendamento', 'Reagenda/edita um agendamento revalidando profissional, sala e equipamento. Trocar para um profissional inativo dá 422 em professional_id; manter o profissional que já está no agendamento, mesmo inativo, é aceito, para remarcar o que foi para revisão')]
     #[Response(['data' => []], status: 200)]
+    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['professional_id' => ['O profissional está inativo.']]], status: 422)]
     #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'conflict' => 'room'], status: 409)]
     public function update(UpdateAppointmentRequest $request, string $id): JsonResponse
     {
@@ -64,7 +66,7 @@ class AppointmentController extends Controller
         ]);
     }
 
-    #[Endpoint('Disponibilidade', 'Retorna os slots livres do dia considerando os 3 recursos')]
+    #[Endpoint('Disponibilidade', 'Retorna os slots livres do dia considerando os 3 recursos. Profissional inativo devolve lista vazia')]
     #[Response(['data' => ['2026-07-10T14:00:00-03:00']], status: 200)]
     public function availability(AvailabilityRequest $request): JsonResponse
     {

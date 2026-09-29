@@ -66,6 +66,11 @@ interface AppointmentRepositoryInterface
      */
     public function upcomingOpenForProfessional(string $clinicId, string $professionalId, CarbonInterface $moment, int $limit): Collection;
 
+    /**
+     * @return Collection<int, Appointment>
+     */
+    public function openForProfessionalStartingAfter(string $clinicId, string $professionalId, CarbonInterface $moment): Collection;
+
     /** Soma os concluídos de `$from` (inclusivo) até `$until` (exclusivo), de um profissional ou da clínica toda. */
     public function sumCompletedPriceBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): float;
 

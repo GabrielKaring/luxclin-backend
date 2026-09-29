@@ -50,6 +50,7 @@ class AppointmentSchedulingService
         private readonly AppointmentTimeRules $timeRules,
         private readonly OnlineBookingRules $onlineBooking,
         private readonly MaintenanceWindowRepositoryInterface $maintenance,
+        private readonly ProfessionalAssignmentRules $assignment,
     ) {}
 
     /**
@@ -123,7 +124,7 @@ class AppointmentSchedulingService
 
         $this->assertEditable($appointment);
 
-        $plan = $this->plan($clinicId, $data, $appointment->starts_at);
+        $plan = $this->plan($clinicId, $data, $appointment);
 
         $rescheduled = $appointment->starts_at->ne($plan->startsAt);
 
@@ -155,17 +156,19 @@ class AppointmentSchedulingService
      *     room_id: string,
      *     starts_at: string
      * } $data
-     * @param  Carbon|null  $currentStartsAt  horário que o agendamento já ocupa,
-     *                                        e o que distingue edição de criação
-     *                                        — reenviá-lo intacto dispensa a
-     *                                        antecedência mínima, senão corrigir
-     *                                        uma observação na última hora seria
-     *                                        recusado por causa do horário
+     * @param  Appointment|null  $current  o agendamento editado, e o que distingue
+     *                                     edição de criação — reenviar o horário
+     *                                     intacto dispensa a antecedência mínima,
+     *                                     senão corrigir uma observação na última
+     *                                     hora seria recusado por causa do horário;
+     *                                     manter o profissional dispensa a recusa
+     *                                     de inativo, senão o agendamento de quem
+     *                                     foi desativado não poderia ser remarcado
      *
      * @throws ModelNotFoundException
      * @throws ValidationException
      */
-    private function plan(string $clinicId, array $data, ?Carbon $currentStartsAt = null): AppointmentPlan
+    private function plan(string $clinicId, array $data, ?Appointment $current = null): AppointmentPlan
     {
         $procedure = $this->procedures->findActiveForClinic($clinicId, $data['procedure_id'])
             ?? throw ValidationException::withMessages([
@@ -186,9 +189,7 @@ class AppointmentSchedulingService
         // passado. Na edição ela só protege o horário futuro: reenviar o horário
         // intacto dispensa a regra, e apontar o registro para um horário que já
         // passou é o caso de uso de quem corrige o que de fato aconteceu.
-        $editing = $currentStartsAt !== null;
-
-        if (! $editing || ($startsAt->ne($currentStartsAt) && $startsAt->isFuture())) {
+        if ($current === null || ($startsAt->ne($current->starts_at) && $startsAt->isFuture())) {
             $this->timeRules->assertMinimumAdvance($startsAt);
         }
 
@@ -198,6 +199,10 @@ class AppointmentSchedulingService
         // A janela é conferida sempre: mesmo com o início intacto, um
         // procedimento mais longo pode estourar o fechamento da clínica.
         $this->timeRules->assertWithinBusinessHours($clinic, $startsAt, $endsAt);
+
+        if ($current === null || strcasecmp($current->professional_id, $data['professional_id']) !== 0) {
+            $this->assignment->assertActive($data['professional_id']);
+        }
 
         $this->assertResourcesCompatible($clinicId, $procedure, $data['professional_id'], $data['room_id']);
         $this->assertNotUnderMaintenance($clinicId, $data['room_id'], $procedure->equipment_id, $startsAt, $endsAt);
@@ -303,6 +308,10 @@ class AppointmentSchedulingService
             ?? throw ValidationException::withMessages([
                 'procedure_id' => ['Procedimento não encontrado ou inativo.'],
             ]);
+
+        if (! $this->assignment->isActive($professionalId)) {
+            return [];
+        }
 
         $clinic = $this->clinic($clinicId);
 
@@ -625,7 +634,7 @@ class AppointmentSchedulingService
         string $professionalId,
         string $roomId,
     ): void {
-        if (! $this->procedures->hasActiveProfessional($procedure, $professionalId)) {
+        if (! $this->procedures->hasProfessional($procedure, $professionalId)) {
             throw ValidationException::withMessages([
                 'professional_id' => ['O profissional selecionado não realiza este procedimento.'],
             ]);

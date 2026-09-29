@@ -26,6 +26,7 @@ class AppointmentService
         private readonly ClinicRepositoryInterface $clinics,
         private readonly AppointmentTimeRules $timeRules,
         private readonly OnlineBookingRules $onlineBooking,
+        private readonly ProfessionalAssignmentRules $assignment,
     ) {}
 
     /**
@@ -74,7 +75,9 @@ class AppointmentService
     {
         $procedure = $this->onlineBooking->resolveProcedure($clinicId, $data['procedure_id']);
 
-        if (! $this->procedures->hasActiveProfessional($procedure, $data['professional_id'])) {
+        $this->assignment->assertActive($data['professional_id']);
+
+        if (! $this->procedures->hasProfessional($procedure, $data['professional_id'])) {
             throw ValidationException::withMessages([
                 'professional_id' => ['O profissional selecionado não realiza este procedimento.'],
             ]);

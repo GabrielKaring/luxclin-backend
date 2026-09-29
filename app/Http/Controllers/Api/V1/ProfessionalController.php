@@ -19,7 +19,7 @@ use Knuckles\Scribe\Attributes\Group;
 use Knuckles\Scribe\Attributes\Response;
 use Knuckles\Scribe\Attributes\ResponseField;
 
-#[Group('Profissionais', 'Equipe que atende na clínica: listagem (também usada nos filtros de agenda e financeiro), cadastro com convite e edição')]
+#[Group('Profissionais', 'Equipe que atende na clínica: listagem (também usada nos filtros de agenda e financeiro), cadastro com convite, edição e desativação')]
 class ProfessionalController extends Controller
 {
     private const EXAMPLE = [
@@ -71,15 +71,27 @@ class ProfessionalController extends Controller
         return response()->json(['data' => new ProfessionalResource($professional)], 201);
     }
 
-    #[Endpoint('Editar profissional', 'Atualiza nome, função, registro e vínculos com procedimentos de quem atende na clínica, inclusive do próprio usuário. O e-mail não é editável. procedure_ids substitui os vínculos com procedimentos ativos (omitido remove todos) e preserva os vínculos com procedimentos inativos. Usuário de outra clínica ou que não atende dá 404')]
-    #[Response(['data' => self::EXAMPLE], status: 200)]
+    #[Endpoint('Editar profissional', 'Atualiza nome, função, registro, vínculos com procedimentos e status de quem atende na clínica, inclusive do próprio usuário. O e-mail não é editável. procedure_ids substitui os vínculos com procedimentos ativos (omitido remove todos) e preserva os vínculos com procedimentos inativos. is_active omitido mantém o status; mudar o status do owner ou o próprio dá 403, e reenviar o status atual não conta como mudança. Desativar manda para revisão os agendamentos pendentes ou confirmados que ainda vão começar: voltam para pendente com o motivo em review_reason, e flagged_for_review diz quantos foram marcados. Reativar não os devolve. Usuário de outra clínica ou que não atende dá 404')]
+    #[Response(['data' => self::EXAMPLE], status: 200, description: 'sem desativação')]
+    #[Response(['data' => [...self::EXAMPLE, 'is_active' => false, 'flagged_for_review' => 3]], status: 200, description: 'desativação')]
+    #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403, description: 'mudança de status do owner ou do próprio usuário')]
+    #[ResponseField('data.flagged_for_review', 'integer', 'Quantos agendamentos foram para revisão; só vem quando a chamada desativou')]
     public function update(UpdateProfessionalRequest $request, User $professional): JsonResponse
     {
-        $updated = $this->professionalService->update(
+        $isActive = $request->has('is_active') ? $request->boolean('is_active') : null;
+
+        if ($isActive !== null) {
+            $this->authorize('change-professional-activation', [$professional, $isActive]);
+        }
+
+        $result = $this->professionalService->update(
             professional: $professional,
             data: ProfessionalData::fromRequest($request),
+            isActive: $isActive,
         );
 
-        return response()->json(['data' => new ProfessionalResource($updated)]);
+        return response()->json([
+            'data' => (new ProfessionalResource($result->professional))->withFlaggedForReview($result->flaggedForReview),
+        ]);
     }
 }

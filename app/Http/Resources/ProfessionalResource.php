@@ -14,6 +14,15 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class ProfessionalResource extends JsonResource
 {
+    private ?int $flaggedForReview = null;
+
+    public function withFlaggedForReview(?int $flagged): self
+    {
+        $this->flaggedForReview = $flagged;
+
+        return $this;
+    }
+
     public function toArray(Request $request): array
     {
         $procedures = $this->proceduresAsProfessional;
@@ -33,6 +42,7 @@ class ProfessionalResource extends JsonResource
             ),
             'procedure_ids' => $procedures->pluck('id')->values(),
             'upcoming_appointments_count' => $this->upcoming_appointments_count,
+            ...($this->flaggedForReview === null ? [] : ['flagged_for_review' => $this->flaggedForReview]),
         ];
     }
 }

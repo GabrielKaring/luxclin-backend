@@ -44,14 +44,26 @@ class ProfessionalService
         return $this->users->loadProfessionalListing($professional);
     }
 
-    public function update(User $professional, ProfessionalData $data): User
+    /**
+     * @param  bool|null  $isActive  null mantém o status atual
+     */
+    public function update(User $professional, ProfessionalData $data, ?bool $isActive): ProfessionalUpdate
     {
-        DB::transaction(function () use ($professional, $data): void {
-            $this->users->update($professional, ['name' => $data->name]);
+        $flagged = DB::transaction(function () use ($professional, $data, $isActive): ?int {
+            $flagged = null;
+
+            if ($isActive === null) {
+                $this->users->update($professional, ['name' => $data->name]);
+            } else {
+                $flagged = $this->userService->updateWithActivation($professional, ['name' => $data->name], $isActive);
+            }
+
             $this->saveDetails($professional, $data);
+
+            return $flagged;
         });
 
-        return $this->users->loadProfessionalListing($professional);
+        return new ProfessionalUpdate($this->users->loadProfessionalListing($professional), $flagged);
     }
 
     private function saveDetails(User $professional, ProfessionalData $data): void

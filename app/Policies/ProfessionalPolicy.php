@@ -20,4 +20,19 @@ class ProfessionalPolicy
             ? Response::allow()
             : Response::denyAsNotFound();
     }
+
+    /**
+     * Reenviar o status atual não é mudança, e fica liberado para quem edita os
+     * próprios dados ou os do owner mandar o formulário inteiro.
+     */
+    public function changeActivation(User $auth, User $professional, bool $isActive): Response
+    {
+        if ($isActive === $professional->is_active) {
+            return Response::allow();
+        }
+
+        return $professional->id === $auth->id || $professional->hasRole('owner')
+            ? Response::deny()
+            : Response::allow();
+    }
 }

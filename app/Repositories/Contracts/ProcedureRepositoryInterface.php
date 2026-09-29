@@ -49,7 +49,8 @@ interface ProcedureRepositoryInterface extends HasUniqueNamePerClinic, ScopedByC
      */
     public function activeProfessionals(Procedure $procedure): Collection;
 
-    public function hasActiveProfessional(Procedure $procedure, string $professionalId): bool;
+    /** Vínculo do profissional com o procedimento, ativo ou não: quem recusa o inativo é o serviço. */
+    public function hasProfessional(Procedure $procedure, string $professionalId): bool;
 
     /**
      * Desativados que ainda têm agendamento a partir do instante informado.

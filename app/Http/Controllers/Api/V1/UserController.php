@@ -52,7 +52,7 @@ class UserController extends Controller
         return response()->json(['data' => new UserResource($user)], 201);
     }
 
-    #[Endpoint('Editar usuário', 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário')]
+    #[Endpoint('Editar usuário', 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário. Desativar manda para revisão os agendamentos pendentes ou confirmados do usuário que ainda vão começar: voltam para pendente com o motivo em review_reason. Reativar não os devolve')]
     #[Response(['data' => []], status: 200)]
     public function update(UpdateUserRequest $request, User $user): JsonResponse
     {
