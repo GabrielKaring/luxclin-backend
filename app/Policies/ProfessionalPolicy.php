@@ -14,11 +14,16 @@ class ProfessionalPolicy
         private readonly UserRepositoryInterface $users,
     ) {}
 
-    public function update(User $auth, User $professional): Response
+    public function view(User $auth, User $professional): Response
     {
         return $this->users->isProfessionalInClinic($professional->id, $auth->clinic_id)
             ? Response::allow()
             : Response::denyAsNotFound();
+    }
+
+    public function update(User $auth, User $professional): Response
+    {
+        return $this->view($auth, $professional);
     }
 
     /**

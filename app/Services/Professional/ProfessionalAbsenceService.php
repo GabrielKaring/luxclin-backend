@@ -9,10 +9,12 @@ use App\Models\ProfessionalAbsence;
 use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ProfessionalAbsenceRepositoryInterface;
+use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Clinic\ClinicProfile;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class ProfessionalAbsenceService
@@ -21,6 +23,7 @@ class ProfessionalAbsenceService
         private readonly ProfessionalAbsenceRepositoryInterface $absences,
         private readonly AppointmentRepositoryInterface $appointments,
         private readonly ClinicProfile $clinic,
+        private readonly UserRepositoryInterface $users,
     ) {}
 
     /**
@@ -37,15 +40,19 @@ class ProfessionalAbsenceService
      */
     public function schedule(User $professional, array $data): ProfessionalAbsence
     {
-        [$startsAt, $endsAt] = $this->availablePeriod($professional, $data, null);
+        return DB::transaction(function () use ($professional, $data): ProfessionalAbsence {
+            $this->users->lockForUpdate($professional->id);
 
-        return $this->absences->create([
-            'clinic_id' => $professional->clinic_id,
-            'user_id' => $professional->id,
-            'starts_at' => $startsAt,
-            'ends_at' => $endsAt,
-            'reason' => $data['reason'] ?? null,
-        ]);
+            [$startsAt, $endsAt] = $this->availablePeriod($professional, $data, null);
+
+            return $this->absences->create([
+                'clinic_id' => $professional->clinic_id,
+                'user_id' => $professional->id,
+                'starts_at' => $startsAt,
+                'ends_at' => $endsAt,
+                'reason' => $data['reason'] ?? null,
+            ]);
+        });
     }
 
     /**
@@ -57,13 +64,17 @@ class ProfessionalAbsenceService
     {
         $absence = $this->find($professional, $id);
 
-        [$startsAt, $endsAt] = $this->availablePeriod($professional, $data, $absence->id);
+        return DB::transaction(function () use ($professional, $absence, $data): ProfessionalAbsence {
+            $this->users->lockForUpdate($professional->id);
 
-        return $this->absences->update($absence, [
-            'starts_at' => $startsAt,
-            'ends_at' => $endsAt,
-            'reason' => $data['reason'] ?? null,
-        ]);
+            [$startsAt, $endsAt] = $this->availablePeriod($professional, $data, $absence->id);
+
+            return $this->absences->update($absence, [
+                'starts_at' => $startsAt,
+                'ends_at' => $endsAt,
+                'reason' => $data['reason'] ?? null,
+            ]);
+        });
     }
 
     /**

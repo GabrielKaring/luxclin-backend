@@ -26,11 +26,14 @@ Route::middleware('role:admin|owner')->group(function (): void {
         ->whereUuid('professional')
         ->can('update-professional', 'professional');
 
+    Route::get('/professionals/{professional}/absences', [ProfessionalAbsenceController::class, 'index'])
+        ->whereUuid('professional')
+        ->can('view-professional', 'professional');
+
     Route::prefix('/professionals/{professional}/absences')
         ->whereUuid(['professional', 'absence'])
         ->can('update-professional', 'professional')
         ->group(function (): void {
-            Route::get('/', [ProfessionalAbsenceController::class, 'index']);
             Route::post('/', [ProfessionalAbsenceController::class, 'store']);
             Route::put('/{absence}', [ProfessionalAbsenceController::class, 'update']);
             Route::delete('/{absence}', [ProfessionalAbsenceController::class, 'destroy']);

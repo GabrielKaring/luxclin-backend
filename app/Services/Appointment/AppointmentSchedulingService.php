@@ -20,6 +20,7 @@ use App\Repositories\Contracts\MaintenanceWindowRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\ProfessionalAbsenceRepositoryInterface;
 use App\Repositories\Contracts\RoomRepositoryInterface;
+use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Support\DayPeriod;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
@@ -55,15 +56,17 @@ class AppointmentSchedulingService
         private readonly MaintenanceWindowRepositoryInterface $maintenance,
         private readonly ProfessionalAssignmentRules $assignment,
         private readonly ProfessionalAbsenceRepositoryInterface $absences,
+        private readonly UserRepositoryInterface $users,
     ) {}
 
     /**
      * Cria um agendamento validando profissional + sala + equipamento.
      *
      * A verificação prévia rejeita o conflito já visível e devolve qual recurso
-     * está ocupado. Contra concorrência quem garante são as constraints de
-     * sobreposição do banco: o FOR UPDATE da verificação não trava nada quando
-     * o horário está livre, porque não há linha existente para travar.
+     * está ocupado. Contra concorrência, o profissional é serializado pela trava
+     * na linha dele, que também é tomada por quem lança ausência; sala e
+     * equipamento dependem das constraints de sobreposição do banco, porque o
+     * FOR UPDATE da verificação não trava nada quando o horário está livre.
      *
      * @param array{
      *     client_id: string,
@@ -81,9 +84,7 @@ class AppointmentSchedulingService
     {
         $clinicId = $actor->clinic_id;
 
-        $plan = $this->plan($clinicId, $data);
-
-        return $this->reserve($plan, $data, null, fn (): Appointment => $this->appointments->create([
+        return $this->reserve($clinicId, $data, null, fn (AppointmentPlan $plan): Appointment => $this->appointments->create([
             'clinic_id' => $clinicId,
             'client_id' => $data['client_id'],
             'professional_id' => $data['professional_id'],
@@ -128,22 +129,22 @@ class AppointmentSchedulingService
 
         $this->assertEditable($appointment);
 
-        $plan = $this->plan($clinicId, $data, $appointment);
+        return $this->reserve($clinicId, $data, $appointment, function (AppointmentPlan $plan) use ($appointment, $data): Appointment {
+            $rescheduled = $appointment->starts_at->ne($plan->startsAt);
 
-        $rescheduled = $appointment->starts_at->ne($plan->startsAt);
-
-        return $this->reserve($plan, $data, $appointment->id, fn (): Appointment => $this->appointments->update($appointment, [
-            'professional_id' => $data['professional_id'],
-            'procedure_id' => $plan->procedure->id,
-            'room_id' => $data['room_id'],
-            'equipment_id' => $plan->procedure->equipment_id,
-            'starts_at' => $plan->startsAt,
-            'ends_at' => $plan->endsAt,
-            'price' => $plan->procedure->price,
-            'notes' => $data['notes'] ?? null,
-            'status' => $rescheduled ? AppointmentStatus::Pending : $appointment->status,
-            'review_reason' => $rescheduled ? null : $appointment->review_reason,
-        ]));
+            return $this->appointments->update($appointment, [
+                'professional_id' => $data['professional_id'],
+                'procedure_id' => $plan->procedure->id,
+                'room_id' => $data['room_id'],
+                'equipment_id' => $plan->procedure->equipment_id,
+                'starts_at' => $plan->startsAt,
+                'ends_at' => $plan->endsAt,
+                'price' => $plan->procedure->price,
+                'notes' => $data['notes'] ?? null,
+                'status' => $rescheduled ? AppointmentStatus::Pending : $appointment->status,
+                'review_reason' => $rescheduled ? null : $appointment->review_reason,
+            ]);
+        });
     }
 
     /**
@@ -249,22 +250,38 @@ class AppointmentSchedulingService
     }
 
     /**
-     * Persiste o agendamento com os três recursos travados, traduzindo qualquer
-     * conflito para a resposta que o front espera.
+     * Persiste o agendamento com o profissional travado e os três recursos
+     * verificados, traduzindo qualquer conflito para a resposta que o front
+     * espera.
      *
-     * @param  array{professional_id: string, room_id: string}  $data
-     * @param  string|null  $ignoreId  agendamento a desconsiderar na verificação
-     *                                 — no reagendamento ele não conflita
-     *                                 consigo mesmo, e a constraint EXCLUDE do
-     *                                 banco também não o faz num UPDATE
-     * @param  callable(): Appointment  $persist
+     * @param array{
+     *     professional_id: string,
+     *     procedure_id: string,
+     *     room_id: string,
+     *     starts_at: string
+     * } $data
+     * @param  Appointment|null  $current  agendamento editado, a desconsiderar na
+     *                                     verificação — no reagendamento ele não
+     *                                     conflita consigo mesmo, e a constraint
+     *                                     EXCLUDE do banco também não o faz num
+     *                                     UPDATE
+     * @param  callable(AppointmentPlan): Appointment  $persist
      *
+     * @throws ModelNotFoundException
+     * @throws ValidationException
      * @throws ResourceConflictException
      */
-    private function reserve(AppointmentPlan $plan, array $data, ?string $ignoreId, callable $persist): Appointment
+    private function reserve(string $clinicId, array $data, ?Appointment $current, callable $persist): Appointment
     {
+        $plan = null;
+        $ignoreId = $current?->id;
+
         try {
-            return DB::transaction(function () use ($plan, $data, $ignoreId, $persist): Appointment {
+            return DB::transaction(function () use ($clinicId, $data, $current, $ignoreId, $persist, &$plan): Appointment {
+                $this->users->lockForUpdate($data['professional_id']);
+
+                $plan = $this->plan($clinicId, $data, $current);
+
                 $this->assertResourcesAvailable(
                     clinicId: $plan->clinic->id,
                     professionalId: $data['professional_id'],
@@ -276,7 +293,7 @@ class AppointmentSchedulingService
                 );
 
                 try {
-                    return $persist();
+                    return $persist($plan);
                 } catch (QueryException $e) {
                     throw ResourceConflictException::fromOverlapViolation($e) ?? $e;
                 }

@@ -15,6 +15,8 @@ interface UserRepositoryInterface extends ScopedByClinic
 
     public function find(string $id): ?User;
 
+    public function lockForUpdate(string $id): void;
+
     public function findByEmail(string $email): ?User;
 
     public function emailExistsIncludingTrashed(string $email, ?string $ignoreId = null): bool;

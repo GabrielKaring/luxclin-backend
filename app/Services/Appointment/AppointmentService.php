@@ -12,10 +12,12 @@ use App\Models\Clinic;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
+use App\Repositories\Contracts\UserRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class AppointmentService
@@ -27,6 +29,7 @@ class AppointmentService
         private readonly AppointmentTimeRules $timeRules,
         private readonly OnlineBookingRules $onlineBooking,
         private readonly ProfessionalAssignmentRules $assignment,
+        private readonly UserRepositoryInterface $users,
     ) {}
 
     /**
@@ -56,11 +59,6 @@ class AppointmentService
     /**
      * Cria um agendamento, validando conflitos de horário do profissional.
      *
-     * A verificação prévia não protege contra concorrência — quem garante são as
-     * constraints de sobreposição do banco. Como aqui o conflito é reportado
-     * como erro de validação, a violação é traduzida na mesma mensagem, para o
-     * portal não responder de dois jeitos diferentes ao mesmo conflito.
-     *
      * @param array{
      *     client_id: string,
      *     professional_id: string,
@@ -73,51 +71,55 @@ class AppointmentService
      */
     public function create(string $clinicId, array $data): Appointment
     {
-        $procedure = $this->onlineBooking->resolveProcedure($clinicId, $data['procedure_id']);
+        return DB::transaction(function () use ($clinicId, $data): Appointment {
+            $this->users->lockForUpdate($data['professional_id']);
 
-        $this->assignment->assertActive($data['professional_id']);
+            $procedure = $this->onlineBooking->resolveProcedure($clinicId, $data['procedure_id']);
 
-        if (! $this->procedures->hasProfessional($procedure, $data['professional_id'])) {
-            throw ValidationException::withMessages([
-                'professional_id' => ['O profissional selecionado não realiza este procedimento.'],
-            ]);
-        }
+            $this->assignment->assertActive($data['professional_id']);
 
-        $clinic = $this->clinic($clinicId);
+            if (! $this->procedures->hasProfessional($procedure, $data['professional_id'])) {
+                throw ValidationException::withMessages([
+                    'professional_id' => ['O profissional selecionado não realiza este procedimento.'],
+                ]);
+            }
 
-        $startsAt = $this->timeRules->parse($clinic, $data['starts_at']);
+            $clinic = $this->clinic($clinicId);
 
-        $this->timeRules->assertMinimumAdvance($startsAt);
+            $startsAt = $this->timeRules->parse($clinic, $data['starts_at']);
 
-        $endsAt = $startsAt->copy()->addMinutes($procedure->duration_minutes);
+            $this->timeRules->assertMinimumAdvance($startsAt);
 
-        // O cliente marca a qualquer hora, sem depender da recepção — o que não
-        // pode é o atendimento cair fora do funcionamento da clínica.
-        $this->timeRules->assertWithinBusinessHours($clinic, $startsAt, $endsAt);
+            $endsAt = $startsAt->copy()->addMinutes($procedure->duration_minutes);
 
-        $this->assignment->assertNotAbsent($clinicId, $data['professional_id'], $startsAt, $endsAt);
+            // O cliente marca a qualquer hora, sem depender da recepção — o que não
+            // pode é o atendimento cair fora do funcionamento da clínica.
+            $this->timeRules->assertWithinBusinessHours($clinic, $startsAt, $endsAt);
 
-        $this->assertProfessionalAvailable($clinicId, $data['professional_id'], $startsAt, $endsAt);
+            $this->assignment->assertNotAbsent($clinicId, $data['professional_id'], $startsAt, $endsAt);
 
-        try {
-            return $this->appointments->create([
-                'clinic_id' => $clinicId,
-                'client_id' => $data['client_id'],
-                'professional_id' => $data['professional_id'],
-                'procedure_id' => $procedure->id,
-                'starts_at' => $startsAt,
-                'ends_at' => $endsAt,
-                'status' => AppointmentStatus::Pending,
-                'price' => $procedure->price,
-                'notes' => $data['notes'] ?? null,
-            ]);
-        } catch (QueryException $e) {
-            $conflict = ResourceConflictException::fromOverlapViolation($e);
+            $this->assertProfessionalAvailable($clinicId, $data['professional_id'], $startsAt, $endsAt);
 
-            throw $conflict === null ? $e : ValidationException::withMessages([
-                'starts_at' => [$conflict->getMessage()],
-            ]);
-        }
+            try {
+                return $this->appointments->create([
+                    'clinic_id' => $clinicId,
+                    'client_id' => $data['client_id'],
+                    'professional_id' => $data['professional_id'],
+                    'procedure_id' => $procedure->id,
+                    'starts_at' => $startsAt,
+                    'ends_at' => $endsAt,
+                    'status' => AppointmentStatus::Pending,
+                    'price' => $procedure->price,
+                    'notes' => $data['notes'] ?? null,
+                ]);
+            } catch (QueryException $e) {
+                $conflict = ResourceConflictException::fromOverlapViolation($e);
+
+                throw $conflict === null ? $e : ValidationException::withMessages([
+                    'starts_at' => [$conflict->getMessage()],
+                ]);
+            }
+        });
     }
 
     /**

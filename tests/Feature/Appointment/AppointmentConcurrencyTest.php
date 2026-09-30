@@ -10,7 +10,9 @@ use App\Models\Procedure;
 use App\Models\Room;
 use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
+use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Repositories\Eloquent\AppointmentRepository;
+use App\Repositories\Eloquent\UserRepository;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -20,12 +22,6 @@ use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
-/*
- * A verificação de disponibilidade e a inserção acontecem na mesma transação,
- * então duas requisições simultâneas só se enxergam depois do commit. Estes
- * testes precisam de dados commitados e de uma segunda conexão real — o que a
- * transação do RefreshDatabase impediria.
- */
 uses(DatabaseTruncation::class);
 
 beforeEach(function (): void {
@@ -78,7 +74,10 @@ function commitRivalAppointment(array $overrides = []): void
     /** @var TestCase $test */
     $test = test();
 
-    DB::connection('concurrent')->table('appointments')->insert(array_merge([
+    $rival = DB::connection('concurrent');
+    $rival->statement("SET lock_timeout = '2s'");
+
+    $rival->table('appointments')->insert(array_merge([
         'id' => (string) Str::uuid(),
         'clinic_id' => $test->clinic->id,
         'client_id' => $test->client->id,
@@ -115,6 +114,19 @@ function raceOnInsert(array $rivalOverrides = []): void
     });
 }
 
+function bypassReceptionProfessionalLock(): void
+{
+    app()->bind(UserRepositoryInterface::class, fn () => new class extends UserRepository
+    {
+        /**
+         * Não trava: simula um gravador que escapa da trava do profissional,
+         * o único jeito de a rival gravar o mesmo profissional no meio da
+         * requisição e chegar à constraint de sobreposição do banco.
+         */
+        public function lockForUpdate(string $id): void {}
+    });
+}
+
 function postAppointment(): TestResponse
 {
     /** @var TestCase $test */
@@ -132,6 +144,7 @@ function postAppointment(): TestResponse
 }
 
 it('aceita apenas uma de duas criações concorrentes no mesmo horário', function (): void {
+    bypassReceptionProfessionalLock();
     raceOnInsert();
 
     $response = postAppointment()

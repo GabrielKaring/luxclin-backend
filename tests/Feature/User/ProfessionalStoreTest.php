@@ -170,4 +170,27 @@ describe('POST /api/v1/professionals — validação', function (): void {
         'procedimento de outra clínica' => [fn (array $p) => ['procedure_ids' => [$p['otherClinic']]], 'procedure_ids.0', 'Procedimento não encontrado ou inativo.'],
         'procedimento inexistente' => [fn () => ['procedure_ids' => ['5d7c3c7e-0000-4000-8000-000000000000']], 'procedure_ids.0', 'Procedimento não encontrado ou inativo.'],
     ]);
+
+    it('confere a lista de procedimentos numa consulta só e aponta apenas o índice do inativo no meio dela', function (): void {
+        $ids = [
+            Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true])->id,
+            Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => false])->id,
+            Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true])->id,
+            Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true])->id,
+        ];
+
+        Passport::actingAs($this->admin);
+
+        $procedureQueries = 0;
+        DB::listen(function ($query) use (&$procedureQueries): void {
+            $procedureQueries += str_contains($query->sql, 'from "procedures"') ? 1 : 0;
+        });
+
+        $response = $this->postJson('/api/v1/professionals', storePayload(['procedure_ids' => $ids]))
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'VALIDATION_ERROR');
+
+        expect($response->json('details'))->toBe(['procedure_ids.1' => ['Procedimento não encontrado ou inativo.']])
+            ->and($procedureQueries)->toBe(1);
+    });
 });
