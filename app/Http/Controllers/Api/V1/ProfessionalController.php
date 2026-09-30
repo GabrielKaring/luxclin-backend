@@ -75,7 +75,7 @@ class ProfessionalController extends Controller
         return response()->json(['data' => new ProfessionalResource($professional)], 201);
     }
 
-    #[Endpoint('Editar profissional', 'Atualiza nome, função, registro, vínculos com procedimentos e status de quem atende na clínica, inclusive do próprio usuário. O e-mail não é editável. procedure_ids substitui os vínculos com procedimentos ativos (omitido remove todos) e preserva os vínculos com procedimentos inativos. is_active omitido mantém o status; mudar o status do owner ou o próprio dá 403, e reenviar o status atual não conta como mudança. Desativar manda para revisão os agendamentos pendentes ou confirmados que ainda vão começar: voltam para pendente com o motivo em review_reason, e flagged_for_review diz quantos foram marcados. Reativar não os devolve. Usuário de outra clínica ou que não atende dá 404')]
+    #[Endpoint('Editar profissional', 'Atualiza nome, função, registro, vínculos com procedimentos e status de quem atende na clínica, inclusive do próprio usuário. O e-mail não é editável. procedure_ids substitui os vínculos com procedimentos ativos (omitido remove todos) e preserva os vínculos com procedimentos inativos. is_active omitido mantém o status. Um corpo só com is_active muda apenas o status e preserva nome, função, registro e vínculos; com qualquer outro campo junto, a edição substitui todos os dados. Mudar o status do owner ou o próprio dá 403, e reenviar o status atual não conta como mudança. Desativar manda para revisão os agendamentos pendentes ou confirmados que ainda vão começar: voltam para pendente com o motivo em review_reason, e flagged_for_review diz quantos foram marcados. Reativar não os devolve. Usuário de outra clínica ou que não atende dá 404')]
     #[Response(['data' => self::EXAMPLE], status: 200, description: 'sem desativação')]
     #[Response(['data' => [...self::EXAMPLE, 'is_active' => false, 'flagged_for_review' => 3]], status: 200, description: 'desativação')]
     #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403, description: 'mudança de status do owner ou do próprio usuário')]
@@ -88,11 +88,13 @@ class ProfessionalController extends Controller
             $this->authorize('change-professional-activation', [$professional, $isActive]);
         }
 
-        $result = $this->professionalService->update(
-            professional: $professional,
-            data: ProfessionalData::fromRequest($request),
-            isActive: $isActive,
-        );
+        $result = $request->carriesOnlyActivation()
+            ? $this->professionalService->changeActivation($professional, $request->boolean('is_active'))
+            : $this->professionalService->update(
+                professional: $professional,
+                data: ProfessionalData::fromRequest($request),
+                isActive: $isActive,
+            );
 
         return response()->json([
             'data' => (new ProfessionalResource($result->professional))->withFlaggedForReview($result->flaggedForReview),

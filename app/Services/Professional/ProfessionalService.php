@@ -66,6 +66,15 @@ class ProfessionalService
         return new ProfessionalUpdate($this->users->loadProfessionalListing($professional), $flagged);
     }
 
+    public function changeActivation(User $professional, bool $isActive): ProfessionalUpdate
+    {
+        $flagged = DB::transaction(
+            fn (): ?int => $this->userService->updateWithActivation($professional, [], $isActive)
+        );
+
+        return new ProfessionalUpdate($this->users->loadProfessionalListing($professional), $flagged);
+    }
+
     private function saveDetails(User $professional, ProfessionalData $data): void
     {
         $this->profiles->saveForUser($professional, $data->jobTitle, $data->councilRegistration);

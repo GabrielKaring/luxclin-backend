@@ -30,7 +30,10 @@ trait InteractsWithProfessionalRules
         return [
             'name.required' => 'O nome é obrigatório.',
             'name.min' => 'O nome deve ter pelo menos 2 caracteres.',
+            'name.max' => 'O nome pode ter no máximo 255 caracteres.',
             'job_title.required' => 'A função é obrigatória.',
+            'job_title.max' => 'A função pode ter no máximo 80 caracteres.',
+            'council_registration.max' => 'O registro profissional pode ter no máximo 40 caracteres.',
         ];
     }
 

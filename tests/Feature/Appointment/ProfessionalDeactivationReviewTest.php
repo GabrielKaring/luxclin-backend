@@ -71,6 +71,11 @@ function putProfessionalActivation(User $professional, ?bool $isActive): TestRes
     return test()->putJson("/api/v1/professionals/{$professional->id}", $payload);
 }
 
+function putOnlyActivation(User $professional, mixed $isActive): TestResponse
+{
+    return test()->putJson("/api/v1/professionals/{$professional->id}", ['is_active' => $isActive]);
+}
+
 function putUserActivation(User $user, bool $isActive): TestResponse
 {
     return test()->putJson("/api/v1/users/{$user->id}", [
@@ -133,12 +138,12 @@ describe('desativação do profissional com agendamentos futuros', function (): 
         'futuro confirmado de outra clínica' => [fn ($test) => deactivationAppointment(deactivationMember(Clinic::factory()->create(), 'professional'), '2026-09-10 13:00:00', AppointmentStatus::Confirmed), AppointmentStatus::Confirmed],
     ]);
 
-    it('não remarca quando o profissional já estava inativo nem restaura quando é reativado, e não traz a contagem', function (bool $isActive): void {
+    it('não remarca quando o profissional já estava inativo nem restaura quando é reativado, e não traz a contagem', function (bool $isActive, Closure $put): void {
         $this->professional->forceFill(['is_active' => false])->save();
         $confirmed = deactivationAppointment($this->professional, '2026-09-10 13:00:00', AppointmentStatus::Confirmed);
         $flagged = deactivationAppointment($this->professional, '2026-09-11 13:00:00', AppointmentStatus::Pending, 'O profissional Ana Lima foi desativado. Remarque com outro profissional ou cancele.');
 
-        putProfessionalActivation($this->professional, $isActive)
+        $put($this->professional, $isActive)
             ->assertOk()
             ->assertJsonPath('data.is_active', $isActive)
             ->assertJsonMissingPath('data.flagged_for_review');
@@ -151,7 +156,53 @@ describe('desativação do profissional com agendamentos futuros', function (): 
     })->with([
         'desativando de novo' => false,
         'reativando' => true,
+    ])->with([
+        'corpo completo' => [fn (User $professional, bool $isActive) => putProfessionalActivation($professional, $isActive)],
+        'corpo só com o status' => [fn (User $professional, bool $isActive) => putOnlyActivation($professional, $isActive)],
     ]);
+
+    it('desativa pelo corpo só com o status marcando o confirmado futuro e preservando nome, função, registro e vínculos', function (): void {
+        DB::table('professional_profiles')->where('user_id', $this->professional->id)->update(['council_registration' => 'CRBM 7']);
+        $active = Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+        $inactive = Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => false]);
+        $this->professional->proceduresAsProfessional()->attach([$active->id, $inactive->id]);
+        $confirmed = deactivationAppointment($this->professional, '2026-09-10 13:00:00', AppointmentStatus::Confirmed);
+
+        putOnlyActivation($this->professional, false)
+            ->assertOk()
+            ->assertJsonPath('data.is_active', false)
+            ->assertJsonPath('data.flagged_for_review', 1)
+            ->assertJsonPath('data.name', 'Ana Lima')
+            ->assertJsonPath('data.job_title', 'Esteticista')
+            ->assertJsonPath('data.council_registration', 'CRBM 7')
+            ->assertJsonPath('data.procedure_ids', [$active->id]);
+
+        $linked = DB::table('procedure_professional')->where('user_id', $this->professional->id)->pluck('procedure_id')->sort()->values()->all();
+        $expected = collect([$active->id, $inactive->id])->sort()->values()->all();
+
+        expect($this->professional->fresh()->is_active)->toBeFalse()
+            ->and($this->professional->fresh()->name)->toBe('Ana Lima')
+            ->and(DB::table('professional_profiles')->where('user_id', $this->professional->id)->first(['job_title', 'council_registration']))
+            ->toEqual((object) ['job_title' => 'Esteticista', 'council_registration' => 'CRBM 7'])
+            ->and($linked)->toBe($expected)
+            ->and(deactivationRow($confirmed))->toEqual((object) [
+                'status' => AppointmentStatus::Pending->value,
+                'review_reason' => 'O profissional Ana Lima foi desativado. Remarque com outro profissional ou cancele.',
+            ]);
+    });
+
+    it('desativa pelo corpo só com o status quem não tem perfil, trazendo a contagem e sem criar perfil', function (): void {
+        $withoutProfile = deactivationMember($this->clinic, 'professional', ['name' => 'Bia Rocha']);
+
+        putOnlyActivation($withoutProfile, false)
+            ->assertOk()
+            ->assertJsonPath('data.is_active', false)
+            ->assertJsonPath('data.flagged_for_review', 0)
+            ->assertJsonPath('data.job_title', null);
+
+        expect($withoutProfile->fresh()->is_active)->toBeFalse()
+            ->and(DB::table('professional_profiles')->where('user_id', $withoutProfile->id)->exists())->toBeFalse();
+    });
 
     it('marca também quando a desativação vem da edição de usuário, sem mudar o payload dela', function (): void {
         $confirmed = deactivationAppointment($this->professional, '2026-09-10 13:00:00', AppointmentStatus::Confirmed);
@@ -189,6 +240,7 @@ describe('desativação do profissional com agendamentos futuros', function (): 
             ->and(deactivationRow($first))->toEqual((object) ['status' => AppointmentStatus::Confirmed->value, 'review_reason' => null]);
     })->with([
         'PUT /professionals' => [fn (User $professional) => putProfessionalActivation($professional, false)],
+        'PUT /professionals só com o status' => [fn (User $professional) => putOnlyActivation($professional, false)],
         'PUT /users' => [fn (User $professional) => putUserActivation($professional, false)],
     ]);
 });
