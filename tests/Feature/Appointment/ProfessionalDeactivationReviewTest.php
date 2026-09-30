@@ -256,11 +256,6 @@ describe('desativação do profissional com agendamentos futuros', function (): 
 
 describe('troca de papel na edição de usuário', function (): void {
     it('manda para revisão os pendentes e confirmados futuros de quem ativo deixa de ser profissional, com o nome gravado na mesma chamada', function (string $from, string $to): void {
-        if ($from === 'owner') {
-            $this->professional->syncRoles(['owner']);
-            Passport::actingAs(deactivationMember($this->clinic, 'owner'));
-        }
-
         $confirmed = deactivationAppointment($this->professional, '2026-09-10 13:00:00', AppointmentStatus::Confirmed);
         $pending = deactivationAppointment($this->professional, '2026-09-20 13:00:00', AppointmentStatus::Pending);
         $started = deactivationAppointment($this->professional, '2026-09-09 11:30:00', AppointmentStatus::Confirmed);
@@ -286,7 +281,6 @@ describe('troca de papel na edição de usuário', function (): void {
     })->with([
         'profissional para admin' => ['professional', 'admin'],
         'profissional para recepcionista' => ['professional', 'receptionist'],
-        'owner para admin' => ['owner', 'admin'],
     ]);
 
     it('não marca quem continua profissional depois da troca', function (string $from, string $to): void {

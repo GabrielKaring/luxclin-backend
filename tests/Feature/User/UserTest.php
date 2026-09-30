@@ -2,12 +2,16 @@
 
 declare(strict_types=1);
 
+use App\Enums\AppointmentStatus;
+use App\Models\Appointment;
 use App\Models\Clinic;
+use App\Models\Procedure;
 use App\Models\UndeliverableAddress;
 use App\Models\User;
 use App\Services\Mail\Contracts\MxResolverInterface;
 use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
 use Laravel\Passport\Passport;
@@ -356,6 +360,45 @@ it('PUT /api/v1/users/{id} owner pode editar outro owner', function (): void {
     ])->assertOk()
         ->assertJsonPath('data.name', 'Nome Atualizado Owner');
 });
+
+it('PUT /api/v1/users/{id} owner não pode tirar o papel de owner de outro owner, e nada é gravado', function (string $role, bool $isActive): void {
+    $owner = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $secondOwner = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true, 'name' => 'Owner Original']);
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+    $owner->assignRole('owner');
+    $secondOwner->assignRole('owner');
+    $futureAppointment = Appointment::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'professional_id' => $secondOwner->id,
+        'client_id' => User::factory()->create(['clinic_id' => $this->clinic->id])->id,
+        'procedure_id' => Procedure::factory()->create(['clinic_id' => $this->clinic->id])->id,
+        'starts_at' => now()->addDays(2),
+        'ends_at' => now()->addDays(2)->addHour(),
+        'status' => AppointmentStatus::Confirmed,
+    ]);
+
+    Passport::actingAs($owner);
+
+    $this->putJson("/api/v1/users/{$secondOwner->id}", [
+        'name' => 'Nome Rebaixado',
+        'role' => $role,
+        'is_active' => $isActive,
+    ])->assertForbidden()
+        ->assertJson(['error' => true, 'code' => 'FORBIDDEN']);
+
+    $secondOwner = User::query()->findOrFail($secondOwner->id);
+
+    expect($secondOwner->name)->toBe('Owner Original')
+        ->and($secondOwner->is_active)->toBeTrue()
+        ->and($secondOwner->getRoleNames()->all())->toBe(['owner'])
+        ->and(DB::table('appointments')->where('id', $futureAppointment->id)->first(['status', 'review_reason']))
+        ->toEqual((object) ['status' => AppointmentStatus::Confirmed->value, 'review_reason' => null]);
+})->with([
+    'para admin' => ['admin', true],
+    'para recepcionista' => ['receptionist', true],
+    'para profissional' => ['professional', true],
+    'para admin desativando na mesma chamada' => ['admin', false],
+]);
 
 // ─── Autenticação de usuário inativo ─────────────────────────────────────────
 

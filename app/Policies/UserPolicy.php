@@ -30,7 +30,13 @@ class UserPolicy
             return Response::deny();
         }
 
-        $requiresOwner = $target->hasRole('owner') || $newRole === 'owner';
+        $targetIsOwner = $target->hasRole('owner');
+
+        if ($targetIsOwner && $newRole !== 'owner') {
+            return Response::deny();
+        }
+
+        $requiresOwner = $targetIsOwner || $newRole === 'owner';
 
         return $requiresOwner && ! $auth->hasRole('owner')
             ? Response::deny()
