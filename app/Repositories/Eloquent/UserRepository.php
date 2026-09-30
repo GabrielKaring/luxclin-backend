@@ -133,7 +133,7 @@ class UserRepository implements UserRepositoryInterface
 
     public function lockForUpdate(string $id): void
     {
-        User::query()->whereKey($id)->lockForUpdate()->first();
+        User::query()->whereKey($id)->lockForUpdate()->first(['id']);
     }
 
     public function lockForNoKeyUpdate(array $ids): void

@@ -38,9 +38,9 @@ interface AppointmentRepositoryInterface
     public function findForClinic(string $clinicId, string $id, bool $lock = false): ?Appointment;
 
     /**
-     * @param  bool  $lock  trava a linha do agendamento (FOR UPDATE)
+     * Trava a linha do agendamento (FOR UPDATE).
      */
-    public function findForClient(string $clientId, string $id, bool $lock = false): ?Appointment;
+    public function findForClientForUpdate(string $clientId, string $id): ?Appointment;
 
     /**
      * @return LengthAwarePaginator<Appointment>

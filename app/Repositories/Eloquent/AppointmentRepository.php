@@ -59,11 +59,11 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->find($id);
     }
 
-    public function findForClient(string $clientId, string $id, bool $lock = false): ?Appointment
+    public function findForClientForUpdate(string $clientId, string $id): ?Appointment
     {
         return Appointment::query()
             ->where('client_id', $clientId)
-            ->when($lock, fn ($q) => $q->lockForUpdate())
+            ->lockForUpdate()
             ->find($id);
     }
 

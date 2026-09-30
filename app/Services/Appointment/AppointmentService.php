@@ -52,7 +52,7 @@ class AppointmentService
     public function cancelForClient(string $clientId, string $appointmentId): Appointment
     {
         return DB::transaction(function () use ($clientId, $appointmentId): Appointment {
-            $appointment = $this->appointments->findForClient($clientId, $appointmentId, lock: true)
+            $appointment = $this->appointments->findForClientForUpdate($clientId, $appointmentId)
                 ?? throw new ModelNotFoundException;
 
             return $this->cancel($appointment, fromPortal: true);

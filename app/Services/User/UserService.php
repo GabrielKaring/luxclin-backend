@@ -102,9 +102,8 @@ class UserService
     }
 
     /**
-     * Grava os atributos junto com o status. Na passagem de ativo para inativo,
-     * os agendamentos futuros em aberto do usuário vão para revisão; reativar
-     * não os devolve. Roda na transação de quem chama.
+     * Grava os atributos e o status; desativar manda os agendamentos futuros em aberto
+     * para revisão. Roda na transação de quem chama.
      *
      * @param  array<string, mixed>  $attributes
      * @return int|null quantos foram para revisão, ou null quando a chamada não desativou

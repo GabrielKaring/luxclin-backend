@@ -65,11 +65,7 @@ class AppointmentSchedulingService
      * Cria um agendamento validando profissional + sala + equipamento.
      *
      * A verificação prévia rejeita o conflito já visível e devolve qual recurso
-     * está ocupado. Contra concorrência, o profissional, a sala e o equipamento
-     * são serializados pelas travas nas linhas deles, sempre nessa ordem e as
-     * salas por id: a do profissional também é tomada por quem lança ausência,
-     * e as de sala e equipamento por quem agenda manutenção. As constraints de
-     * sobreposição do banco seguem como rede contra quem grava sem as travas.
+     * está ocupado; contra concorrência valem as travas (doc 06) e as constraints do banco.
      *
      * @param array{
      *     client_id: string,
@@ -157,18 +153,8 @@ class AppointmentSchedulingService
      *     room_id: string,
      *     starts_at: string
      * } $data
-     * @param  Appointment|null  $current  o agendamento editado, e o que distingue
-     *                                     edição de criação — reenviar o horário
-     *                                     intacto dispensa a antecedência mínima,
-     *                                     senão corrigir uma observação na última
-     *                                     hora seria recusado por causa do horário;
-     *                                     manter o profissional dispensa a recusa
-     *                                     de inativo, senão o agendamento de quem
-     *                                     foi desativado não poderia ser remarcado;
-     *                                     manter profissional e intervalo dispensa
-     *                                     a recusa por ausência, senão o agendamento
-     *                                     que já caía numa ausência lançada depois
-     *                                     não poderia nem ter a observação corrigida
+     * @param  Appointment|null  $current  o agendamento editado; o que ele mantém dispensa
+     *                                     antecedência, recusa de inativo e de ausência
      *
      * @throws ModelNotFoundException
      * @throws ValidationException
@@ -244,12 +230,8 @@ class AppointmentSchedulingService
     }
 
     /**
-     * Persiste o agendamento com profissional, salas e equipamento travados e
-     * os três recursos verificados, traduzindo qualquer conflito para a
-     * resposta que o front espera. Na edição, a sala de onde o agendamento sai
-     * também é travada, para a manutenção dela não marcar o que já foi movido,
-     * e o agendamento é gravado a partir da linha travada, para não passar por
-     * cima de um cancelamento concorrente.
+     * Persiste o agendamento com os recursos travados e verificados, traduzindo
+     * qualquer conflito para a resposta que o front espera.
      *
      * @param array{
      *     professional_id: string,
@@ -257,11 +239,7 @@ class AppointmentSchedulingService
      *     room_id: string,
      *     starts_at: string
      * } $data
-     * @param  string|null  $editingId  agendamento editado, a desconsiderar na
-     *                                  verificação — no reagendamento ele não
-     *                                  conflita consigo mesmo, e a constraint
-     *                                  EXCLUDE do banco também não o faz num
-     *                                  UPDATE
+     * @param  string|null  $editingId  agendamento editado, que não conflita consigo mesmo
      * @param  callable(AppointmentPlan, Appointment|null): Appointment  $persist
      *
      * @throws ModelNotFoundException
@@ -307,11 +285,8 @@ class AppointmentSchedulingService
     }
 
     /**
-     * Trava profissional, salas e equipamento, nessa ordem, e por último o
-     * agendamento editado. A sala de origem e as dispensas do plano saem da
-     * leitura anterior à trava; se outra gravação mudou sala, profissional ou
-     * horário nesse meio tempo, as travas voltam ao savepoint e tudo é refeito
-     * com a linha relida, em vez de travar a sala certa fora da ordem por id.
+     * Trava profissional, salas, equipamento e o agendamento editado, nessa ordem;
+     * se a linha mudou antes da trava, volta ao savepoint e refaz com ela relida.
      *
      * @param array{
      *     professional_id: string,
@@ -677,9 +652,7 @@ class AppointmentSchedulingService
     }
 
     /**
-     * Valida e grava a mudança de status sobre a linha travada, para que a
-     * edição e outra mudança de status concorrentes esperem esta terminar e
-     * decidam sobre o estado já gravado.
+     * Valida e grava a mudança de status sobre a linha travada.
      *
      * @param  callable(Appointment): Appointment  $change
      *

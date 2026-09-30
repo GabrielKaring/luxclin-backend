@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Eloquent\AppointmentRepository;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Carbon;
@@ -317,4 +318,41 @@ it('trava o profissional contra quem agenda, sem barrar quem só aponta para ele
 })->with([
     'funcionamento da clínica' => [fn (TestCase $test): TestResponse => concurrentFlaggingCloseSaturday($test)],
     'profissional que vira admin' => [fn (TestCase $test): TestResponse => concurrentFlaggingProfessionalBecomesAdmin($test)],
+]);
+
+it('trava profissionais e agendamentos marcados para revisão em ordem de id, para duas marcações não se travarem em cruz', function (Closure $send, array $expected): void {
+    concurrentFlaggingAppointment($this, '2026-09-12 10:00:00', AppointmentStatus::Confirmed);
+    concurrentFlaggingAppointment($this, '2026-09-12 14:00:00', AppointmentStatus::Confirmed);
+
+    $locks = [];
+
+    DB::listen(function (QueryExecuted $query) use (&$locks): void {
+        if (preg_match('/ for (no key )?update$/', $query->sql) && preg_match('/from "(users|appointments)"/', $query->sql, $table)) {
+            $locks[] = [$table[1], str_contains($query->sql, 'order by "id" asc')];
+        }
+    });
+
+    expect($send($this)->isSuccessful())->toBeTrue()
+        ->and($locks)->toBe($expected);
+})->with([
+    'funcionamento da clínica' => [
+        fn (TestCase $test): TestResponse => concurrentFlaggingCloseSaturday($test),
+        [['users', true], ['appointments', true]],
+    ],
+    'manutenção da sala' => [
+        fn (TestCase $test): TestResponse => concurrentFlaggingRoomMaintenance($test),
+        [['appointments', true]],
+    ],
+    'profissional desativado' => [
+        function (TestCase $test): TestResponse {
+            Passport::actingAs($test->admin);
+
+            return $test->putJson("/api/v1/users/{$test->professional->id}", [
+                'name' => $test->professional->name,
+                'role' => 'professional',
+                'is_active' => false,
+            ]);
+        },
+        [['users', true], ['appointments', true]],
+    ],
 ]);

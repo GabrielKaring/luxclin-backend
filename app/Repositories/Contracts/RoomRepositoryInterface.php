@@ -32,6 +32,9 @@ interface RoomRepositoryInterface extends HasUniqueNamePerClinic, ScopedByClinic
      */
     public function findActiveForClinic(string $clinicId, string $id): ?Room;
 
+    /**
+     * @param  list<string>  $ids
+     */
     public function lockForUpdate(array $ids): void;
 
     public function create(array $data): Room;

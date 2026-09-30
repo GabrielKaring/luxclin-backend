@@ -18,11 +18,11 @@ use Spatie\Permission\PermissionRegistrar;
 uses(RefreshDatabase::class);
 
 const OCCUPANCY_URL = '/api/v1/rooms/occupancy';
-const OCCUPANCY_TIMEZONE = 'America/Sao_Paulo';
+const ROOM_OCCUPANCY_TIMEZONE = 'America/Sao_Paulo';
 
 function occupancyClinic(bool $openToday = true): Clinic
 {
-    $clinic = Clinic::factory()->create(['timezone' => OCCUPANCY_TIMEZONE]);
+    $clinic = Clinic::factory()->create(['timezone' => ROOM_OCCUPANCY_TIMEZONE]);
 
     ClinicBusinessHour::query()
         ->where('clinic_id', $clinic->id)
@@ -64,7 +64,7 @@ beforeEach(function (): void {
     $this->clinic = occupancyClinic();
     $this->admin = occupancyAdmin($this->clinic);
 
-    $this->travelTo(CarbonImmutable::parse('2026-06-15 10:00:00', OCCUPANCY_TIMEZONE)->utc());
+    $this->travelTo(CarbonImmutable::parse('2026-06-15 10:00:00', ROOM_OCCUPANCY_TIMEZONE)->utc());
 });
 
 describe('GET /api/v1/rooms/occupancy', function (): void {
@@ -143,8 +143,8 @@ describe('GET /api/v1/rooms/occupancy', function (): void {
             'procedure_id' => Procedure::factory()->create(['clinic_id' => $this->clinic->id]),
             'room_id' => null,
             'status' => AppointmentStatus::Confirmed,
-            'starts_at' => CarbonImmutable::parse('2026-06-15 08:00:00', OCCUPANCY_TIMEZONE)->utc(),
-            'ends_at' => CarbonImmutable::parse('2026-06-15 12:00:00', OCCUPANCY_TIMEZONE)->utc(),
+            'starts_at' => CarbonImmutable::parse('2026-06-15 08:00:00', ROOM_OCCUPANCY_TIMEZONE)->utc(),
+            'ends_at' => CarbonImmutable::parse('2026-06-15 12:00:00', ROOM_OCCUPANCY_TIMEZONE)->utc(),
         ]);
 
         Passport::actingAs($this->admin);
@@ -191,16 +191,16 @@ describe('GET /api/v1/rooms/occupancy', function (): void {
             'clinic_id' => $this->clinic->id,
             'maintainable_type' => Room::class,
             'maintainable_id' => $parada->id,
-            'starts_at' => CarbonImmutable::parse('2026-06-15 08:00:00', OCCUPANCY_TIMEZONE)->utc(),
-            'ends_at' => CarbonImmutable::parse('2026-06-18 18:00:00', OCCUPANCY_TIMEZONE)->utc(),
+            'starts_at' => CarbonImmutable::parse('2026-06-15 08:00:00', ROOM_OCCUPANCY_TIMEZONE)->utc(),
+            'ends_at' => CarbonImmutable::parse('2026-06-18 18:00:00', ROOM_OCCUPANCY_TIMEZONE)->utc(),
         ]);
 
         MaintenanceWindow::factory()->create([
             'clinic_id' => $this->clinic->id,
             'maintainable_type' => Room::class,
             'maintainable_id' => $parada->id,
-            'starts_at' => CarbonImmutable::parse('2026-06-25 08:00:00', OCCUPANCY_TIMEZONE)->utc(),
-            'ends_at' => CarbonImmutable::parse('2026-06-26 18:00:00', OCCUPANCY_TIMEZONE)->utc(),
+            'starts_at' => CarbonImmutable::parse('2026-06-25 08:00:00', ROOM_OCCUPANCY_TIMEZONE)->utc(),
+            'ends_at' => CarbonImmutable::parse('2026-06-26 18:00:00', ROOM_OCCUPANCY_TIMEZONE)->utc(),
         ]);
 
         Passport::actingAs($this->admin);
