@@ -8154,7 +8154,7 @@ paths:
     put:
       summary: 'Editar usuário'
       operationId: editarUsurio
-      description: 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário. Desativar manda para revisão os agendamentos pendentes ou confirmados do usuário que ainda vão começar: voltam para pendente com o motivo em review_reason. Reativar não os devolve'
+      description: 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário. Desativar manda para revisão os agendamentos pendentes ou confirmados do usuário que ainda vão começar: voltam para pendente com o motivo em review_reason. Tirar o papel de profissional de um usuário ativo faz o mesmo, com o mesmo motivo. Reativar não os devolve'
       parameters: []
       responses:
         200:

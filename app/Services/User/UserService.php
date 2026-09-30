@@ -87,9 +87,15 @@ class UserService
         app(PermissionRegistrar::class)->setPermissionsTeamId($admin->clinic_id);
 
         DB::transaction(function () use ($user, $name, $isActive, $role): void {
+            $staysActiveAsProfessional = $user->is_active && $isActive && $this->isProfessional($user);
+
             $this->updateWithActivation($user, ['name' => $name], $isActive);
 
             $user->syncRoles([$role]);
+
+            if ($staysActiveAsProfessional && ! $this->isProfessional($user)) {
+                $this->reviewFlagging->flagForDeactivatedProfessional($user);
+            }
         });
 
         return $user->fresh(['roles']);
@@ -110,6 +116,11 @@ class UserService
         $this->users->update($user, [...$attributes, 'is_active' => $isActive]);
 
         return $deactivating ? $this->reviewFlagging->flagForDeactivatedProfessional($user) : null;
+    }
+
+    private function isProfessional(User $user): bool
+    {
+        return $this->users->isProfessionalInClinic($user->id, $user->clinic_id);
     }
 
     private function assertNotLastAdmin(User $admin, User $user, bool $isActive): void
