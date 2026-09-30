@@ -10,6 +10,7 @@ use App\Models\ProfessionalProfile;
 use App\Models\Room;
 use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
+use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Appointment\AppointmentReviewFlagging;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -230,7 +231,7 @@ describe('desativação do profissional com agendamentos futuros', function (): 
     it('desfaz a desativação e as marcações quando a marcação falha no meio', function (Closure $put): void {
         $first = deactivationAppointment($this->professional, '2026-09-10 13:00:00', AppointmentStatus::Confirmed);
 
-        $this->app->instance(AppointmentReviewFlagging::class, new class(app(AppointmentRepositoryInterface::class)) extends AppointmentReviewFlagging
+        $this->app->instance(AppointmentReviewFlagging::class, new class(app(AppointmentRepositoryInterface::class), app(UserRepositoryInterface::class)) extends AppointmentReviewFlagging
         {
             public function flagForDeactivatedProfessional(User $professional): int
             {
@@ -300,7 +301,7 @@ describe('troca de papel na edição de usuário', function (): void {
 
     it('marca uma vez só quando desativa e tira o papel na mesma chamada', function (): void {
         $confirmed = deactivationAppointment($this->professional, '2026-09-10 13:00:00', AppointmentStatus::Confirmed);
-        $spy = new class(app(AppointmentRepositoryInterface::class)) extends AppointmentReviewFlagging
+        $spy = new class(app(AppointmentRepositoryInterface::class), app(UserRepositoryInterface::class)) extends AppointmentReviewFlagging
         {
             public int $calls = 0;
 
@@ -337,7 +338,7 @@ describe('troca de papel na edição de usuário', function (): void {
     it('desfaz nome, papel e marcações quando a marcação da troca de papel falha no meio', function (): void {
         $confirmed = deactivationAppointment($this->professional, '2026-09-10 13:00:00', AppointmentStatus::Confirmed);
 
-        $this->app->instance(AppointmentReviewFlagging::class, new class(app(AppointmentRepositoryInterface::class)) extends AppointmentReviewFlagging
+        $this->app->instance(AppointmentReviewFlagging::class, new class(app(AppointmentRepositoryInterface::class), app(UserRepositoryInterface::class)) extends AppointmentReviewFlagging
         {
             public function flagForDeactivatedProfessional(User $professional): int
             {

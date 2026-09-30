@@ -57,9 +57,12 @@ lê o que ela gravou.
 |---|---|
 | agendamento pela recepção, criação e edição (`AppointmentSchedulingService::reserve`) | profissional → salas (a escolhida e, na edição, a de onde o agendamento sai), por id → equipamento do procedimento → na edição, o próprio agendamento → agendamentos (`hasOverlap`) |
 | mudança de status pela recepção (`AppointmentSchedulingService::cancel`, `confirm`, `markNoShow`, `checkIn`) | o agendamento |
+| cancelamento pelo portal (`AppointmentService::cancelForClient`) | o agendamento |
 | agendamento pelo portal (`AppointmentService::create`) | profissional → agendamentos. O agendamento do portal não tem sala nem equipamento |
 | ausência do profissional (`ProfessionalAbsenceService`) | profissional |
-| manutenção criada ou reagendada (`MaintenanceService::schedule`, `reschedule`) | a sala **ou** o equipamento da janela → agendamentos marcados para revisão |
+| manutenção criada ou reagendada (`MaintenanceService::schedule`, `reschedule`) | a sala **ou** o equipamento da janela → agendamentos da sala marcados para revisão, por id |
+| horário da clínica salvo (`AppointmentReviewFlagging::flagOutsideSchedule`) | profissionais dos agendamentos que saem da grade, por id (`FOR NO KEY UPDATE`) → esses agendamentos, por id |
+| profissional desativado ou sem o papel (`AppointmentReviewFlagging::flagForDeactivatedProfessional`) | o profissional (`FOR NO KEY UPDATE`) → agendamentos futuros em aberto dele, por id |
 | equipamento editado (`EquipmentService::update`) | salas (a atual e a nova), por id → equipamento |
 | procedimento criado ou editado (`ProcedureRepository`) | profissionais vinculados → equipamentos vinculados, pelas chaves estrangeiras dos vínculos |
 
@@ -85,6 +88,16 @@ de status que chega depois espera a edição terminar e valida o estado já grav
 agendamento sai e as dispensas da validação vêm da leitura anterior às travas; se a linha travada
 mostra outra sala, outro profissional ou outro horário, as travas voltam ao savepoint e recomeçam
 com a linha relida, como na edição de equipamento.
+
+A marcação para revisão também decide sobre as linhas travadas: o `FOR UPDATE` reavalia o filtro
+de status na versão já gravada, então um cancelamento ou check-in commitado enquanto ela esperava
+fica de fora, em vez de voltar para pendente. Ela trava o profissional antes dos agendamentos porque
+a edição segura a própria linha antes de travar, no `hasOverlap`, o agendamento com que conflita;
+marcar agendamento por agendamento sem essa trava fechava ciclo com ela. O modo é `FOR NO KEY
+UPDATE`: espera quem agenda (`FOR UPDATE`), mas não quem só grava vínculo com o profissional pela
+chave estrangeira (`FOR KEY SHARE`), como o procedimento, que grava os vínculos fora da ordem por id.
+Continua aberto o caso da edição que troca o profissional, que trava só o novo: a marcação pelo
+profissional antigo não a espera.
 
 Um caminho novo sobre esses recursos precisa se encaixar na mesma ordem. Segurar o equipamento e
 depois pedir uma sala ou um profissional, ainda que só pela chave estrangeira, fecha deadlock com o

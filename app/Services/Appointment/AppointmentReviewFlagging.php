@@ -11,6 +11,7 @@ use App\Models\Clinic;
 use App\Models\MaintenanceWindow;
 use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
+use App\Repositories\Contracts\UserRepositoryInterface;
 use Illuminate\Support\Carbon;
 
 class AppointmentReviewFlagging
@@ -19,25 +20,34 @@ class AppointmentReviewFlagging
 
     public function __construct(
         private readonly AppointmentRepositoryInterface $appointments,
+        private readonly UserRepositoryInterface $users,
     ) {}
 
     /**
+     * Trava os profissionais dos candidatos antes das linhas deles, na ordem
+     * global, e marca só o que continua fora da grade depois da trava.
+     *
      * @param  array<int, array{is_open: bool, opening_time: string|null, closing_time: string|null}>  $before  grade antes da gravação, por dia da semana
      * @param  array<int, array{is_open: bool, opening_time: string|null, closing_time: string|null}>  $after  grade depois da gravação, por dia da semana
      * @return array<int, int> quantos foram marcados, por dia da semana
      */
     public function flagOutsideSchedule(Clinic $clinic, array $before, array $after): array
     {
+        $candidates = $this->appointments->openStartingAfter($clinic->id, now())
+            ->filter(fn (Appointment $appointment): bool => $this->leftOutOn($clinic, $appointment, $before, $after) !== null);
+
+        if ($candidates->isEmpty()) {
+            return [];
+        }
+
+        $this->users->lockForNoKeyUpdate($candidates->pluck('professional_id')->unique()->values()->all());
+
         $counts = [];
 
-        foreach ($this->appointments->openStartingAfter($clinic->id, now()) as $appointment) {
-            [$start, $end] = $this->localInterval($clinic, $appointment);
+        foreach ($this->appointments->lockStillOpen($clinic->id, $candidates->pluck('id')->all()) as $appointment) {
+            $weekday = $this->leftOutOn($clinic, $appointment, $before, $after);
 
-            $weekday = Weekday::fromDate($start);
-
-            if (! $this->fits($before[$weekday->value] ?? null, $start, $end)
-                || $this->fits($after[$weekday->value] ?? null, $start, $end)
-            ) {
+            if ($weekday === null) {
                 continue;
             }
 
@@ -93,6 +103,8 @@ class AppointmentReviewFlagging
      */
     public function flagForDeactivatedProfessional(User $professional): int
     {
+        $this->users->lockForNoKeyUpdate([$professional->id]);
+
         $affected = $this->appointments->openForProfessionalStartingAfter($professional->clinic_id, $professional->id, now());
 
         foreach ($affected as $appointment) {
@@ -106,6 +118,25 @@ class AppointmentReviewFlagging
         }
 
         return $affected->count();
+    }
+
+    /**
+     * O dia da semana em que o agendamento cabia na grade antiga e não cabe na
+     * nova; null quando a mudança não o deixa de fora.
+     *
+     * @param  array<int, array{is_open: bool, opening_time: string|null, closing_time: string|null}>  $before
+     * @param  array<int, array{is_open: bool, opening_time: string|null, closing_time: string|null}>  $after
+     */
+    private function leftOutOn(Clinic $clinic, Appointment $appointment, array $before, array $after): ?Weekday
+    {
+        [$start, $end] = $this->localInterval($clinic, $appointment);
+
+        $weekday = Weekday::fromDate($start);
+
+        $leftOut = $this->fits($before[$weekday->value] ?? null, $start, $end)
+            && ! $this->fits($after[$weekday->value] ?? null, $start, $end);
+
+        return $leftOut ? $weekday : null;
     }
 
     /**

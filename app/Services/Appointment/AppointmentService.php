@@ -43,17 +43,20 @@ class AppointmentService
     }
 
     /**
-     * Busca e cancela um agendamento do cliente, garantindo ownership.
+     * Cancela o agendamento do cliente decidindo sobre a linha travada, para que
+     * status e horário gravados por outra transação entrem na validação.
      *
      * @throws ModelNotFoundException
      * @throws ValidationException
      */
     public function cancelForClient(string $clientId, string $appointmentId): Appointment
     {
-        $appointment = $this->appointments->findForClient($clientId, $appointmentId)
-            ?? throw new ModelNotFoundException;
+        return DB::transaction(function () use ($clientId, $appointmentId): Appointment {
+            $appointment = $this->appointments->findForClient($clientId, $appointmentId, lock: true)
+                ?? throw new ModelNotFoundException;
 
-        return $this->cancel($appointment, fromPortal: true);
+            return $this->cancel($appointment, fromPortal: true);
+        });
     }
 
     /**

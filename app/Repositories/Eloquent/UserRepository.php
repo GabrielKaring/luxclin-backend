@@ -136,6 +136,11 @@ class UserRepository implements UserRepositoryInterface
         User::query()->whereKey($id)->lockForUpdate()->first();
     }
 
+    public function lockForNoKeyUpdate(array $ids): void
+    {
+        User::query()->whereKey($ids)->orderBy('id')->lock('for no key update')->get(['id']);
+    }
+
     public function findByEmail(string $email): ?User
     {
         return User::query()->where('email', Email::normalize($email))->first();

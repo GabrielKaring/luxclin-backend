@@ -17,6 +17,14 @@ interface UserRepositoryInterface extends ScopedByClinic
 
     public function lockForUpdate(string $id): void;
 
+    /**
+     * Trava em ordem de id contra quem agenda (FOR UPDATE), sem bloquear quem
+     * só aponta para o usuário por chave estrangeira.
+     *
+     * @param  list<string>  $ids
+     */
+    public function lockForNoKeyUpdate(array $ids): void;
+
     public function findByEmail(string $email): ?User;
 
     public function emailExistsIncludingTrashed(string $email, ?string $ignoreId = null): bool;
