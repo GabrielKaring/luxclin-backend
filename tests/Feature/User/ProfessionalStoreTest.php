@@ -96,6 +96,20 @@ describe('POST /api/v1/professionals — cadastro', function (): void {
         ]))->assertCreated();
     });
 
+    it('recusa com 422 o e-mail já usado por conta ativa, mesmo com maiúsculas, sem criar nem convidar', function (): void {
+        storeMember($this->clinic, 'receptionist', ['email' => 'ana@luxclin.app.br']);
+
+        Passport::actingAs($this->admin);
+
+        $this->postJson('/api/v1/professionals', storePayload(['email' => 'ANA@Luxclin.app.br']))
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'VALIDATION_ERROR')
+            ->assertJsonPath('details.email', ['E-mail já está em uso.']);
+
+        expect(User::query()->where('name', 'Ana Lima')->exists())->toBeFalse();
+        Notification::assertNothingSent();
+    });
+
     it('recusa com 422 o e-mail já usado por conta removida, mesmo com maiúsculas, sem criar nem convidar', function (): void {
         storeMember($this->clinic, 'receptionist', ['email' => 'ana@luxclin.app.br'])->delete();
 
