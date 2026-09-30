@@ -61,6 +61,11 @@ class RoomRepository implements RoomRepositoryInterface
         return $this->findActiveForClinicIn(Room::class, $clinicId, $id);
     }
 
+    public function lockForUpdate(array $ids): void
+    {
+        Room::withTrashed()->whereKey($ids)->orderBy('id')->lockForUpdate()->get(['id']);
+    }
+
     public function create(array $data): Room
     {
         return Room::create($data)->fresh();

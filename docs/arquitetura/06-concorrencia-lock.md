@@ -40,6 +40,48 @@ transação concorrente fica em espera na verificação; quando prossegue, já e
 criado pela primeira e recebe o conflito. O resultado é determinístico: uma requisição ganha
 (`201`), a outra recebe `409 RESOURCE_CONFLICT` — nunca as duas.
 
+### O `FOR UPDATE` da verificação não basta: travas de linha nos recursos
+
+O `hasOverlap(lock: true)` só trava linhas que **existem**. Com o horário livre não há agendamento
+para travar, e duas gravações seguem juntas até a constraint `EXCLUDE` do banco. Ela recusa a
+segunda, mas também pode fechar deadlock: dois `UPDATE` concorrentes esperam um pelo outro na
+checagem da constraint, e o lado abortado sai com `40P01`, que vira 500. E o que não é agendamento
+(ausência, manutenção) nem aparece nessa verificação.
+
+Por isso quem grava agendamento trava antes as linhas dos **recursos** que usa: o profissional em
+`users`, a sala em `rooms`, o equipamento em `equipment`. Quem grava algo que muda a resposta dessa
+verificação trava a mesma linha. A segunda transação espera a primeira terminar e, quando segue, já
+lê o que ela gravou.
+
+| quem | o que trava, nesta ordem |
+|---|---|
+| agendamento pela recepção, criação e edição (`AppointmentSchedulingService::reserve`) | profissional → salas (a escolhida e, na edição, a de onde o agendamento sai), por id → equipamento do procedimento → agendamentos (`hasOverlap`) |
+| agendamento pelo portal (`AppointmentService::create`) | profissional → agendamentos. O agendamento do portal não tem sala nem equipamento |
+| ausência do profissional (`ProfessionalAbsenceService`) | profissional |
+| manutenção criada ou reagendada (`MaintenanceService::schedule`, `reschedule`) | a sala **ou** o equipamento da janela → agendamentos marcados para revisão |
+| equipamento editado (`EquipmentService::update`) | salas (a atual e a nova), por id → equipamento |
+| procedimento criado ou editado (`ProcedureRepository`) | profissionais vinculados → equipamentos vinculados, pelas chaves estrangeiras dos vínculos |
+
+A ordem global é **profissional → salas (por id) → equipamento → agendamentos**, e todo caminho a
+respeita. É isso que impede o ciclo: nenhuma transação espera por um recurso de ordem menor do que
+um que ela já segura.
+
+Chave estrangeira também trava. Gravar uma linha que aponta para `rooms`, `equipment` ou `users`
+pede `FOR KEY SHARE` na linha apontada, e isso conflita com o `FOR UPDATE` de quem travou o
+recurso. A ordem vale também para o que a chave estrangeira pede:
+
+- o `UPDATE equipment SET room_id` pede a sala nova quando já segura o equipamento; por isso a
+  edição de equipamento trava as salas **antes** de gravar. Travar também a sala atual faz o
+  agendamento que ainda confere a compatibilidade com a sala antiga esperar a mudança. A sala atual
+  é relida depois da trava: se outra edição a trocou nesse meio tempo, as travas voltam ao savepoint
+  e a leitura recomeça, em vez de travar a sala certa por cima e sair da ordem por id;
+- os vínculos do procedimento pedem os profissionais e os equipamentos vinculados; por isso os
+  profissionais são gravados antes dos equipamentos.
+
+Um caminho novo sobre esses recursos precisa se encaixar na mesma ordem. Segurar o equipamento e
+depois pedir uma sala ou um profissional, ainda que só pela chave estrangeira, fecha deadlock com o
+agendamento.
+
 ### Por que dentro de `DB::transaction()`?
 
 O lock **é propriedade da transação**: sem transação, o `FOR UPDATE` libera imediatamente e não

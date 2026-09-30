@@ -16,6 +16,7 @@ use App\Models\Room;
 use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
+use App\Repositories\Contracts\EquipmentRepositoryInterface;
 use App\Repositories\Contracts\MaintenanceWindowRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\ProfessionalAbsenceRepositoryInterface;
@@ -57,16 +58,18 @@ class AppointmentSchedulingService
         private readonly ProfessionalAssignmentRules $assignment,
         private readonly ProfessionalAbsenceRepositoryInterface $absences,
         private readonly UserRepositoryInterface $users,
+        private readonly EquipmentRepositoryInterface $equipment,
     ) {}
 
     /**
      * Cria um agendamento validando profissional + sala + equipamento.
      *
      * A verificação prévia rejeita o conflito já visível e devolve qual recurso
-     * está ocupado. Contra concorrência, o profissional é serializado pela trava
-     * na linha dele, que também é tomada por quem lança ausência; sala e
-     * equipamento dependem das constraints de sobreposição do banco, porque o
-     * FOR UPDATE da verificação não trava nada quando o horário está livre.
+     * está ocupado. Contra concorrência, o profissional, a sala e o equipamento
+     * são serializados pelas travas nas linhas deles, sempre nessa ordem e as
+     * salas por id: a do profissional também é tomada por quem lança ausência,
+     * e as de sala e equipamento por quem agenda manutenção. As constraints de
+     * sobreposição do banco seguem como rede contra quem grava sem as travas.
      *
      * @param array{
      *     client_id: string,
@@ -221,8 +224,6 @@ class AppointmentSchedulingService
             $this->assignment->assertNotAbsent($clinicId, $data['professional_id'], $startsAt, $endsAt);
         }
 
-        $this->assertNotUnderMaintenance($clinicId, $data['room_id'], $procedure->equipment_id, $startsAt, $endsAt);
-
         return new AppointmentPlan($clinic, $procedure, $startsAt, $endsAt);
     }
 
@@ -250,9 +251,10 @@ class AppointmentSchedulingService
     }
 
     /**
-     * Persiste o agendamento com o profissional travado e os três recursos
-     * verificados, traduzindo qualquer conflito para a resposta que o front
-     * espera.
+     * Persiste o agendamento com profissional, salas e equipamento travados e
+     * os três recursos verificados, traduzindo qualquer conflito para a
+     * resposta que o front espera. Na edição, a sala de onde o agendamento sai
+     * também é travada, para a manutenção dela não marcar o que já foi movido.
      *
      * @param array{
      *     professional_id: string,
@@ -280,7 +282,15 @@ class AppointmentSchedulingService
             return DB::transaction(function () use ($clinicId, $data, $current, $ignoreId, $persist, &$plan): Appointment {
                 $this->users->lockForUpdate($data['professional_id']);
 
+                $this->rooms->lockForUpdate(array_values(array_filter([$data['room_id'], $current?->room_id])));
+
                 $plan = $this->plan($clinicId, $data, $current);
+
+                if ($plan->procedure->equipment_id !== null) {
+                    $this->equipment->lockForUpdate($plan->procedure->equipment_id);
+                }
+
+                $this->assertNotUnderMaintenance($clinicId, $data['room_id'], $plan->procedure->equipment_id, $plan->startsAt, $plan->endsAt);
 
                 $this->assertResourcesAvailable(
                     clinicId: $plan->clinic->id,

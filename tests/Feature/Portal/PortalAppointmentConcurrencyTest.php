@@ -38,7 +38,7 @@ afterEach(function (): void {
         $this->truncateTablesForAllConnections();
     }
 });
-=
+
 function commitRivalPortalAppointment(): void
 {
     /** @var TestCase $test */
@@ -63,7 +63,7 @@ function commitRivalPortalAppointment(): void
         'updated_at' => now(),
     ]);
 }
-=
+
 function racePortalInsert(): void
 {
     app()->bind(UserRepositoryInterface::class, fn () => new class extends UserRepository

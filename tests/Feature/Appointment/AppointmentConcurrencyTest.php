@@ -10,8 +10,12 @@ use App\Models\Procedure;
 use App\Models\Room;
 use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
+use App\Repositories\Contracts\EquipmentRepositoryInterface;
+use App\Repositories\Contracts\RoomRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Repositories\Eloquent\AppointmentRepository;
+use App\Repositories\Eloquent\EquipmentRepository;
+use App\Repositories\Eloquent\RoomRepository;
 use App\Repositories\Eloquent\UserRepository;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Carbon;
@@ -114,7 +118,7 @@ function raceOnInsert(array $rivalOverrides = []): void
     });
 }
 
-function bypassReceptionProfessionalLock(): void
+function bypassReceptionResourceLocks(): void
 {
     app()->bind(UserRepositoryInterface::class, fn () => new class extends UserRepository
     {
@@ -122,6 +126,24 @@ function bypassReceptionProfessionalLock(): void
          * Não trava: simula um gravador que escapa da trava do profissional,
          * o único jeito de a rival gravar o mesmo profissional no meio da
          * requisição e chegar à constraint de sobreposição do banco.
+         */
+        public function lockForUpdate(string $id): void {}
+    });
+
+    app()->bind(RoomRepositoryInterface::class, fn () => new class extends RoomRepository
+    {
+        /**
+         * Não trava: com a sala travada, a chave estrangeira da rival esperaria
+         * o fim da requisição em vez de chegar à constraint de sobreposição.
+         */
+        public function lockForUpdate(array $ids): void {}
+    });
+
+    app()->bind(EquipmentRepositoryInterface::class, fn () => new class extends EquipmentRepository
+    {
+        /**
+         * Não trava: com o equipamento travado, a chave estrangeira da rival
+         * esperaria o fim da requisição em vez de chegar à constraint.
          */
         public function lockForUpdate(string $id): void {}
     });
@@ -144,7 +166,7 @@ function postAppointment(): TestResponse
 }
 
 it('aceita apenas uma de duas criações concorrentes no mesmo horário', function (): void {
-    bypassReceptionProfessionalLock();
+    bypassReceptionResourceLocks();
     raceOnInsert();
 
     $response = postAppointment()
@@ -166,6 +188,7 @@ it('identifica a sala como recurso conflitante quando só ela colide', function 
     $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
     $otherProfessional->assignRole('professional');
 
+    bypassReceptionResourceLocks();
     raceOnInsert(['professional_id' => $otherProfessional->id]);
 
     postAppointment()
@@ -190,6 +213,7 @@ it('identifica o equipamento como recurso conflitante quando só ele colide', fu
     $otherProfessional->assignRole('professional');
     $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 
+    bypassReceptionResourceLocks();
     raceOnInsert([
         'professional_id' => $otherProfessional->id,
         'room_id' => $otherRoom->id,

@@ -69,8 +69,8 @@ class ProcedureRepository implements ProcedureRepositoryInterface
     public function create(array $data, array $equipmentIds, array $professionalIds): Procedure
     {
         $procedure = Procedure::create($data);
-        $procedure->equipment()->sync($equipmentIds);
         $procedure->professionals()->sync($professionalIds);
+        $procedure->equipment()->sync($equipmentIds);
 
         return $procedure->fresh(self::RELATIONS);
     }
@@ -78,8 +78,8 @@ class ProcedureRepository implements ProcedureRepositoryInterface
     public function update(Procedure $procedure, array $data, array $equipmentIds, array $professionalIds): Procedure
     {
         $procedure->update($data);
-        $procedure->equipment()->sync($equipmentIds);
         $procedure->professionals()->sync($professionalIds);
+        $procedure->equipment()->sync($equipmentIds);
 
         return $procedure->load(self::RELATIONS);
     }
