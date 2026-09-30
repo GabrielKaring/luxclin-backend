@@ -32,7 +32,10 @@ interface AppointmentRepositoryInterface
      */
     public function listForRange(string $clinicId, CarbonInterface $from, CarbonInterface $to, ?string $professionalId = null): Collection;
 
-    public function findForClinic(string $clinicId, string $id): ?Appointment;
+    /**
+     * @param  bool  $lock  trava a linha do agendamento (FOR UPDATE)
+     */
+    public function findForClinic(string $clinicId, string $id, bool $lock = false): ?Appointment;
 
     public function findForClient(string $clientId, string $id): ?Appointment;
 

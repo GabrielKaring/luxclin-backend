@@ -239,7 +239,13 @@ beforeEach(function (): void {
 });
 
 afterEach(function (): void {
+    DB::setDefaultConnection('pgsql');
+
     if (DB::getDriverName() === 'pgsql') {
+        while (DB::connection()->transactionLevel() > 0) {
+            DB::connection()->rollBack();
+        }
+
         if (array_key_exists('concurrent', DB::getConnections())) {
             while (DB::connection('concurrent')->transactionLevel() > 0) {
                 DB::connection('concurrent')->rollBack();

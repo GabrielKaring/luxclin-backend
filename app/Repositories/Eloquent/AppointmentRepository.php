@@ -51,10 +51,11 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->get();
     }
 
-    public function findForClinic(string $clinicId, string $id): ?Appointment
+    public function findForClinic(string $clinicId, string $id, bool $lock = false): ?Appointment
     {
         return Appointment::query()
             ->where('clinic_id', $clinicId)
+            ->when($lock, fn ($q) => $q->lockForUpdate())
             ->find($id);
     }
 

@@ -55,7 +55,8 @@ lê o que ela gravou.
 
 | quem | o que trava, nesta ordem |
 |---|---|
-| agendamento pela recepção, criação e edição (`AppointmentSchedulingService::reserve`) | profissional → salas (a escolhida e, na edição, a de onde o agendamento sai), por id → equipamento do procedimento → agendamentos (`hasOverlap`) |
+| agendamento pela recepção, criação e edição (`AppointmentSchedulingService::reserve`) | profissional → salas (a escolhida e, na edição, a de onde o agendamento sai), por id → equipamento do procedimento → na edição, o próprio agendamento → agendamentos (`hasOverlap`) |
+| mudança de status pela recepção (`AppointmentSchedulingService::cancel`, `confirm`, `markNoShow`, `checkIn`) | o agendamento |
 | agendamento pelo portal (`AppointmentService::create`) | profissional → agendamentos. O agendamento do portal não tem sala nem equipamento |
 | ausência do profissional (`ProfessionalAbsenceService`) | profissional |
 | manutenção criada ou reagendada (`MaintenanceService::schedule`, `reschedule`) | a sala **ou** o equipamento da janela → agendamentos marcados para revisão |
@@ -77,6 +78,13 @@ recurso. A ordem vale também para o que a chave estrangeira pede:
   e a leitura recomeça, em vez de travar a sala certa por cima e sair da ordem por id;
 - os vínculos do procedimento pedem os profissionais e os equipamentos vinculados; por isso os
   profissionais são gravados antes dos equipamentos.
+
+A edição decide sobre a linha travada do agendamento, não sobre a leitura do começo da requisição:
+um cancelamento ou outra mudança de status gravada antes dela é visto e recusa a edição, e a mudança
+de status que chega depois espera a edição terminar e valida o estado já gravado. A sala de onde o
+agendamento sai e as dispensas da validação vêm da leitura anterior às travas; se a linha travada
+mostra outra sala, outro profissional ou outro horário, as travas voltam ao savepoint e recomeçam
+com a linha relida, como na edição de equipamento.
 
 Um caminho novo sobre esses recursos precisa se encaixar na mesma ordem. Segurar o equipamento e
 depois pedir uma sala ou um profissional, ainda que só pela chave estrangeira, fecha deadlock com o
