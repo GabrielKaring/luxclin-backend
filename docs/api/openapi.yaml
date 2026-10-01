@@ -3412,6 +3412,64 @@ paths:
                         example: true
       tags:
         - Financeiro
+  /api/v1/commissions/export:
+    get:
+      summary: 'Exportar extrato de comissões em PDF'
+      operationId: exportarExtratoDeComissesEmPDF
+      description: 'Baixa o extrato de comissões do profissional no período (mês corrente por padrão): cabeçalho com clínica, profissional e competência, uma linha por comissão (data do atendimento no fuso da clínica, procedimento, valor cobrado, comissão combinada, valor creditado e situação) e os totais do período, pago e em aberto. O profissional recebe sempre o próprio extrato'
+      parameters:
+        -
+          in: query
+          name: period
+          description: 'Período de competência do extrato (YYYY-MM). Assume o mês corrente quando ausente.'
+          example: 2026-05
+          required: false
+          schema:
+            type: string
+            description: 'Período de competência do extrato (YYYY-MM). Assume o mês corrente quando ausente.'
+            example: 2026-05
+            nullable: true
+        -
+          in: query
+          name: professional_id
+          description: 'Profissional do extrato. Ignorado para o papel professional, que recebe sempre o próprio extrato. O campo value deve ser um UUID válido.'
+          example: 01900000-0000-7000-8000-000000000002
+          required: false
+          schema:
+            type: string
+            description: 'Profissional do extrato. Ignorado para o papel professional, que recebe sempre o próprio extrato. O campo value deve ser um UUID válido.'
+            example: 01900000-0000-7000-8000-000000000002
+            nullable: true
+      responses:
+        200:
+          description: 'application/pdf, entregue como anexo em extrato-comissoes-{nome-do-profissional}-AAAA-MM.pdf'
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: '%PDF-1.7'
+        403:
+          description: 'Papel sem financial.view-own-commissions.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+      tags:
+        - Financeiro
   /api/v1/financial/summary:
     get:
       summary: 'Resumo financeiro'
