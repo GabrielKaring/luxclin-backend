@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services\Financial;
 
 use App\DTOs\Financial\FinancialExport;
-use App\DTOs\Financial\FinancialScope;
 use App\Enums\CommissionStatus;
 use App\Enums\CommissionType;
 use App\Models\Commission;
@@ -16,9 +15,11 @@ use App\Services\Clinic\ClinicProfile;
 use App\Services\Pdf\Contracts\PdfRendererInterface;
 use App\Support\Money;
 use App\Support\Percent;
+use App\Support\RemovedRecordLabel;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class CommissionStatementService
 {
@@ -27,10 +28,6 @@ class CommissionStatementService
     private const DATE = 'd/m/Y';
 
     private const DATE_TIME = 'd/m/Y H:i';
-
-    private const ALL_PROFESSIONALS = 'Todos os profissionais';
-
-    private const UNKNOWN_PROFESSIONAL = 'Profissional não encontrado';
 
     public function __construct(
         private readonly CommissionService $commissionService,
@@ -43,16 +40,31 @@ class CommissionStatementService
     public function export(User $actor, ?string $professionalId = null, ?string $period = null): FinancialExport
     {
         $clinicId = $actor->clinic_id;
+
+        if (! $this->clinicProfile->usesCommission($clinicId)) {
+            throw ValidationException::withMessages(['period' => 'Esta clínica não trabalha com comissão.']);
+        }
+
         $scope = $this->commissionService->scopeFor($actor, $professionalId, $period);
+
+        if ($scope->professionalId === null) {
+            throw ValidationException::withMessages(['professional_id' => 'Informe o profissional do extrato.']);
+        }
+
+        $lines = $this->linesOf($actor, $scope->professionalId, $scope->period);
+
+        if ($lines->isEmpty()) {
+            throw ValidationException::withMessages(['period' => 'Não há comissão deste profissional neste período.']);
+        }
+
         $timezone = $this->clinicProfile->timezoneOf($clinicId);
-        $lines = $this->commissionService->extractForPeriod($actor, $scope->professionalId, $scope->period);
         $totals = $this->commissions->sumAmountsForPeriod($clinicId, $scope->period, $scope->professionalId);
-        $professional = $this->professionalName($actor, $scope, $lines);
+        $professional = $lines->first()->professional;
 
         $contents = $this->renderer->render(self::VIEW, [
             'clinic' => ['name' => $this->clinics->find($clinicId)?->name],
             'issued_at' => CarbonImmutable::now($timezone)->format(self::DATE_TIME),
-            'professional' => ['name' => $professional],
+            'professional' => ['name' => RemovedRecordLabel::professional($professional)],
             'period' => CarbonImmutable::createFromFormat('!Y-m', $scope->period)->format('m/Y'),
             'commissions' => $lines
                 ->map(fn (Commission $commission): array => $this->line($commission, $timezone))
@@ -65,9 +77,21 @@ class CommissionStatementService
         ]);
 
         return new FinancialExport(
-            filename: 'extrato-comissoes-'.Str::slug($professional)."-{$scope->period}.pdf",
+            filename: 'extrato-comissoes-'.Str::slug((string) $professional?->name)."-{$scope->period}.pdf",
             contents: $contents,
         );
+    }
+
+    /**
+     * Um professional_id de outra clínica não tem linha pelo isolamento de tenant e cai no período vazio.
+     *
+     * @return Collection<int, Commission>
+     */
+    private function linesOf(User $actor, string $professionalId, string $period): Collection
+    {
+        return $this->commissionService->extractForPeriod($actor, $professionalId, $period)
+            ->sortBy(fn (Commission $commission): ?int => $commission->appointment?->starts_at?->getTimestamp())
+            ->values();
     }
 
     /**
@@ -77,7 +101,7 @@ class CommissionStatementService
     {
         return [
             'date' => $commission->appointment?->starts_at?->copy()->setTimezone($timezone)->format(self::DATE),
-            'procedure' => $commission->procedure?->name,
+            'procedure' => RemovedRecordLabel::procedure($commission->procedure),
             'price' => Money::brl((float) $commission->price),
             'agreed_commission' => $this->agreedCommission($commission),
             'amount' => Money::brl((float) $commission->amount),
@@ -103,22 +127,5 @@ class CommissionStatementService
                 ? 'Pago'
                 : 'Pago em '.$commission->paid_at->copy()->setTimezone($timezone)->format(self::DATE),
         };
-    }
-
-    /**
-     * O nome vem das próprias comissões, que já passaram pelo isolamento de
-     * tenant e trazem o profissional desligado: um professional_id de outra
-     * clínica não tem linha, e o nome dele nunca chega ao documento.
-     *
-     * @param  Collection<int, Commission>  $lines
-     */
-    private function professionalName(User $actor, FinancialScope $scope, Collection $lines): string
-    {
-        if ($scope->professionalId === null) {
-            return self::ALL_PROFESSIONALS;
-        }
-
-        return $lines->first()?->professional?->name
-            ?? ($scope->professionalId === $actor->id ? $actor->name : self::UNKNOWN_PROFESSIONAL);
     }
 }

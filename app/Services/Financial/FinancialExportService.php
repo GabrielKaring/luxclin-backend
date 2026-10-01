@@ -8,12 +8,12 @@ use App\DTOs\Financial\FinancialExport;
 use App\DTOs\Financial\FinancialScope;
 use App\Enums\CommissionType;
 use App\Models\Commission;
-use App\Models\Procedure;
 use App\Models\User;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Clinic\ClinicProfile;
 use App\Support\CsvDocument;
 use App\Support\CsvValue;
+use App\Support\RemovedRecordLabel;
 use Carbon\CarbonImmutable;
 
 /**
@@ -25,8 +25,6 @@ use Carbon\CarbonImmutable;
  */
 class FinancialExportService
 {
-    private const REMOVED_FROM_CATALOG = 'excluído do catálogo';
-
     public function __construct(
         private readonly CommissionService $commissions,
         private readonly FinancialReportService $reports,
@@ -88,8 +86,8 @@ class FinancialExportService
         foreach ($this->commissions->extractForPeriod($actor, $scope->professionalId, $scope->period) as $commission) {
             $document->row([
                 $this->appointmentDate($commission, $timezone),
-                $this->procedureName($commission->procedure),
-                $this->professionalName($commission->professional),
+                RemovedRecordLabel::procedure($commission->procedure) ?? '',
+                RemovedRecordLabel::professional($commission->professional) ?? '',
                 CsvValue::money((float) $commission->price),
                 $this->agreedCommission($commission),
                 CsvValue::money((float) $commission->amount),
@@ -128,7 +126,7 @@ class FinancialExportService
 
         foreach ($procedures as $procedure) {
             $document->row([
-                $this->label($procedure['name'], $procedure['is_deleted'], self::REMOVED_FROM_CATALOG),
+                RemovedRecordLabel::of($procedure['name'], $procedure['is_deleted'], RemovedRecordLabel::REMOVED_FROM_CATALOG),
                 CsvValue::money($procedure['revenue']),
                 $procedure['appointments_count'],
             ]);
@@ -157,30 +155,6 @@ class FinancialExportService
         return $startsAt === null
             ? null
             : CsvValue::date($startsAt->setTimezone($timezone));
-    }
-
-    private function procedureName(?Procedure $procedure): string
-    {
-        return $this->label($procedure?->name, (bool) $procedure?->trashed(), self::REMOVED_FROM_CATALOG);
-    }
-
-    private function professionalName(?User $professional): string
-    {
-        return $this->label($professional?->name, (bool) $professional?->trashed(), 'desligado');
-    }
-
-    /**
-     * Registro removido continua no relatório para o total fechar, e o arquivo
-     * diz que ele foi removido em vez de mostrar a célula vazia — o contador
-     * precisa entender por que a linha existe sem o nome no catálogo atual.
-     */
-    private function label(?string $name, bool $isDeleted, string $mark): string
-    {
-        if ($name === null) {
-            return '';
-        }
-
-        return $isDeleted ? "{$name} ({$mark})" : $name;
     }
 
     /**

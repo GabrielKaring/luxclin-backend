@@ -20,39 +20,35 @@
     <h2>Identificação</h2>
     <table>
         <tr><td class="label">Clínica</td><td>{{ $clinic['name'] ?? '—' }}</td></tr>
-        <tr><td class="label">Profissional</td><td>{{ $professional['name'] }}</td></tr>
+        <tr><td class="label">Profissional</td><td>{{ $professional['name'] ?? '—' }}</td></tr>
         <tr><td class="label">Competência</td><td>{{ $period }}</td></tr>
     </table>
 
     <h2>Comissões</h2>
-    @if ($commissions === [])
-        <p class="muted">Nenhuma comissão neste período.</p>
-    @else
-        <table class="statement">
-            <thead>
+    <table class="statement">
+        <thead>
+            <tr>
+                <th>Data</th>
+                <th>Procedimento</th>
+                <th class="amount">Valor cobrado</th>
+                <th class="amount">Comissão combinada</th>
+                <th class="amount">Valor creditado</th>
+                <th>Situação</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach ($commissions as $commission)
                 <tr>
-                    <th>Data</th>
-                    <th>Procedimento</th>
-                    <th class="amount">Valor cobrado</th>
-                    <th class="amount">Comissão combinada</th>
-                    <th class="amount">Valor creditado</th>
-                    <th>Situação</th>
+                    <td>{{ $commission['date'] ?? '—' }}</td>
+                    <td>{{ $commission['procedure'] ?? 'Procedimento não informado' }}</td>
+                    <td class="amount">{{ $commission['price'] }}</td>
+                    <td class="amount">{{ $commission['agreed_commission'] }}</td>
+                    <td class="amount">{{ $commission['amount'] }}</td>
+                    <td>{{ $commission['status'] }}</td>
                 </tr>
-            </thead>
-            <tbody>
-                @foreach ($commissions as $commission)
-                    <tr>
-                        <td>{{ $commission['date'] ?? '—' }}</td>
-                        <td>{{ $commission['procedure'] ?? 'Procedimento não informado' }}</td>
-                        <td class="amount">{{ $commission['price'] }}</td>
-                        <td class="amount">{{ $commission['agreed_commission'] }}</td>
-                        <td class="amount">{{ $commission['amount'] }}</td>
-                        <td>{{ $commission['status'] }}</td>
-                    </tr>
-                @endforeach
-            </tbody>
-        </table>
-    @endif
+            @endforeach
+        </tbody>
+    </table>
 
     <h2>Totais</h2>
     <table class="totals">

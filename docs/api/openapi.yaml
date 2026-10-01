@@ -3416,7 +3416,7 @@ paths:
     get:
       summary: 'Exportar extrato de comissões em PDF'
       operationId: exportarExtratoDeComissesEmPDF
-      description: 'Baixa o extrato de comissões do profissional no período (mês corrente por padrão): cabeçalho com clínica, profissional e competência, uma linha por comissão (data do atendimento no fuso da clínica, procedimento, valor cobrado, comissão combinada, valor creditado e situação) e os totais do período, pago e em aberto. O profissional recebe sempre o próprio extrato'
+      description: 'Baixa o extrato de comissões do profissional no período (mês corrente por padrão): cabeçalho com clínica, profissional e competência, uma linha por comissão (data do atendimento no fuso da clínica, procedimento, valor cobrado, comissão combinada, valor creditado e situação) e os totais do período, pago e em aberto. O profissional recebe sempre o próprio extrato. Recusa com 422 quando a clínica não trabalha com comissão, quando a gestão não informa o profissional ou quando o período não tem comissão dele.'
       parameters:
         -
           in: query
@@ -3468,6 +3468,99 @@ paths:
                   message:
                     type: string
                     example: 'Acesso negado.'
+        422:
+          description: ''
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  -
+                    description: 'Clínica configurada sem comissão.'
+                    type: object
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        period:
+                          - 'Esta clínica não trabalha com comissão.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          period:
+                            type: array
+                            example:
+                              - 'Esta clínica não trabalha com comissão.'
+                            items:
+                              type: string
+                  -
+                    description: 'Gestão (admin ou owner) sem professional_id.'
+                    type: object
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        professional_id:
+                          - 'Informe o profissional do extrato.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          professional_id:
+                            type: array
+                            example:
+                              - 'Informe o profissional do extrato.'
+                            items:
+                              type: string
+                  -
+                    description: 'Nenhuma comissão do profissional no período, inclusive quando o professional_id não pertence à clínica.'
+                    type: object
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        period:
+                          - 'Não há comissão deste profissional neste período.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          period:
+                            type: array
+                            example:
+                              - 'Não há comissão deste profissional neste período.'
+                            items:
+                              type: string
       tags:
         - Financeiro
   /api/v1/financial/summary:
