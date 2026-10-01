@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
-use App\Models\Room;
+use App\Enums\ClinicResourceType;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -24,7 +24,7 @@ class MaintenanceWindowResource extends JsonResource
         return [
             'id' => $this->id,
             'resource' => [
-                'type' => $this->maintainable_type === Room::class ? 'room' : 'equipment',
+                'type' => ClinicResourceType::fromModelClass($this->maintainable_type)->value,
                 'id' => $this->maintainable_id,
                 'name' => $this->whenLoaded('maintainable', fn (): ?string => $this->maintainable?->name),
             ],

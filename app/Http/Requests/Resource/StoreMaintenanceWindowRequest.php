@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Resource;
 
+use App\Enums\ClinicResourceType;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -17,7 +18,7 @@ class StoreMaintenanceWindowRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'maintainable_type' => ['required', 'string', Rule::in(['room', 'equipment'])],
+            'maintainable_type' => ['required', 'string', Rule::in(ClinicResourceType::maintainable())],
             'maintainable_id' => ['required', 'uuid'],
             'starts_at' => ['required', 'date'],
             'ends_at' => ['required', 'date'],
