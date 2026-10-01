@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Clinical;
 
-use App\Models\ClinicalRecordPhoto;
+use App\Enums\ClinicalRecordPhotoType;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -33,7 +33,7 @@ class StorePhotosRequest extends FormRequest
         $maxDimension = min((int) config('clinical.max_photo_dimension', 4000), self::HARD_MAX_DIMENSION);
 
         return [
-            'type' => ['required', Rule::in([ClinicalRecordPhoto::TYPE_BEFORE, ClinicalRecordPhoto::TYPE_AFTER])],
+            'type' => ['required', Rule::enum(ClinicalRecordPhotoType::class)],
             'photos' => ['required', 'array', 'min:1', "max:{$maxPhotos}"],
             'photos.*' => [
                 'file',

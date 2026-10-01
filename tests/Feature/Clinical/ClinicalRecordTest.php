@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
+use App\Enums\ClinicalRecordPhotoType;
+use App\Enums\ClinicalRecordStatus;
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Clinic;
@@ -130,7 +132,7 @@ it('profissional cria prontuário quando o atendimento está in_progress', funct
         'applied_products' => ['Vitamina C'],
     ])
         ->assertCreated()
-        ->assertJsonPath('data.status', ClinicalRecord::STATUS_DRAFT)
+        ->assertJsonPath('data.status', ClinicalRecordStatus::Draft->value)
         ->assertJsonPath('data.applied_products.0', 'Vitamina C');
 
     $this->assertDatabaseHas('clinical_records', [
@@ -229,7 +231,7 @@ it('orienta a editar o registro existente quando o prontuário do atendimento es
         'appointment_id' => $this->appointment->id,
         'client_id' => $this->client->id,
         'professional_id' => $this->professional->id,
-        'status' => ClinicalRecord::STATUS_DRAFT,
+        'status' => ClinicalRecordStatus::Draft,
     ]);
 
     Passport::actingAs($this->professional);
@@ -385,7 +387,7 @@ it('anexa fotos before/after ao prontuário e grava no storage', function (): vo
 
     foreach ($photos as $photo) {
         Storage::disk('clinical')->assertExists($photo->path);
-        expect($photo->type)->toBe('before');
+        expect($photo->type)->toBe(ClinicalRecordPhotoType::Before);
     }
 });
 
@@ -405,6 +407,27 @@ it('rejeita upload acima de 10 fotos', function (): void {
         'type' => 'after',
         'photos' => $photos,
     ])->assertStatus(422);
+});
+
+it('rejeita upload com tipo de foto fora de before/after mantendo a mensagem de valor inválido', function (): void {
+    $record = ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+    ]);
+
+    Passport::actingAs($this->professional);
+
+    $this->postJson("/api/v1/appointments/{$this->appointment->id}/records/{$record->id}/photos", [
+        'type' => 'during',
+        'photos' => [UploadedFile::fake()->image('a.jpg')],
+    ])
+        ->assertStatus(422)
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonPath('details.type.0', 'O valor do campo type é inválido.');
+
+    expect($record->photos()->count())->toBe(0);
 });
 
 it('rejeita upload de arquivo que não é imagem', function (): void {
@@ -455,7 +478,7 @@ it('finaliza o prontuário e conclui o atendimento', function (): void {
 
     $this->postJson("/api/v1/records/{$record->id}/finalize")
         ->assertOk()
-        ->assertJsonPath('data.status', ClinicalRecord::STATUS_FINALIZED);
+        ->assertJsonPath('data.status', ClinicalRecordStatus::Finalized->value);
 
     expect($record->fresh()->isFinalized())->toBeTrue();
     expect($this->appointment->fresh()->status)->toBe(AppointmentStatus::Completed);
@@ -492,7 +515,7 @@ it('adendo só é aceito em prontuário finalizado', function (): void {
     $this->postJson("/api/v1/records/{$draft->id}/addenda", ['notes' => 'x'])
         ->assertStatus(422);
 
-    $draft->update(['status' => ClinicalRecord::STATUS_FINALIZED, 'finalized_at' => now()]);
+    $draft->update(['status' => ClinicalRecordStatus::Finalized, 'finalized_at' => now()]);
 
     $this->postJson("/api/v1/records/{$draft->id}/addenda", ['notes' => 'Complemento pós-sessão.'])
         ->assertCreated();
@@ -777,7 +800,7 @@ it('profissional atualiza o próprio rascunho', function (): void {
         ->assertOk()
         ->assertJsonPath('data.notes', 'Evolução revisada após a sessão.')
         ->assertJsonPath('data.skin_observations.0', 'sensível')
-        ->assertJsonPath('data.status', ClinicalRecord::STATUS_DRAFT);
+        ->assertJsonPath('data.status', ClinicalRecordStatus::Draft->value);
 
     expect($record->fresh()->notes)->toBe('Evolução revisada após a sessão.');
 });

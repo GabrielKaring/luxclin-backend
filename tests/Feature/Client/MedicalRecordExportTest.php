@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
 use App\Enums\ClientAlertType;
+use App\Enums\ClinicalRecordStatus;
 use App\Models\Appointment;
 use App\Models\ClientAlert;
 use App\Models\ClientNote;
@@ -218,14 +219,14 @@ describe('GET /api/v1/clients/{client}/medical-record.pdf — conteúdo', functi
 
     it('lista só as sessões com prontuário, da mais recente para a mais antiga, com selo, nota, pele, produtos e adendos em ordem', function (): void {
         $finalized = mrExportRecord($this->oldest, [
-            'status' => ClinicalRecord::STATUS_FINALIZED,
+            'status' => ClinicalRecordStatus::Finalized,
             'finalized_at' => '2029-11-03 13:30:00',
             'notes' => 'Pele reagiu bem.',
             'skin_observations' => ['oleosa', 'poros dilatados'],
             'applied_products' => ['Ácido glicólico', 'Protetor FPS 50'],
         ]);
         mrExportRecord($this->latest, [
-            'status' => ClinicalRecord::STATUS_DRAFT,
+            'status' => ClinicalRecordStatus::Draft,
             'notes' => 'Retorno em 15 dias.',
             'skin_observations' => [],
             'applied_products' => [],

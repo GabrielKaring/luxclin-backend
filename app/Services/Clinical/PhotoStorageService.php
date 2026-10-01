@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Clinical;
 
+use App\Enums\ClinicalRecordPhotoType;
 use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordPhoto;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
@@ -28,7 +29,7 @@ class PhotoStorageService
         private readonly ClinicalRecordRepositoryInterface $records,
     ) {}
 
-    public function store(ClinicalRecord $record, UploadedFile $file, string $type): ClinicalRecordPhoto
+    public function store(ClinicalRecord $record, UploadedFile $file, ClinicalRecordPhotoType $type): ClinicalRecordPhoto
     {
         $disk = $this->disk();
         $directory = "clinical-records/{$record->id}";

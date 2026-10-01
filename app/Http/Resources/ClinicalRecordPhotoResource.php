@@ -18,7 +18,7 @@ class ClinicalRecordPhotoResource extends JsonResource
     {
         return [
             'id' => $this->id,
-            'type' => $this->type,
+            'type' => $this->type->value,
             'url' => ClinicalPhotoUrl::full($this->resource),
             'thumbnail_url' => ClinicalPhotoUrl::thumbnail($this->resource),
             'created_at' => $this->created_at?->toISOString(),

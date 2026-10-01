@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Services\Clinical;
 
 use App\Enums\AppointmentStatus;
+use App\Enums\ClinicalRecordPhotoType;
+use App\Enums\ClinicalRecordStatus;
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\ClinicalRecord;
@@ -63,7 +65,7 @@ class ClinicalRecordService
                 'notes' => $data['notes'],
                 'skin_observations' => $data['skin_observations'] ?? null,
                 'applied_products' => $data['applied_products'] ?? null,
-                'status' => ClinicalRecord::STATUS_DRAFT,
+                'status' => ClinicalRecordStatus::Draft,
             ]);
         } catch (QueryException $e) {
             if (ResourceConflictException::isDuplicateClinicalRecord($e)) {
@@ -102,7 +104,7 @@ class ClinicalRecordService
      *
      * @param  array<int, UploadedFile>  $files
      */
-    public function attachPhotos(User $actor, ClinicalRecord $record, array $files, string $type): ClinicalRecord
+    public function attachPhotos(User $actor, ClinicalRecord $record, array $files, ClinicalRecordPhotoType $type): ClinicalRecord
     {
         $this->ensureCanWriteRecord($actor, $record);
         $this->ensureNotFinalized($record);
@@ -138,7 +140,7 @@ class ClinicalRecordService
 
         return DB::transaction(function () use ($record): ClinicalRecord {
             $record->update([
-                'status' => ClinicalRecord::STATUS_FINALIZED,
+                'status' => ClinicalRecordStatus::Finalized,
                 'finalized_at' => now(),
             ]);
 
@@ -250,8 +252,8 @@ class ClinicalRecordService
     {
         return [
             'record' => $record,
-            'before' => $record->photos->where('type', ClinicalRecordPhoto::TYPE_BEFORE)->values(),
-            'after' => $record->photos->where('type', ClinicalRecordPhoto::TYPE_AFTER)->values(),
+            'before' => $record->photos->where('type', ClinicalRecordPhotoType::Before)->values(),
+            'after' => $record->photos->where('type', ClinicalRecordPhotoType::After)->values(),
         ];
     }
 

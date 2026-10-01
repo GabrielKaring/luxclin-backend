@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Clinical;
 
+use App\Enums\ClinicalRecordPhotoType;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Clinical\StorePhotosRequest;
 use App\Http\Resources\ClinicalRecordResource;
@@ -34,7 +35,7 @@ class ClinicalRecordPhotoController extends Controller
             $request->user(),
             $record,
             $data['photos'],
-            $data['type'],
+            $request->enum('type', ClinicalRecordPhotoType::class),
         );
 
         return response()->json(['data' => new ClinicalRecordResource($updated)], 201);

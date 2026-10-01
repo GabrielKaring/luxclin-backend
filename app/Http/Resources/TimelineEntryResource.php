@@ -33,7 +33,7 @@ class TimelineEntryResource extends JsonResource
             'notes' => $this->notes,
             'skin_observations' => $this->skin_observations ?? [],
             'applied_products' => $this->applied_products ?? [],
-            'status' => $this->status,
+            'status' => $this->status->value,
             'can_add_photos' => $this->canAddPhotos,
             'photos' => ClinicalRecordPhotoResource::collection($this->whenLoaded('photos')),
             'addenda' => AddendumResource::collection($this->whenLoaded('addenda')),
