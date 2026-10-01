@@ -12,6 +12,7 @@ use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Collection;
 
 class AppointmentRepository implements AppointmentRepositoryInterface
@@ -108,6 +109,23 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->where('starts_at', '<', $until)
             ->when($professionalId, fn (Builder $q) => $q->where('professional_id', $professionalId))
             ->sum('price');
+    }
+
+    public function completedBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): Collection
+    {
+        return Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->where('status', AppointmentStatus::Completed)
+            ->where('starts_at', '>=', $from)
+            ->where('starts_at', '<', $until)
+            ->when($professionalId, fn (Builder $q) => $q->where('professional_id', $professionalId))
+            ->with([
+                'professional' => fn (BelongsTo $relation) => $relation->withTrashed()->select('id', 'name', 'deleted_at'),
+                'procedure' => fn (BelongsTo $relation) => $relation->withTrashed()->select('id', 'name', 'deleted_at'),
+            ])
+            ->orderBy('starts_at')
+            ->orderBy('id')
+            ->get(['id', 'clinic_id', 'professional_id', 'procedure_id', 'starts_at', 'price']);
     }
 
     public function countByStatusBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): array

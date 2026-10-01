@@ -9,12 +9,15 @@ use App\DTOs\Financial\FinancialScope;
 use App\Enums\CommissionType;
 use App\Models\Commission;
 use App\Models\User;
+use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Clinic\ClinicProfile;
 use App\Support\CsvDocument;
 use App\Support\CsvValue;
+use App\Support\MonthPeriod;
 use App\Support\RemovedRecordLabel;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 
 /**
  * Exportação do relatório financeiro do período em planilha.
@@ -30,6 +33,7 @@ class FinancialExportService
         private readonly FinancialReportService $reports,
         private readonly ClinicProfile $clinic,
         private readonly UserRepositoryInterface $users,
+        private readonly AppointmentRepositoryInterface $appointments,
     ) {}
 
     public function exportPeriod(User $actor, ?string $professionalId = null, ?string $period = null): FinancialExport
@@ -40,11 +44,18 @@ class FinancialExportService
 
         $procedures = $this->reports->getRevenueByProcedure($clinicId, $scope->period, $scope->professionalId);
         $hasMovement = $this->appointmentsIn($procedures) > 0;
+        $usesCommission = $this->clinic->usesCommission($clinicId);
 
         $document = new CsvDocument;
 
-        $this->writeSummary($document, $clinicId, $scope->period, $scope->professionalId, $hasMovement);
-        $this->writeCommissions($document, $actor, $scope, $month->timezone);
+        $this->writeSummary($document, $clinicId, $scope->period, $scope->professionalId, $hasMovement, $usesCommission);
+
+        if ($usesCommission) {
+            $this->writeCommissions($document, $actor, $scope, $month->timezone);
+        } else {
+            $this->writeAppointments($document, $clinicId, $month, $scope->professionalId);
+        }
+
         $this->writeDailyRevenue($document, $clinicId, $scope->period, $scope->professionalId, $hasMovement);
         $this->writeProcedureRevenue($document, $procedures);
 
@@ -54,7 +65,7 @@ class FinancialExportService
         );
     }
 
-    private function writeSummary(CsvDocument $document, string $clinicId, string $period, ?string $professionalId, bool $hasMovement): void
+    private function writeSummary(CsvDocument $document, string $clinicId, string $period, ?string $professionalId, bool $hasMovement, bool $usesCommission): void
     {
         $summary = $this->commissions->getSummary($clinicId, $period, $professionalId);
 
@@ -69,11 +80,16 @@ class FinancialExportService
 
         $document
             ->blankRow()
-            ->row(['Faturamento bruto', CsvValue::money($summary['gross_revenue'])])
-            ->row(['Comissões do período', CsvValue::money($summary['total_commissions'])])
-            ->row(['Comissões pagas', CsvValue::money($summary['paid_commissions'])])
-            ->row(['Comissões em aberto', CsvValue::money($summary['open_commissions'])])
-            ->row(['Resultado líquido', CsvValue::money($summary['net_profit'])]);
+            ->row(['Faturamento bruto', CsvValue::money($summary['gross_revenue'])]);
+
+        if ($usesCommission) {
+            $document
+                ->row(['Comissões do período', CsvValue::money($summary['total_commissions'])])
+                ->row(['Comissões pagas', CsvValue::money($summary['paid_commissions'])])
+                ->row(['Comissões em aberto', CsvValue::money($summary['open_commissions'])]);
+        }
+
+        $document->row(['Resultado líquido', CsvValue::money($summary['net_profit'])]);
     }
 
     private function writeCommissions(CsvDocument $document, User $actor, FinancialScope $scope, string $timezone): void
@@ -85,12 +101,29 @@ class FinancialExportService
 
         foreach ($this->commissions->extractForPeriod($actor, $scope->professionalId, $scope->period) as $commission) {
             $document->row([
-                $this->appointmentDate($commission, $timezone),
+                $this->localDate($commission->appointment?->starts_at, $timezone),
                 RemovedRecordLabel::procedure($commission->procedure) ?? '',
                 RemovedRecordLabel::professional($commission->professional) ?? '',
                 CsvValue::money((float) $commission->price),
                 $this->agreedCommission($commission),
                 CsvValue::money((float) $commission->amount),
+            ]);
+        }
+    }
+
+    private function writeAppointments(CsvDocument $document, string $clinicId, MonthPeriod $month, ?string $professionalId): void
+    {
+        $document
+            ->blankRow()
+            ->row(['Atendimentos do período'])
+            ->row(['Data', 'Procedimento', 'Profissional', 'Valor cobrado']);
+
+        foreach ($this->appointments->completedBetween($clinicId, $month->start, $month->end(), $professionalId) as $appointment) {
+            $document->row([
+                $this->localDate($appointment->starts_at, $month->timezone),
+                RemovedRecordLabel::procedure($appointment->procedure) ?? '',
+                RemovedRecordLabel::professional($appointment->professional) ?? '',
+                CsvValue::money((float) $appointment->price),
             ]);
         }
     }
@@ -126,7 +159,7 @@ class FinancialExportService
 
         foreach ($procedures as $procedure) {
             $document->row([
-                RemovedRecordLabel::of($procedure['name'], $procedure['is_deleted'], RemovedRecordLabel::REMOVED_FROM_CATALOG),
+                RemovedRecordLabel::of($procedure['name'], $procedure['is_deleted'], RemovedRecordLabel::REMOVED_FROM_CATALOG) ?? '',
                 CsvValue::money($procedure['revenue']),
                 $procedure['appointments_count'],
             ]);
@@ -148,10 +181,8 @@ class FinancialExportService
     }
 
     /** A data do atendimento é a do calendário da clínica, não a do relógio UTC. */
-    private function appointmentDate(Commission $commission, string $timezone): ?CsvValue
+    private function localDate(?CarbonInterface $startsAt, string $timezone): ?CsvValue
     {
-        $startsAt = $commission->appointment?->starts_at;
-
         return $startsAt === null
             ? null
             : CsvValue::date($startsAt->setTimezone($timezone));

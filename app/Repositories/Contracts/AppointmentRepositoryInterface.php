@@ -95,6 +95,13 @@ interface AppointmentRepositoryInterface
     public function sumCompletedPriceBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): float;
 
     /**
+     * Os concluídos que o sumCompletedPriceBetween soma, um a um, com procedimento e profissional removidos.
+     *
+     * @return Collection<int, Appointment>
+     */
+    public function completedBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): Collection;
+
+    /**
      * @return array<string, float> Y-m-d no fuso da clínica => faturamento
      */
     public function sumCompletedPriceByDayBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, string $timezone, ?string $professionalId = null): array;

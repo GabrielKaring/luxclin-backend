@@ -21,7 +21,7 @@ class FinancialExportController extends Controller
         private readonly FinancialExportService $exportService,
     ) {}
 
-    #[Endpoint('Exportar relatório financeiro', 'Baixa o relatório do período em CSV, com o resumo, o extrato de comissões e o faturamento por dia e por procedimento. Respeita o filtro de profissional e exige a mesma permissão da visão de gestão')]
+    #[Endpoint('Exportar relatório financeiro', 'Baixa o relatório do período em CSV, com o resumo, o extrato de comissões (na clínica sem comissão, a lista de atendimentos concluídos, sem nenhuma linha de comissão) e o faturamento por dia e por procedimento. Respeita o filtro de profissional e exige a mesma permissão da visão de gestão')]
     #[ResponseDoc(
         content: "Relatório financeiro\r\nCompetência;05/2026\r\nProfissional;Todos\r\n",
         status: 200,

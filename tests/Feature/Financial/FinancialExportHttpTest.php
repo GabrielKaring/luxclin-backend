@@ -371,3 +371,15 @@ it('baixa a planilha com os blocos vazios, e não um erro, na competência sem m
         ->toContain('Faturamento por procedimento')
         ->toContain('Faturamento bruto;0,00');
 });
+
+it('entrega o CSV com os atendimentos à gestão da clínica que não remunera por comissão', function (): void {
+    $semComissao = Clinic::factory()->create(['timezone' => 'America/Sao_Paulo', 'uses_commission' => false]);
+
+    Passport::actingAs(exportHttpMember($semComissao->id, 'owner'));
+
+    $response = $this->get(EXPORT_URL.'?period=2026-05')->assertOk();
+
+    expect($response->headers->get('Content-Type'))->toBe('text/csv; charset=utf-8')
+        ->and(exportHttpLines($response))->toContain('Atendimentos do período')
+        ->not->toContain('Extrato de comissões');
+});

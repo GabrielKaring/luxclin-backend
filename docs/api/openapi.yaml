@@ -3841,7 +3841,7 @@ paths:
     get:
       summary: 'Exportar relatório financeiro'
       operationId: exportarRelatrioFinanceiro
-      description: 'Baixa o relatório do período em CSV, com o resumo, o extrato de comissões e o faturamento por dia e por procedimento. Respeita o filtro de profissional e exige a mesma permissão da visão de gestão'
+      description: 'Baixa o relatório do período em CSV, com o resumo, o extrato de comissões (na clínica sem comissão, a lista de atendimentos concluídos, sem nenhuma linha de comissão) e o faturamento por dia e por procedimento. Respeita o filtro de profissional e exige a mesma permissão da visão de gestão'
       parameters:
         -
           in: query
