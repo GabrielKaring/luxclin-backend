@@ -7141,7 +7141,7 @@ paths:
         in: path
         name: variant
         description: ''
-        example: full|thumb
+        example: full
         required: true
         schema:
           type: string
