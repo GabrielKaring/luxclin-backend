@@ -26,14 +26,13 @@ class UserPolicy
             return Response::denyAsNotFound();
         }
 
-        if ($target->id === $auth->id) {
-            return Response::deny();
-        }
+        $targetIsOwner = $target->hasRole('owner');
+        $requiresOwner = $targetIsOwner || $newRole === 'owner';
 
-        $requiresOwner = $target->hasRole('owner') || $newRole === 'owner';
+        $denied = $target->id === $auth->id
+            || ($targetIsOwner && $newRole !== 'owner')
+            || ($requiresOwner && ! $auth->hasRole('owner'));
 
-        return $requiresOwner && ! $auth->hasRole('owner')
-            ? Response::deny()
-            : Response::allow();
+        return $denied ? Response::deny() : Response::allow();
     }
 }

@@ -9,14 +9,19 @@ use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Equipment;
+use App\Models\MaintenanceWindow;
 use App\Models\Procedure;
+use App\Models\ProfessionalAbsence;
 use App\Models\Room;
 use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
+use App\Repositories\Contracts\EquipmentRepositoryInterface;
 use App\Repositories\Contracts\MaintenanceWindowRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
+use App\Repositories\Contracts\ProfessionalAbsenceRepositoryInterface;
 use App\Repositories\Contracts\RoomRepositoryInterface;
+use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Support\DayPeriod;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
@@ -50,15 +55,17 @@ class AppointmentSchedulingService
         private readonly AppointmentTimeRules $timeRules,
         private readonly OnlineBookingRules $onlineBooking,
         private readonly MaintenanceWindowRepositoryInterface $maintenance,
+        private readonly ProfessionalAssignmentRules $assignment,
+        private readonly ProfessionalAbsenceRepositoryInterface $absences,
+        private readonly UserRepositoryInterface $users,
+        private readonly EquipmentRepositoryInterface $equipment,
     ) {}
 
     /**
      * Cria um agendamento validando profissional + sala + equipamento.
      *
      * A verificação prévia rejeita o conflito já visível e devolve qual recurso
-     * está ocupado. Contra concorrência quem garante são as constraints de
-     * sobreposição do banco: o FOR UPDATE da verificação não trava nada quando
-     * o horário está livre, porque não há linha existente para travar.
+     * está ocupado; contra concorrência valem as travas (doc 06) e as constraints do banco.
      *
      * @param array{
      *     client_id: string,
@@ -76,9 +83,7 @@ class AppointmentSchedulingService
     {
         $clinicId = $actor->clinic_id;
 
-        $plan = $this->plan($clinicId, $data);
-
-        return $this->reserve($plan, $data, null, fn (): Appointment => $this->appointments->create([
+        return $this->reserve($clinicId, $data, null, fn (AppointmentPlan $plan): Appointment => $this->appointments->create([
             'clinic_id' => $clinicId,
             'client_id' => $data['client_id'],
             'professional_id' => $data['professional_id'],
@@ -116,29 +121,22 @@ class AppointmentSchedulingService
      */
     public function update(User $actor, string $id, array $data): Appointment
     {
-        $clinicId = $actor->clinic_id;
+        return $this->reserve($actor->clinic_id, $data, $id, function (AppointmentPlan $plan, Appointment $appointment) use ($data): Appointment {
+            $rescheduled = $appointment->starts_at->ne($plan->startsAt);
 
-        $appointment = $this->appointments->findForClinic($clinicId, $id)
-            ?? throw new ModelNotFoundException;
-
-        $this->assertEditable($appointment);
-
-        $plan = $this->plan($clinicId, $data, $appointment->starts_at);
-
-        $rescheduled = $appointment->starts_at->ne($plan->startsAt);
-
-        return $this->reserve($plan, $data, $appointment->id, fn (): Appointment => $this->appointments->update($appointment, [
-            'professional_id' => $data['professional_id'],
-            'procedure_id' => $plan->procedure->id,
-            'room_id' => $data['room_id'],
-            'equipment_id' => $plan->procedure->equipment_id,
-            'starts_at' => $plan->startsAt,
-            'ends_at' => $plan->endsAt,
-            'price' => $plan->procedure->price,
-            'notes' => $data['notes'] ?? null,
-            'status' => $rescheduled ? AppointmentStatus::Pending : $appointment->status,
-            'review_reason' => $rescheduled ? null : $appointment->review_reason,
-        ]));
+            return $this->appointments->update($appointment, [
+                'professional_id' => $data['professional_id'],
+                'procedure_id' => $plan->procedure->id,
+                'room_id' => $data['room_id'],
+                'equipment_id' => $plan->procedure->equipment_id,
+                'starts_at' => $plan->startsAt,
+                'ends_at' => $plan->endsAt,
+                'price' => $plan->procedure->price,
+                'notes' => $data['notes'] ?? null,
+                'status' => $rescheduled ? AppointmentStatus::Pending : $appointment->status,
+                'review_reason' => $rescheduled ? null : $appointment->review_reason,
+            ]);
+        });
     }
 
     /**
@@ -155,17 +153,13 @@ class AppointmentSchedulingService
      *     room_id: string,
      *     starts_at: string
      * } $data
-     * @param  Carbon|null  $currentStartsAt  horário que o agendamento já ocupa,
-     *                                        e o que distingue edição de criação
-     *                                        — reenviá-lo intacto dispensa a
-     *                                        antecedência mínima, senão corrigir
-     *                                        uma observação na última hora seria
-     *                                        recusado por causa do horário
+     * @param  Appointment|null  $current  o agendamento editado; o que ele mantém dispensa
+     *                                     antecedência, recusa de inativo e de ausência
      *
      * @throws ModelNotFoundException
      * @throws ValidationException
      */
-    private function plan(string $clinicId, array $data, ?Carbon $currentStartsAt = null): AppointmentPlan
+    private function plan(string $clinicId, array $data, ?Appointment $current = null): AppointmentPlan
     {
         $procedure = $this->procedures->findActiveForClinic($clinicId, $data['procedure_id'])
             ?? throw ValidationException::withMessages([
@@ -186,9 +180,7 @@ class AppointmentSchedulingService
         // passado. Na edição ela só protege o horário futuro: reenviar o horário
         // intacto dispensa a regra, e apontar o registro para um horário que já
         // passou é o caso de uso de quem corrige o que de fato aconteceu.
-        $editing = $currentStartsAt !== null;
-
-        if (! $editing || ($startsAt->ne($currentStartsAt) && $startsAt->isFuture())) {
+        if ($current === null || ($startsAt->ne($current->starts_at) && $startsAt->isFuture())) {
             $this->timeRules->assertMinimumAdvance($startsAt);
         }
 
@@ -199,8 +191,17 @@ class AppointmentSchedulingService
         // procedimento mais longo pode estourar o fechamento da clínica.
         $this->timeRules->assertWithinBusinessHours($clinic, $startsAt, $endsAt);
 
+        $assigning = $current === null || strcasecmp($current->professional_id, $data['professional_id']) !== 0;
+
+        if ($assigning) {
+            $this->assignment->assertActive($data['professional_id']);
+        }
+
         $this->assertResourcesCompatible($clinicId, $procedure, $data['professional_id'], $data['room_id']);
-        $this->assertNotUnderMaintenance($clinicId, $data['room_id'], $procedure->equipment_id, $startsAt, $endsAt);
+
+        if ($assigning || $startsAt->ne($current->starts_at) || $endsAt->ne($current->ends_at)) {
+            $this->assignment->assertNotAbsent($clinicId, $data['professional_id'], $startsAt, $endsAt);
+        }
 
         return new AppointmentPlan($clinic, $procedure, $startsAt, $endsAt);
     }
@@ -229,22 +230,34 @@ class AppointmentSchedulingService
     }
 
     /**
-     * Persiste o agendamento com os três recursos travados, traduzindo qualquer
-     * conflito para a resposta que o front espera.
+     * Persiste o agendamento com os recursos travados e verificados, traduzindo
+     * qualquer conflito para a resposta que o front espera.
      *
-     * @param  array{professional_id: string, room_id: string}  $data
-     * @param  string|null  $ignoreId  agendamento a desconsiderar na verificação
-     *                                 — no reagendamento ele não conflita
-     *                                 consigo mesmo, e a constraint EXCLUDE do
-     *                                 banco também não o faz num UPDATE
-     * @param  callable(): Appointment  $persist
+     * @param array{
+     *     professional_id: string,
+     *     procedure_id: string,
+     *     room_id: string,
+     *     starts_at: string
+     * } $data
+     * @param  string|null  $editingId  agendamento editado, que não conflita consigo mesmo
+     * @param  callable(AppointmentPlan, Appointment|null): Appointment  $persist
      *
+     * @throws ModelNotFoundException
+     * @throws ValidationException
      * @throws ResourceConflictException
      */
-    private function reserve(AppointmentPlan $plan, array $data, ?string $ignoreId, callable $persist): Appointment
+    private function reserve(string $clinicId, array $data, ?string $editingId, callable $persist): Appointment
     {
+        $plan = null;
+
         try {
-            return DB::transaction(function () use ($plan, $data, $ignoreId, $persist): Appointment {
+            return DB::transaction(function () use ($clinicId, $data, $editingId, $persist, &$plan): Appointment {
+                $current = $editingId === null ? null : $this->editable($clinicId, $editingId);
+
+                [$plan, $current] = $this->lockResources($clinicId, $data, $current);
+
+                $this->assertNotUnderMaintenance($clinicId, $data['room_id'], $plan->procedure->equipment_id, $plan->startsAt, $plan->endsAt);
+
                 $this->assertResourcesAvailable(
                     clinicId: $plan->clinic->id,
                     professionalId: $data['professional_id'],
@@ -252,11 +265,11 @@ class AppointmentSchedulingService
                     equipmentId: $plan->procedure->equipment_id,
                     startsAt: $plan->startsAt,
                     endsAt: $plan->endsAt,
-                    ignoreId: $ignoreId,
+                    ignoreId: $editingId,
                 );
 
                 try {
-                    return $persist();
+                    return $persist($plan, $current);
                 } catch (QueryException $e) {
                     throw ResourceConflictException::fromOverlapViolation($e) ?? $e;
                 }
@@ -266,9 +279,79 @@ class AppointmentSchedulingService
             // aqui; anexa as alternativas num único ponto, fora da transação já
             // revertida.
             throw $e->withSuggestions(
-                $this->nextFreeSlots($plan->clinic, $data['professional_id'], $plan->procedure, $data['room_id'], $plan->startsAt, $ignoreId)
+                $this->nextFreeSlots($plan->clinic, $data['professional_id'], $plan->procedure, $data['room_id'], $plan->startsAt, $editingId)
             );
         }
+    }
+
+    /**
+     * Trava profissional, salas, equipamento e o agendamento editado, nessa ordem;
+     * se a linha mudou antes da trava, volta ao savepoint e refaz com ela relida.
+     *
+     * @param array{
+     *     professional_id: string,
+     *     procedure_id: string,
+     *     room_id: string,
+     *     starts_at: string
+     * } $data
+     * @return array{0: AppointmentPlan, 1: Appointment|null}
+     *
+     * @throws ModelNotFoundException
+     * @throws ValidationException
+     */
+    private function lockResources(string $clinicId, array $data, ?Appointment $beforeLock): array
+    {
+        do {
+            DB::beginTransaction();
+            $settled = false;
+
+            try {
+                $this->users->lockForUpdate($data['professional_id']);
+
+                $this->rooms->lockForUpdate(array_values(array_filter([$data['room_id'], $beforeLock?->room_id])));
+
+                $plan = $this->plan($clinicId, $data, $beforeLock);
+
+                if ($plan->procedure->equipment_id !== null) {
+                    $this->equipment->lockForUpdate($plan->procedure->equipment_id);
+                }
+
+                $afterLock = $beforeLock === null ? null : $this->editable($clinicId, $beforeLock->id, lock: true);
+                $settled = $afterLock === null || $this->plannedOnSameState($beforeLock, $afterLock);
+            } finally {
+                if ($settled) {
+                    DB::commit();
+                } else {
+                    DB::rollBack();
+                }
+            }
+
+            $beforeLock = $afterLock;
+        } while (! $settled);
+
+        return [$plan, $afterLock];
+    }
+
+    private function plannedOnSameState(Appointment $beforeLock, Appointment $afterLock): bool
+    {
+        return $afterLock->room_id === $beforeLock->room_id
+            && $afterLock->professional_id === $beforeLock->professional_id
+            && $afterLock->starts_at->eq($beforeLock->starts_at)
+            && $afterLock->ends_at->eq($beforeLock->ends_at);
+    }
+
+    /**
+     * @throws ModelNotFoundException
+     * @throws ValidationException
+     */
+    private function editable(string $clinicId, string $id, bool $lock = false): Appointment
+    {
+        $appointment = $this->appointments->findForClinic($clinicId, $id, $lock)
+            ?? throw new ModelNotFoundException;
+
+        $this->assertEditable($appointment);
+
+        return $appointment;
     }
 
     /**
@@ -289,7 +372,8 @@ class AppointmentSchedulingService
 
     /**
      * Slots livres do dia considerando os três recursos (profissional,
-     * equipamento do procedimento e ao menos uma sala ativa disponível).
+     * equipamento do procedimento e ao menos uma sala ativa disponível), fora
+     * de ausência do profissional e de manutenção da sala e do equipamento.
      *
      * @return list<string> horários de início em ISO 8601
      *
@@ -303,6 +387,10 @@ class AppointmentSchedulingService
             ?? throw ValidationException::withMessages([
                 'procedure_id' => ['Procedimento não encontrado ou inativo.'],
             ]);
+
+        if (! $this->assignment->isActive($professionalId)) {
+            return [];
+        }
 
         $clinic = $this->clinic($clinicId);
 
@@ -336,14 +424,14 @@ class AppointmentSchedulingService
         }
 
         $roomIds = $this->rooms->activeIds($clinicId);
-        $busy = $this->busyOn($clinic, $day);
+        $occupancy = $this->occupancyOn($clinic, $day);
         $minStart = $this->timeRules->minimumStart();
 
         /** @var array<string, User> $holderByStart */
         $holderByStart = [];
 
         foreach ($this->procedures->activeProfessionals($procedure) as $professional) {
-            foreach ($this->scanFreeSlots($window, $busy, $minStart, $professional->id, $procedure, $roomIds) as $iso) {
+            foreach ($this->scanFreeSlots($window, $occupancy, $minStart, $professional->id, $procedure, $roomIds) as $iso) {
                 $holderByStart[$iso] ??= $professional;
             }
         }
@@ -401,7 +489,7 @@ class AppointmentSchedulingService
     /**
      * Varre o dia na granularidade da grade e devolve os horários em que o
      * profissional, o equipamento e ao menos uma das salas informadas estão
-     * livres, respeitando a janela daquele dia na grade semanal e a antecedência
+     * livres e fora de ausência e de manutenção, respeitando a janela daquele dia na grade semanal e a antecedência
      * mínima. Dia não atendido não tem slot algum: a varredura nem começa.
      *
      * @param  list<string>  $roomIds  salas candidatas — uma única quando a
@@ -419,34 +507,35 @@ class AppointmentSchedulingService
             return [];
         }
 
-        return $this->scanFreeSlots($window, $this->busyOn($clinic, $day, $ignoreId), $this->timeRules->minimumStart(), $professionalId, $procedure, $roomIds);
+        return $this->scanFreeSlots($window, $this->occupancyOn($clinic, $day, $ignoreId), $this->timeRules->minimumStart(), $professionalId, $procedure, $roomIds);
     }
 
     /**
-     * Agenda ativa do dia na clínica inteira. Não depende do profissional, então
-     * quem varre vários profissionais no mesmo dia lê uma vez só.
-     *
-     * @return Collection<int, Appointment>
+     * Ocupação do dia na clínica inteira. Não depende do profissional nem da
+     * sala, então quem varre vários profissionais no mesmo dia lê uma vez só.
      */
-    private function busyOn(Clinic $clinic, Carbon $day, ?string $ignoreId = null): Collection
+    private function occupancyOn(Clinic $clinic, Carbon $day, ?string $ignoreId = null): DayOccupancy
     {
-        return $this->appointments->activeBetween(
-            $clinic->id,
-            $day->copy()->utc(),
-            $day->copy()->endOfDay()->utc(),
-        )->reject(fn (Appointment $a): bool => $a->id === $ignoreId);
+        $from = $day->copy()->utc();
+        $to = $day->copy()->endOfDay()->utc();
+
+        return new DayOccupancy(
+            appointments: $this->appointments->activeBetween($clinic->id, $from, $to)
+                ->reject(fn (Appointment $a): bool => $a->id === $ignoreId),
+            maintenance: $this->maintenance->overlappingBetween($clinic->id, $from, $to),
+            absences: $this->absences->overlappingBetween($clinic->id, $from, $to),
+        );
     }
 
     /**
-     * Varredura em memória de um profissional sobre a janela e a agenda já
+     * Varredura em memória de um profissional sobre a janela e a ocupação já
      * carregadas.
      *
      * @param  array{0: Carbon, 1: Carbon}  $window
-     * @param  Collection<int, Appointment>  $busy
      * @param  list<string>  $roomIds
      * @return list<string> horários de início em ISO 8601
      */
-    private function scanFreeSlots(array $window, Collection $busy, Carbon $minStart, string $professionalId, Procedure $procedure, array $roomIds): array
+    private function scanFreeSlots(array $window, DayOccupancy $occupancy, Carbon $minStart, string $professionalId, Procedure $procedure, array $roomIds): array
     {
         [$opening, $closing] = $window;
 
@@ -459,7 +548,7 @@ class AppointmentSchedulingService
             $slotEnd = $slotStart->copy()->addMinutes($procedure->duration_minutes);
 
             if ($slotStart->gte($minStart)
-                && $this->slotIsFree($busy, $roomIds, $professionalId, $procedure->equipment_id, $slotStart, $slotEnd)
+                && $this->slotIsFree($occupancy, $roomIds, $professionalId, $procedure->equipment_id, $slotStart, $slotEnd)
             ) {
                 $slots[] = $slotStart->toIso8601String();
             }
@@ -478,22 +567,21 @@ class AppointmentSchedulingService
      */
     public function cancel(User $actor, string $id, string $reason): Appointment
     {
-        $appointment = $this->appointments->findForClinic($actor->clinic_id, $id)
-            ?? throw new ModelNotFoundException;
+        return $this->changeStatus($actor, $id, function (Appointment $appointment) use ($reason): Appointment {
+            if (! $appointment->isCancellable()) {
+                throw ValidationException::withMessages([
+                    'status' => ['Apenas agendamentos pendentes ou confirmados podem ser cancelados.'],
+                ]);
+            }
 
-        if (! $appointment->isCancellable()) {
-            throw ValidationException::withMessages([
-                'status' => ['Apenas agendamentos pendentes ou confirmados podem ser cancelados.'],
+            return $this->appointments->update($appointment, [
+                'status' => AppointmentStatus::Cancelled,
+                'cancelled_at' => now(),
+                'cancellation_reason' => $reason,
+                'late_cancellation' => now()->diffInHours($appointment->starts_at, false) < self::LATE_CANCELLATION_HOURS,
+                'review_reason' => null,
             ]);
-        }
-
-        return $this->appointments->update($appointment, [
-            'status' => AppointmentStatus::Cancelled,
-            'cancelled_at' => now(),
-            'cancellation_reason' => $reason,
-            'late_cancellation' => now()->diffInHours($appointment->starts_at, false) < self::LATE_CANCELLATION_HOURS,
-            'review_reason' => null,
-        ]);
+        });
     }
 
     /**
@@ -504,19 +592,18 @@ class AppointmentSchedulingService
      */
     public function confirm(User $actor, string $id): Appointment
     {
-        $appointment = $this->appointments->findForClinic($actor->clinic_id, $id)
-            ?? throw new ModelNotFoundException;
+        return $this->changeStatus($actor, $id, function (Appointment $appointment): Appointment {
+            if (! $appointment->isConfirmable()) {
+                throw ValidationException::withMessages([
+                    'status' => ['Apenas agendamentos pendentes podem ser confirmados.'],
+                ]);
+            }
 
-        if (! $appointment->isConfirmable()) {
-            throw ValidationException::withMessages([
-                'status' => ['Apenas agendamentos pendentes podem ser confirmados.'],
-            ]);
-        }
-
-        return $this->appointments->update($appointment, [
-            'status' => AppointmentStatus::Confirmed,
-            'review_reason' => null,
-        ])->load(['client', 'professional', 'procedure', 'room']);
+            return $this->appointments->update($appointment, [
+                'status' => AppointmentStatus::Confirmed,
+                'review_reason' => null,
+            ])->load(['client', 'professional', 'procedure', 'room']);
+        });
     }
 
     /**
@@ -525,21 +612,20 @@ class AppointmentSchedulingService
      */
     public function markNoShow(User $actor, string $id): Appointment
     {
-        $appointment = $this->appointments->findForClinic($actor->clinic_id, $id)
-            ?? throw new ModelNotFoundException;
+        return $this->changeStatus($actor, $id, function (Appointment $appointment): Appointment {
+            if (! $appointment->isMissable()) {
+                throw ValidationException::withMessages([
+                    'status' => ['Apenas agendamentos pendentes ou confirmados podem ser marcados como falta.'],
+                ]);
+            }
 
-        if (! $appointment->isMissable()) {
-            throw ValidationException::withMessages([
-                'status' => ['Apenas agendamentos pendentes ou confirmados podem ser marcados como falta.'],
-            ]);
-        }
+            $this->assertStarted($appointment);
 
-        $this->assertStarted($appointment);
-
-        return $this->appointments->update($appointment, [
-            'status' => AppointmentStatus::NoShow,
-            'review_reason' => null,
-        ])->load(['client', 'professional', 'procedure', 'room']);
+            return $this->appointments->update($appointment, [
+                'status' => AppointmentStatus::NoShow,
+                'review_reason' => null,
+            ])->load(['client', 'professional', 'procedure', 'room']);
+        });
     }
 
     /**
@@ -551,19 +637,36 @@ class AppointmentSchedulingService
      */
     public function checkIn(User $actor, string $id): Appointment
     {
-        $appointment = $this->appointments->findForClinic($actor->clinic_id, $id)
-            ?? throw new ModelNotFoundException;
+        return $this->changeStatus($actor, $id, function (Appointment $appointment): Appointment {
+            if (! $appointment->isCheckInable()) {
+                throw ValidationException::withMessages([
+                    'status' => ['Apenas agendamentos pendentes ou confirmados podem iniciar atendimento.'],
+                ]);
+            }
 
-        if (! $appointment->isCheckInable()) {
-            throw ValidationException::withMessages([
-                'status' => ['Apenas agendamentos pendentes ou confirmados podem iniciar atendimento.'],
-            ]);
-        }
+            return $this->appointments->update($appointment, [
+                'status' => AppointmentStatus::InProgress,
+                'review_reason' => null,
+            ])->load(['client', 'professional', 'procedure', 'room']);
+        });
+    }
 
-        return $this->appointments->update($appointment, [
-            'status' => AppointmentStatus::InProgress,
-            'review_reason' => null,
-        ])->load(['client', 'professional', 'procedure', 'room']);
+    /**
+     * Valida e grava a mudança de status sobre a linha travada.
+     *
+     * @param  callable(Appointment): Appointment  $change
+     *
+     * @throws ModelNotFoundException
+     * @throws ValidationException
+     */
+    private function changeStatus(User $actor, string $id, callable $change): Appointment
+    {
+        return DB::transaction(function () use ($actor, $id, $change): Appointment {
+            $appointment = $this->appointments->findForClinic($actor->clinic_id, $id, lock: true)
+                ?? throw new ModelNotFoundException;
+
+            return $change($appointment);
+        });
     }
 
     /**
@@ -625,7 +728,7 @@ class AppointmentSchedulingService
         string $professionalId,
         string $roomId,
     ): void {
-        if (! $this->procedures->hasActiveProfessional($procedure, $professionalId)) {
+        if (! $this->procedures->hasProfessional($procedure, $professionalId)) {
             throw ValidationException::withMessages([
                 'professional_id' => ['O profissional selecionado não realiza este procedimento.'],
             ]);
@@ -669,21 +772,21 @@ class AppointmentSchedulingService
     }
 
     /**
-     * Um slot está livre quando o profissional e o equipamento (se houver) não
-     * têm sobreposição e existe ao menos uma sala ativa sem sobreposição.
+     * Um slot está livre quando o profissional não está ocupado nem ausente, o
+     * equipamento (se houver) não está em uso nem em manutenção, e sobra ao
+     * menos uma sala candidata sem agendamento e sem manutenção.
      *
-     * @param  Collection<int, Appointment>  $busy
      * @param  list<string>  $roomIds
      */
     private function slotIsFree(
-        Collection $busy,
+        DayOccupancy $occupancy,
         array $roomIds,
         string $professionalId,
         ?string $equipmentId,
         Carbon $slotStart,
         Carbon $slotEnd,
     ): bool {
-        $overlapping = $busy->filter(
+        $overlapping = $occupancy->appointments->filter(
             fn (Appointment $a): bool => $a->overlaps($slotStart, $slotEnd)
         );
 
@@ -691,18 +794,32 @@ class AppointmentSchedulingService
             fn (Appointment $a): bool => $a->professional_id === $professionalId
         );
 
-        if ($professionalBusy) {
+        $professionalAbsent = $occupancy->absences->contains(
+            fn (ProfessionalAbsence $absence): bool => $absence->user_id === $professionalId
+                && $absence->overlaps($slotStart, $slotEnd)
+        );
+
+        if ($professionalBusy || $professionalAbsent) {
             return false;
         }
 
-        if ($equipmentId !== null && $overlapping->contains(
-            fn (Appointment $a): bool => $a->equipment_id === $equipmentId
+        $maintained = $occupancy->maintenance->filter(
+            fn (MaintenanceWindow $window): bool => $window->overlaps($slotStart, $slotEnd)
+        );
+
+        if ($equipmentId !== null && (
+            $overlapping->contains(fn (Appointment $a): bool => $a->equipment_id === $equipmentId)
+            || $maintained->contains(fn (MaintenanceWindow $window): bool => $window->maintainable_type === Equipment::class
+                && $window->maintainable_id === $equipmentId)
         )) {
             return false;
         }
 
-        $occupiedRoomIds = $overlapping->pluck('room_id')->filter()->all();
+        $unavailableRoomIds = [
+            ...$overlapping->pluck('room_id')->filter()->all(),
+            ...$maintained->where('maintainable_type', Room::class)->pluck('maintainable_id')->all(),
+        ];
 
-        return count(array_diff($roomIds, $occupiedRoomIds)) > 0;
+        return count(array_diff($roomIds, $unavailableRoomIds)) > 0;
     }
 }

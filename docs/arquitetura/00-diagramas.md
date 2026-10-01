@@ -597,7 +597,7 @@ flowchart TD
     class S,T warn
 ```
 
-> A verificação prévia em PHP existe para dar **mensagem boa e sugestões**. Quem garante a integridade sob concorrência é a exclusion constraint do Postgres — o `FOR UPDATE` da verificação não trava nada quando o horário está livre, porque não existe linha para travar.
+> A verificação prévia em PHP existe para dar **mensagem boa e sugestões**. Quem garante a integridade sob concorrência é a exclusion constraint do Postgres — o `FOR UPDATE` da verificação não trava nada quando o horário está livre, porque não existe linha para travar. Antes disso, a gravação trava as linhas do profissional, da sala e do equipamento, sempre nessa ordem, e ausência, manutenção e edição de equipamento travam as mesmas linhas: quem chega depois espera e lê o que o primeiro gravou, e a constraint fica como rede. Ver [Concorrência e lock pessimista](./06-concorrencia-lock.md).
 
 > ⚠️ **Os três pontos marcados com LUX-156 estão escritos e corretos no código, mas rodam sobre `NULL`.** O CRUD grava o equipamento exigido no pivot `procedure_equipment` e nunca em `procedures.equipment_id`, que é a coluna que o agendamento lê. Na prática só profissional e sala são reservados. Ver [Pendências conhecidas](#pendências-conhecidas).
 

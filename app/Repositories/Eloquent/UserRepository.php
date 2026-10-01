@@ -4,17 +4,24 @@ declare(strict_types=1);
 
 namespace App\Repositories\Eloquent;
 
+use App\Enums\AppointmentStatus;
 use App\Models\User;
 use App\Repositories\Concerns\ChecksExistsInClinic;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Support\Email;
 use Carbon\CarbonInterface;
+use Closure;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 
 class UserRepository implements UserRepositoryInterface
 {
     use ChecksExistsInClinic;
+
+    private const PROFESSIONAL_ROLES = ['professional', 'owner'];
 
     public function existsInClinic(string $id, string $clinicId): bool
     {
@@ -52,12 +59,59 @@ class UserRepository implements UserRepositoryInterface
 
     public function professionalsForClinic(string $clinicId): Collection
     {
-        return User::query()
-            ->where('clinic_id', $clinicId)
-            ->role('professional')
+        return $this->withRoleInClinic($clinicId, self::PROFESSIONAL_ROLES)
+            ->with($this->professionalListingRelations())
+            ->withCount($this->professionalListingCounts())
             ->orderBy('name')
             ->orderBy('id')
             ->get();
+    }
+
+    public function loadProfessionalListing(User $professional): User
+    {
+        return $professional
+            ->load($this->professionalListingRelations())
+            ->loadCount($this->professionalListingCounts());
+    }
+
+    public function syncActiveProceduresAsProfessional(User $professional, array $procedureIds): void
+    {
+        $linkedActive = $professional->proceduresAsProfessional()
+            ->where('procedures.is_active', true)
+            ->pluck('procedures.id')
+            ->all();
+
+        $professional->proceduresAsProfessional()->detach(array_values(array_diff($linkedActive, $procedureIds)));
+        $professional->proceduresAsProfessional()->syncWithoutDetaching($procedureIds);
+    }
+
+    /**
+     * @return array<int|string, mixed>
+     */
+    private function professionalListingRelations(): array
+    {
+        return [
+            'roles',
+            'professionalProfile',
+            'currentAbsence',
+            'nextAbsence',
+            'proceduresAsProfessional' => fn (BelongsToMany $procedures) => $procedures
+                ->select('procedures.id', 'procedures.category')
+                ->where('procedures.is_active', true)
+                ->orderBy('procedures.name'),
+        ];
+    }
+
+    /**
+     * @return array<string, Closure>
+     */
+    private function professionalListingCounts(): array
+    {
+        return [
+            'appointmentsAsProfessional as upcoming_appointments_count' => fn (Builder $appointments) => $appointments
+                ->whereIn('status', AppointmentStatus::valuesStillOpen())
+                ->where('starts_at', '>', now()),
+        ];
     }
 
     public function create(array $data): User
@@ -75,6 +129,16 @@ class UserRepository implements UserRepositoryInterface
     public function find(string $id): ?User
     {
         return User::query()->find($id);
+    }
+
+    public function lockForUpdate(string $id): void
+    {
+        User::query()->whereKey($id)->lockForUpdate()->first(['id']);
+    }
+
+    public function lockForNoKeyUpdate(array $ids): void
+    {
+        User::query()->whereKey($ids)->orderBy('id')->lock('for no key update')->get(['id']);
     }
 
     public function findByEmail(string $email): ?User
@@ -102,11 +166,24 @@ class UserRepository implements UserRepositoryInterface
             ->count();
     }
 
+    public function isProfessionalInClinic(string $userId, string $clinicId): bool
+    {
+        return $this->hasRoleInClinic($userId, $clinicId, self::PROFESSIONAL_ROLES);
+    }
+
     public function hasRoleInClinic(string $userId, string $clinicId, array $roles): bool
     {
-        // A relação roles() do Spatie filtra o pivô pelo team ativo no registrar
-        // (estado ambiente do request). Aqui a clínica vem por parâmetro, então o
-        // vínculo é consultado direto para o filtro ser sempre o $clinicId pedido.
+        return $this->withRoleInClinic($clinicId, $roles)->whereKey($userId)->exists();
+    }
+
+    /**
+     * Consulta o pivô direto: a relação roles() do Spatie filtraria pelo team ambiente, não pelo $clinicId.
+     *
+     * @param  list<string>  $roles
+     * @return Builder<User>
+     */
+    private function withRoleInClinic(string $clinicId, array $roles): Builder
+    {
         $pivotTable = config('permission.table_names.model_has_roles');
         $rolesTable = config('permission.table_names.roles');
         $morphKey = config('permission.column_names.model_morph_key');
@@ -114,17 +191,15 @@ class UserRepository implements UserRepositoryInterface
         $roleKey = config('permission.column_names.role_pivot_key') ?? 'role_id';
 
         return User::query()
-            ->join($pivotTable, function ($join) use ($pivotTable, $morphKey): void {
-                $join->on("{$pivotTable}.{$morphKey}", '=', 'users.id')
-                    ->where("{$pivotTable}.model_type", '=', (new User)->getMorphClass());
-            })
-            ->join($rolesTable, "{$rolesTable}.id", '=', "{$pivotTable}.{$roleKey}")
-            ->whereKey($userId)
             ->where('users.clinic_id', $clinicId)
-            ->where("{$pivotTable}.{$teamKey}", $clinicId)
-            ->where("{$rolesTable}.guard_name", 'api')
-            ->whereIn("{$rolesTable}.name", $roles)
-            ->exists();
+            ->whereExists(fn (QueryBuilder $query) => $query
+                ->from($pivotTable)
+                ->join($rolesTable, "{$rolesTable}.id", '=', "{$pivotTable}.{$roleKey}")
+                ->whereColumn("{$pivotTable}.{$morphKey}", 'users.id')
+                ->where("{$pivotTable}.model_type", (new User)->getMorphClass())
+                ->where("{$pivotTable}.{$teamKey}", $clinicId)
+                ->where("{$rolesTable}.guard_name", 'api')
+                ->whereIn("{$rolesTable}.name", $roles));
     }
 
     public function findByCpfAndClinic(string $cpf, string $clinicId): ?User

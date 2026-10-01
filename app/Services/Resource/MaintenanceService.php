@@ -45,16 +45,18 @@ class MaintenanceService
 
         [$startsAt, $endsAt] = $this->period($admin->clinic_id, $data['starts_at'], $data['ends_at']);
 
-        return DB::transaction(fn (): MaintenanceWindowSchedule => $this->withFlaggedAppointments(
-            $this->windows->create([
+        return DB::transaction(function () use ($admin, $type, $data, $startsAt, $endsAt): MaintenanceWindowSchedule {
+            $this->lockResource($type, $data['maintainable_id']);
+
+            return $this->withFlaggedAppointments($this->windows->create([
                 'clinic_id' => $admin->clinic_id,
                 'maintainable_type' => $type,
                 'maintainable_id' => $data['maintainable_id'],
                 'starts_at' => $startsAt,
                 'ends_at' => $endsAt,
                 'notes' => $data['notes'] ?? null,
-            ]),
-        ));
+            ]));
+        });
     }
 
     public function reschedule(User $admin, string $id, array $data): MaintenanceWindowSchedule
@@ -64,13 +66,15 @@ class MaintenanceService
 
         [$startsAt, $endsAt] = $this->period($admin->clinic_id, $data['starts_at'], $data['ends_at']);
 
-        return DB::transaction(fn (): MaintenanceWindowSchedule => $this->withFlaggedAppointments(
-            $this->windows->update($window, [
+        return DB::transaction(function () use ($window, $data, $startsAt, $endsAt): MaintenanceWindowSchedule {
+            $this->lockResource($window->maintainable_type, $window->maintainable_id);
+
+            return $this->withFlaggedAppointments($this->windows->update($window, [
                 'starts_at' => $startsAt,
                 'ends_at' => $endsAt,
                 'notes' => $data['notes'] ?? null,
-            ]),
-        ));
+            ]));
+        });
     }
 
     /**
@@ -104,6 +108,17 @@ class MaintenanceService
                 'notes' => $window->notes,
             ])
             ->all();
+    }
+
+    private function lockResource(string $type, string $id): void
+    {
+        if ($type === Room::class) {
+            $this->rooms->lockForUpdate([$id]);
+
+            return;
+        }
+
+        $this->equipment->lockForUpdate($id);
     }
 
     private function withFlaggedAppointments(MaintenanceWindow $window): MaintenanceWindowSchedule

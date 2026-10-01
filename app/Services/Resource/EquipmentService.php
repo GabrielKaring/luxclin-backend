@@ -7,13 +7,17 @@ namespace App\Services\Resource;
 use App\Models\Equipment;
 use App\Models\User;
 use App\Repositories\Contracts\EquipmentRepositoryInterface;
+use App\Repositories\Contracts\RoomRepositoryInterface;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
 
 class EquipmentService
 {
     public function __construct(
         private readonly EquipmentRepositoryInterface $equipment,
+        private readonly RoomRepositoryInterface $rooms,
     ) {}
 
     public function list(User $admin, ?string $search = null): LengthAwarePaginator
@@ -53,12 +57,14 @@ class EquipmentService
         ?string $serialNumber,
         ?string $roomId,
     ): Equipment {
-        return $this->equipment->update($equipment, [
-            'name' => $name,
-            'model' => $model,
-            'serial_number' => $serialNumber,
-            'room_id' => $roomId,
-        ]);
+        return DB::transaction(function () use ($equipment, $name, $model, $serialNumber, $roomId): Equipment {
+            return $this->equipment->update($this->lockCurrentAndNewRooms($equipment, $roomId), [
+                'name' => $name,
+                'model' => $model,
+                'serial_number' => $serialNumber,
+                'room_id' => $roomId,
+            ]);
+        });
     }
 
     public function deactivate(Equipment $equipment): Equipment
@@ -74,5 +80,38 @@ class EquipmentService
     public function delete(Equipment $equipment): void
     {
         $this->equipment->delete($equipment);
+    }
+
+    private function lockCurrentAndNewRooms(Equipment $equipment, ?string $roomId): Equipment
+    {
+        $beforeLock = $this->reload($equipment);
+
+        do {
+            DB::beginTransaction();
+            $roomUnchanged = false;
+
+            try {
+                $this->rooms->lockForUpdate(array_values(array_filter([$beforeLock->room_id, $roomId])));
+
+                $afterLock = $this->reload($equipment);
+                $roomUnchanged = $afterLock->room_id === $beforeLock->room_id;
+            } finally {
+                if ($roomUnchanged) {
+                    DB::commit();
+                } else {
+                    DB::rollBack();
+                }
+            }
+
+            $beforeLock = $afterLock;
+        } while (! $roomUnchanged);
+
+        return $afterLock;
+    }
+
+    private function reload(Equipment $equipment): Equipment
+    {
+        return $this->equipment->findForClinic($equipment->clinic_id, $equipment->id)
+            ?? throw new ModelNotFoundException;
     }
 }

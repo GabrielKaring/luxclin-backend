@@ -7,9 +7,10 @@ namespace App\Services\User;
 use App\Models\User;
 use App\Notifications\InviteUserNotification;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Services\Appointment\AppointmentReviewFlagging;
 use App\Services\Mail\DeliverabilityGuard;
+use Closure;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
@@ -21,23 +22,12 @@ class UserService
     public function __construct(
         private readonly UserRepositoryInterface $users,
         private readonly DeliverabilityGuard $deliverability,
+        private readonly AppointmentReviewFlagging $reviewFlagging,
     ) {}
 
     public function list(User $admin, ?string $search = null): LengthAwarePaginator
     {
         return $this->users->paginate($admin->clinic_id, $search);
-    }
-
-    /**
-     * Profissionais da clínica do usuário autenticado, para os filtros da agenda
-     * e do financeiro. Inclui inativos: o financeiro precisa resolver o nome de
-     * quem atendeu no passado e desde então foi desativado.
-     *
-     * @return Collection<int, User>
-     */
-    public function listProfessionals(User $actor): Collection
-    {
-        return $this->users->professionalsForClinic($actor->clinic_id);
     }
 
     /**
@@ -48,7 +38,10 @@ class UserService
         return $this->users->update($user, ['phone' => $data['phone']]);
     }
 
-    public function create(User $admin, string $name, string $email, string $role): User
+    /**
+     * @param  (Closure(User): void)|null  $withinTransaction
+     */
+    public function create(User $admin, string $name, string $email, string $role, ?Closure $withinTransaction = null): User
     {
         if ($this->users->emailExistsIncludingTrashed($email)) {
             throw ValidationException::withMessages(['email' => 'E-mail já está em uso.']);
@@ -62,7 +55,7 @@ class UserService
 
         app(PermissionRegistrar::class)->setPermissionsTeamId($admin->clinic_id);
 
-        $user = DB::transaction(function () use ($name, $email, $admin, $role): User {
+        $user = DB::transaction(function () use ($name, $email, $admin, $role, $withinTransaction): User {
             $user = $this->users->create([
                 'name' => $name,
                 'email' => $email,
@@ -73,6 +66,10 @@ class UserService
             ]);
 
             $user->assignRole($role);
+
+            if ($withinTransaction !== null) {
+                $withinTransaction($user);
+            }
 
             return $user;
         });
@@ -89,15 +86,40 @@ class UserService
 
         app(PermissionRegistrar::class)->setPermissionsTeamId($admin->clinic_id);
 
-        $updated = DB::transaction(function () use ($user, $name, $isActive, $role): User {
-            $updated = $this->users->update($user, ['name' => $name, 'is_active' => $isActive]);
+        DB::transaction(function () use ($user, $name, $isActive, $role): void {
+            $staysActiveAsProfessional = $user->is_active && $isActive && $this->isProfessional($user);
 
-            $updated->syncRoles([$role]);
+            $this->updateWithActivation($user, ['name' => $name], $isActive);
 
-            return $updated;
+            $user->syncRoles([$role]);
+
+            if ($staysActiveAsProfessional && ! $this->isProfessional($user)) {
+                $this->reviewFlagging->flagForDeactivatedProfessional($user);
+            }
         });
 
-        return $updated->fresh(['roles']);
+        return $user->fresh(['roles']);
+    }
+
+    /**
+     * Grava os atributos e o status; desativar manda os agendamentos futuros em aberto
+     * para revisão. Roda na transação de quem chama.
+     *
+     * @param  array<string, mixed>  $attributes
+     * @return int|null quantos foram para revisão, ou null quando a chamada não desativou
+     */
+    public function updateWithActivation(User $user, array $attributes, bool $isActive): ?int
+    {
+        $deactivating = $user->is_active && ! $isActive;
+
+        $this->users->update($user, [...$attributes, 'is_active' => $isActive]);
+
+        return $deactivating ? $this->reviewFlagging->flagForDeactivatedProfessional($user) : null;
+    }
+
+    private function isProfessional(User $user): bool
+    {
+        return $this->users->isProfessionalInClinic($user->id, $user->clinic_id);
     }
 
     private function assertNotLastAdmin(User $admin, User $user, bool $isActive): void

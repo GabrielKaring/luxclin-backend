@@ -35,12 +35,16 @@ class ResourceConflictException extends Exception
      * (ISO 8601). Ambos são expostos no corpo do 409 para o frontend tratar o
      * feedback e oferecer alternativas.
      *
+     * `$appointmentsCount` quantifica o conflito quando o que barra são
+     * agendamentos já marcados, e não um recurso ocupado.
+     *
      * @param  list<string>  $suggestions
      */
     public function __construct(
         string $message = 'Conflito de recurso detectado.',
         public readonly ?string $conflict = null,
         public readonly array $suggestions = [],
+        public readonly ?int $appointmentsCount = null,
     ) {
         parent::__construct($message);
     }
@@ -54,7 +58,7 @@ class ResourceConflictException extends Exception
      */
     public function withSuggestions(array $suggestions): self
     {
-        return new self($this->getMessage(), $this->conflict, $suggestions);
+        return new self($this->getMessage(), $this->conflict, $suggestions, $this->appointmentsCount);
     }
 
     /**

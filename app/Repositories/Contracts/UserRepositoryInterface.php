@@ -15,6 +15,16 @@ interface UserRepositoryInterface extends ScopedByClinic
 
     public function find(string $id): ?User;
 
+    public function lockForUpdate(string $id): void;
+
+    /**
+     * Trava em ordem de id contra quem agenda (FOR UPDATE), sem bloquear quem
+     * só aponta para o usuário por chave estrangeira.
+     *
+     * @param  list<string>  $ids
+     */
+    public function lockForNoKeyUpdate(array $ids): void;
+
     public function findByEmail(string $email): ?User;
 
     public function emailExistsIncludingTrashed(string $email, ?string $ignoreId = null): bool;
@@ -25,6 +35,21 @@ interface UserRepositoryInterface extends ScopedByClinic
      * @return Collection<int, User>
      */
     public function professionalsForClinic(string $clinicId): Collection;
+
+    public function isProfessionalInClinic(string $userId, string $clinicId): bool;
+
+    /**
+     * Carrega no profissional as relações e contagens que a listagem traz.
+     */
+    public function loadProfessionalListing(User $professional): User;
+
+    /**
+     * Substitui só os vínculos do profissional com procedimentos ativos; os com
+     * procedimentos inativos ou removidos continuam.
+     *
+     * @param  list<string>  $procedureIds
+     */
+    public function syncActiveProceduresAsProfessional(User $professional, array $procedureIds): void;
 
     public function create(array $data): User;
 

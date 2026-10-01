@@ -45,6 +45,14 @@ class MaintenanceWindowRepository implements MaintenanceWindowRepositoryInterfac
             ->get();
     }
 
+    public function overlappingBetween(string $clinicId, CarbonInterface $from, CarbonInterface $to): Collection
+    {
+        return MaintenanceWindow::query()
+            ->where('clinic_id', $clinicId)
+            ->overlapping($from, $to)
+            ->get();
+    }
+
     public function overlaps(
         string $clinicId,
         string $maintainableType,
@@ -56,8 +64,7 @@ class MaintenanceWindowRepository implements MaintenanceWindowRepositoryInterfac
             ->where('clinic_id', $clinicId)
             ->where('maintainable_type', $maintainableType)
             ->where('maintainable_id', $maintainableId)
-            ->where('starts_at', '<', $to)
-            ->where('ends_at', '>', $from)
+            ->overlapping($from, $to)
             ->exists();
     }
 

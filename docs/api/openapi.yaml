@@ -57,7 +57,7 @@ tags:
     description: 'Gestão de procedimentos da clínica'
   -
     name: Profissionais
-    description: 'Listagem dos profissionais da clínica para filtros de agenda e financeiro'
+    description: 'Equipe que atende na clínica: listagem (também usada nos filtros de agenda e financeiro), cadastro com convite, edição, desativação e ausências'
   -
     name: Prontuário
     description: 'Registro da evolução clínica do paciente'
@@ -87,7 +87,7 @@ paths:
     get:
       summary: Disponibilidade
       operationId: disponibilidade
-      description: 'Retorna os slots livres do dia considerando os 3 recursos'
+      description: 'Retorna os slots livres do dia considerando os 3 recursos. Horário que se sobrepõe a ausência do profissional, a manutenção do equipamento do procedimento ou a manutenção de todas as salas livres não é oferecido. Profissional inativo devolve lista vazia'
       parameters:
         -
           in: query
@@ -284,7 +284,7 @@ paths:
     post:
       summary: 'Criar agendamento'
       operationId: criarAgendamento
-      description: 'Cria um agendamento validando profissional, sala e equipamento'
+      description: 'Cria um agendamento validando profissional, sala e equipamento. Profissional inativo dá 422 em professional_id, e o intervalo que se sobrepõe a uma ausência do profissional também; encostar no início ou no fim da ausência é aceito'
       parameters: []
       responses:
         201:
@@ -319,6 +319,70 @@ paths:
                   conflict:
                     type: string
                     example: room
+        422:
+          description: ''
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  -
+                    description: ''
+                    type: object
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        professional_id:
+                          - 'O profissional está inativo.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          professional_id:
+                            type: array
+                            example:
+                              - 'O profissional está inativo.'
+                            items:
+                              type: string
+                  -
+                    description: ''
+                    type: object
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        professional_id:
+                          - 'O profissional estará ausente no período escolhido.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          professional_id:
+                            type: array
+                            example:
+                              - 'O profissional estará ausente no período escolhido.'
+                            items:
+                              type: string
       tags:
         - Agendamentos
       requestBody:
@@ -363,7 +427,7 @@ paths:
     put:
       summary: 'Editar agendamento'
       operationId: editarAgendamento
-      description: 'Reagenda/edita um agendamento revalidando profissional, sala e equipamento'
+      description: 'Reagenda/edita um agendamento revalidando profissional, sala e equipamento. Trocar para um profissional inativo dá 422 em professional_id; manter o profissional que já está no agendamento, mesmo inativo, é aceito, para remarcar o que foi para revisão. Trocar o profissional ou o intervalo para cima de uma ausência do profissional dá 422 em professional_id; mantidos os dois, a edição passa mesmo que o agendamento já caia numa ausência'
       parameters: []
       responses:
         200:
@@ -398,6 +462,70 @@ paths:
                   conflict:
                     type: string
                     example: room
+        422:
+          description: ''
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  -
+                    description: ''
+                    type: object
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        professional_id:
+                          - 'O profissional está inativo.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          professional_id:
+                            type: array
+                            example:
+                              - 'O profissional está inativo.'
+                            items:
+                              type: string
+                  -
+                    description: ''
+                    type: object
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        professional_id:
+                          - 'O profissional estará ausente no período escolhido.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          professional_id:
+                            type: array
+                            example:
+                              - 'O profissional estará ausente no período escolhido.'
+                            items:
+                              type: string
       tags:
         - Agendamentos
       requestBody:
@@ -4834,7 +4962,7 @@ paths:
     get:
       summary: 'Horários disponíveis'
       operationId: horriosDisponveis
-      description: 'Lista os horários livres do dia para o procedimento escolhido. O profissional devolvido é quem atenderia o horário; a tela o apresenta como informação, não como escolha, e o devolve ao agendar. Dia fechado na grade da clínica devolve lista vazia.'
+      description: 'Lista os horários livres do dia para o procedimento escolhido. O profissional devolvido é quem atenderia o horário; a tela o apresenta como informação, não como escolha, e o devolve ao agendar. Horário que se sobrepõe a ausência do profissional, a manutenção do equipamento do procedimento ou a manutenção de todas as salas livres não é oferecido. Dia fechado na grade da clínica devolve lista vazia.'
       parameters:
         -
           in: query
@@ -4974,7 +5102,7 @@ paths:
     post:
       summary: 'Agendar procedimento'
       operationId: agendarProcedimento
-      description: 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id.'
+      description: 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id. Profissional inativo dá 422 em professional_id, e o horário que se sobrepõe a uma ausência do profissional também.'
       parameters: []
       responses:
         201:
@@ -4994,33 +5122,65 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                example:
-                  error: true
-                  code: VALIDATION_ERROR
-                  message: 'Os dados fornecidos são inválidos.'
-                  details:
-                    procedure_id:
-                      - 'Este procedimento não está disponível para agendamento online.'
-                properties:
-                  error:
-                    type: boolean
-                    example: true
-                  code:
-                    type: string
-                    example: VALIDATION_ERROR
-                  message:
-                    type: string
-                    example: 'Os dados fornecidos são inválidos.'
-                  details:
+                oneOf:
+                  -
+                    description: ''
                     type: object
-                    properties:
-                      procedure_id:
-                        type: array
-                        example:
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        procedure_id:
                           - 'Este procedimento não está disponível para agendamento online.'
-                        items:
-                          type: string
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          procedure_id:
+                            type: array
+                            example:
+                              - 'Este procedimento não está disponível para agendamento online.'
+                            items:
+                              type: string
+                  -
+                    description: ''
+                    type: object
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        professional_id:
+                          - 'O profissional estará ausente no período escolhido.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          professional_id:
+                            type: array
+                            example:
+                              - 'O profissional estará ausente no período escolhido.'
+                            items:
+                              type: string
       tags:
         - 'Portal do Cliente'
       requestBody:
@@ -6007,7 +6167,7 @@ paths:
     get:
       summary: 'Listar profissionais'
       operationId: listarProfissionais
-      description: 'Lista os profissionais da clínica autenticada, ordenados por nome'
+      description: 'Lista quem atende na clínica autenticada (papel professional ou owner), incluindo inativos, ordenados por nome'
       parameters: []
       responses:
         200:
@@ -6021,6 +6181,32 @@ paths:
                     -
                       id: uuid
                       name: 'Ana Lima'
+                      email: ana@example.com
+                      is_owner: false
+                      is_active: true
+                      pending_activation: false
+                      job_title: 'Biomédica esteta'
+                      council_registration: 'CRBM 12345'
+                      specialties:
+                        -
+                          value: facial
+                          label: Facial
+                        -
+                          value: injectable
+                          label: Injetáveis
+                      procedure_ids:
+                        - uuid
+                      upcoming_appointments_count: 3
+                      current_absence:
+                        id: uuid
+                        starts_at: '2026-09-28T03:00:00.000000Z'
+                        ends_at: '2026-09-30T03:00:00.000000Z'
+                        reason: Atestado
+                      next_absence:
+                        id: uuid
+                        starts_at: '2026-10-05T03:00:00.000000Z'
+                        ends_at: '2026-10-10T03:00:00.000000Z'
+                        reason: Férias
                 properties:
                   data:
                     type: array
@@ -6028,6 +6214,32 @@ paths:
                       -
                         id: uuid
                         name: 'Ana Lima'
+                        email: ana@example.com
+                        is_owner: false
+                        is_active: true
+                        pending_activation: false
+                        job_title: 'Biomédica esteta'
+                        council_registration: 'CRBM 12345'
+                        specialties:
+                          -
+                            value: facial
+                            label: Facial
+                          -
+                            value: injectable
+                            label: Injetáveis
+                        procedure_ids:
+                          - uuid
+                        upcoming_appointments_count: 3
+                        current_absence:
+                          id: uuid
+                          starts_at: '2026-09-28T03:00:00.000000Z'
+                          ends_at: '2026-09-30T03:00:00.000000Z'
+                          reason: Atestado
+                        next_absence:
+                          id: uuid
+                          starts_at: '2026-10-05T03:00:00.000000Z'
+                          ends_at: '2026-10-10T03:00:00.000000Z'
+                          reason: Férias
                     items:
                       type: object
                       properties:
@@ -6037,8 +6249,875 @@ paths:
                         name:
                           type: string
                           example: 'Ana Lima'
+                        email:
+                          type: string
+                          example: ana@example.com
+                          description: 'E-mail de acesso'
+                        is_owner:
+                          type: boolean
+                          example: false
+                          description: 'Tem o papel owner na clínica'
+                        is_active:
+                          type: boolean
+                          example: true
+                          description: 'Conta ativa; a listagem inclui inativos'
+                        pending_activation:
+                          type: boolean
+                          example: false
+                          description: 'Convite ainda não aceito (e-mail não verificado)'
+                        job_title:
+                          type: string
+                          example: 'Biomédica esteta'
+                          description: 'Função; null sem perfil profissional'
+                          nullable: true
+                        council_registration:
+                          type: string
+                          example: 'CRBM 12345'
+                          description: 'Registro no conselho de classe; null sem perfil ou sem registro'
+                          nullable: true
+                        specialties:
+                          type: array
+                          example:
+                            -
+                              value: facial
+                              label: Facial
+                            -
+                              value: injectable
+                              label: Injetáveis
+                          description: 'Categorias distintas dos procedimentos ativos vinculados, na ordem das categorias; procedimento sem categoria não entra'
+                          items:
+                            type: object
+                            properties:
+                              value:
+                                type: string
+                                example: facial
+                              label:
+                                type: string
+                                example: Facial
+                        procedure_ids:
+                          type: array
+                          example:
+                            - uuid
+                          description: 'Procedimentos ativos vinculados ao profissional'
+                          items:
+                            type: string
+                        upcoming_appointments_count:
+                          type: integer
+                          example: 3
+                          description: 'Agendamentos pendentes ou confirmados que ainda vão começar'
+                        current_absence:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              example: uuid
+                            starts_at:
+                              type: string
+                              example: '2026-09-28T03:00:00.000000Z'
+                            ends_at:
+                              type: string
+                              example: '2026-09-30T03:00:00.000000Z'
+                            reason:
+                              type: string
+                              example: Atestado
+                          description: 'Ausência em curso agora; null quando não há'
+                          nullable: true
+                        next_absence:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              example: uuid
+                            starts_at:
+                              type: string
+                              example: '2026-10-05T03:00:00.000000Z'
+                            ends_at:
+                              type: string
+                              example: '2026-10-10T03:00:00.000000Z'
+                            reason:
+                              type: string
+                              example: Férias
+                          description: 'Ausência mais próxima que ainda não começou; null quando não há'
+                          nullable: true
+                    required:
+                      - email
+                      - is_owner
+                      - is_active
+                      - pending_activation
+                      - job_title
+                      - council_registration
+                      - specialties
+                      - procedure_ids
+                      - upcoming_appointments_count
+                      - current_absence
+                      - next_absence
       tags:
         - Profissionais
+    post:
+      summary: 'Cadastrar profissional'
+      operationId: cadastrarProfissional
+      description: 'Cria o usuário com papel professional, a função, o registro e os vínculos com procedimentos, e envia o convite para definir a senha. E-mail já usado, inclusive por conta removida, dá 422'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    id: uuid
+                    name: 'Ana Lima'
+                    email: ana@example.com
+                    is_owner: false
+                    is_active: true
+                    pending_activation: true
+                    job_title: 'Biomédica esteta'
+                    council_registration: 'CRBM 12345'
+                    specialties:
+                      -
+                        value: facial
+                        label: Facial
+                      -
+                        value: injectable
+                        label: Injetáveis
+                    procedure_ids:
+                      - uuid
+                    upcoming_appointments_count: 0
+                    current_absence:
+                      id: uuid
+                      starts_at: '2026-09-28T03:00:00.000000Z'
+                      ends_at: '2026-09-30T03:00:00.000000Z'
+                      reason: Atestado
+                    next_absence:
+                      id: uuid
+                      starts_at: '2026-10-05T03:00:00.000000Z'
+                      ends_at: '2026-10-10T03:00:00.000000Z'
+                      reason: Férias
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: uuid
+                      name:
+                        type: string
+                        example: 'Ana Lima'
+                      email:
+                        type: string
+                        example: ana@example.com
+                      is_owner:
+                        type: boolean
+                        example: false
+                      is_active:
+                        type: boolean
+                        example: true
+                      pending_activation:
+                        type: boolean
+                        example: true
+                      job_title:
+                        type: string
+                        example: 'Biomédica esteta'
+                      council_registration:
+                        type: string
+                        example: 'CRBM 12345'
+                      specialties:
+                        type: array
+                        example:
+                          -
+                            value: facial
+                            label: Facial
+                          -
+                            value: injectable
+                            label: Injetáveis
+                        items:
+                          type: object
+                          properties:
+                            value:
+                              type: string
+                              example: facial
+                            label:
+                              type: string
+                              example: Facial
+                      procedure_ids:
+                        type: array
+                        example:
+                          - uuid
+                        items:
+                          type: string
+                      upcoming_appointments_count:
+                        type: integer
+                        example: 0
+                      current_absence:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: uuid
+                          starts_at:
+                            type: string
+                            example: '2026-09-28T03:00:00.000000Z'
+                          ends_at:
+                            type: string
+                            example: '2026-09-30T03:00:00.000000Z'
+                          reason:
+                            type: string
+                            example: Atestado
+                      next_absence:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: uuid
+                          starts_at:
+                            type: string
+                            example: '2026-10-05T03:00:00.000000Z'
+                          ends_at:
+                            type: string
+                            example: '2026-10-10T03:00:00.000000Z'
+                          reason:
+                            type: string
+                            example: Férias
+      tags:
+        - Profissionais
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: 'Nome completo do profissional. O campo value deve ter ao menos 2 caracteres. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Ana Lima'
+                job_title:
+                  type: string
+                  description: 'Função exibida na equipe (até 80 caracteres). O campo value não pode ter mais de 80 caracteres.'
+                  example: 'Biomédica esteta'
+                council_registration:
+                  type: string
+                  description: 'Registro no conselho de classe (até 40 caracteres). Nulo ou omitido deixa sem registro. O campo value não pode ter mais de 40 caracteres.'
+                  example: 'CRBM 12345'
+                  nullable: true
+                procedure_ids:
+                  type: array
+                  description: 'O campo value deve ser um UUID válido.'
+                  example:
+                    - 6ff8f7f6-1eb3-3525-be4a-3932c805afed
+                  items:
+                    type: string
+                email:
+                  type: string
+                  description: 'E-mail de acesso, único no sistema; recebe o convite para definir a senha. O campo value deve ser um e-mail válido. O campo value não pode ter mais de 255 caracteres.'
+                  example: ana@luxclin.app.br
+              required:
+                - name
+                - job_title
+                - email
+  '/api/v1/professionals/{professional_id}':
+    put:
+      summary: 'Editar profissional'
+      operationId: editarProfissional
+      description: 'Atualiza nome, função, registro, vínculos com procedimentos e status de quem atende na clínica, inclusive do próprio usuário. O e-mail não é editável. procedure_ids substitui os vínculos com procedimentos ativos (omitido remove todos) e preserva os vínculos com procedimentos inativos. is_active omitido mantém o status. Um corpo só com is_active muda apenas o status e preserva nome, função, registro e vínculos; com qualquer outro campo junto, a edição substitui todos os dados. Mudar o status do owner ou o próprio dá 403, e reenviar o status atual não conta como mudança. Desativar manda para revisão os agendamentos pendentes ou confirmados que ainda vão começar: voltam para pendente com o motivo em review_reason, e flagged_for_review diz quantos foram marcados. Reativar não os devolve. Usuário de outra clínica ou que não atende dá 404'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  -
+                    description: 'sem desativação'
+                    type: object
+                    example:
+                      data:
+                        id: uuid
+                        name: 'Ana Lima'
+                        email: ana@example.com
+                        is_owner: false
+                        is_active: true
+                        pending_activation: false
+                        job_title: 'Biomédica esteta'
+                        council_registration: 'CRBM 12345'
+                        specialties:
+                          -
+                            value: facial
+                            label: Facial
+                          -
+                            value: injectable
+                            label: Injetáveis
+                        procedure_ids:
+                          - uuid
+                        upcoming_appointments_count: 3
+                        current_absence:
+                          id: uuid
+                          starts_at: '2026-09-28T03:00:00.000000Z'
+                          ends_at: '2026-09-30T03:00:00.000000Z'
+                          reason: Atestado
+                        next_absence:
+                          id: uuid
+                          starts_at: '2026-10-05T03:00:00.000000Z'
+                          ends_at: '2026-10-10T03:00:00.000000Z'
+                          reason: Férias
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: uuid
+                          name:
+                            type: string
+                            example: 'Ana Lima'
+                          email:
+                            type: string
+                            example: ana@example.com
+                          is_owner:
+                            type: boolean
+                            example: false
+                          is_active:
+                            type: boolean
+                            example: true
+                          pending_activation:
+                            type: boolean
+                            example: false
+                          job_title:
+                            type: string
+                            example: 'Biomédica esteta'
+                          council_registration:
+                            type: string
+                            example: 'CRBM 12345'
+                          specialties:
+                            type: array
+                            example:
+                              -
+                                value: facial
+                                label: Facial
+                              -
+                                value: injectable
+                                label: Injetáveis
+                            items:
+                              type: object
+                              properties:
+                                value:
+                                  type: string
+                                  example: facial
+                                label:
+                                  type: string
+                                  example: Facial
+                          procedure_ids:
+                            type: array
+                            example:
+                              - uuid
+                            items:
+                              type: string
+                          upcoming_appointments_count:
+                            type: integer
+                            example: 3
+                          current_absence:
+                            type: object
+                            properties:
+                              id:
+                                type: string
+                                example: uuid
+                              starts_at:
+                                type: string
+                                example: '2026-09-28T03:00:00.000000Z'
+                              ends_at:
+                                type: string
+                                example: '2026-09-30T03:00:00.000000Z'
+                              reason:
+                                type: string
+                                example: Atestado
+                          next_absence:
+                            type: object
+                            properties:
+                              id:
+                                type: string
+                                example: uuid
+                              starts_at:
+                                type: string
+                                example: '2026-10-05T03:00:00.000000Z'
+                              ends_at:
+                                type: string
+                                example: '2026-10-10T03:00:00.000000Z'
+                              reason:
+                                type: string
+                                example: Férias
+                  -
+                    description: desativação
+                    type: object
+                    example:
+                      data:
+                        id: uuid
+                        name: 'Ana Lima'
+                        email: ana@example.com
+                        is_owner: false
+                        is_active: false
+                        pending_activation: false
+                        job_title: 'Biomédica esteta'
+                        council_registration: 'CRBM 12345'
+                        specialties:
+                          -
+                            value: facial
+                            label: Facial
+                          -
+                            value: injectable
+                            label: Injetáveis
+                        procedure_ids:
+                          - uuid
+                        upcoming_appointments_count: 3
+                        current_absence:
+                          id: uuid
+                          starts_at: '2026-09-28T03:00:00.000000Z'
+                          ends_at: '2026-09-30T03:00:00.000000Z'
+                          reason: Atestado
+                        next_absence:
+                          id: uuid
+                          starts_at: '2026-10-05T03:00:00.000000Z'
+                          ends_at: '2026-10-10T03:00:00.000000Z'
+                          reason: Férias
+                        flagged_for_review: 3
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: uuid
+                          name:
+                            type: string
+                            example: 'Ana Lima'
+                          email:
+                            type: string
+                            example: ana@example.com
+                          is_owner:
+                            type: boolean
+                            example: false
+                          is_active:
+                            type: boolean
+                            example: false
+                          pending_activation:
+                            type: boolean
+                            example: false
+                          job_title:
+                            type: string
+                            example: 'Biomédica esteta'
+                          council_registration:
+                            type: string
+                            example: 'CRBM 12345'
+                          specialties:
+                            type: array
+                            example:
+                              -
+                                value: facial
+                                label: Facial
+                              -
+                                value: injectable
+                                label: Injetáveis
+                            items:
+                              type: object
+                              properties:
+                                value:
+                                  type: string
+                                  example: facial
+                                label:
+                                  type: string
+                                  example: Facial
+                          procedure_ids:
+                            type: array
+                            example:
+                              - uuid
+                            items:
+                              type: string
+                          upcoming_appointments_count:
+                            type: integer
+                            example: 3
+                          current_absence:
+                            type: object
+                            properties:
+                              id:
+                                type: string
+                                example: uuid
+                              starts_at:
+                                type: string
+                                example: '2026-09-28T03:00:00.000000Z'
+                              ends_at:
+                                type: string
+                                example: '2026-09-30T03:00:00.000000Z'
+                              reason:
+                                type: string
+                                example: Atestado
+                          next_absence:
+                            type: object
+                            properties:
+                              id:
+                                type: string
+                                example: uuid
+                              starts_at:
+                                type: string
+                                example: '2026-10-05T03:00:00.000000Z'
+                              ends_at:
+                                type: string
+                                example: '2026-10-10T03:00:00.000000Z'
+                              reason:
+                                type: string
+                                example: Férias
+                          flagged_for_review:
+                            type: integer
+                            example: 3
+                            description: 'Quantos agendamentos foram para revisão; só vem quando a chamada desativou'
+                        required:
+                          - flagged_for_review
+        403:
+          description: 'mudança de status do owner ou do próprio usuário'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+      tags:
+        - Profissionais
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  description: 'Nome completo do profissional. O campo value deve ter ao menos 2 caracteres. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Ana Lima'
+                job_title:
+                  type: string
+                  description: 'Função exibida na equipe (até 80 caracteres). O campo value não pode ter mais de 80 caracteres.'
+                  example: 'Biomédica esteta'
+                council_registration:
+                  type: string
+                  description: 'Registro no conselho de classe (até 40 caracteres). Nulo ou omitido deixa sem registro. O campo value não pode ter mais de 40 caracteres.'
+                  example: 'CRBM 12345'
+                  nullable: true
+                procedure_ids:
+                  type: array
+                  description: 'O campo value deve ser um UUID válido.'
+                  example:
+                    - 6ff8f7f6-1eb3-3525-be4a-3932c805afed
+                  items:
+                    type: string
+                is_active:
+                  type: boolean
+                  description: 'Status da conta. Omitido mantém o atual. Um corpo só com is_active muda apenas o status e preserva nome, função, registro e vínculos com procedimentos; com qualquer outro campo junto, a edição substitui todos os dados. Mudar o status do owner ou o próprio dá 403; desativar manda para revisão os agendamentos futuros pendentes ou confirmados.'
+                  example: true
+              required:
+                - name
+                - job_title
+    parameters:
+      -
+        in: path
+        name: professional_id
+        description: 'The ID of the professional.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/professionals/{professional_id}/absences':
+    get:
+      summary: 'Listar ausências do profissional'
+      operationId: listarAusnciasDoProfissional
+      description: 'Ausências que ainda não terminaram, pela data de início. Usuário de outra clínica ou que não atende dá 404'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    -
+                      id: uuid
+                      starts_at: '2026-10-05T03:00:00.000000Z'
+                      ends_at: '2026-10-10T03:00:00.000000Z'
+                      reason: Férias
+                properties:
+                  data:
+                    type: array
+                    example:
+                      -
+                        id: uuid
+                        starts_at: '2026-10-05T03:00:00.000000Z'
+                        ends_at: '2026-10-10T03:00:00.000000Z'
+                        reason: Férias
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          example: uuid
+                        starts_at:
+                          type: string
+                          example: '2026-10-05T03:00:00.000000Z'
+                          description: 'Início da ausência, em UTC'
+                        ends_at:
+                          type: string
+                          example: '2026-10-10T03:00:00.000000Z'
+                          description: 'Fim da ausência, em UTC'
+                        reason:
+                          type: string
+                          example: Férias
+                          description: Motivo
+                          nullable: true
+                    required:
+                      - starts_at
+                      - ends_at
+                      - reason
+      tags:
+        - Profissionais
+    post:
+      summary: 'Marcar ausência do profissional'
+      operationId: marcarAusnciaDoProfissional
+      description: 'Registra um período em que o profissional não atende. O período é lido no fuso da clínica. Sobrepor outra ausência do mesmo profissional dá 422; sobrepor agendamentos pendentes ou confirmados dele dá 409 com appointments_count, e cancelados, faltas, concluídos e em atendimento não barram'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    id: uuid
+                    starts_at: '2026-10-05T03:00:00.000000Z'
+                    ends_at: '2026-10-10T03:00:00.000000Z'
+                    reason: Férias
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: uuid
+                      starts_at:
+                        type: string
+                        example: '2026-10-05T03:00:00.000000Z'
+                      ends_at:
+                        type: string
+                        example: '2026-10-10T03:00:00.000000Z'
+                      reason:
+                        type: string
+                        example: Férias
+        409:
+          description: 'agendamentos abertos no período'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                  message: 'O profissional tem agendamentos pendentes ou confirmados no período da ausência.'
+                  conflict: appointments
+                  suggestions: []
+                  appointments_count: 2
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+                  message:
+                    type: string
+                    example: 'O profissional tem agendamentos pendentes ou confirmados no período da ausência.'
+                  conflict:
+                    type: string
+                    example: appointments
+                  suggestions:
+                    type: array
+                    example: []
+                  appointments_count:
+                    type: integer
+                    example: 2
+      tags:
+        - Profissionais
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                starts_at:
+                  type: string
+                  description: 'Início da ausência, no fuso da clínica. O campo value deve ser uma data válida.'
+                  example: '2026-10-05 00:00:00'
+                ends_at:
+                  type: string
+                  description: 'Fim da ausência, no fuso da clínica; precisa ser depois do início e ainda não ter passado. O campo value deve ser uma data válida.'
+                  example: '2026-10-10 00:00:00'
+                reason:
+                  type: string
+                  description: 'Motivo da ausência. O campo value não pode ter mais de 255 caracteres.'
+                  example: Férias
+                  nullable: true
+              required:
+                - starts_at
+                - ends_at
+    parameters:
+      -
+        in: path
+        name: professional_id
+        description: 'The ID of the professional.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/professionals/{professional_id}/absences/{absence}':
+    put:
+      summary: 'Alterar ausência do profissional'
+      operationId: alterarAusnciaDoProfissional
+      description: 'Muda o período ou o motivo, com as mesmas regras do cadastro; a própria ausência não conta como sobreposição. Ausência de outro profissional ou de outra clínica dá 404'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    id: uuid
+                    starts_at: '2026-10-05T03:00:00.000000Z'
+                    ends_at: '2026-10-10T03:00:00.000000Z'
+                    reason: Férias
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: uuid
+                      starts_at:
+                        type: string
+                        example: '2026-10-05T03:00:00.000000Z'
+                      ends_at:
+                        type: string
+                        example: '2026-10-10T03:00:00.000000Z'
+                      reason:
+                        type: string
+                        example: Férias
+        409:
+          description: 'agendamentos abertos no período'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                  message: 'O profissional tem agendamentos pendentes ou confirmados no período da ausência.'
+                  conflict: appointments
+                  suggestions: []
+                  appointments_count: 2
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+                  message:
+                    type: string
+                    example: 'O profissional tem agendamentos pendentes ou confirmados no período da ausência.'
+                  conflict:
+                    type: string
+                    example: appointments
+                  suggestions:
+                    type: array
+                    example: []
+                  appointments_count:
+                    type: integer
+                    example: 2
+      tags:
+        - Profissionais
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                starts_at:
+                  type: string
+                  description: 'Início da ausência, no fuso da clínica. O campo value deve ser uma data válida.'
+                  example: '2026-10-05 00:00:00'
+                ends_at:
+                  type: string
+                  description: 'Fim da ausência, no fuso da clínica; precisa ser depois do início e ainda não ter passado. O campo value deve ser uma data válida.'
+                  example: '2026-10-10 00:00:00'
+                reason:
+                  type: string
+                  description: 'Motivo da ausência. O campo value não pode ter mais de 255 caracteres.'
+                  example: Férias
+                  nullable: true
+              required:
+                - starts_at
+                - ends_at
+    delete:
+      summary: 'Excluir ausência do profissional'
+      operationId: excluirAusnciaDoProfissional
+      description: 'Remove a ausência. Ausência de outro profissional ou de outra clínica dá 404'
+      parameters: []
+      responses:
+        204:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                example: []
+      tags:
+        - Profissionais
+    parameters:
+      -
+        in: path
+        name: professional_id
+        description: 'The ID of the professional.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+      -
+        in: path
+        name: absence
+        description: 'The absence.'
+        example: BcECdBDA-CdED-bFEA-CbCE-BcCdeBfbbebc
+        required: true
+        schema:
+          type: string
   '/api/v1/clinical/photos/{photo_id}/{variant}':
     get:
       summary: 'Servir foto clínica'
@@ -7075,7 +8154,7 @@ paths:
     put:
       summary: 'Editar usuário'
       operationId: editarUsurio
-      description: 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário'
+      description: 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário. Desativar manda para revisão os agendamentos pendentes ou confirmados do usuário que ainda vão começar: voltam para pendente com o motivo em review_reason. Tirar o papel de profissional de um usuário ativo faz o mesmo, com o mesmo motivo. Reativar não os devolve. O papel de um owner não pode ser alterado: enviar outro papel para um owner responde 403'
       parameters: []
       responses:
         200:

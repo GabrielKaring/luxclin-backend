@@ -6,8 +6,7 @@ namespace App\Models;
 
 use App\Enums\AppointmentStatus;
 use App\Models\Concerns\HasTenantScope;
-use Carbon\CarbonInterface;
-use Illuminate\Database\Eloquent\Builder;
+use App\Models\Concerns\OccupiesInterval;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -20,7 +19,7 @@ use Spatie\Activitylog\Traits\LogsActivity;
 
 class Appointment extends Model
 {
-    use HasFactory, HasTenantScope, HasUuids, LogsActivity, SoftDeletes;
+    use HasFactory, HasTenantScope, HasUuids, LogsActivity, OccupiesInterval, SoftDeletes;
 
     protected $fillable = [
         'clinic_id',
@@ -150,27 +149,5 @@ class Appointment extends Model
     public function isMissable(): bool
     {
         return $this->status->isMissable();
-    }
-
-    /**
-     * Restringe a query aos agendamentos que se sobrepõem ao intervalo
-     * semiaberto [start, end): colidem quando starts_at < end e ends_at > start.
-     *
-     * @param  Builder<Appointment>  $query
-     * @return Builder<Appointment>
-     */
-    public function scopeOverlapping(Builder $query, CarbonInterface $start, CarbonInterface $end): Builder
-    {
-        return $query
-            ->where('starts_at', '<', $end)
-            ->where('ends_at', '>', $start);
-    }
-
-    /**
-     * Indica se este agendamento se sobrepõe ao intervalo semiaberto [start, end).
-     */
-    public function overlaps(CarbonInterface $start, CarbonInterface $end): bool
-    {
-        return $this->starts_at->lt($end) && $this->ends_at->gt($start);
     }
 }

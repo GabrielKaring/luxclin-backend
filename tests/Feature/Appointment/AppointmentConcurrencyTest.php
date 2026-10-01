@@ -10,7 +10,13 @@ use App\Models\Procedure;
 use App\Models\Room;
 use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
+use App\Repositories\Contracts\EquipmentRepositoryInterface;
+use App\Repositories\Contracts\RoomRepositoryInterface;
+use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Repositories\Eloquent\AppointmentRepository;
+use App\Repositories\Eloquent\EquipmentRepository;
+use App\Repositories\Eloquent\RoomRepository;
+use App\Repositories\Eloquent\UserRepository;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -20,12 +26,6 @@ use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
-/*
- * A verificação de disponibilidade e a inserção acontecem na mesma transação,
- * então duas requisições simultâneas só se enxergam depois do commit. Estes
- * testes precisam de dados commitados e de uma segunda conexão real — o que a
- * transação do RefreshDatabase impediria.
- */
 uses(DatabaseTruncation::class);
 
 beforeEach(function (): void {
@@ -44,6 +44,7 @@ beforeEach(function (): void {
 
     $this->client = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
     $this->professional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $this->professional->assignRole('professional');
 
     $this->room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 
@@ -77,7 +78,10 @@ function commitRivalAppointment(array $overrides = []): void
     /** @var TestCase $test */
     $test = test();
 
-    DB::connection('concurrent')->table('appointments')->insert(array_merge([
+    $rival = DB::connection('concurrent');
+    $rival->statement("SET lock_timeout = '2s'");
+
+    $rival->table('appointments')->insert(array_merge([
         'id' => (string) Str::uuid(),
         'clinic_id' => $test->clinic->id,
         'client_id' => $test->client->id,
@@ -114,6 +118,37 @@ function raceOnInsert(array $rivalOverrides = []): void
     });
 }
 
+function bypassReceptionResourceLocks(): void
+{
+    app()->bind(UserRepositoryInterface::class, fn () => new class extends UserRepository
+    {
+        /**
+         * Não trava: simula um gravador que escapa da trava do profissional,
+         * o único jeito de a rival gravar o mesmo profissional no meio da
+         * requisição e chegar à constraint de sobreposição do banco.
+         */
+        public function lockForUpdate(string $id): void {}
+    });
+
+    app()->bind(RoomRepositoryInterface::class, fn () => new class extends RoomRepository
+    {
+        /**
+         * Não trava: com a sala travada, a chave estrangeira da rival esperaria
+         * o fim da requisição em vez de chegar à constraint de sobreposição.
+         */
+        public function lockForUpdate(array $ids): void {}
+    });
+
+    app()->bind(EquipmentRepositoryInterface::class, fn () => new class extends EquipmentRepository
+    {
+        /**
+         * Não trava: com o equipamento travado, a chave estrangeira da rival
+         * esperaria o fim da requisição em vez de chegar à constraint.
+         */
+        public function lockForUpdate(string $id): void {}
+    });
+}
+
 function postAppointment(): TestResponse
 {
     /** @var TestCase $test */
@@ -131,6 +166,7 @@ function postAppointment(): TestResponse
 }
 
 it('aceita apenas uma de duas criações concorrentes no mesmo horário', function (): void {
+    bypassReceptionResourceLocks();
     raceOnInsert();
 
     $response = postAppointment()
@@ -150,7 +186,9 @@ it('aceita apenas uma de duas criações concorrentes no mesmo horário', functi
 
 it('identifica a sala como recurso conflitante quando só ela colide', function (): void {
     $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $otherProfessional->assignRole('professional');
 
+    bypassReceptionResourceLocks();
     raceOnInsert(['professional_id' => $otherProfessional->id]);
 
     postAppointment()
@@ -171,8 +209,11 @@ it('identifica o equipamento como recurso conflitante quando só ele colide', fu
     $this->procedure->professionals()->attach($this->professional->id);
 
     $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+
+    $otherProfessional->assignRole('professional');
     $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 
+    bypassReceptionResourceLocks();
     raceOnInsert([
         'professional_id' => $otherProfessional->id,
         'room_id' => $otherRoom->id,
