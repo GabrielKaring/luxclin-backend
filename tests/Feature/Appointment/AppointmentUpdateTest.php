@@ -31,6 +31,7 @@ beforeEach(function (): void {
 
     $this->patient = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
     $this->professional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $this->professional->assignRole('professional');
 
     $this->room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 
@@ -314,7 +315,8 @@ it('devolve 409 conflict=professional com sugestões ao reagendar sobre outro co
         ->assertJsonPath('code', 'RESOURCE_CONFLICT')
         ->assertJsonPath('conflict', 'professional');
 
-    expect($response->json('suggestions'))->not->toBeEmpty();
+    expect($response->json('suggestions'))->not->toBeEmpty()
+        ->and(array_keys($response->json()))->toBe(['error', 'code', 'message', 'conflict', 'suggestions']);
 
     // Nada foi alterado: o agendamento continua às 10:00.
     $this->assertDatabaseHas('appointments', [
@@ -329,6 +331,8 @@ it('sugere no 409 o horário que o próprio agendamento ocupa hoje', function ()
     $appointment = bookedAt(11);
 
     $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
+
+    $otherProfessional->assignRole('professional');
     bookedAt(9, overrides: [
         'professional_id' => $otherProfessional->id,
         'client_id' => User::factory()->create(['clinic_id' => $this->clinic->id])->id,
@@ -576,7 +580,7 @@ it('recusa payload inválido apontando o campo certo', function (string $case, s
         'antecedencia' => ['starts_at' => '2026-09-09T09:30:00'],
         'janela' => ['starts_at' => '2026-09-10T19:00:00'],
         'profissional-incompativel' => [
-            'professional_id' => User::factory()->create(['clinic_id' => $this->clinic->id])->id,
+            'professional_id' => tap(User::factory()->create(['clinic_id' => $this->clinic->id]))->assignRole('professional')->id,
         ],
         'sala-incompativel' => (function (): array {
             $equipmentRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
@@ -624,6 +628,41 @@ it('recusa payload inválido apontando o campo certo', function (string $case, s
     'profissional não realiza o procedimento' => ['profissional-incompativel', 'professional_id', 'não realiza este procedimento'],
     'sala não comporta o equipamento' => ['sala-incompativel', 'room_id', 'não é compatível'],
     'procedimento inativo tem precedência sobre sala inativa' => ['procedimento-e-sala-inativos', 'procedure_id', 'não encontrado ou inativo'],
+]);
+
+// ─── Profissional inativo ────────────────────────────────────────────────────
+
+it('recusa trocar o profissional do agendamento por um inativo', function (): void {
+    $inactive = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => false]);
+    $inactive->assignRole('professional');
+    $this->procedure->professionals()->attach($inactive->id);
+
+    $appointment = bookedAt(10);
+
+    putAppointment($appointment, ['professional_id' => $inactive->id])
+        ->assertUnprocessable()
+        ->assertJsonPath('details.professional_id', ['O profissional está inativo.']);
+
+    expect($appointment->fresh()->professional_id)->toBe($this->professional->id);
+});
+
+it('aceita editar o agendamento mantendo o profissional que foi desativado', function (string $case, int $expectedHour): void {
+    $appointment = bookedAt(10);
+    $this->professional->update(['is_active' => false]);
+
+    $overrides = match ($case) {
+        'mesmo-horario' => ['notes' => 'Aguardando remarcação'],
+        'remarcando' => ['starts_at' => '2026-09-10T15:00:00'],
+        'uuid-maiusculo' => ['professional_id' => strtoupper($this->professional->id)],
+    };
+
+    putAppointment($appointment, $overrides)->assertOk();
+
+    expect($appointment->fresh()->starts_at->eq(utcAt($expectedHour)))->toBeTrue();
+})->with([
+    'mesmo horário' => ['mesmo-horario', 10],
+    'remarcando' => ['remarcando', 15],
+    'uuid do profissional em maiúsculas' => ['uuid-maiusculo', 10],
 ]);
 
 // ─── Autorização ─────────────────────────────────────────────────────────────
@@ -727,6 +766,7 @@ describe('trilha de auditoria da edição do agendamento', function (): void {
 
     it('mantém registrando status, horários, profissional e motivo de revisão no reagendamento', function (): void {
         $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+        $otherProfessional->assignRole('professional');
         $this->procedure->professionals()->attach($otherProfessional->id);
 
         $appointment = bookedAt(10, 60, [

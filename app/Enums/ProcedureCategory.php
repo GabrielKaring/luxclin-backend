@@ -24,4 +24,24 @@ enum ProcedureCategory: string
             self::Other => 'Outros',
         };
     }
+
+    /**
+     * @param  iterable<?self>  $categories
+     * @return list<self>
+     */
+    public static function distinctInCaseOrder(iterable $categories): array
+    {
+        $present = [];
+
+        foreach ($categories as $category) {
+            if ($category !== null) {
+                $present[$category->value] = true;
+            }
+        }
+
+        return array_values(array_filter(
+            self::cases(),
+            fn (self $category): bool => isset($present[$category->value]),
+        ));
+    }
 }

@@ -32,9 +32,15 @@ interface AppointmentRepositoryInterface
      */
     public function listForRange(string $clinicId, CarbonInterface $from, CarbonInterface $to, ?string $professionalId = null): Collection;
 
-    public function findForClinic(string $clinicId, string $id): ?Appointment;
+    /**
+     * @param  bool  $lock  trava a linha do agendamento (FOR UPDATE)
+     */
+    public function findForClinic(string $clinicId, string $id, bool $lock = false): ?Appointment;
 
-    public function findForClient(string $clientId, string $id): ?Appointment;
+    /**
+     * Trava a linha do agendamento (FOR UPDATE).
+     */
+    public function findForClientForUpdate(string $clientId, string $id): ?Appointment;
 
     /**
      * @return LengthAwarePaginator<Appointment>
@@ -57,6 +63,16 @@ interface AppointmentRepositoryInterface
     public function openStartingAfter(string $clinicId, CarbonInterface $moment): Collection;
 
     /**
+     * Trava as linhas (FOR UPDATE), em ordem de id.
+     *
+     * @param  list<string>  $ids
+     * @return Collection<int, Appointment> os que continuam em aberto depois da trava
+     */
+    public function lockStillOpen(string $clinicId, array $ids): Collection;
+
+    /**
+     * Trava as linhas (FOR UPDATE), em ordem de id.
+     *
      * @return Collection<int, Appointment>
      */
     public function openInRoomOverlapping(string $clinicId, string $roomId, CarbonInterface $from, CarbonInterface $to, CarbonInterface $moment): Collection;
@@ -65,6 +81,15 @@ interface AppointmentRepositoryInterface
      * @return Collection<int, Appointment>
      */
     public function upcomingOpenForProfessional(string $clinicId, string $professionalId, CarbonInterface $moment, int $limit): Collection;
+
+    /**
+     * Trava as linhas (FOR UPDATE), em ordem de id.
+     *
+     * @return Collection<int, Appointment>
+     */
+    public function openForProfessionalStartingAfter(string $clinicId, string $professionalId, CarbonInterface $moment): Collection;
+
+    public function countOpenForProfessionalOverlapping(string $clinicId, string $professionalId, CarbonInterface $from, CarbonInterface $to): int;
 
     /** Soma os concluídos de `$from` (inclusivo) até `$until` (exclusivo), de um profissional ou da clínica toda. */
     public function sumCompletedPriceBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): float;

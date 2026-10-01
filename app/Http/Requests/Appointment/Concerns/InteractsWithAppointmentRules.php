@@ -8,6 +8,7 @@ use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\RoomRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Rules\BelongsToClinic;
+use App\Rules\IsClinicProfessional;
 
 trait InteractsWithAppointmentRules
 {
@@ -20,7 +21,12 @@ trait InteractsWithAppointmentRules
     protected function appointmentRules(): array
     {
         return [
-            'professional_id' => ['required', 'uuid', new BelongsToClinic(UserRepositoryInterface::class)],
+            'professional_id' => [
+                'required',
+                'uuid',
+                new BelongsToClinic(UserRepositoryInterface::class),
+                new IsClinicProfessional,
+            ],
             'procedure_id' => ['required', 'uuid', new BelongsToClinic(ProcedureRepositoryInterface::class)],
             'room_id' => ['required', 'uuid', new BelongsToClinic(RoomRepositoryInterface::class)],
             'starts_at' => ['required', 'date'],

@@ -51,17 +51,19 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->get();
     }
 
-    public function findForClinic(string $clinicId, string $id): ?Appointment
+    public function findForClinic(string $clinicId, string $id, bool $lock = false): ?Appointment
     {
         return Appointment::query()
             ->where('clinic_id', $clinicId)
+            ->when($lock, fn ($q) => $q->lockForUpdate())
             ->find($id);
     }
 
-    public function findForClient(string $clientId, string $id): ?Appointment
+    public function findForClientForUpdate(string $clientId, string $id): ?Appointment
     {
         return Appointment::query()
             ->where('client_id', $clientId)
+            ->lockForUpdate()
             ->find($id);
     }
 
@@ -215,6 +217,17 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->get();
     }
 
+    public function lockStillOpen(string $clinicId, array $ids): Collection
+    {
+        return Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->whereKey($ids)
+            ->whereIn('status', AppointmentStatus::valuesStillOpen())
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+    }
+
     public function openInRoomOverlapping(string $clinicId, string $roomId, CarbonInterface $from, CarbonInterface $to, CarbonInterface $moment): Collection
     {
         return Appointment::query()
@@ -224,7 +237,8 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->where('starts_at', '>', $moment)
             ->overlapping($from, $to)
             ->with('room')
-            ->orderBy('starts_at')
+            ->orderBy('id')
+            ->lockForUpdate()
             ->get();
     }
 
@@ -240,5 +254,27 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->orderBy('id')
             ->limit($limit)
             ->get();
+    }
+
+    public function openForProfessionalStartingAfter(string $clinicId, string $professionalId, CarbonInterface $moment): Collection
+    {
+        return Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->where('professional_id', $professionalId)
+            ->whereIn('status', AppointmentStatus::valuesStillOpen())
+            ->where('starts_at', '>', $moment)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+    }
+
+    public function countOpenForProfessionalOverlapping(string $clinicId, string $professionalId, CarbonInterface $from, CarbonInterface $to): int
+    {
+        return Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->where('professional_id', $professionalId)
+            ->whereIn('status', AppointmentStatus::valuesStillOpen())
+            ->overlapping($from, $to)
+            ->count();
     }
 }

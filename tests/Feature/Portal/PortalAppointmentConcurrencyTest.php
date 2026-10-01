@@ -5,7 +5,9 @@ declare(strict_types=1);
 use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
+use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Repositories\Eloquent\AppointmentRepository;
+use App\Repositories\Eloquent\UserRepository;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -15,11 +17,6 @@ use Laravel\Passport\Passport;
 use Tests\Support\PortalFixtures;
 use Tests\TestCase;
 
-/*
- * Como no agendamento da recepção, a corrida só é observável com dados
- * commitados e uma segunda conexão real — o que a transação do RefreshDatabase
- * impediria.
- */
 uses(DatabaseTruncation::class);
 
 beforeEach(function (): void {
@@ -33,33 +30,24 @@ beforeEach(function (): void {
 
     PortalFixtures::boot($this);
 
-    // 14:00 UTC = 11:00 em São Paulo: dentro do expediente da clínica, para que
-    // o que barra a segunda reserva seja a corrida, não a janela de funcionamento.
     $this->slotStart = Carbon::now()->addDays(2)->setTime(14, 0);
 });
 
-/*
- * Sem transação envolvendo o teste, os dados criados aqui ficam commitados e
- * sobrevivem ao arquivo — outros arquivos, que usam RefreshDatabase, herdariam
- * essas linhas e falhariam de forma intermitente (e-mail duplicado, por
- * exemplo). Limpa o rastro ao fim de cada cenário.
- */
 afterEach(function (): void {
     if (DB::getDriverName() === 'pgsql') {
         $this->truncateTablesForAllConnections();
     }
 });
 
-/**
- * Ocupa o horário do profissional por fora da conexão da requisição,
- * commitando na hora — o agendamento rival que venceu a corrida.
- */
 function commitRivalPortalAppointment(): void
 {
     /** @var TestCase $test */
     $test = test();
 
-    DB::connection('concurrent')->table('appointments')->insert([
+    $rival = DB::connection('concurrent');
+    $rival->statement("SET lock_timeout = '2s'");
+
+    $rival->table('appointments')->insert([
         'id' => (string) Str::uuid(),
         'clinic_id' => $test->clinic->id,
         'client_id' => $test->client->id,
@@ -76,12 +64,13 @@ function commitRivalPortalAppointment(): void
     ]);
 }
 
-/**
- * Faz a rival commitar entre a verificação de disponibilidade e a inserção —
- * a janela em que a pré-checagem já passou e só a constraint do banco barra.
- */
 function racePortalInsert(): void
 {
+    app()->bind(UserRepositoryInterface::class, fn () => new class extends UserRepository
+    {
+        public function lockForUpdate(string $id): void {}
+    });
+
     app()->bind(AppointmentRepositoryInterface::class, fn () => new class extends AppointmentRepository
     {
         public function create(array $data): Appointment

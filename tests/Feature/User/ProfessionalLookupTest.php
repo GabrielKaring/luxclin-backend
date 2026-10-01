@@ -26,26 +26,28 @@ beforeEach(function (): void {
 });
 
 describe('GET /api/v1/professionals', function (): void {
-    it('lista apenas id e nome dos profissionais da clínica, ordenados por nome', function (): void {
+    it('lista só profissionais e owners da clínica, ordenados por nome', function (): void {
         $bruna = professionalLookupUser($this->clinic, 'professional', ['name' => 'Bruna Souza']);
         $ana = professionalLookupUser($this->clinic, 'professional', ['name' => 'Ana Lima']);
+        $owner = professionalLookupUser($this->clinic, 'owner', ['name' => 'Beatriz Dona']);
 
-        professionalLookupUser($this->clinic, 'owner', ['name' => 'Owner Oculto']);
+        professionalLookupUser($this->clinic, 'admin', ['name' => 'Admin Oculto']);
         professionalLookupUser($this->clinic, 'receptionist', ['name' => 'Recepção Oculta']);
         professionalLookupUser($this->clinic, 'client', ['name' => 'Cliente Oculto']);
 
         Passport::actingAs($this->admin);
 
-        $this->getJson('/api/v1/professionals')
-            ->assertOk()
-            ->assertExactJson(['data' => [
-                ['id' => $ana->id, 'name' => 'Ana Lima'],
-                ['id' => $bruna->id, 'name' => 'Bruna Souza'],
-            ]]);
+        $data = $this->getJson('/api/v1/professionals')->assertOk()->json('data');
+
+        expect(array_map(fn (array $item): array => [$item['id'], $item['name']], $data))->toBe([
+            [$ana->id, 'Ana Lima'],
+            [$owner->id, 'Beatriz Dona'],
+            [$bruna->id, 'Bruna Souza'],
+        ]);
     });
 
-    it('inclui profissional inativo, para o financeiro resolver o nome de quem atendeu no passado', function (): void {
-        $desativado = professionalLookupUser($this->clinic, 'professional', [
+    it('inclui quem atende mesmo inativo, para o financeiro resolver o nome de quem atendeu no passado', function (string $role): void {
+        $desativado = professionalLookupUser($this->clinic, $role, [
             'name' => 'Carla Desativada',
             'is_active' => false,
         ]);
@@ -54,12 +56,15 @@ describe('GET /api/v1/professionals', function (): void {
 
         $this->getJson('/api/v1/professionals')
             ->assertOk()
-            ->assertExactJson(['data' => [['id' => $desativado->id, 'name' => 'Carla Desativada']]]);
-    });
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $desativado->id)
+            ->assertJsonPath('data.0.is_active', false);
+    })->with(['professional', 'owner']);
 
-    it('não lista profissional de outra clínica', function (): void {
+    it('não lista profissional nem owner de outra clínica', function (): void {
         $outraClinica = Clinic::factory()->create();
         professionalLookupUser($outraClinica, 'professional', ['name' => 'Profissional Externo']);
+        professionalLookupUser($outraClinica, 'owner', ['name' => 'Owner Externo']);
 
         $migradoParaOutraClinica = professionalLookupUser($this->clinic, 'professional', ['name' => 'Profissional Migrado']);
         $migradoParaOutraClinica->update(['clinic_id' => $outraClinica->id]);

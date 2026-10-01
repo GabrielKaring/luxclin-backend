@@ -12,10 +12,12 @@ use App\Models\Clinic;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
+use App\Repositories\Contracts\UserRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class AppointmentService
@@ -26,6 +28,8 @@ class AppointmentService
         private readonly ClinicRepositoryInterface $clinics,
         private readonly AppointmentTimeRules $timeRules,
         private readonly OnlineBookingRules $onlineBooking,
+        private readonly ProfessionalAssignmentRules $assignment,
+        private readonly UserRepositoryInterface $users,
     ) {}
 
     /**
@@ -39,26 +43,24 @@ class AppointmentService
     }
 
     /**
-     * Busca e cancela um agendamento do cliente, garantindo ownership.
+     * Cancela o agendamento do cliente decidindo sobre a linha travada, para que
+     * status e horário gravados por outra transação entrem na validação.
      *
      * @throws ModelNotFoundException
      * @throws ValidationException
      */
     public function cancelForClient(string $clientId, string $appointmentId): Appointment
     {
-        $appointment = $this->appointments->findForClient($clientId, $appointmentId)
-            ?? throw new ModelNotFoundException;
+        return DB::transaction(function () use ($clientId, $appointmentId): Appointment {
+            $appointment = $this->appointments->findForClientForUpdate($clientId, $appointmentId)
+                ?? throw new ModelNotFoundException;
 
-        return $this->cancel($appointment, fromPortal: true);
+            return $this->cancel($appointment, fromPortal: true);
+        });
     }
 
     /**
      * Cria um agendamento, validando conflitos de horário do profissional.
-     *
-     * A verificação prévia não protege contra concorrência — quem garante são as
-     * constraints de sobreposição do banco. Como aqui o conflito é reportado
-     * como erro de validação, a violação é traduzida na mesma mensagem, para o
-     * portal não responder de dois jeitos diferentes ao mesmo conflito.
      *
      * @param array{
      *     client_id: string,
@@ -72,47 +74,55 @@ class AppointmentService
      */
     public function create(string $clinicId, array $data): Appointment
     {
-        $procedure = $this->onlineBooking->resolveProcedure($clinicId, $data['procedure_id']);
+        return DB::transaction(function () use ($clinicId, $data): Appointment {
+            $this->users->lockForUpdate($data['professional_id']);
 
-        if (! $this->procedures->hasActiveProfessional($procedure, $data['professional_id'])) {
-            throw ValidationException::withMessages([
-                'professional_id' => ['O profissional selecionado não realiza este procedimento.'],
-            ]);
-        }
+            $procedure = $this->onlineBooking->resolveProcedure($clinicId, $data['procedure_id']);
 
-        $clinic = $this->clinic($clinicId);
+            $this->assignment->assertActive($data['professional_id']);
 
-        $startsAt = $this->timeRules->parse($clinic, $data['starts_at']);
+            if (! $this->procedures->hasProfessional($procedure, $data['professional_id'])) {
+                throw ValidationException::withMessages([
+                    'professional_id' => ['O profissional selecionado não realiza este procedimento.'],
+                ]);
+            }
 
-        $this->timeRules->assertMinimumAdvance($startsAt);
+            $clinic = $this->clinic($clinicId);
 
-        $endsAt = $startsAt->copy()->addMinutes($procedure->duration_minutes);
+            $startsAt = $this->timeRules->parse($clinic, $data['starts_at']);
 
-        // O cliente marca a qualquer hora, sem depender da recepção — o que não
-        // pode é o atendimento cair fora do funcionamento da clínica.
-        $this->timeRules->assertWithinBusinessHours($clinic, $startsAt, $endsAt);
+            $this->timeRules->assertMinimumAdvance($startsAt);
 
-        $this->assertProfessionalAvailable($clinicId, $data['professional_id'], $startsAt, $endsAt);
+            $endsAt = $startsAt->copy()->addMinutes($procedure->duration_minutes);
 
-        try {
-            return $this->appointments->create([
-                'clinic_id' => $clinicId,
-                'client_id' => $data['client_id'],
-                'professional_id' => $data['professional_id'],
-                'procedure_id' => $procedure->id,
-                'starts_at' => $startsAt,
-                'ends_at' => $endsAt,
-                'status' => AppointmentStatus::Pending,
-                'price' => $procedure->price,
-                'notes' => $data['notes'] ?? null,
-            ]);
-        } catch (QueryException $e) {
-            $conflict = ResourceConflictException::fromOverlapViolation($e);
+            // O cliente marca a qualquer hora, sem depender da recepção — o que não
+            // pode é o atendimento cair fora do funcionamento da clínica.
+            $this->timeRules->assertWithinBusinessHours($clinic, $startsAt, $endsAt);
 
-            throw $conflict === null ? $e : ValidationException::withMessages([
-                'starts_at' => [$conflict->getMessage()],
-            ]);
-        }
+            $this->assignment->assertNotAbsent($clinicId, $data['professional_id'], $startsAt, $endsAt);
+
+            $this->assertProfessionalAvailable($clinicId, $data['professional_id'], $startsAt, $endsAt);
+
+            try {
+                return $this->appointments->create([
+                    'clinic_id' => $clinicId,
+                    'client_id' => $data['client_id'],
+                    'professional_id' => $data['professional_id'],
+                    'procedure_id' => $procedure->id,
+                    'starts_at' => $startsAt,
+                    'ends_at' => $endsAt,
+                    'status' => AppointmentStatus::Pending,
+                    'price' => $procedure->price,
+                    'notes' => $data['notes'] ?? null,
+                ]);
+            } catch (QueryException $e) {
+                $conflict = ResourceConflictException::fromOverlapViolation($e);
+
+                throw $conflict === null ? $e : ValidationException::withMessages([
+                    'starts_at' => [$conflict->getMessage()],
+                ]);
+            }
+        });
     }
 
     /**

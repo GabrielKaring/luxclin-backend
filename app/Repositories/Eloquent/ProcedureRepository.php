@@ -69,8 +69,8 @@ class ProcedureRepository implements ProcedureRepositoryInterface
     public function create(array $data, array $equipmentIds, array $professionalIds): Procedure
     {
         $procedure = Procedure::create($data);
-        $procedure->equipment()->sync($equipmentIds);
         $procedure->professionals()->sync($professionalIds);
+        $procedure->equipment()->sync($equipmentIds);
 
         return $procedure->fresh(self::RELATIONS);
     }
@@ -78,8 +78,8 @@ class ProcedureRepository implements ProcedureRepositoryInterface
     public function update(Procedure $procedure, array $data, array $equipmentIds, array $professionalIds): Procedure
     {
         $procedure->update($data);
-        $procedure->equipment()->sync($equipmentIds);
         $procedure->professionals()->sync($professionalIds);
+        $procedure->equipment()->sync($equipmentIds);
 
         return $procedure->load(self::RELATIONS);
     }
@@ -128,13 +128,12 @@ class ProcedureRepository implements ProcedureRepositoryInterface
             ->get();
     }
 
-    public function hasActiveProfessional(Procedure $procedure, string $professionalId): bool
+    public function hasProfessional(Procedure $procedure, string $professionalId): bool
     {
         // O vínculo não basta: users não tem escopo de tenant, então a clínica
         // do procedimento é reafirmada aqui.
         return $procedure->professionals()
             ->where('users.clinic_id', $procedure->clinic_id)
-            ->where('is_active', true)
             ->whereKey($professionalId)
             ->exists();
     }

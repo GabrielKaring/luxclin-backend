@@ -16,7 +16,9 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\Hash;
@@ -164,9 +166,48 @@ class User extends Authenticatable
         return $this->hasMany(Appointment::class, 'client_id');
     }
 
+    public function appointmentsAsProfessional(): HasMany
+    {
+        return $this->hasMany(Appointment::class, 'professional_id');
+    }
+
     public function proceduresAsProfessional(): BelongsToMany
     {
         return $this->belongsToMany(Procedure::class, 'procedure_professional');
+    }
+
+    public function professionalProfile(): HasOne
+    {
+        return $this->hasOne(ProfessionalProfile::class);
+    }
+
+    /**
+     * Ausência em curso agora. Ausências do mesmo profissional não se sobrepõem,
+     * então há no máximo uma.
+     */
+    public function currentAbsence(): HasOne
+    {
+        $now = now();
+
+        return $this->hasOne(ProfessionalAbsence::class)
+            ->where('starts_at', '<=', $now)
+            ->where('ends_at', '>', $now);
+    }
+
+    /**
+     * A ausência com o menor início futuro.
+     */
+    public function nextAbsence(): HasOne
+    {
+        $now = now();
+
+        return $this->hasOne(ProfessionalAbsence::class)
+            ->where('starts_at', fn (QueryBuilder $earliest) => $earliest
+                ->from('professional_absences as upcoming')
+                ->selectRaw('min(upcoming.starts_at)')
+                ->whereColumn('upcoming.clinic_id', 'professional_absences.clinic_id')
+                ->whereColumn('upcoming.user_id', 'professional_absences.user_id')
+                ->where('upcoming.starts_at', '>', $now));
     }
 
     public function seesFullPatientIdentity(): bool
