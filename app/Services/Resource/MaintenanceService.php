@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Resource;
 
-use App\Models\Equipment;
+use App\Enums\ClinicResourceType;
 use App\Models\MaintenanceWindow;
 use App\Models\Room;
 use App\Models\User;
@@ -37,9 +37,18 @@ class MaintenanceService
         return $this->windows->list($admin->clinic_id);
     }
 
-    public function schedule(User $admin, array $data): MaintenanceWindowSchedule
+    /**
+     * @throws ValidationException
+     */
+    public function schedule(User $admin, ClinicResourceType $resource, array $data): MaintenanceWindowSchedule
     {
-        $type = $this->resolveType($data['maintainable_type']);
+        if (! $resource->isMaintainable()) {
+            throw ValidationException::withMessages([
+                'maintainable_type' => ['Recurso inválido. Use room ou equipment.'],
+            ]);
+        }
+
+        $type = $resource->modelClass();
 
         $this->assertResourceExists($admin->clinic_id, $type, $data['maintainable_id']);
 
@@ -149,22 +158,6 @@ class MaintenanceService
         }
 
         return [$start, $end];
-    }
-
-    /**
-     * @return class-string
-     *
-     * @throws ValidationException
-     */
-    private function resolveType(string $type): string
-    {
-        return match ($type) {
-            'room' => Room::class,
-            'equipment' => Equipment::class,
-            default => throw ValidationException::withMessages([
-                'maintainable_type' => ['Recurso inválido. Use room ou equipment.'],
-            ]),
-        };
     }
 
     /**

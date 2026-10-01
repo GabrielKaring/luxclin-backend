@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Repositories\Eloquent;
 
 use App\Enums\ActivityLogEvent;
+use App\Enums\ActivityLogName;
+use App\Enums\PrivacyActivity;
 use App\Models\ClientAlert;
 use App\Models\ClientDocument;
 use App\Models\ClientNote;
@@ -19,10 +21,6 @@ use Spatie\Activitylog\Models\Activity;
 
 class PrivacyAuditRepository implements PrivacyAuditRepositoryInterface
 {
-    private const LOG_NAME = 'privacy';
-
-    private const ANONYMIZED = 'subject.anonymized';
-
     private const USER_PII_KEYS = [
         'name',
         'email',
@@ -45,11 +43,11 @@ class PrivacyAuditRepository implements PrivacyAuditRepositoryInterface
     public function recordAnonymization(User $subject, User $actor, DataSubjectRequest $request): void
     {
         activity()
-            ->useLog(self::LOG_NAME)
+            ->useLog(ActivityLogName::Privacy->value)
             ->performedOn($subject)
             ->causedBy($actor)
             ->withProperties(['data_subject_request_id' => $request->id])
-            ->log(self::ANONYMIZED);
+            ->log(PrivacyActivity::SubjectAnonymized->value);
     }
 
     public function expungeSubjectPii(User $subject): void

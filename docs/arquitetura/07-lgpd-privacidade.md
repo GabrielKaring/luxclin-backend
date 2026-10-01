@@ -124,6 +124,35 @@ deixaria a pessoa reconhecível pelo log.
 precisa entrar nas listas do `PrivacyAuditRepository` e no teste do expurgo. Sem isso, ele volta a
 ficar no log depois da anonimização.
 
+## Quais campos cada model manda para o histórico
+
+O padrão é `logFillable()` com `logOnlyDirty()` e `dontSubmitEmptyLogs()`: o log grava o que está
+no `fillable`, e a atualização grava só o que mudou. `logOnly()` com lista manual fica reservado ao
+model que tem no `fillable` um campo que não pode ir para o `activity_log`: credencial, o lugar
+onde mora um arquivo, ou, quando o expurgo da anonimização não alcança o campo, PII do titular ou
+texto livre sobre uma pessoa (titular ou profissional) que pode trazer dado de saúde. Texto livre
+que descreve recurso da clínica, como o `notes` da manutenção e o `description` do procedimento,
+segue o padrão. Onde o código ainda não cumpre a regra, a lista abaixo diz.
+
+A exceção é o `ClinicalRecord`: ele usa `logFillable()` e loga `notes`, `skin_observations` e
+`applied_products` de propósito, porque a trilha de alteração do prontuário é retida e fica fora do
+expurgo (ver "O que o histórico de auditoria guarda"). Ela não se estende sozinha: outro model
+clínico só entra nela com o motivo escrito aqui.
+
+Os models que seguem com `logOnly()`:
+
+| Model | Por que não usa `logFillable()` |
+|---|---|
+| `User` | `password` está no `fillable`, `notes` é texto livre fora da lista de PII expurgada, e `login_locked_at` é logado sem estar no `fillable` |
+| `Appointment` | `notes` é texto livre da recepção, pode trazer dado de saúde e não é expurgado na anonimização. Lacuna conhecida, ainda não resolvida: o `cancellation_reason`, também texto livre e também fora do expurgo, segue logado |
+| `ClinicalRecordPhoto` | `disk`, `path` e `thumbnail_path` dizem onde mora o binário de um dado sensível; o log registra o fato, não a localização |
+| `ClientDocument` | o mesmo da foto, por `disk` e `path` |
+| `ClinicalRecordAddendum` | `notes` é texto clínico que o expurgo não alcança. A exceção do prontuário não vale aqui: o adendo não muda depois de criado, então não há alteração a registrar, e o texto já fica guardado no próprio adendo |
+| `ProfessionalAbsence` | `reason` é texto livre que pode trazer dado de saúde do profissional ("licença médica") |
+
+Model novo nasce com `logFillable()`. Se ele tiver um desses campos, usa `logOnly()` e entra nesta
+lista com o motivo.
+
 ## A outra metade: exportação (portabilidade)
 
 O mesmo recurso atende outro direito do cliente: **receber uma cópia dos próprios dados**. Nesse

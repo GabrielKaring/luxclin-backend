@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Privacy;
 
+use App\Enums\DataSubjectRequestStatus;
+use App\Enums\DataSubjectRequestType;
 use App\Exceptions\ResourceConflictException;
 use App\Models\ClientDocument;
 use App\Models\ClientNote;
@@ -39,16 +41,14 @@ class DataSubjectRequestService
     /**
      * Registra a solicitação do titular sobre os próprios prontuários. A
      * execução (exportação ou anonimização) é feita depois por admin/owner.
-     *
-     * @param  array{type: string}  $data
      */
-    public function createForClient(User $client, array $data): DataSubjectRequest
+    public function createForClient(User $client, DataSubjectRequestType $type): DataSubjectRequest
     {
         return $this->requests->create([
             'clinic_id' => $client->clinic_id,
             'client_id' => $client->id,
-            'type' => $data['type'],
-            'status' => DataSubjectRequest::STATUS_PENDING,
+            'type' => $type,
+            'status' => DataSubjectRequestStatus::Pending,
         ]);
     }
 
@@ -80,7 +80,7 @@ class DataSubjectRequestService
      */
     public function executeExport(User $actor, DataSubjectRequest $request): array
     {
-        $this->ensureExecutable($request, DataSubjectRequest::TYPE_EXPORT);
+        $this->ensureExecutable($request, DataSubjectRequestType::Export);
 
         $client = $request->loadMissing('client')->client;
         $records = $this->records->allForClient($request->client_id);
@@ -97,7 +97,7 @@ class DataSubjectRequestService
      */
     public function executeAnonymization(User $actor, DataSubjectRequest $request): DataSubjectRequest
     {
-        $this->ensureExecutable($request, DataSubjectRequest::TYPE_DELETION);
+        $this->ensureExecutable($request, DataSubjectRequestType::Deletion);
 
         $client = $request->loadMissing('client')->client;
         $photos = $this->records->photosForClient($request->client_id);
@@ -130,7 +130,7 @@ class DataSubjectRequestService
      *
      * @throws ValidationException|ResourceConflictException
      */
-    private function ensureExecutable(DataSubjectRequest $request, string $expectedType): void
+    private function ensureExecutable(DataSubjectRequest $request, DataSubjectRequestType $expectedType): void
     {
         if ($request->type !== $expectedType) {
             throw ValidationException::withMessages([

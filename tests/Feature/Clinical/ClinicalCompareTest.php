@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
+use App\Enums\ClinicalRecordPhotoType;
+use App\Enums\ClinicalRecordStatus;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\ClinicalRecord;
@@ -87,11 +89,11 @@ function makeCompareSession(
         'appointment_id' => $appointment->id,
         'client_id' => $client->id,
         'professional_id' => $professional->id,
-        'status' => ClinicalRecord::STATUS_FINALIZED,
+        'status' => ClinicalRecordStatus::Finalized,
     ], $attributes));
 }
 
-function makeComparePhoto(ClinicalRecord $record, string $type, array $attributes = []): ClinicalRecordPhoto
+function makeComparePhoto(ClinicalRecord $record, ClinicalRecordPhotoType $type, array $attributes = []): ClinicalRecordPhoto
 {
     return ClinicalRecordPhoto::factory()->create(array_merge([
         'clinic_id' => $record->clinic_id,
@@ -243,8 +245,8 @@ it('expõe a data da sessão a partir do horário do atendimento', function (): 
 });
 
 it('separa as fotos da sessão em before_photos e after_photos', function (): void {
-    $before = makeComparePhoto($this->recordA, ClinicalRecordPhoto::TYPE_BEFORE);
-    $after = makeComparePhoto($this->recordA, ClinicalRecordPhoto::TYPE_AFTER);
+    $before = makeComparePhoto($this->recordA, ClinicalRecordPhotoType::Before);
+    $after = makeComparePhoto($this->recordA, ClinicalRecordPhotoType::After);
 
     Passport::actingAs($this->admin);
 
@@ -252,13 +254,13 @@ it('separa as fotos da sessão em before_photos e after_photos', function (): vo
 
     expect(collect($response->json('data.session_a.before_photos'))->pluck('id')->all())->toBe([$before->id]);
     expect(collect($response->json('data.session_a.after_photos'))->pluck('id')->all())->toBe([$after->id]);
-    expect($response->json('data.session_a.before_photos.0.type'))->toBe(ClinicalRecordPhoto::TYPE_BEFORE);
-    expect($response->json('data.session_a.after_photos.0.type'))->toBe(ClinicalRecordPhoto::TYPE_AFTER);
+    expect($response->json('data.session_a.before_photos.0.type'))->toBe(ClinicalRecordPhotoType::Before->value);
+    expect($response->json('data.session_a.after_photos.0.type'))->toBe(ClinicalRecordPhotoType::After->value);
 });
 
 it('não mistura as fotos de um lado da comparação com as do outro', function (): void {
-    $photoA = makeComparePhoto($this->recordA, ClinicalRecordPhoto::TYPE_BEFORE);
-    $photoB = makeComparePhoto($this->recordB, ClinicalRecordPhoto::TYPE_BEFORE);
+    $photoA = makeComparePhoto($this->recordA, ClinicalRecordPhotoType::Before);
+    $photoB = makeComparePhoto($this->recordB, ClinicalRecordPhotoType::Before);
 
     Passport::actingAs($this->admin);
 
@@ -311,7 +313,7 @@ it('mantém o nome do procedimento excluído nas sessões comparadas', function 
 // ─── URLs assinadas, resolução completa, validade de 1 hora ──────────────────
 
 it('entrega a foto em resolução completa, apontando para arquivo distinto da miniatura', function (): void {
-    $photo = makeComparePhoto($this->recordA, ClinicalRecordPhoto::TYPE_BEFORE);
+    $photo = makeComparePhoto($this->recordA, ClinicalRecordPhotoType::Before);
 
     Passport::actingAs($this->admin);
 
@@ -327,7 +329,7 @@ it('entrega a foto em resolução completa, apontando para arquivo distinto da m
 
 it('entrega as fotos por URL temporária com validade de 1 hora', function (): void {
     $this->freezeTime();
-    makeComparePhoto($this->recordA, ClinicalRecordPhoto::TYPE_BEFORE);
+    makeComparePhoto($this->recordA, ClinicalRecordPhotoType::Before);
 
     Passport::actingAs($this->admin);
 
@@ -340,7 +342,7 @@ it('entrega as fotos por URL temporária com validade de 1 hora', function (): v
 it('deriva a validade da URL da configuração clinical.photo_url_ttl', function (): void {
     $this->freezeTime();
     config(['clinical.photo_url_ttl' => 15]);
-    makeComparePhoto($this->recordA, ClinicalRecordPhoto::TYPE_BEFORE);
+    makeComparePhoto($this->recordA, ClinicalRecordPhotoType::Before);
 
     Passport::actingAs($this->admin);
 
@@ -352,7 +354,7 @@ it('deriva a validade da URL da configuração clinical.photo_url_ttl', function
 
 it('em disco sem URL temporária nativa, a foto só é servida por URL assinada', function (): void {
     $disk = useServedClinicalDisk();
-    $photo = makeComparePhoto($this->recordA, ClinicalRecordPhoto::TYPE_BEFORE, ['disk' => $disk]);
+    $photo = makeComparePhoto($this->recordA, ClinicalRecordPhotoType::Before, ['disk' => $disk]);
 
     Storage::disk($disk)->put($photo->path, 'CONTEUDO-RESOLUCAO-COMPLETA');
     Storage::disk($disk)->put($photo->thumbnail_path, 'CONTEUDO-MINIATURA');
@@ -377,7 +379,7 @@ it('a URL assinada da foto vale dentro da hora e deixa de valer depois dela', fu
     $this->freezeTime();
 
     $disk = useServedClinicalDisk();
-    $photo = makeComparePhoto($this->recordA, ClinicalRecordPhoto::TYPE_BEFORE, ['disk' => $disk]);
+    $photo = makeComparePhoto($this->recordA, ClinicalRecordPhotoType::Before, ['disk' => $disk]);
     Storage::disk($disk)->put($photo->path, 'CONTEUDO');
 
     Passport::actingAs($this->admin);
@@ -639,7 +641,7 @@ it('aceita uuid válido em maiúsculas de sessão existente do cliente', functio
 // ─── Bordas ──────────────────────────────────────────────────────────────────
 
 it('inclui na comparação prontuário ainda em rascunho', function (): void {
-    $draft = makeCompareSession($this, attributes: ['status' => ClinicalRecord::STATUS_DRAFT, 'finalized_at' => null]);
+    $draft = makeCompareSession($this, attributes: ['status' => ClinicalRecordStatus::Draft, 'finalized_at' => null]);
 
     Passport::actingAs($this->admin);
 
@@ -660,7 +662,7 @@ it('devolve arrays vazios quando a sessão não tem nenhuma foto', function (): 
 });
 
 it('devolve after_photos vazio quando a sessão só tem fotos de before', function (): void {
-    $before = makeComparePhoto($this->recordA, ClinicalRecordPhoto::TYPE_BEFORE);
+    $before = makeComparePhoto($this->recordA, ClinicalRecordPhotoType::Before);
 
     Passport::actingAs($this->admin);
 
@@ -671,7 +673,7 @@ it('devolve after_photos vazio quando a sessão só tem fotos de before', functi
 });
 
 it('devolve before_photos vazio quando a sessão só tem fotos de after', function (): void {
-    $after = makeComparePhoto($this->recordA, ClinicalRecordPhoto::TYPE_AFTER);
+    $after = makeComparePhoto($this->recordA, ClinicalRecordPhotoType::After);
 
     Passport::actingAs($this->admin);
 
@@ -686,8 +688,8 @@ it('mantém a mesma ordem das fotos entre requisições', function (): void {
 
     // Mesmo instante de criação: sem critério de desempate a ordem oscilaria.
     foreach (range(1, 6) as $ignored) {
-        makeComparePhoto($this->recordA, ClinicalRecordPhoto::TYPE_BEFORE, ['created_at' => now()]);
-        makeComparePhoto($this->recordA, ClinicalRecordPhoto::TYPE_AFTER, ['created_at' => now()]);
+        makeComparePhoto($this->recordA, ClinicalRecordPhotoType::Before, ['created_at' => now()]);
+        makeComparePhoto($this->recordA, ClinicalRecordPhotoType::After, ['created_at' => now()]);
     }
 
     Passport::actingAs($this->admin);
@@ -733,8 +735,8 @@ it('não dispara queries proporcionais ao número de fotos (sem N+1)', function 
     };
 
     foreach (range(1, 2) as $ignored) {
-        makeComparePhoto($this->recordA, ClinicalRecordPhoto::TYPE_BEFORE);
-        makeComparePhoto($this->recordB, ClinicalRecordPhoto::TYPE_BEFORE);
+        makeComparePhoto($this->recordA, ClinicalRecordPhotoType::Before);
+        makeComparePhoto($this->recordB, ClinicalRecordPhotoType::Before);
     }
 
     $withFewPhotos = $measure($this->recordA, $this->recordB, 2);
@@ -743,8 +745,8 @@ it('não dispara queries proporcionais ao número de fotos (sem N+1)', function 
     $heavyB = makeCompareSession($this);
 
     foreach (range(1, 10) as $ignored) {
-        makeComparePhoto($heavyA, ClinicalRecordPhoto::TYPE_BEFORE);
-        makeComparePhoto($heavyB, ClinicalRecordPhoto::TYPE_BEFORE);
+        makeComparePhoto($heavyA, ClinicalRecordPhotoType::Before);
+        makeComparePhoto($heavyB, ClinicalRecordPhotoType::Before);
     }
 
     $withManyPhotos = $measure($heavyA, $heavyB, 10);

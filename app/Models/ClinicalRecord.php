@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\ClinicalRecordStatus;
 use App\Models\Concerns\HasTenantScope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -18,10 +19,6 @@ use Spatie\Activitylog\Traits\LogsActivity;
 class ClinicalRecord extends Model
 {
     use HasFactory, HasTenantScope, HasUuids, LogsActivity, SoftDeletes;
-
-    public const STATUS_DRAFT = 'draft';
-
-    public const STATUS_FINALIZED = 'finalized';
 
     protected $fillable = [
         'clinic_id',
@@ -40,6 +37,7 @@ class ClinicalRecord extends Model
         return [
             'skin_observations' => 'array',
             'applied_products' => 'array',
+            'status' => ClinicalRecordStatus::class,
             'finalized_at' => 'datetime',
         ];
     }
@@ -47,7 +45,7 @@ class ClinicalRecord extends Model
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()
-            ->logOnly(['notes', 'skin_observations', 'applied_products', 'status', 'finalized_at'])
+            ->logFillable()
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs();
     }
@@ -88,6 +86,6 @@ class ClinicalRecord extends Model
 
     public function isFinalized(): bool
     {
-        return $this->status === self::STATUS_FINALIZED;
+        return $this->status === ClinicalRecordStatus::Finalized;
     }
 }

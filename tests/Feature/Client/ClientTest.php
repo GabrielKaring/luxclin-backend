@@ -208,7 +208,8 @@ it('POST /api/v1/clients retorna 409 para CPF duplicado na mesma clínica', func
         'gender' => 'female',
     ])
         ->assertStatus(409)
-        ->assertJsonPath('code', 'RESOURCE_CONFLICT');
+        ->assertJsonPath('code', 'RESOURCE_CONFLICT')
+        ->assertJsonMissingPath('conflict');
 });
 
 it('POST /api/v1/clients retorna 422 (não 500) para e-mail de cliente excluído', function (): void {

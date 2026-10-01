@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Database\Factories;
 
+use App\Enums\ClinicalRecordPhotoType;
 use App\Models\Clinic;
 use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordPhoto;
@@ -24,7 +25,7 @@ class ClinicalRecordPhotoFactory extends Factory
         return [
             'clinic_id' => Clinic::factory(),
             'clinical_record_id' => ClinicalRecord::factory(),
-            'type' => fake()->randomElement([ClinicalRecordPhoto::TYPE_BEFORE, ClinicalRecordPhoto::TYPE_AFTER]),
+            'type' => fake()->randomElement(ClinicalRecordPhotoType::cases()),
             'disk' => 'local',
             'path' => "clinical-records/{$uuid}.jpg",
             'thumbnail_path' => "clinical-records/thumb_{$uuid}.jpg",

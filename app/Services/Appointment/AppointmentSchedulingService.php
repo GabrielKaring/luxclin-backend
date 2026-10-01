@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Appointment;
 
 use App\Enums\AppointmentStatus;
+use App\Enums\ResourceConflictKind;
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Clinic;
@@ -757,17 +758,17 @@ class AppointmentSchedulingService
         ?string $ignoreId = null,
     ): void {
         if ($this->appointments->hasOverlap($clinicId, 'professional_id', $professionalId, $startsAt, $endsAt, lock: true, ignoreId: $ignoreId)) {
-            throw new ResourceConflictException('O profissional já possui um agendamento nesse horário.', 'professional');
+            throw new ResourceConflictException('O profissional já possui um agendamento nesse horário.', ResourceConflictKind::Professional);
         }
 
         if ($this->appointments->hasOverlap($clinicId, 'room_id', $roomId, $startsAt, $endsAt, lock: true, ignoreId: $ignoreId)) {
-            throw new ResourceConflictException('A sala já está ocupada nesse horário.', 'room');
+            throw new ResourceConflictException('A sala já está ocupada nesse horário.', ResourceConflictKind::Room);
         }
 
         if ($equipmentId !== null
             && $this->appointments->hasOverlap($clinicId, 'equipment_id', $equipmentId, $startsAt, $endsAt, lock: true, ignoreId: $ignoreId)
         ) {
-            throw new ResourceConflictException('O equipamento necessário está em uso nesse horário.', 'equipment');
+            throw new ResourceConflictException('O equipamento necessário está em uso nesse horário.', ResourceConflictKind::Equipment);
         }
     }
 

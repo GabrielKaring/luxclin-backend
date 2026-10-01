@@ -43,7 +43,6 @@ Route::prefix('v1')->group(function () {
     // Usado apenas por discos sem URL temporária nativa (dev/testes).
     Route::get('/clinical/photos/{photo}/{variant}', ClinicalPhotoController::class)
         ->middleware('signed')
-        ->whereIn('variant', ['full', 'thumb'])
         ->name('clinical.photos.serve');
 
     Route::get('/clinical/documents/{document}', ClientDocumentFileController::class)

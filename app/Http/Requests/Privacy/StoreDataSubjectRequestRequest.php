@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Privacy;
 
-use App\Models\DataSubjectRequest;
+use App\Enums\DataSubjectRequestType;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -18,7 +18,7 @@ class StoreDataSubjectRequestRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'type' => ['required', Rule::in([DataSubjectRequest::TYPE_EXPORT, DataSubjectRequest::TYPE_DELETION])],
+            'type' => ['required', Rule::enum(DataSubjectRequestType::class)],
         ];
     }
 

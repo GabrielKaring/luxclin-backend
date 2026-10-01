@@ -111,16 +111,20 @@ describe('Manutenção — agendamento da parada', function (): void {
             ->assertJsonPath('details.maintainable_id.0', 'Recurso não encontrado nesta clínica.');
     });
 
-    it('recusa tipo de recurso desconhecido', function (): void {
+    it('recusa tipo de recurso que não entra em manutenção', function (string $type): void {
         Passport::actingAs($this->admin);
 
         $this->postJson(MAINTENANCE_URL, [
-            'maintainable_type' => 'professional',
+            'maintainable_type' => $type,
             'maintainable_id' => $this->room->id,
             'starts_at' => '2026-06-20 08:00:00',
             'ends_at' => '2026-06-20 18:00:00',
-        ])->assertStatus(422);
-    });
+        ])
+            ->assertStatus(422)
+            ->assertJsonPath('details.maintainable_type.0', 'Recurso inválido. Use room ou equipment.');
+
+        expect(MaintenanceWindow::query()->count())->toBe(0);
+    })->with(['desconhecido' => 'professional', 'procedimento' => 'procedure']);
 });
 
 describe('Manutenção — listagem e remoção', function (): void {

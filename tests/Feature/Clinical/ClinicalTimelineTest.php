@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
+use App\Enums\ClinicalRecordPhotoType;
+use App\Enums\ClinicalRecordStatus;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\ClinicalRecord;
@@ -63,7 +65,7 @@ function makeTimelineAppointment(Clinic $clinic, User $professional, User $clien
 /**
  * Prontuário finalizado do cliente do cenário, redigido pelo profissional informado.
  */
-function makeTimelineRecord(object $ctx, User $professional, string $status = ClinicalRecord::STATUS_FINALIZED): ClinicalRecord
+function makeTimelineRecord(object $ctx, User $professional, ClinicalRecordStatus $status = ClinicalRecordStatus::Finalized): ClinicalRecord
 {
     $appointment = makeTimelineAppointment(
         $ctx->clinic,
@@ -82,7 +84,7 @@ function makeTimelineRecord(object $ctx, User $professional, string $status = Cl
     ]);
 }
 
-function makeTimelinePhoto(ClinicalRecord $record, string $type, CarbonInterface $createdAt): ClinicalRecordPhoto
+function makeTimelinePhoto(ClinicalRecord $record, ClinicalRecordPhotoType $type, CarbonInterface $createdAt): ClinicalRecordPhoto
 {
     return ClinicalRecordPhoto::factory()->create([
         'clinic_id' => $record->clinic_id,
@@ -459,9 +461,9 @@ it('ordena as fotos do prontuário da mais antiga para a mais recente', function
     $record = makeTimelineRecord($this, $this->professional);
 
     // Inserção fora de ordem cronológica de propósito.
-    $middle = makeTimelinePhoto($record, ClinicalRecordPhoto::TYPE_AFTER, now()->subHours(5));
-    $newest = makeTimelinePhoto($record, ClinicalRecordPhoto::TYPE_AFTER, now());
-    $oldest = makeTimelinePhoto($record, ClinicalRecordPhoto::TYPE_BEFORE, now()->subDay());
+    $middle = makeTimelinePhoto($record, ClinicalRecordPhotoType::After, now()->subHours(5));
+    $newest = makeTimelinePhoto($record, ClinicalRecordPhotoType::After, now());
+    $oldest = makeTimelinePhoto($record, ClinicalRecordPhotoType::Before, now()->subDay());
 
     Passport::actingAs($this->admin);
 
@@ -480,7 +482,7 @@ it('mantém a mesma ordem das fotos da timeline entre requisições', function (
 
     // Mesmo instante de criação: sem critério de desempate a ordem oscilaria.
     foreach (range(1, 8) as $ignored) {
-        makeTimelinePhoto($record, ClinicalRecordPhoto::TYPE_BEFORE, now());
+        makeTimelinePhoto($record, ClinicalRecordPhotoType::Before, now());
     }
 
     Passport::actingAs($this->admin);
@@ -774,8 +776,8 @@ it('não dispara queries proporcionais ao número de prontuários com adendos (s
 it('libera foto só no rascunho que o usuário pode escrever', function (): void {
     makeTimelineAppointment($this->clinic, $this->otherProfessional, $this->client, $this->procedure, AppointmentStatus::Completed);
 
-    $ownDraft = makeTimelineRecord($this, $this->professional, ClinicalRecord::STATUS_DRAFT);
-    $othersDraft = makeTimelineRecord($this, $this->otherProfessional, ClinicalRecord::STATUS_DRAFT);
+    $ownDraft = makeTimelineRecord($this, $this->professional, ClinicalRecordStatus::Draft);
+    $othersDraft = makeTimelineRecord($this, $this->otherProfessional, ClinicalRecordStatus::Draft);
     $finalized = makeTimelineRecord($this, $this->professional);
 
     $flags = function (User $actor): array {

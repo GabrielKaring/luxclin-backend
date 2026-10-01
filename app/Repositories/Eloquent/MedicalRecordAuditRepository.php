@@ -4,19 +4,17 @@ declare(strict_types=1);
 
 namespace App\Repositories\Eloquent;
 
+use App\Enums\ActivityLogName;
+use App\Enums\MedicalRecordActivity;
 use App\Models\User;
 use App\Repositories\Contracts\MedicalRecordAuditRepositoryInterface;
 
 class MedicalRecordAuditRepository implements MedicalRecordAuditRepositoryInterface
 {
-    private const LOG_NAME = 'medical-records';
-
-    private const EXPORTED = 'medical_record.exported';
-
     public function recordExport(User $patient, User $actor, int $sessions, int $alerts, int $notes): void
     {
         activity()
-            ->useLog(self::LOG_NAME)
+            ->useLog(ActivityLogName::MedicalRecords->value)
             ->performedOn($patient)
             ->causedBy($actor)
             ->withProperties([
@@ -24,6 +22,6 @@ class MedicalRecordAuditRepository implements MedicalRecordAuditRepositoryInterf
                 'alerts' => $alerts,
                 'notes' => $notes,
             ])
-            ->log(self::EXPORTED);
+            ->log(MedicalRecordActivity::Exported->value);
     }
 }

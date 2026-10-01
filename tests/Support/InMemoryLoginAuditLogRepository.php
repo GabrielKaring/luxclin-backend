@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Support;
 
+use App\Enums\AuthActivity;
 use App\Models\User;
 use App\Repositories\Contracts\LoginAuditLogRepositoryInterface;
 
@@ -19,10 +20,10 @@ final class InMemoryLoginAuditLogRepository implements LoginAuditLogRepositoryIn
     /** @var list<array{description: string, properties: array<string, mixed>, subject: ?User, causer: ?User}> */
     public array $entries = [];
 
-    public function record(string $description, array $properties, ?User $subject = null, ?User $causer = null): void
+    public function record(AuthActivity $activity, array $properties, ?User $subject = null, ?User $causer = null): void
     {
         $this->entries[] = [
-            'description' => $description,
+            'description' => $activity->value,
             'properties' => $properties,
             'subject' => $subject,
             'causer' => $causer,

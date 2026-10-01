@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
+use App\Enums\ClinicalRecordStatus;
 use App\Enums\CommissionStatus;
 use App\Enums\CommissionType;
 use App\Models\Appointment;
@@ -197,7 +198,7 @@ it('finaliza o atendimento cujo procedimento foi excluído e credita a comissão
     $this->postJson("/api/v1/records/{$record->id}/finalize")->assertOk();
 
     expect($appointment->fresh()->status)->toBe(AppointmentStatus::Completed)
-        ->and($record->fresh()->status)->toBe(ClinicalRecord::STATUS_FINALIZED)
+        ->and($record->fresh()->status)->toBe(ClinicalRecordStatus::Finalized)
         ->and(Commission::count())->toBe(1);
 
     $commission = Commission::firstOrFail();
@@ -279,7 +280,7 @@ it('falha após a geração da comissão reverte o prontuário, o atendimento e 
 
     $this->assertDatabaseHas('clinical_records', [
         'id' => $record->id,
-        'status' => ClinicalRecord::STATUS_DRAFT,
+        'status' => ClinicalRecordStatus::Draft,
         'finalized_at' => null,
     ]);
 
@@ -307,7 +308,7 @@ it('finaliza sem gerar comissão quando o prontuário não tem atendimento vincu
 
     $this->postJson("/api/v1/records/{$record->id}/finalize")
         ->assertOk()
-        ->assertJsonPath('data.status', ClinicalRecord::STATUS_FINALIZED);
+        ->assertJsonPath('data.status', ClinicalRecordStatus::Finalized->value);
 
     expect($record->fresh()->isFinalized())->toBeTrue();
     expect(Commission::count())->toBe(0);
@@ -331,7 +332,7 @@ it('clínica sem remuneração por comissão conclui o atendimento sem creditar 
 
     $this->postJson("/api/v1/records/{$record->id}/finalize")
         ->assertOk()
-        ->assertJsonPath('data.status', ClinicalRecord::STATUS_FINALIZED);
+        ->assertJsonPath('data.status', ClinicalRecordStatus::Finalized->value);
 
     expect($record->fresh()->isFinalized())->toBeTrue()
         ->and($record->fresh()->finalized_at)->not->toBeNull()
@@ -389,7 +390,7 @@ it('clínica do atendimento removida aborta a finalização e desfaz tudo', func
 
     $this->assertDatabaseHas('clinical_records', [
         'id' => $record->id,
-        'status' => ClinicalRecord::STATUS_DRAFT,
+        'status' => ClinicalRecordStatus::Draft,
         'finalized_at' => null,
     ]);
 

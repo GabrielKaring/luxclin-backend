@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\DataSubjectRequestStatus;
 use App\Models\Clinic;
 use App\Models\DataSubjectRequest;
 use App\Models\User;
@@ -121,7 +122,7 @@ describe('auditoria do ato de anonimização', function (): void {
 
         $atributos = $conclusao->properties['attributes'];
 
-        expect($atributos['status'])->toBe(DataSubjectRequest::STATUS_COMPLETED)
+        expect($atributos['status'])->toBe(DataSubjectRequestStatus::Completed->value)
             ->and($atributos['executed_by'])->toBe($this->admin->id)
             ->and($atributos['executed_at'])->not->toBeNull();
     });

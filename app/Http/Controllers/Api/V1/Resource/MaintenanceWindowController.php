@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Resource;
 
+use App\Enums\ClinicResourceType;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Resource\StoreMaintenanceWindowRequest;
 use App\Http\Requests\Resource\UpdateMaintenanceWindowRequest;
@@ -44,7 +45,11 @@ class MaintenanceWindowController extends Controller
     ], status: 201)]
     public function store(StoreMaintenanceWindowRequest $request): JsonResponse
     {
-        $schedule = $this->maintenance->schedule($request->user(), $request->validated());
+        $schedule = $this->maintenance->schedule(
+            $request->user(),
+            $request->enum('maintainable_type', ClinicResourceType::class),
+            $request->validated(),
+        );
 
         return response()->json([
             'data' => (new MaintenanceWindowResource($schedule->window))->withFlaggedForReview($schedule->flaggedForReview),

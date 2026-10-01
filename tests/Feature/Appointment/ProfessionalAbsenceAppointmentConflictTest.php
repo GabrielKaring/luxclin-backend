@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
+use App\Enums\ResourceConflictKind;
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Clinic;
@@ -107,7 +108,7 @@ it('responde 409 ao mover a ausência para cima de agendamento aberto, mantendo 
 });
 
 it('preserva a contagem de agendamentos ao anexar sugestões ao conflito', function (): void {
-    $conflict = (new ResourceConflictException('Conflito.', 'appointments', appointmentsCount: 3))
+    $conflict = (new ResourceConflictException('Conflito.', ResourceConflictKind::Appointments, appointmentsCount: 3))
         ->withSuggestions(['2026-10-05T08:00:00-03:00']);
 
     expect($conflict->appointmentsCount)->toBe(3)

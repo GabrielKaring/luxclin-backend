@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Enums\DataSubjectRequestStatus;
+use App\Enums\DataSubjectRequestType;
 use App\Models\Clinic;
 use App\Models\DataSubjectRequest;
 use App\Models\User;
@@ -38,9 +40,9 @@ beforeEach(function (): void {
 it('store devolve executed_by e executed_by_name null numa solicitação recém-criada', function (): void {
     Passport::actingAs($this->client);
 
-    $this->postJson('/api/v1/privacy/requests', ['type' => DataSubjectRequest::TYPE_EXPORT])
+    $this->postJson('/api/v1/privacy/requests', ['type' => DataSubjectRequestType::Export->value])
         ->assertCreated()
-        ->assertJsonPath('data.status', DataSubjectRequest::STATUS_PENDING)
+        ->assertJsonPath('data.status', DataSubjectRequestStatus::Pending->value)
         ->assertJsonPath('data.executed_by', null)
         ->assertJsonPath('data.executed_by_name', null);
 });
@@ -86,7 +88,7 @@ it('anonymize devolve executed_by com o id e executed_by_name com o nome do exec
 
     $this->postJson("/api/v1/privacy/requests/{$request->id}/anonymize")
         ->assertOk()
-        ->assertJsonPath('data.status', DataSubjectRequest::STATUS_COMPLETED)
+        ->assertJsonPath('data.status', DataSubjectRequestStatus::Completed->value)
         ->assertJsonPath('data.executed_by', $this->admin->id)
         ->assertJsonPath('data.executed_by_name', $this->admin->name);
 });
@@ -161,7 +163,7 @@ it('export executado popula executed_by, visível na listagem do titular', funct
 
     $row = collect($response->json('data'))->firstWhere('id', $request->id);
 
-    expect($row['status'])->toBe(DataSubjectRequest::STATUS_COMPLETED)
+    expect($row['status'])->toBe(DataSubjectRequestStatus::Completed->value)
         ->and($row['executed_by'])->toBe($this->admin->id)
         ->and($row['executed_by_name'])->toBe($this->admin->name);
 });

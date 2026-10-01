@@ -94,7 +94,7 @@ describe('trilha de auditoria da comissão', function (): void {
         expect(commissionActivities($commission, 'updated')[0]->causer_id)->toBe($this->admin->id);
     });
 
-    it('registra o tipo, o valor da comissão, o preço e o valor apurado ao gerar a comissão', function (): void {
+    it('registra profissional, procedimento, período, tipo, valor da comissão, preço e valor apurado ao gerar a comissão', function (): void {
         $procedure = Procedure::factory()->create([
             'clinic_id' => $this->clinic->id,
             'price' => 300.00,
@@ -121,7 +121,10 @@ describe('trilha de auditoria da comissão', function (): void {
 
         $attributes = $activities[0]->properties->toArray()['attributes'];
 
-        expect($attributes['commission_type'])->toBe(CommissionType::Percentage->value)
+        expect($attributes['professional_id'])->toBe($this->professional->id)
+            ->and($attributes['procedure_id'])->toBe($procedure->id)
+            ->and($attributes['period'])->toBe($commission->period)
+            ->and($attributes['commission_type'])->toBe(CommissionType::Percentage->value)
             ->and((float) $attributes['commission_value'])->toBe(15.0)
             ->and((float) $attributes['price'])->toBe(300.00)
             ->and((float) $attributes['amount'])->toBe(45.00);

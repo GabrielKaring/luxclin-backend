@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Exceptions;
 
+use App\Enums\ResourceConflictKind;
 use Exception;
 use Illuminate\Database\QueryException;
 
@@ -21,19 +22,18 @@ class ResourceConflictException extends Exception
     /**
      * Constraint de sobreposição → recurso conflitante e mensagem exibida.
      *
-     * @var array<string, array{string, string}>
+     * @var array<string, array{ResourceConflictKind, string}>
      */
     private const OVERLAP_CONSTRAINTS = [
-        'appointments_professional_no_overlap' => ['professional', 'O profissional já possui um agendamento nesse horário.'],
-        'appointments_room_no_overlap' => ['room', 'A sala já está ocupada nesse horário.'],
-        'appointments_equipment_no_overlap' => ['equipment', 'O equipamento necessário está em uso nesse horário.'],
+        'appointments_professional_no_overlap' => [ResourceConflictKind::Professional, 'O profissional já possui um agendamento nesse horário.'],
+        'appointments_room_no_overlap' => [ResourceConflictKind::Room, 'A sala já está ocupada nesse horário.'],
+        'appointments_equipment_no_overlap' => [ResourceConflictKind::Equipment, 'O equipamento necessário está em uso nesse horário.'],
     ];
 
     /**
-     * Identifica qual recurso gerou o conflito (ex.: 'professional', 'room',
-     * 'equipment') e, quando disponíveis, os próximos horários livres do dia
-     * (ISO 8601). Ambos são expostos no corpo do 409 para o frontend tratar o
-     * feedback e oferecer alternativas.
+     * Identifica o que gerou o conflito e, quando disponíveis, os próximos
+     * horários livres do dia (ISO 8601). Ambos são expostos no corpo do 409 para
+     * o frontend tratar o feedback e oferecer alternativas.
      *
      * `$appointmentsCount` quantifica o conflito quando o que barra são
      * agendamentos já marcados, e não um recurso ocupado.
@@ -42,7 +42,7 @@ class ResourceConflictException extends Exception
      */
     public function __construct(
         string $message = 'Conflito de recurso detectado.',
-        public readonly ?string $conflict = null,
+        public readonly ?ResourceConflictKind $conflict = null,
         public readonly array $suggestions = [],
         public readonly ?int $appointmentsCount = null,
     ) {
@@ -78,9 +78,9 @@ class ResourceConflictException extends Exception
 
         $driverMessage = $e->errorInfo[2] ?? '';
 
-        foreach (self::OVERLAP_CONSTRAINTS as $constraint => [$resource, $message]) {
+        foreach (self::OVERLAP_CONSTRAINTS as $constraint => [$kind, $message]) {
             if (str_contains($driverMessage, $constraint)) {
-                return new self($message, $resource);
+                return new self($message, $kind);
             }
         }
 

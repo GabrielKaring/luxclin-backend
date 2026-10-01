@@ -23,7 +23,7 @@ class ClinicalRecordResource extends JsonResource
             'notes' => $this->notes,
             'skin_observations' => $this->skin_observations ?? [],
             'applied_products' => $this->applied_products ?? [],
-            'status' => $this->status,
+            'status' => $this->status->value,
             'finalized_at' => $this->finalized_at?->toISOString(),
             'photos' => ClinicalRecordPhotoResource::collection($this->whenLoaded('photos')),
             'addenda' => AddendumResource::collection($this->whenLoaded('addenda')),

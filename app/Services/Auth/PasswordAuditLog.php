@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
+use App\Enums\AuthActivity;
 use App\Enums\PasswordChangeOrigin;
 use App\Models\User;
 use App\Repositories\Contracts\LoginAuditLogRepositoryInterface;
@@ -22,7 +23,7 @@ class PasswordAuditLog
     public function changed(User $user, PasswordChangeOrigin $origin): void
     {
         try {
-            $this->entries->record('password.changed', [
+            $this->entries->record(AuthActivity::PasswordChanged, [
                 'origin' => $origin->value,
                 'first_access' => $origin->isFirstAccess(),
                 'ip' => request()->ip(),

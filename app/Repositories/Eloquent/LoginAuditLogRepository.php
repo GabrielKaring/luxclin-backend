@@ -4,26 +4,25 @@ declare(strict_types=1);
 
 namespace App\Repositories\Eloquent;
 
+use App\Enums\ActivityLogName;
+use App\Enums\AuthActivity;
 use App\Models\User;
 use App\Repositories\Contracts\LoginAuditLogRepositoryInterface;
 
 class LoginAuditLogRepository implements LoginAuditLogRepositoryInterface
 {
-    /** Separa a trilha do login do log que as traits dos models produzem. */
-    private const LOG_NAME = 'auth';
-
-    public function record(string $description, array $properties, ?User $subject = null, ?User $causer = null): void
+    public function record(AuthActivity $activity, array $properties, ?User $subject = null, ?User $causer = null): void
     {
-        $activity = activity()->useLog(self::LOG_NAME)->withProperties($properties);
+        $entry = activity()->useLog(ActivityLogName::Auth->value)->withProperties($properties);
 
         if ($subject !== null) {
-            $activity->performedOn($subject);
+            $entry->performedOn($subject);
         }
 
         if ($causer !== null) {
-            $activity->causedBy($causer);
+            $entry->causedBy($causer);
         }
 
-        $activity->log($description);
+        $entry->log($activity->value);
     }
 }

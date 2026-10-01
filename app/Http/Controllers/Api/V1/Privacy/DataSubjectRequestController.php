@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Privacy;
 
+use App\Enums\DataSubjectRequestType;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Privacy\StoreDataSubjectRequestRequest;
 use App\Http\Resources\ClientResource;
@@ -49,7 +50,10 @@ class DataSubjectRequestController extends Controller
     #[Response(['data' => []], status: 201)]
     public function store(StoreDataSubjectRequestRequest $request): JsonResponse
     {
-        $solicitation = $this->service->createForClient($request->user(), $request->validated());
+        $solicitation = $this->service->createForClient(
+            $request->user(),
+            $request->enum('type', DataSubjectRequestType::class),
+        );
 
         return response()->json(['data' => new DataSubjectRequestResource($solicitation)], 201);
     }

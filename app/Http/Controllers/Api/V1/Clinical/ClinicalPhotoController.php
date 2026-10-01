@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Clinical;
 
+use App\Enums\ClinicalPhotoVariant;
 use App\Http\Controllers\Controller;
 use App\Models\ClinicalRecordPhoto;
 use Illuminate\Http\Request;
@@ -26,11 +27,9 @@ class ClinicalPhotoController extends Controller
 {
     #[Endpoint('Servir foto clínica', 'Entrega o binário da foto (original ou thumbnail). Autorizado apenas pela assinatura da URL, com TTL curto — não aceita Bearer e não lista nada.')]
     #[Unauthenticated]
-    public function __invoke(Request $request, ClinicalRecordPhoto $photo, string $variant): StreamedResponse
+    public function __invoke(Request $request, ClinicalRecordPhoto $photo, ClinicalPhotoVariant $variant): StreamedResponse
     {
-        $path = $variant === 'thumb'
-            ? ($photo->thumbnail_path ?? $photo->path)
-            : $photo->path;
+        $path = $variant->pathOf($photo);
 
         $disk = Storage::disk($photo->disk);
 

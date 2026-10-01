@@ -41,7 +41,7 @@ class ProfessionalAbsence extends Model
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()
-            ->logFillable()
+            ->logOnly(['clinic_id', 'user_id', 'starts_at', 'ends_at'])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs();
     }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Database\Factories;
 
+use App\Enums\ClinicalRecordStatus;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\ClinicalRecord;
@@ -27,7 +28,7 @@ class ClinicalRecordFactory extends Factory
             'notes' => fake()->paragraph(),
             'skin_observations' => ['hidratada', 'sem lesões'],
             'applied_products' => ['Ácido hialurônico'],
-            'status' => ClinicalRecord::STATUS_DRAFT,
+            'status' => ClinicalRecordStatus::Draft,
             'finalized_at' => null,
         ];
     }
@@ -35,7 +36,7 @@ class ClinicalRecordFactory extends Factory
     public function finalized(): static
     {
         return $this->state(fn (array $attributes) => [
-            'status' => ClinicalRecord::STATUS_FINALIZED,
+            'status' => ClinicalRecordStatus::Finalized,
             'finalized_at' => now(),
         ]);
     }

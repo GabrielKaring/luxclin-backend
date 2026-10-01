@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Repositories\Eloquent;
 
+use App\Enums\DataSubjectRequestStatus;
 use App\Models\DataSubjectRequest;
 use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
 use Illuminate\Database\Eloquent\Collection;
@@ -27,7 +28,7 @@ class DataSubjectRequestRepository implements DataSubjectRequestRepositoryInterf
     public function markExecuted(DataSubjectRequest $request, string $executedBy): DataSubjectRequest
     {
         $request->update([
-            'status' => DataSubjectRequest::STATUS_COMPLETED,
+            'status' => DataSubjectRequestStatus::Completed,
             'executed_by' => $executedBy,
             'executed_at' => now(),
         ]);

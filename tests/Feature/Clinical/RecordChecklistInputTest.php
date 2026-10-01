@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
+use App\Enums\ClinicalRecordStatus;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\ClinicalRecord;
@@ -56,7 +57,7 @@ function makeChecklistInputDraft(object $ctx, array $attributes = []): ClinicalR
         'appointment_id' => makeChecklistInputAppointment($ctx)->id,
         'client_id' => $ctx->client->id,
         'professional_id' => $ctx->professional->id,
-        'status' => ClinicalRecord::STATUS_DRAFT,
+        'status' => ClinicalRecordStatus::Draft,
     ], $attributes));
 }
 

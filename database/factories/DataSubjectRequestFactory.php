@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Database\Factories;
 
+use App\Enums\DataSubjectRequestStatus;
+use App\Enums\DataSubjectRequestType;
 use App\Models\Clinic;
 use App\Models\DataSubjectRequest;
 use App\Models\User;
@@ -21,8 +23,8 @@ class DataSubjectRequestFactory extends Factory
         return [
             'clinic_id' => Clinic::factory(),
             'client_id' => User::factory(),
-            'type' => DataSubjectRequest::TYPE_EXPORT,
-            'status' => DataSubjectRequest::STATUS_PENDING,
+            'type' => DataSubjectRequestType::Export,
+            'status' => DataSubjectRequestStatus::Pending,
             'executed_by' => null,
             'executed_at' => null,
         ];
@@ -31,14 +33,14 @@ class DataSubjectRequestFactory extends Factory
     public function deletion(): static
     {
         return $this->state(fn (array $attributes) => [
-            'type' => DataSubjectRequest::TYPE_DELETION,
+            'type' => DataSubjectRequestType::Deletion,
         ]);
     }
 
     public function completed(): static
     {
         return $this->state(fn (array $attributes) => [
-            'status' => DataSubjectRequest::STATUS_COMPLETED,
+            'status' => DataSubjectRequestStatus::Completed,
             'executed_at' => now(),
         ]);
     }
