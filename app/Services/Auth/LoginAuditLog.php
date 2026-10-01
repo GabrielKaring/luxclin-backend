@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
+use App\Enums\AuthActivity;
 use App\Models\User;
 use App\Repositories\Contracts\LoginAuditLogRepositoryInterface;
 use App\Support\Email;
@@ -30,33 +31,33 @@ class LoginAuditLog
 
     public function failedAttempt(string $email): void
     {
-        $this->record('login.failed', $email);
+        $this->record(AuthActivity::LoginFailed, $email);
     }
 
     public function waitOpened(string $email, int $backoffSeconds): void
     {
-        $this->record('login.wait_opened', $email, properties: ['backoff_seconds' => $backoffSeconds]);
+        $this->record(AuthActivity::LoginWaitOpened, $email, properties: ['backoff_seconds' => $backoffSeconds]);
     }
 
     public function locked(User $user): void
     {
-        $this->record('login.locked', $user->email, $user);
+        $this->record(AuthActivity::LoginLocked, $user->email, $user);
     }
 
     /**
      * @param  array<string, mixed>  $properties
      */
-    private function record(string $description, string $email, ?User $user = null, array $properties = []): void
+    private function record(AuthActivity $activity, string $email, ?User $user = null, array $properties = []): void
     {
         try {
-            $this->entries->record($description, [
+            $this->entries->record($activity, [
                 'email_fingerprint' => Email::fingerprint($email),
                 'ip' => request()->ip(),
                 ...$properties,
             ], $user);
         } catch (Throwable $e) {
             Log::warning('Não foi possível registrar a recusa de login na trilha de auditoria.', [
-                'description' => $description,
+                'description' => $activity->value,
                 'exception' => $e,
             ]);
         }

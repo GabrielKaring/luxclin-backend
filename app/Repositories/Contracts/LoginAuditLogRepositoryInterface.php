@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Repositories\Contracts;
 
+use App\Enums\AuthActivity;
 use App\Models\User;
 
 interface LoginAuditLogRepositoryInterface
@@ -16,5 +17,5 @@ interface LoginAuditLogRepositoryInterface
      *
      * @param  array<string, mixed>  $properties
      */
-    public function record(string $description, array $properties, ?User $subject = null, ?User $causer = null): void;
+    public function record(AuthActivity $activity, array $properties, ?User $subject = null, ?User $causer = null): void;
 }
