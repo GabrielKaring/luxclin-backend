@@ -41,7 +41,7 @@ class CommissionController extends Controller
             ->additional(['meta' => $extract->totals]);
     }
 
-    #[Endpoint('Resumo financeiro', 'Retorna faturamento bruto, comissões (total, pagas e em aberto) e lucro líquido do período. Com professional_id, o resumo inteiro descreve apenas aquele profissional')]
+    #[Endpoint('Resumo financeiro', 'Retorna faturamento bruto, comissões (total, pagas e em aberto) e lucro líquido do período. Com professional_id, o resumo inteiro descreve apenas aquele profissional. Na clínica que não trabalha com comissão, os totais de comissão saem zero mesmo com comissão gravada antes de desligar o recurso, e o lucro líquido é igual ao faturamento bruto')]
     #[Response(['data' => ['period' => 'YYYY-MM', 'gross_revenue' => 0.0, 'total_commissions' => 0.0, 'paid_commissions' => 0.0, 'open_commissions' => 0.0, 'net_profit' => 0.0, 'uses_commission' => true]], status: 200)]
     public function summary(SummaryCommissionRequest $request): JsonResponse
     {

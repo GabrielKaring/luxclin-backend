@@ -838,6 +838,34 @@ it('zera as duas fatias de comissão e o líquido acompanha o faturamento na cl�
     ]);
 });
 
+it('não desconta do líquido a comissão gravada antes de a clínica desligar o recurso', function (): void {
+    $clinica = Clinic::factory()->create(['uses_commission' => true]);
+    $profissional = summaryMember($clinica->id, 'professional');
+    $admin = summaryMember($clinica->id, 'admin');
+
+    summaryCommission($clinica->id, $profissional->id, '2026-07', 500.00, 50.00, CommissionStatus::Paid);
+    summaryCommission($clinica->id, $profissional->id, '2026-07', 300.00, 30.00);
+
+    $clinica->update(['uses_commission' => false]);
+
+    Passport::actingAs($admin);
+
+    $response = $this->getJson(SUMMARY_URL.'?period=2026-07')
+        ->assertOk()
+        ->assertJsonPath('data.uses_commission', false);
+
+    expect($response->json('data.total_commissions'))->toBeNumeric()
+        ->and($response->json('data.paid_commissions'))->toBeNumeric()
+        ->and($response->json('data.open_commissions'))->toBeNumeric()
+        ->and(summaryCommissionTotals($response))->toBe([
+            'total_commissions' => 0.0,
+            'paid_commissions' => 0.0,
+            'open_commissions' => 0.0,
+        ])
+        ->and(summaryTotals($response)['gross_revenue'])->toBe(800.0)
+        ->and(summaryTotals($response)['net_profit'])->toBe(800.0);
+});
+
 it('recorta o faturamento por profissional também na clínica sem comissão', function (): void {
     $semComissao = Clinic::factory()->create(['uses_commission' => false]);
     $profissional = summaryMember($semComissao->id, 'professional');

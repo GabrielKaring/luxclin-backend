@@ -52,7 +52,7 @@ class FinancialExportController extends Controller
         /** @var User $actor */
         $actor = $request->user();
 
-        $format = ExportFormat::from($request->validated('format') ?? ExportFormat::Csv->value);
+        $format = $request->enum('format', ExportFormat::class) ?? ExportFormat::Csv;
 
         $export = $this->exportService->exportPeriod(
             actor: $actor,

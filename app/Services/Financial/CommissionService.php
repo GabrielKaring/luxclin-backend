@@ -169,6 +169,9 @@ class CommissionService
     /**
      * Resumo do período. Assim como o extrato, período ausente é o mês
      * corrente — o default é do domínio, não da borda HTTP.
+     *
+     * Na clínica que não trabalha com comissão, a comissão gravada antes de
+     * desligar o flag não entra: os totais saem zero e o líquido é o bruto.
      */
     public function getSummary(string $clinicId, ?string $period = null, ?string $professionalId = null): array
     {
@@ -183,7 +186,10 @@ class CommissionService
             ),
             2,
         );
-        $commissions = $this->commissions->sumAmountsForPeriod($clinicId, $month->value, $professionalId);
+        $usesCommission = $this->clinic->usesCommission($clinicId);
+        $commissions = $usesCommission
+            ? $this->commissions->sumAmountsForPeriod($clinicId, $month->value, $professionalId)
+            : ['total' => 0.0, 'paid' => 0.0, 'open' => 0.0];
 
         return [
             'period' => $month->value,
@@ -192,7 +198,7 @@ class CommissionService
             'paid_commissions' => $commissions['paid'],
             'open_commissions' => $commissions['open'],
             'net_profit' => round($grossRevenue - $commissions['total'], 2),
-            'uses_commission' => $this->clinic->usesCommission($clinicId),
+            'uses_commission' => $usesCommission,
         ];
     }
 

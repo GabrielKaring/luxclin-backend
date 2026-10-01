@@ -3567,7 +3567,7 @@ paths:
     get:
       summary: 'Resumo financeiro'
       operationId: resumoFinanceiro
-      description: 'Retorna faturamento bruto, comissões (total, pagas e em aberto) e lucro líquido do período. Com professional_id, o resumo inteiro descreve apenas aquele profissional'
+      description: 'Retorna faturamento bruto, comissões (total, pagas e em aberto) e lucro líquido do período. Com professional_id, o resumo inteiro descreve apenas aquele profissional. Na clínica que não trabalha com comissão, os totais de comissão saem zero mesmo com comissão gravada antes de desligar o recurso, e o lucro líquido é igual ao faturamento bruto'
       parameters:
         -
           in: query

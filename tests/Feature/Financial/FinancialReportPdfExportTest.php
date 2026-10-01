@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use App\Models\Clinic;
+use App\Models\Commission;
 use App\Models\Procedure;
 use App\Models\User;
 use App\Services\Pdf\Contracts\PdfRendererInterface;
@@ -154,6 +155,32 @@ describe('GET /api/v1/financial/export?format=pdf — clínica sem comissão', f
         'clínica inteira' => [null, 3],
         'profissional filtrado' => ['igor', 2],
     ]);
+
+    it('mostra no CSV e no PDF o resultado líquido igual ao faturamento bruto mesmo com comissão gravada antes de desligar o recurso', function (): void {
+        $visita = financialPdfVisit($this->clinic, $this->igor, $this->drenagem, 1000.0, '2026-05-04 09:00');
+        Commission::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'appointment_id' => $visita->id,
+            'professional_id' => $this->igor->id,
+            'procedure_id' => $this->drenagem->id,
+            'period' => '2026-05',
+            'price' => 1000.0,
+            'amount' => 100.0,
+        ]);
+
+        Passport::actingAs($this->gestora);
+
+        $csvResponse = $this->get(FINANCIAL_PDF_URL.'?period=2026-05')->assertOk();
+        $this->get(FINANCIAL_PDF_URL.'?period=2026-05&format=pdf')->assertOk();
+        $pdf = $this->renderer->lastData();
+
+        expect(financialPdfCsvBlocks($csvResponse)['resumo'])
+            ->toContain('Faturamento bruto;1000,00')
+            ->toContain('Resultado líquido;1000,00')
+            ->and($csvResponse->getContent())->not->toContain('omiss')
+            ->and(financialPdfPlainMoney($pdf['summary']['gross_revenue']))->toBe('1000,00')
+            ->and($pdf['summary']['net_profit'])->toBe($pdf['summary']['gross_revenue']);
+    });
 
     it('gera o PDF do período sem atendimento com a mesma observação do CSV', function (): void {
         Passport::actingAs($this->gestora);
