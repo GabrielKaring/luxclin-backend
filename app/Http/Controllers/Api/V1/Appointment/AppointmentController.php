@@ -22,6 +22,20 @@ use Knuckles\Scribe\Attributes\Response;
 #[Group('Agendamentos', 'Agendamento com validação simultânea de recursos (recepção/admin)')]
 class AppointmentController extends Controller
 {
+    private const PROFESSIONAL_INACTIVE = [
+        'error' => true,
+        'code' => 'VALIDATION_ERROR',
+        'message' => 'Os dados fornecidos são inválidos.',
+        'details' => ['professional_id' => ['O profissional está inativo.']],
+    ];
+
+    private const PROFESSIONAL_ABSENT = [
+        'error' => true,
+        'code' => 'VALIDATION_ERROR',
+        'message' => 'Os dados fornecidos são inválidos.',
+        'details' => ['professional_id' => ['O profissional estará ausente no período escolhido.']],
+    ];
+
     public function __construct(
         private readonly AppointmentSchedulingService $scheduling,
     ) {}
@@ -42,8 +56,8 @@ class AppointmentController extends Controller
 
     #[Endpoint('Criar agendamento', 'Cria um agendamento validando profissional, sala e equipamento. Profissional inativo dá 422 em professional_id, e o intervalo que se sobrepõe a uma ausência do profissional também; encostar no início ou no fim da ausência é aceito')]
     #[Response(['data' => []], status: 201)]
-    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['professional_id' => ['O profissional está inativo.']]], status: 422)]
-    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['professional_id' => ['O profissional estará ausente no período escolhido.']]], status: 422)]
+    #[Response(self::PROFESSIONAL_INACTIVE, status: 422)]
+    #[Response(self::PROFESSIONAL_ABSENT, status: 422)]
     #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'conflict' => 'room'], status: 409)]
     public function store(StoreAppointmentRequest $request): JsonResponse
     {
@@ -56,8 +70,8 @@ class AppointmentController extends Controller
 
     #[Endpoint('Editar agendamento', 'Reagenda/edita um agendamento revalidando profissional, sala e equipamento. Trocar para um profissional inativo dá 422 em professional_id; manter o profissional que já está no agendamento, mesmo inativo, é aceito, para remarcar o que foi para revisão. Trocar o profissional ou o intervalo para cima de uma ausência do profissional dá 422 em professional_id; mantidos os dois, a edição passa mesmo que o agendamento já caia numa ausência')]
     #[Response(['data' => []], status: 200)]
-    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['professional_id' => ['O profissional está inativo.']]], status: 422)]
-    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['professional_id' => ['O profissional estará ausente no período escolhido.']]], status: 422)]
+    #[Response(self::PROFESSIONAL_INACTIVE, status: 422)]
+    #[Response(self::PROFESSIONAL_ABSENT, status: 422)]
     #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'conflict' => 'room'], status: 409)]
     public function update(UpdateAppointmentRequest $request, string $id): JsonResponse
     {
