@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\InvitationContext;
 use App\Enums\OnboardingStep;
+use App\Enums\ResourceConflictKind;
 use App\Enums\Weekday;
 use App\Exceptions\ClinicOnboardingException;
 use App\Exceptions\ResourceConflictException;
@@ -521,7 +522,7 @@ describe('Recusa de passo fora de ordem', function (): void {
             onboardingService()->setClinicData($owner, onboardingClinicData());
             $this->fail('Esperava a recusa do passo fora de ordem.');
         } catch (ClinicOnboardingException $e) {
-            expect($e->conflict)->toBe('onboarding_step');
+            expect($e->conflict)->toBe(ResourceConflictKind::OnboardingStep);
         }
     });
 

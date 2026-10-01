@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Exceptions;
 
 use App\Enums\OnboardingStep;
+use App\Enums\ResourceConflictKind;
 
 /**
  * Conflito de estado no cadastro da clínica: 409, não 422 — o dado submetido
@@ -18,6 +19,6 @@ class ClinicOnboardingException extends ResourceConflictException
             ? 'O cadastro desta clínica já foi concluído.'
             : 'Este passo do cadastro não é o atual. Recarregue para continuar de onde parou.';
 
-        return new self($message, 'onboarding_step');
+        return new self($message, ResourceConflictKind::OnboardingStep);
     }
 }

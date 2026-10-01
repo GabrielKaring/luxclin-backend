@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Professional;
 
+use App\Enums\ResourceConflictKind;
 use App\Exceptions\ResourceConflictException;
 use App\Models\ProfessionalAbsence;
 use App\Models\User;
@@ -129,7 +130,7 @@ class ProfessionalAbsenceService
         if ($openAppointments > 0) {
             throw new ResourceConflictException(
                 'O profissional tem agendamentos pendentes ou confirmados no período da ausência.',
-                'appointments',
+                ResourceConflictKind::Appointments,
                 appointmentsCount: $openAppointments,
             );
         }
