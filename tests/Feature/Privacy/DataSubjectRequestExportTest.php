@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\DataSubjectRequestStatus;
 use App\Models\ClientDocument;
 use App\Models\ClientNote;
 use App\Models\Clinic;
@@ -88,7 +89,7 @@ it('POST export executa solicitação pending do tipo export e conclui como comp
 
     $this->assertDatabaseHas('data_subject_requests', [
         'id' => $this->request->id,
-        'status' => DataSubjectRequest::STATUS_COMPLETED,
+        'status' => DataSubjectRequestStatus::Completed->value,
         'executed_by' => $this->admin->id,
     ]);
 
@@ -110,7 +111,7 @@ it('POST export pode ser executado por um owner', function (): void {
 
     $this->assertDatabaseHas('data_subject_requests', [
         'id' => $this->request->id,
-        'status' => DataSubjectRequest::STATUS_COMPLETED,
+        'status' => DataSubjectRequestStatus::Completed->value,
         'executed_by' => $owner->id,
     ]);
 });
@@ -234,7 +235,7 @@ it('POST export sobre solicitação de deletion retorna 422 no formato padroniza
 
     $this->assertDatabaseHas('data_subject_requests', [
         'id' => $deletion->id,
-        'status' => DataSubjectRequest::STATUS_PENDING,
+        'status' => DataSubjectRequestStatus::Pending->value,
         'executed_by' => null,
     ]);
 });
@@ -264,7 +265,7 @@ it('POST export retorna 401 sem autenticação', function (): void {
 
     $this->assertDatabaseHas('data_subject_requests', [
         'id' => $this->request->id,
-        'status' => DataSubjectRequest::STATUS_PENDING,
+        'status' => DataSubjectRequestStatus::Pending->value,
     ]);
 });
 
@@ -280,7 +281,7 @@ it('POST export retorna 403 para papéis sem permissão de execução', function
 
     $this->assertDatabaseHas('data_subject_requests', [
         'id' => $this->request->id,
-        'status' => DataSubjectRequest::STATUS_PENDING,
+        'status' => DataSubjectRequestStatus::Pending->value,
         'executed_by' => null,
     ]);
 })->with(['client', 'professional', 'receptionist']);
@@ -307,7 +308,7 @@ it('POST export retorna 404 ao tentar executar solicitação de outra clínica',
 
     $this->assertDatabaseHas('data_subject_requests', [
         'id' => $otherRequest->id,
-        'status' => DataSubjectRequest::STATUS_PENDING,
+        'status' => DataSubjectRequestStatus::Pending->value,
         'executed_by' => null,
     ]);
 

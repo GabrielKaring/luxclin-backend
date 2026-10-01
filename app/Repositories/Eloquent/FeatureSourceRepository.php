@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Repositories\Eloquent;
 
 use App\Enums\AppointmentStatus;
+use App\Enums\DataSubjectRequestType;
 use App\Models\Appointment;
-use App\Models\DataSubjectRequest;
 use App\Models\User;
 use App\Repositories\Contracts\FeatureSourceRepositoryInterface;
 use Carbon\CarbonImmutable;
@@ -32,7 +32,7 @@ class FeatureSourceRepository implements FeatureSourceRepositoryInterface
                     ->from('data_subject_requests')
                     ->whereColumn('data_subject_requests.client_id', 'users.id')
                     ->where('data_subject_requests.clinic_id', $clinicId)
-                    ->where('data_subject_requests.type', DataSubjectRequest::TYPE_DELETION);
+                    ->where('data_subject_requests.type', DataSubjectRequestType::Deletion->value);
             })
             ->lazyById(self::CLIENTS_PAGE, 'users.id', 'id')
             ->map(fn (User $client): object => (object) [

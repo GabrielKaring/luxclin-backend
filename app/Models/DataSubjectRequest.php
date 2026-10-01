@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\DataSubjectRequestStatus;
+use App\Enums\DataSubjectRequestType;
 use App\Models\Concerns\HasTenantScope;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -20,14 +22,6 @@ class DataSubjectRequest extends Model
 {
     use HasFactory, HasTenantScope, HasUuids, LogsActivity;
 
-    public const TYPE_EXPORT = 'export';
-
-    public const TYPE_DELETION = 'deletion';
-
-    public const STATUS_PENDING = 'pending';
-
-    public const STATUS_COMPLETED = 'completed';
-
     protected $fillable = [
         'clinic_id',
         'client_id',
@@ -40,6 +34,8 @@ class DataSubjectRequest extends Model
     protected function casts(): array
     {
         return [
+            'type' => DataSubjectRequestType::class,
+            'status' => DataSubjectRequestStatus::class,
             'executed_at' => 'datetime',
         ];
     }
@@ -64,6 +60,6 @@ class DataSubjectRequest extends Model
 
     public function isCompleted(): bool
     {
-        return $this->status === self::STATUS_COMPLETED;
+        return $this->status === DataSubjectRequestStatus::Completed;
     }
 }

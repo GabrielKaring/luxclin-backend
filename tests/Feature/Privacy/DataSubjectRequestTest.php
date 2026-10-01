@@ -2,8 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Enums\DataSubjectRequestStatus;
+use App\Enums\DataSubjectRequestType;
 use App\Models\Clinic;
-use App\Models\DataSubjectRequest;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Passport\Passport;
@@ -30,16 +31,16 @@ it('POST /api/v1/privacy/requests cria solicitação de exportação com status 
 
     $this->postJson('/api/v1/privacy/requests', ['type' => 'export'])
         ->assertCreated()
-        ->assertJsonPath('data.type', DataSubjectRequest::TYPE_EXPORT)
-        ->assertJsonPath('data.status', DataSubjectRequest::STATUS_PENDING)
+        ->assertJsonPath('data.type', DataSubjectRequestType::Export->value)
+        ->assertJsonPath('data.status', DataSubjectRequestStatus::Pending->value)
         ->assertJsonPath('data.client_id', $this->client->id)
         ->assertJsonStructure(['data' => ['id', 'client_id', 'type', 'status']]);
 
     $this->assertDatabaseHas('data_subject_requests', [
         'client_id' => $this->client->id,
         'clinic_id' => $this->clinic->id,
-        'type' => DataSubjectRequest::TYPE_EXPORT,
-        'status' => DataSubjectRequest::STATUS_PENDING,
+        'type' => DataSubjectRequestType::Export->value,
+        'status' => DataSubjectRequestStatus::Pending->value,
         'executed_by' => null,
         'executed_at' => null,
     ]);
@@ -50,14 +51,14 @@ it('POST /api/v1/privacy/requests cria solicitação de exclusão com status pen
 
     $this->postJson('/api/v1/privacy/requests', ['type' => 'deletion'])
         ->assertCreated()
-        ->assertJsonPath('data.type', DataSubjectRequest::TYPE_DELETION)
-        ->assertJsonPath('data.status', DataSubjectRequest::STATUS_PENDING);
+        ->assertJsonPath('data.type', DataSubjectRequestType::Deletion->value)
+        ->assertJsonPath('data.status', DataSubjectRequestStatus::Pending->value);
 
     $this->assertDatabaseHas('data_subject_requests', [
         'client_id' => $this->client->id,
         'clinic_id' => $this->clinic->id,
-        'type' => DataSubjectRequest::TYPE_DELETION,
-        'status' => DataSubjectRequest::STATUS_PENDING,
+        'type' => DataSubjectRequestType::Deletion->value,
+        'status' => DataSubjectRequestStatus::Pending->value,
     ]);
 });
 
@@ -102,7 +103,8 @@ it('POST /api/v1/privacy/requests retorna 422 para type inválido', function ():
         ->assertUnprocessable()
         ->assertJsonPath('error', true)
         ->assertJsonPath('code', 'VALIDATION_ERROR')
-        ->assertJsonValidationErrors('type', 'details');
+        ->assertJsonValidationErrors('type', 'details')
+        ->assertJsonPath('details.type.0', 'O valor do campo type é inválido.');
 
     $this->assertDatabaseCount('data_subject_requests', 0);
 });
@@ -119,17 +121,17 @@ it('POST /api/v1/privacy/requests ignora client_id e clinic_id enviados no paylo
         'type' => 'export',
         'client_id' => $otherClient->id,
         'clinic_id' => $otherClinic->id,
-        'status' => DataSubjectRequest::STATUS_COMPLETED,
+        'status' => DataSubjectRequestStatus::Completed->value,
     ])->assertCreated();
 
     $response->assertJsonPath('data.client_id', $this->client->id);
-    $response->assertJsonPath('data.status', DataSubjectRequest::STATUS_PENDING);
+    $response->assertJsonPath('data.status', DataSubjectRequestStatus::Pending->value);
 
     $this->assertDatabaseHas('data_subject_requests', [
         'id' => $response->json('data.id'),
         'client_id' => $this->client->id,
         'clinic_id' => $this->clinic->id,
-        'status' => DataSubjectRequest::STATUS_PENDING,
+        'status' => DataSubjectRequestStatus::Pending->value,
     ]);
 
     $this->assertDatabaseMissing('data_subject_requests', [

@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Enums\DataSubjectRequestStatus;
+use App\Enums\DataSubjectRequestType;
 use App\Models\ClientDocument;
 use App\Models\ClientNote;
 use App\Models\Clinic;
@@ -107,12 +109,12 @@ it('POST anonymize executa solicitação deletion pending e conclui como complet
     $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")
         ->assertOk()
         ->assertJsonPath('data.id', $this->request->id)
-        ->assertJsonPath('data.type', DataSubjectRequest::TYPE_DELETION)
-        ->assertJsonPath('data.status', DataSubjectRequest::STATUS_COMPLETED);
+        ->assertJsonPath('data.type', DataSubjectRequestType::Deletion->value)
+        ->assertJsonPath('data.status', DataSubjectRequestStatus::Completed->value);
 
     $this->assertDatabaseHas('data_subject_requests', [
         'id' => $this->request->id,
-        'status' => DataSubjectRequest::STATUS_COMPLETED,
+        'status' => DataSubjectRequestStatus::Completed->value,
         'executed_by' => $this->admin->id,
     ]);
 
@@ -128,11 +130,11 @@ it('POST anonymize pode ser executado por um owner', function (): void {
 
     $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")
         ->assertOk()
-        ->assertJsonPath('data.status', DataSubjectRequest::STATUS_COMPLETED);
+        ->assertJsonPath('data.status', DataSubjectRequestStatus::Completed->value);
 
     $this->assertDatabaseHas('data_subject_requests', [
         'id' => $this->request->id,
-        'status' => DataSubjectRequest::STATUS_COMPLETED,
+        'status' => DataSubjectRequestStatus::Completed->value,
         'executed_by' => $owner->id,
     ]);
 });
@@ -144,11 +146,11 @@ it('POST anonymize sem fotos conclui normalmente', function (): void {
 
     $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")
         ->assertOk()
-        ->assertJsonPath('data.status', DataSubjectRequest::STATUS_COMPLETED);
+        ->assertJsonPath('data.status', DataSubjectRequestStatus::Completed->value);
 
     $this->assertDatabaseHas('data_subject_requests', [
         'id' => $this->request->id,
-        'status' => DataSubjectRequest::STATUS_COMPLETED,
+        'status' => DataSubjectRequestStatus::Completed->value,
         'executed_by' => $this->admin->id,
     ]);
 });
@@ -320,7 +322,7 @@ it('POST anonymize preserva fotos (linhas e binários) e não conclui a solicita
     // solicitação continua pendente, sem executor
     $this->assertDatabaseHas('data_subject_requests', [
         'id' => $this->request->id,
-        'status' => DataSubjectRequest::STATUS_PENDING,
+        'status' => DataSubjectRequestStatus::Pending->value,
         'executed_by' => null,
     ]);
 
@@ -347,7 +349,7 @@ it('POST anonymize apaga os snapshots da feature store do titular', function ():
 
     $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")
         ->assertOk()
-        ->assertJsonPath('data.status', DataSubjectRequest::STATUS_COMPLETED);
+        ->assertJsonPath('data.status', DataSubjectRequestStatus::Completed->value);
 
     expect(FeatureSnapshot::query()->withoutGlobalScopes()->where('client_id', $this->client->id)->count())->toBe(0);
 });
@@ -431,7 +433,7 @@ it('POST anonymize sobre solicitação de export retorna 422 no formato padroniz
 
     $this->assertDatabaseHas('data_subject_requests', [
         'id' => $export->id,
-        'status' => DataSubjectRequest::STATUS_PENDING,
+        'status' => DataSubjectRequestStatus::Pending->value,
         'executed_by' => null,
     ]);
 });
@@ -459,7 +461,7 @@ it('POST anonymize retorna 401 sem autenticação', function (): void {
 
     $this->assertDatabaseHas('data_subject_requests', [
         'id' => $this->request->id,
-        'status' => DataSubjectRequest::STATUS_PENDING,
+        'status' => DataSubjectRequestStatus::Pending->value,
     ]);
 });
 
@@ -475,7 +477,7 @@ it('POST anonymize retorna 403 para papéis sem permissão de execução', funct
 
     $this->assertDatabaseHas('data_subject_requests', [
         'id' => $this->request->id,
-        'status' => DataSubjectRequest::STATUS_PENDING,
+        'status' => DataSubjectRequestStatus::Pending->value,
         'executed_by' => null,
     ]);
 })->with(['client', 'professional', 'receptionist']);
@@ -502,7 +504,7 @@ it('POST anonymize retorna 404 ao tentar executar solicitação de outra clínic
 
     $this->assertDatabaseHas('data_subject_requests', [
         'id' => $otherRequest->id,
-        'status' => DataSubjectRequest::STATUS_PENDING,
+        'status' => DataSubjectRequestStatus::Pending->value,
         'executed_by' => null,
     ]);
 
