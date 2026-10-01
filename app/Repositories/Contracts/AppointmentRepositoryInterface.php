@@ -95,7 +95,7 @@ interface AppointmentRepositoryInterface
     public function sumCompletedPriceBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): float;
 
     /**
-     * Os concluídos que o sumCompletedPriceBetween soma, um a um, com procedimento e profissional removidos.
+     * Os concluídos que o sumCompletedPriceBetween soma, um a um, incluindo procedimento excluído e profissional desligado.
      *
      * @return Collection<int, Appointment>
      */

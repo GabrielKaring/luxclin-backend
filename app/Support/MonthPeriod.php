@@ -30,6 +30,11 @@ final readonly class MonthPeriod
         return new self($value, $timezone, $start->utc());
     }
 
+    public function competence(): string
+    {
+        return $this->local()->format('m/Y');
+    }
+
     public function end(): CarbonImmutable
     {
         return $this->local()->addMonth()->utc();

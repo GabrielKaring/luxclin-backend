@@ -6,7 +6,6 @@ namespace App\Services\Financial;
 
 use App\DTOs\Financial\FinancialExport;
 use App\Enums\CommissionStatus;
-use App\Enums\CommissionType;
 use App\Models\Commission;
 use App\Models\User;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
@@ -57,7 +56,8 @@ class CommissionStatementService
             throw ValidationException::withMessages(['period' => 'Não há comissão deste profissional neste período.']);
         }
 
-        $timezone = $this->clinicProfile->timezoneOf($clinicId);
+        $month = $this->clinicProfile->monthFor($clinicId, $scope->period);
+        $timezone = $month->timezone;
         $totals = $this->commissions->sumAmountsForPeriod($clinicId, $scope->period, $scope->professionalId);
         $professional = $lines->first()->professional;
 
@@ -65,7 +65,7 @@ class CommissionStatementService
             'clinic' => ['name' => $this->clinics->find($clinicId)?->name],
             'issued_at' => CarbonImmutable::now($timezone)->format(self::DATE_TIME),
             'professional' => ['name' => RemovedRecordLabel::professional($professional)],
-            'period' => CarbonImmutable::createFromFormat('!Y-m', $scope->period)->format('m/Y'),
+            'period' => $month->competence(),
             'commissions' => $lines
                 ->map(fn (Commission $commission): array => $this->line($commission, $timezone))
                 ->all(),
@@ -103,20 +103,14 @@ class CommissionStatementService
             'date' => $commission->appointment?->starts_at?->copy()->setTimezone($timezone)->format(self::DATE),
             'procedure' => RemovedRecordLabel::procedure($commission->procedure),
             'price' => Money::brl((float) $commission->price),
-            'agreed_commission' => $this->agreedCommission($commission),
+            'agreed_commission' => $commission->commission_type->present(
+                (float) $commission->commission_value,
+                Percent::format(...),
+                Money::brl(...),
+            ),
             'amount' => Money::brl((float) $commission->amount),
             'status' => $this->status($commission, $timezone),
         ];
-    }
-
-    private function agreedCommission(Commission $commission): string
-    {
-        $value = (float) $commission->commission_value;
-
-        return match ($commission->commission_type) {
-            CommissionType::Percentage => Percent::format($value),
-            CommissionType::Fixed => Money::brl($value),
-        };
     }
 
     private function status(Commission $commission, string $timezone): string

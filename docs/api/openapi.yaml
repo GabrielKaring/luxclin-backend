@@ -3841,7 +3841,7 @@ paths:
     get:
       summary: 'Exportar relatório financeiro'
       operationId: exportarRelatrioFinanceiro
-      description: 'Baixa o relatório do período em CSV, com o resumo, o extrato de comissões (na clínica sem comissão, a lista de atendimentos concluídos, sem nenhuma linha de comissão) e o faturamento por dia e por procedimento. Respeita o filtro de profissional e exige a mesma permissão da visão de gestão'
+      description: 'Baixa o relatório do período em CSV (padrão) ou PDF, com o resumo, o extrato de comissões (na clínica sem comissão, a lista de atendimentos concluídos, sem nenhuma linha de comissão) e o faturamento por dia e por procedimento. O PDF traz o mesmo conteúdo do CSV e só existe para a clínica que não trabalha com comissão. Respeita o filtro de profissional e exige a mesma permissão da visão de gestão'
       parameters:
         -
           in: query
@@ -3865,14 +3865,35 @@ paths:
             description: 'Restringe o relatório a um profissional. Ausente, descreve a clínica toda. O campo value deve ser um UUID válido.'
             example: 01900000-0000-7000-8000-000000000002
             nullable: true
+        -
+          in: query
+          name: format
+          description: 'Formato do arquivo: `csv` (padrão) ou `pdf`. O PDF só existe para a clínica que não trabalha com comissão.'
+          example: csv
+          required: false
+          schema:
+            type: string
+            description: 'Formato do arquivo: `csv` (padrão) ou `pdf`. O PDF só existe para a clínica que não trabalha com comissão.'
+            example: csv
+            enum:
+              - csv
+              - pdf
+            nullable: true
       responses:
         200:
-          description: 'text/csv; charset=utf-8, com BOM UTF-8 e ponto e vírgula como separador, entregue como anexo em relatorio-financeiro-AAAA-MM.csv'
+          description: ''
           content:
             text/plain:
               schema:
-                type: string
-                example: "Relatório financeiro\r\nCompetência;05/2026\r\nProfissional;Todos\r\n"
+                oneOf:
+                  -
+                    description: 'text/csv; charset=utf-8, com BOM UTF-8 e ponto e vírgula como separador, entregue como anexo em relatorio-financeiro-AAAA-MM.csv'
+                    type: string
+                    example: "Relatório financeiro\r\nCompetência;05/2026\r\nProfissional;Todos\r\n"
+                  -
+                    description: 'Com format=pdf: application/pdf, entregue como anexo em relatorio-financeiro-AAAA-MM.pdf'
+                    type: string
+                    example: '%PDF-1.7'
         403:
           description: ''
           content:
@@ -3893,6 +3914,70 @@ paths:
                   message:
                     type: string
                     example: 'Acesso negado.'
+        422:
+          description: ''
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  -
+                    description: 'format=pdf em clínica que trabalha com comissão.'
+                    type: object
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        format:
+                          - 'O relatório em PDF está disponível apenas para clínica que não trabalha com comissão.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          format:
+                            type: array
+                            example:
+                              - 'O relatório em PDF está disponível apenas para clínica que não trabalha com comissão.'
+                            items:
+                              type: string
+                  -
+                    description: 'format diferente de csv e pdf.'
+                    type: object
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        format:
+                          - 'O valor do campo format é inválido.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          format:
+                            type: array
+                            example:
+                              - 'O valor do campo format é inválido.'
+                            items:
+                              type: string
       tags:
         - Financeiro
   /api/v1/commissions/close:

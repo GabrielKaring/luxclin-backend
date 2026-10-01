@@ -5,84 +5,194 @@ declare(strict_types=1);
 namespace App\Services\Financial;
 
 use App\DTOs\Financial\FinancialExport;
+use App\DTOs\Financial\FinancialReport;
 use App\DTOs\Financial\FinancialScope;
-use App\Enums\CommissionType;
+use App\Enums\ExportFormat;
+use App\Models\Appointment;
 use App\Models\Commission;
 use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
+use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Clinic\ClinicProfile;
+use App\Services\Pdf\Contracts\PdfRendererInterface;
 use App\Support\CsvDocument;
 use App\Support\CsvValue;
-use App\Support\MonthPeriod;
+use App\Support\Money;
 use App\Support\RemovedRecordLabel;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Validation\ValidationException;
 
 /**
- * Exportação do relatório financeiro do período em planilha.
+ * Exportação do relatório financeiro do período, em CSV ou em PDF.
  *
- * Nenhum número nasce aqui: resumo, extrato e as duas leituras analíticas vêm
- * dos mesmos serviços que alimentam o painel. Recalcular por conta própria é o
- * caminho para o arquivo do contador discordar da tela do gestor.
+ * Resumo, extrato e as duas leituras analíticas vêm dos mesmos serviços do painel; a lista de
+ * atendimentos vem do repositório, na mesma janela que o faturamento bruto soma.
  */
 class FinancialExportService
 {
+    private const VIEW = 'pdf.financial-report';
+
+    private const DATE = 'd/m/Y';
+
+    private const DATE_TIME = 'd/m/Y H:i';
+
+    private const NO_MOVEMENT = 'Nenhum atendimento concluído neste período.';
+
     public function __construct(
         private readonly CommissionService $commissions,
         private readonly FinancialReportService $reports,
         private readonly ClinicProfile $clinic,
         private readonly UserRepositoryInterface $users,
         private readonly AppointmentRepositoryInterface $appointments,
+        private readonly ClinicRepositoryInterface $clinics,
+        private readonly PdfRendererInterface $renderer,
     ) {}
 
-    public function exportPeriod(User $actor, ?string $professionalId = null, ?string $period = null): FinancialExport
+    public function exportPeriod(User $actor, ?string $professionalId = null, ?string $period = null, ExportFormat $format = ExportFormat::Csv): FinancialExport
     {
         $clinicId = $actor->clinic_id;
-        $scope = $this->commissions->scopeFor($actor, $professionalId, $period);
-        $month = $this->clinic->monthFor($clinicId, $scope->period);
-
-        $procedures = $this->reports->getRevenueByProcedure($clinicId, $scope->period, $scope->professionalId);
-        $hasMovement = $this->appointmentsIn($procedures) > 0;
         $usesCommission = $this->clinic->usesCommission($clinicId);
 
-        $document = new CsvDocument;
-
-        $this->writeSummary($document, $clinicId, $scope->period, $scope->professionalId, $hasMovement, $usesCommission);
-
-        if ($usesCommission) {
-            $this->writeCommissions($document, $actor, $scope, $month->timezone);
-        } else {
-            $this->writeAppointments($document, $clinicId, $month, $scope->professionalId);
+        if ($format === ExportFormat::Pdf && $usesCommission) {
+            throw ValidationException::withMessages(['format' => 'O relatório em PDF está disponível apenas para clínica que não trabalha com comissão.']);
         }
 
-        $this->writeDailyRevenue($document, $clinicId, $scope->period, $scope->professionalId, $hasMovement);
-        $this->writeProcedureRevenue($document, $procedures);
+        $scope = $this->commissions->scopeFor($actor, $professionalId, $period);
+        $report = $this->reportFor($clinicId, $scope, $usesCommission);
 
         return new FinancialExport(
-            filename: "relatorio-financeiro-{$scope->period}.csv",
-            contents: $document->render(),
+            filename: "relatorio-financeiro-{$scope->period}.{$format->value}",
+            contents: match ($format) {
+                ExportFormat::Csv => $this->csv($report, $actor, $scope),
+                ExportFormat::Pdf => $this->pdf($report, $clinicId),
+            },
         );
     }
 
-    private function writeSummary(CsvDocument $document, string $clinicId, string $period, ?string $professionalId, bool $hasMovement, bool $usesCommission): void
+    private function reportFor(string $clinicId, FinancialScope $scope, bool $usesCommission): FinancialReport
     {
-        $summary = $this->commissions->getSummary($clinicId, $period, $professionalId);
+        $month = $this->clinic->monthFor($clinicId, $scope->period);
+        $procedures = $this->reports->getRevenueByProcedure($clinicId, $scope->period, $scope->professionalId);
+        $hasMovement = $this->appointmentsIn($procedures) > 0;
+
+        $appointments = $usesCommission
+            ? []
+            : $this->appointments->completedBetween($clinicId, $month->start, $month->end(), $scope->professionalId)
+                ->map(fn (Appointment $appointment): array => [
+                    'date' => $this->localDate($appointment->starts_at, $month->timezone),
+                    'procedure' => RemovedRecordLabel::procedure($appointment->procedure),
+                    'professional' => RemovedRecordLabel::professional($appointment->professional),
+                    'price' => (float) $appointment->price,
+                ])
+                ->values()
+                ->all();
+
+        $dailyRevenue = $hasMovement
+            ? array_map(
+                fn (array $day): array => [
+                    'date' => CarbonImmutable::createFromFormat('!Y-m-d', $day['date']),
+                    'revenue' => $day['revenue'],
+                ],
+                $this->reports->getDailyRevenue($clinicId, $scope->period, $scope->professionalId),
+            )
+            : [];
+
+        return new FinancialReport(
+            month: $month,
+            professional: $this->professionalLabel($clinicId, $scope->professionalId),
+            hasMovement: $hasMovement,
+            usesCommission: $usesCommission,
+            summary: $this->commissions->getSummary($clinicId, $scope->period, $scope->professionalId),
+            appointments: $appointments,
+            dailyRevenue: $dailyRevenue,
+            procedures: array_map(
+                fn (array $procedure): array => [
+                    'name' => RemovedRecordLabel::of($procedure['name'], $procedure['is_deleted'], RemovedRecordLabel::REMOVED_FROM_CATALOG),
+                    'revenue' => $procedure['revenue'],
+                    'appointments_count' => $procedure['appointments_count'],
+                ],
+                $procedures,
+            ),
+        );
+    }
+
+    private function csv(FinancialReport $report, User $actor, FinancialScope $scope): string
+    {
+        $document = new CsvDocument;
+
+        $this->writeSummary($document, $report);
+
+        if ($report->usesCommission) {
+            $this->writeCommissions($document, $actor, $scope, $report->month->timezone);
+        } else {
+            $this->writeAppointments($document, $report);
+        }
+
+        $this->writeDailyRevenue($document, $report);
+        $this->writeProcedureRevenue($document, $report);
+
+        return $document->render();
+    }
+
+    private function pdf(FinancialReport $report, string $clinicId): string
+    {
+        return $this->renderer->render(self::VIEW, [
+            'clinic' => ['name' => $this->clinics->find($clinicId)?->name],
+            'issued_at' => CarbonImmutable::now($report->month->timezone)->format(self::DATE_TIME),
+            'period' => $report->month->competence(),
+            'professional' => $report->professional,
+            'notice' => $report->hasMovement ? null : self::NO_MOVEMENT,
+            'summary' => [
+                'gross_revenue' => Money::brl($report->summary['gross_revenue']),
+                'net_profit' => Money::brl($report->summary['net_profit']),
+            ],
+            'appointments' => array_map(
+                fn (array $appointment): array => [
+                    'date' => $appointment['date']?->format(self::DATE),
+                    'procedure' => $appointment['procedure'],
+                    'professional' => $appointment['professional'],
+                    'price' => Money::brl($appointment['price']),
+                ],
+                $report->appointments,
+            ),
+            'daily_revenue' => array_map(
+                fn (array $day): array => [
+                    'date' => $day['date']->format(self::DATE),
+                    'revenue' => Money::brl($day['revenue']),
+                ],
+                $report->dailyRevenue,
+            ),
+            'procedures' => array_map(
+                fn (array $procedure): array => [
+                    'name' => $procedure['name'],
+                    'revenue' => Money::brl($procedure['revenue']),
+                    'appointments_count' => $procedure['appointments_count'],
+                ],
+                $report->procedures,
+            ),
+        ]);
+    }
+
+    private function writeSummary(CsvDocument $document, FinancialReport $report): void
+    {
+        $summary = $report->summary;
 
         $document
             ->row(['Relatório financeiro'])
-            ->row(['Competência', $this->competence($period)])
-            ->row(['Profissional', $this->professionalLabel($clinicId, $professionalId)]);
+            ->row(['Competência', $report->month->competence()])
+            ->row(['Profissional', $report->professional]);
 
-        if (! $hasMovement) {
-            $document->row(['Observação', 'Nenhum atendimento concluído neste período.']);
+        if (! $report->hasMovement) {
+            $document->row(['Observação', self::NO_MOVEMENT]);
         }
 
         $document
             ->blankRow()
             ->row(['Faturamento bruto', CsvValue::money($summary['gross_revenue'])]);
 
-        if ($usesCommission) {
+        if ($report->usesCommission) {
             $document
                 ->row(['Comissões do período', CsvValue::money($summary['total_commissions'])])
                 ->row(['Comissões pagas', CsvValue::money($summary['paid_commissions'])])
@@ -101,7 +211,7 @@ class FinancialExportService
 
         foreach ($this->commissions->extractForPeriod($actor, $scope->professionalId, $scope->period) as $commission) {
             $document->row([
-                $this->localDate($commission->appointment?->starts_at, $timezone),
+                $this->csvDate($this->localDate($commission->appointment?->starts_at, $timezone)),
                 RemovedRecordLabel::procedure($commission->procedure) ?? '',
                 RemovedRecordLabel::professional($commission->professional) ?? '',
                 CsvValue::money((float) $commission->price),
@@ -111,81 +221,75 @@ class FinancialExportService
         }
     }
 
-    private function writeAppointments(CsvDocument $document, string $clinicId, MonthPeriod $month, ?string $professionalId): void
+    private function writeAppointments(CsvDocument $document, FinancialReport $report): void
     {
         $document
             ->blankRow()
             ->row(['Atendimentos do período'])
             ->row(['Data', 'Procedimento', 'Profissional', 'Valor cobrado']);
 
-        foreach ($this->appointments->completedBetween($clinicId, $month->start, $month->end(), $professionalId) as $appointment) {
+        foreach ($report->appointments as $appointment) {
             $document->row([
-                $this->localDate($appointment->starts_at, $month->timezone),
-                RemovedRecordLabel::procedure($appointment->procedure) ?? '',
-                RemovedRecordLabel::professional($appointment->professional) ?? '',
-                CsvValue::money((float) $appointment->price),
+                $this->csvDate($appointment['date']),
+                $appointment['procedure'] ?? '',
+                $appointment['professional'] ?? '',
+                CsvValue::money($appointment['price']),
             ]);
         }
     }
 
-    private function writeDailyRevenue(CsvDocument $document, string $clinicId, string $period, ?string $professionalId, bool $hasMovement): void
+    private function writeDailyRevenue(CsvDocument $document, FinancialReport $report): void
     {
         $document
             ->blankRow()
             ->row(['Faturamento por dia'])
             ->row(['Data', 'Faturamento']);
 
-        if (! $hasMovement) {
-            return;
-        }
-
-        foreach ($this->reports->getDailyRevenue($clinicId, $period, $professionalId) as $day) {
+        foreach ($report->dailyRevenue as $day) {
             $document->row([
-                CsvValue::date(CarbonImmutable::createFromFormat('!Y-m-d', $day['date'])),
+                CsvValue::date($day['date']),
                 CsvValue::money($day['revenue']),
             ]);
         }
     }
 
-    /**
-     * @param  list<array{procedure_id: string, name: string, is_deleted: bool, revenue: float, appointments_count: int}>  $procedures
-     */
-    private function writeProcedureRevenue(CsvDocument $document, array $procedures): void
+    private function writeProcedureRevenue(CsvDocument $document, FinancialReport $report): void
     {
         $document
             ->blankRow()
             ->row(['Faturamento por procedimento'])
             ->row(['Procedimento', 'Faturamento', 'Atendimentos']);
 
-        foreach ($procedures as $procedure) {
+        foreach ($report->procedures as $procedure) {
             $document->row([
-                RemovedRecordLabel::of($procedure['name'], $procedure['is_deleted'], RemovedRecordLabel::REMOVED_FROM_CATALOG) ?? '',
+                $procedure['name'] ?? '',
                 CsvValue::money($procedure['revenue']),
                 $procedure['appointments_count'],
             ]);
         }
     }
 
-    /**
-     * A comissão combinada é percentual ou valor fixo — o mesmo que a coluna da
-     * tela mostra, e não o valor já creditado.
-     */
+    /** O mesmo que a coluna da tela mostra, e não o valor já creditado. */
     private function agreedCommission(Commission $commission): CsvValue
     {
-        $value = (float) $commission->commission_value;
-
-        return match ($commission->commission_type) {
-            CommissionType::Percentage => CsvValue::percent($value),
-            CommissionType::Fixed => CsvValue::money($value),
-        };
+        return $commission->commission_type->present(
+            (float) $commission->commission_value,
+            CsvValue::percent(...),
+            CsvValue::money(...),
+        );
     }
 
     /** A data do atendimento é a do calendário da clínica, não a do relógio UTC. */
-    private function localDate(?CarbonInterface $startsAt, string $timezone): ?CsvValue
+    private function localDate(?CarbonInterface $startsAt, string $timezone): ?CarbonImmutable
     {
         return $startsAt === null
             ? null
-            : CsvValue::date($startsAt->setTimezone($timezone));
+            : CarbonImmutable::instance($startsAt)->setTimezone($timezone);
+    }
+
+    private function csvDate(?CarbonImmutable $date): ?CsvValue
+    {
+        return $date === null ? null : CsvValue::date($date);
     }
 
     /**
@@ -224,10 +328,5 @@ class FinancialExportService
         }
 
         return $total;
-    }
-
-    private function competence(string $period): string
-    {
-        return CarbonImmutable::createFromFormat('!Y-m', $period)->format('m/Y');
     }
 }
