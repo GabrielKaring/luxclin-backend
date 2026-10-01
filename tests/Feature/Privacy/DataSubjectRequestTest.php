@@ -5,9 +5,11 @@ declare(strict_types=1);
 use App\Enums\DataSubjectRequestStatus;
 use App\Enums\DataSubjectRequestType;
 use App\Models\Clinic;
+use App\Models\DataSubjectRequest;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Passport\Passport;
+use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\PermissionRegistrar;
 
 uses(RefreshDatabase::class);
@@ -60,6 +62,23 @@ it('POST /api/v1/privacy/requests cria solicitação de exclusão com status pen
         'type' => DataSubjectRequestType::Deletion->value,
         'status' => DataSubjectRequestStatus::Pending->value,
     ]);
+});
+
+it('POST /api/v1/privacy/requests registra o titular na trilha de criação da solicitação', function (): void {
+    Passport::actingAs($this->client);
+
+    $requestId = $this->postJson('/api/v1/privacy/requests', ['type' => 'export'])
+        ->assertCreated()
+        ->json('data.id');
+
+    $attributes = Activity::query()
+        ->where('subject_type', (new DataSubjectRequest)->getMorphClass())
+        ->where('subject_id', $requestId)
+        ->where('event', 'created')
+        ->sole()
+        ->properties['attributes'];
+
+    expect($attributes['client_id'])->toBe($this->client->id);
 });
 
 // ─── Autorização ─────────────────────────────────────────────────────────────

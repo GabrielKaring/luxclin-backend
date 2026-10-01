@@ -142,6 +142,24 @@ it('profissional cria prontuário quando o atendimento está in_progress', funct
     ]);
 });
 
+it('criação do prontuário deixa trilha de auditoria com o cliente e o profissional', function (): void {
+    Passport::actingAs($this->professional);
+
+    $recordId = $this->postJson("/api/v1/appointments/{$this->appointment->id}/records", ['notes' => 'Primeira sessão.'])
+        ->assertCreated()
+        ->json('data.id');
+
+    $attributes = Activity::query()
+        ->where('subject_type', ClinicalRecord::class)
+        ->where('subject_id', $recordId)
+        ->where('event', 'created')
+        ->sole()
+        ->properties['attributes'];
+
+    expect($attributes['client_id'])->toBe($this->client->id)
+        ->and($attributes['professional_id'])->toBe($this->professional->id);
+});
+
 it('não cria prontuário quando o atendimento ainda está pendente', function (): void {
     $pending = makeAppointment($this->clinic, $this->professional, $this->client, $this->procedure, AppointmentStatus::Pending);
 

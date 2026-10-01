@@ -47,14 +47,7 @@ class Commission extends Model
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()
-            ->logOnly([
-                'commission_type',
-                'commission_value',
-                'price',
-                'amount',
-                'status',
-                'paid_at',
-            ])
+            ->logFillable()
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs();
     }
