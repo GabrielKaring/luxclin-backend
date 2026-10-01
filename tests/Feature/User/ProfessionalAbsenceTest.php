@@ -349,9 +349,10 @@ describe('ProfessionalAbsence', function (): void {
         expect(ProfessionalAbsence::query()->find($absence->id)?->id)->toBe($absence->id);
     });
 
-    it('registra criação, alteração e exclusão no log de atividade', function (): void {
-        $absence = absenceOf($this->professional, '2026-10-05 11:00:00', '2026-10-05 21:00:00', 'Férias');
-        $absence->update(['reason' => 'Curso']);
+    it('registra criação, alteração de período e exclusão no log de atividade sem guardar o motivo', function (): void {
+        $absence = absenceOf($this->professional, '2026-10-05 11:00:00', '2026-10-05 21:00:00', 'Licença médica');
+        $absence->update(['reason' => 'Cirurgia']);
+        $absence->update(['ends_at' => CarbonImmutable::parse('2026-10-06 21:00:00', 'UTC')]);
         $absence->delete();
 
         $activities = Activity::query()
@@ -361,6 +362,7 @@ describe('ProfessionalAbsence', function (): void {
             ->get();
 
         expect($activities->pluck('event')->all())->toBe(['created', 'updated', 'deleted'])
-            ->and($activities[1]->properties['attributes'])->toBe(['reason' => 'Curso']);
+            ->and(array_keys($activities[0]->properties['attributes']))->toEqualCanonicalizing(['clinic_id', 'user_id', 'starts_at', 'ends_at'])
+            ->and(array_keys($activities[1]->properties['attributes']))->toBe(['ends_at']);
     });
 });
