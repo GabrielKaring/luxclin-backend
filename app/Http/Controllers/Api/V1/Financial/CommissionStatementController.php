@@ -18,6 +18,8 @@ use Symfony\Component\HttpFoundation\HeaderUtils;
 #[Group('Financeiro', 'Endpoints do módulo financeiro')]
 class CommissionStatementController extends Controller
 {
+    private const INVALID_DATA = 'Os dados fornecidos são inválidos.';
+
     public function __construct(
         private readonly CommissionStatementService $statementService,
     ) {}
@@ -34,17 +36,17 @@ class CommissionStatementController extends Controller
         description: 'Papel sem financial.view-own-commissions.',
     )]
     #[ResponseDoc(
-        content: ['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['period' => ['Esta clínica não trabalha com comissão.']]],
+        content: ['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => self::INVALID_DATA, 'details' => ['period' => ['Esta clínica não trabalha com comissão.']]],
         status: 422,
         description: 'Clínica configurada sem comissão e mês sem nenhuma comissão gravada na clínica.',
     )]
     #[ResponseDoc(
-        content: ['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['professional_id' => ['Informe o profissional do extrato.']]],
+        content: ['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => self::INVALID_DATA, 'details' => ['professional_id' => ['Informe o profissional do extrato.']]],
         status: 422,
         description: 'Gestão (admin ou owner) sem professional_id.',
     )]
     #[ResponseDoc(
-        content: ['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['period' => ['Não há comissão deste profissional neste período.']]],
+        content: ['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => self::INVALID_DATA, 'details' => ['period' => ['Não há comissão deste profissional neste período.']]],
         status: 422,
         description: 'Nenhuma comissão do profissional no período, inclusive quando o professional_id não pertence à clínica.',
     )]
