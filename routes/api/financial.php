@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Financial\CommissionController;
+use App\Http\Controllers\Api\V1\Financial\CommissionStatementController;
 use App\Http\Controllers\Api\V1\Financial\FinancialExportController;
 use App\Http\Controllers\Api\V1\Financial\FinancialReportController;
 use Illuminate\Support\Facades\Route;
@@ -22,6 +23,8 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/commissions', [CommissionController::class, 'index'])
     ->middleware('permission:financial.view-own-commissions');
+Route::get('/commissions/export', CommissionStatementController::class)
+    ->middleware(['permission:financial.view-own-commissions', 'throttle:financial-export']);
 
 Route::middleware('permission:financial.view-reports')->group(function (): void {
     Route::get('/financial/summary', [CommissionController::class, 'summary']);

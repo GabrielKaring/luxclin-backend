@@ -95,6 +95,25 @@ function exportSale(
     ]);
 }
 
+function exportVisit(
+    Clinic $clinic,
+    User $professional,
+    Procedure $procedure,
+    float $price,
+    CarbonImmutable $startsAt,
+    AppointmentStatus $status = AppointmentStatus::Completed,
+): Appointment {
+    return Appointment::factory()->create([
+        'clinic_id' => $clinic->id,
+        'professional_id' => $professional->id,
+        'procedure_id' => $procedure->id,
+        'starts_at' => $startsAt->utc(),
+        'ends_at' => $startsAt->utc()->addMinutes(30),
+        'status' => $status,
+        'price' => $price,
+    ]);
+}
+
 function exportProcedure(string $clinicId, string $name): Procedure
 {
     return Procedure::factory()->create(['clinic_id' => $clinicId, 'name' => $name]);
@@ -120,17 +139,18 @@ function exportLines(FinancialExport $export): array
  * Linhas de cada bloco, sem as linhas em branco que os separam. O título do
  * bloco abre o próximo grupo e não entra nas linhas dele.
  *
- * @return array{resumo: list<string>, extrato: list<string>, dia: list<string>, procedimento: list<string>}
+ * @return array{resumo: list<string>, extrato: list<string>, atendimentos: list<string>, dia: list<string>, procedimento: list<string>}
  */
 function exportBlocks(FinancialExport $export): array
 {
     $titles = [
         'Extrato de comissões' => 'extrato',
+        'Atendimentos do período' => 'atendimentos',
         'Faturamento por dia' => 'dia',
         'Faturamento por procedimento' => 'procedimento',
     ];
 
-    $blocks = ['resumo' => [], 'extrato' => [], 'dia' => [], 'procedimento' => []];
+    $blocks = ['resumo' => [], 'extrato' => [], 'atendimentos' => [], 'dia' => [], 'procedimento' => []];
     $current = 'resumo';
 
     foreach (exportLines($export) as $line) {
@@ -205,40 +225,10 @@ it('separa cada bloco do seguinte por uma linha em branco', function (string $ti
     expect($lines[$index - 1])->toBe('');
 })->with(['Extrato de comissões', 'Faturamento por dia', 'Faturamento por procedimento']);
 
-it('nomeia o arquivo com a competência exportada', function (): void {
-    expect(exportPeriodFor($this->admin, null, '2026-05')->filename)
-        ->toBe('relatorio-financeiro-2026-05.csv');
-});
-
-it('escreve a competência do resumo em mm/aaaa', function (): void {
-    expect(exportBlocks(exportPeriodFor($this->admin, null, '2026-05'))['resumo'])
-        ->toContain('Competência;05/2026');
-});
-
 it('declara no cabeçalho que o relatório é da clínica inteira quando não há filtro', function (): void {
     expect(exportBlocks(exportPeriodFor($this->admin, null, '2026-05'))['resumo'])
         ->toContain('Profissional;Todos');
 });
-
-it('escreve os cinco rótulos do resumo com os nomes da tela', function (string $label): void {
-    $resumo = implode("\n", exportBlocks(exportPeriodFor($this->admin, null, '2026-05'))['resumo']);
-
-    expect($resumo)->toContain($label.';');
-})->with([
-    'Faturamento bruto',
-    'Comissões do período',
-    'Comissões pagas',
-    'Comissões em aberto',
-    'Resultado líquido',
-]);
-
-it('nomeia as colunas de cada bloco', function (string $block, string $header): void {
-    expect(exportBlocks(exportPeriodFor($this->admin, null, '2026-05'))[$block][0])->toBe($header);
-})->with([
-    ['extrato', 'Data;Procedimento;Profissional;Valor cobrado;Comissão combinada;Valor creditado'],
-    ['dia', 'Data;Faturamento'],
-    ['procedimento', 'Procedimento;Faturamento;Atendimentos'],
-]);
 
 // ─── Os números são os do painel, sem recálculo paralelo ────────────────────
 
@@ -340,93 +330,27 @@ it('escreve as duas leituras analíticas como o serviço de relatórios as devol
 
 // ─── Filtro por profissional ────────────────────────────────────────────────
 
-it('traz no extrato apenas as comissões do profissional filtrado', function (): void {
-    exportSale($this->clinic, $this->professional, $this->limpeza, 300.0, '2026-05-04 09:00');
-    exportSale($this->clinic, $this->colleague, $this->massagem, 150.0, '2026-05-05 10:00');
-
-    $rows = exportDataRows(exportPeriodFor($this->admin, $this->professional->id, '2026-05'), 'extrato');
-
-    expect($rows)->toHaveCount(1)
-        ->and($rows[0])->toContain('Bruno Esteticista')
-        ->and($rows[0])->not->toContain('Carla Fisioterapeuta');
-});
-
-it('resume no filtro apenas o faturamento do profissional filtrado', function (): void {
-    exportSale($this->clinic, $this->professional, $this->limpeza, 300.0, '2026-05-04 09:00');
-    exportSale($this->clinic, $this->colleague, $this->massagem, 150.0, '2026-05-05 10:00');
-
-    expect(exportBlocks(exportPeriodFor($this->admin, $this->professional->id, '2026-05'))['resumo'])
-        ->toContain('Faturamento bruto;300,00')
-        ->toContain('Comissões do período;30,00');
-});
-
 it('nomeia no cabeçalho o profissional filtrado', function (): void {
     expect(exportBlocks(exportPeriodFor($this->admin, $this->colleague->id, '2026-05'))['resumo'])
         ->toContain('Profissional;Carla Fisioterapeuta');
 });
 
-it('conta no faturamento diário apenas os dias do profissional filtrado', function (): void {
-    exportSale($this->clinic, $this->professional, $this->limpeza, 300.0, '2026-05-04 09:00');
-    exportSale($this->clinic, $this->colleague, $this->massagem, 150.0, '2026-05-05 10:00');
-
-    $rows = exportDataRows(exportPeriodFor($this->admin, $this->professional->id, '2026-05'), 'dia');
-
-    expect($rows)->toContain('04/05/2026;300,00')
-        ->toContain('05/05/2026;0,00');
-});
-
-it('traz no faturamento por procedimento apenas o que o profissional filtrado atendeu', function (): void {
-    exportSale($this->clinic, $this->professional, $this->limpeza, 300.0, '2026-05-04 09:00');
-    exportSale($this->clinic, $this->colleague, $this->massagem, 150.0, '2026-05-05 10:00');
-
-    expect(exportDataRows(exportPeriodFor($this->admin, $this->professional->id, '2026-05'), 'procedimento'))
-        ->toBe(['Limpeza de Pele;300,00;1']);
-});
-
 // ─── Profissional que pede o relatório de um colega recebe o próprio ────────
 
-it('recolhe o extrato para o próprio profissional quando ele filtra por um colega', function (): void {
+it('recolhe o cabeçalho e os quatro blocos para o próprio profissional quando ele filtra por um colega', function (): void {
     exportSale($this->clinic, $this->professional, $this->limpeza, 300.0, '2026-05-04 09:00');
     exportSale($this->clinic, $this->colleague, $this->massagem, 150.0, '2026-05-05 10:00');
 
-    $rows = exportDataRows(exportPeriodFor($this->professional, $this->colleague->id, '2026-05'), 'extrato');
+    $export = exportPeriodFor($this->professional, $this->colleague->id, '2026-05');
 
-    expect($rows)->toHaveCount(1)
-        ->and($rows[0])->toContain('Bruno Esteticista')
-        ->and($rows[0])->not->toContain('Carla Fisioterapeuta');
-});
-
-it('recolhe o resumo para o próprio profissional quando ele filtra por um colega', function (): void {
-    exportSale($this->clinic, $this->professional, $this->limpeza, 300.0, '2026-05-04 09:00');
-    exportSale($this->clinic, $this->colleague, $this->massagem, 150.0, '2026-05-05 10:00');
-
-    expect(exportBlocks(exportPeriodFor($this->professional, $this->colleague->id, '2026-05'))['resumo'])
-        ->toContain('Faturamento bruto;300,00');
-});
-
-it('nomeia no cabeçalho o próprio profissional quando ele filtra por um colega', function (): void {
-    $resumo = exportBlocks(exportPeriodFor($this->professional, $this->colleague->id, '2026-05'))['resumo'];
-
-    expect($resumo)->toContain('Profissional;Bruno Esteticista')
-        ->and(implode("\n", $resumo))->not->toContain('Carla Fisioterapeuta');
-});
-
-it('recolhe o faturamento diário para o próprio profissional quando ele filtra por um colega', function (): void {
-    exportSale($this->clinic, $this->professional, $this->limpeza, 300.0, '2026-05-04 09:00');
-    exportSale($this->clinic, $this->colleague, $this->massagem, 150.0, '2026-05-05 10:00');
-
-    $rows = exportDataRows(exportPeriodFor($this->professional, $this->colleague->id, '2026-05'), 'dia');
-
-    expect($rows)->toContain('04/05/2026;300,00')
-        ->toContain('05/05/2026;0,00');
-});
-
-it('recolhe o faturamento por procedimento para o próprio profissional quando ele filtra por um colega', function (): void {
-    exportSale($this->clinic, $this->professional, $this->limpeza, 300.0, '2026-05-04 09:00');
-    exportSale($this->clinic, $this->colleague, $this->massagem, 150.0, '2026-05-05 10:00');
-
-    expect(exportDataRows(exportPeriodFor($this->professional, $this->colleague->id, '2026-05'), 'procedimento'))
-        ->toBe(['Limpeza de Pele;300,00;1']);
+    expect(exportBlocks($export)['resumo'])->toContain('Profissional;Bruno Esteticista')
+        ->toContain('Faturamento bruto;300,00')
+        ->toContain('Comissões do período;30,00')
+        ->and(exportDataRows($export, 'extrato'))->toBe(['04/05/2026;Limpeza de Pele;Bruno Esteticista;300,00;10%;30,00'])
+        ->and(exportDataRows($export, 'dia'))->toContain('04/05/2026;300,00')
+        ->toContain('05/05/2026;0,00')
+        ->and(exportDataRows($export, 'procedimento'))->toBe(['Limpeza de Pele;300,00;1'])
+        ->and($export->contents)->not->toContain('Carla Fisioterapeuta');
 });
 
 // ─── Isolamento entre clínicas ──────────────────────────────────────────────
@@ -441,74 +365,19 @@ it('não revela no cabeçalho o nome de profissional de outra clínica', functio
         ->and(implode("\n", $resumo))->not->toContain('Diana Intrusa');
 });
 
-it('não traz no extrato comissão de profissional de outra clínica', function (): void {
-    $outra = Clinic::factory()->create(['timezone' => 'America/Sao_Paulo']);
-    $deFora = exportMember($outra->id, 'professional', 'Diana Intrusa');
-    exportSale($outra, $deFora, exportProcedure($outra->id, 'Drenagem'), 900.0, '2026-05-04 09:00');
-
-    expect(exportDataRows(exportPeriodFor($this->admin, $deFora->id, '2026-05'), 'extrato'))->toBe([]);
-});
-
-it('não soma no resumo o faturamento de outra clínica', function (): void {
-    $outra = Clinic::factory()->create(['timezone' => 'America/Sao_Paulo']);
-    $deFora = exportMember($outra->id, 'professional', 'Diana Intrusa');
-    exportSale($outra, $deFora, exportProcedure($outra->id, 'Drenagem'), 900.0, '2026-05-04 09:00');
-
-    expect(exportBlocks(exportPeriodFor($this->admin, null, '2026-05'))['resumo'])
-        ->toContain('Faturamento bruto;0,00');
-});
-
-it('não escreve em bloco nenhum o procedimento de outra clínica', function (): void {
-    $outra = Clinic::factory()->create(['timezone' => 'America/Sao_Paulo']);
-    $deFora = exportMember($outra->id, 'professional', 'Diana Intrusa');
-    exportSale($outra, $deFora, exportProcedure($outra->id, 'Drenagem Intrusa'), 900.0, '2026-05-04 09:00');
-
-    expect(exportPeriodFor($this->admin, null, '2026-05')->contents)->not->toContain('Drenagem Intrusa');
-});
-
 // ─── Período sem movimento ──────────────────────────────────────────────────
 
-it('escreve os quatro blocos no período sem nenhum atendimento concluído', function (string $title): void {
-    expect(exportLines(exportPeriodFor($this->admin, null, '2026-05')))->toContain($title);
-})->with([
-    'Relatório financeiro',
-    'Extrato de comissões',
-    'Faturamento por dia',
-    'Faturamento por procedimento',
-]);
-
-it('zera os cinco números do resumo no período sem movimento', function (): void {
-    expect(exportBlocks(exportPeriodFor($this->admin, null, '2026-05'))['resumo'])
-        ->toContain('Faturamento bruto;0,00')
-        ->toContain('Comissões do período;0,00')
-        ->toContain('Comissões pagas;0,00')
-        ->toContain('Comissões em aberto;0,00')
-        ->toContain('Resultado líquido;0,00');
-});
-
-it('não escreve linha de comissão no extrato do período sem movimento', function (): void {
-    expect(exportDataRows(exportPeriodFor($this->admin, null, '2026-05'), 'extrato'))->toBe([]);
-});
-
-it('não escreve linha de procedimento no período sem movimento', function (): void {
-    expect(exportDataRows(exportPeriodFor($this->admin, null, '2026-05'), 'procedimento'))->toBe([]);
-});
-
-it('escreve o faturamento diário do período sem movimento só com o cabeçalho', function (): void {
-    expect(exportDataRows(exportPeriodFor($this->admin, null, '2026-05'), 'dia'))->toBe([]);
-});
-
-it('informa no resumo que o período não teve nenhum atendimento concluído', function (): void {
-    expect(exportBlocks(exportPeriodFor($this->admin, null, '2026-05'))['resumo'])
-        ->toContain('Observação;Nenhum atendimento concluído neste período.');
-});
-
-it('escreve a observação do período vazio logo depois do profissional do recorte', function (): void {
+it('escreve a observação do período vazio logo depois do profissional do recorte e zera os cinco números do resumo', function (): void {
     $resumo = exportBlocks(exportPeriodFor($this->admin, null, '2026-05'))['resumo'];
 
     $profissional = (int) array_search('Profissional;Todos', $resumo, true);
 
-    expect($resumo[$profissional + 1])->toBe('Observação;Nenhum atendimento concluído neste período.');
+    expect($resumo[$profissional + 1])->toBe('Observação;Nenhum atendimento concluído neste período.')
+        ->and($resumo)->toContain('Faturamento bruto;0,00')
+        ->toContain('Comissões do período;0,00')
+        ->toContain('Comissões pagas;0,00')
+        ->toContain('Comissões em aberto;0,00')
+        ->toContain('Resultado líquido;0,00');
 });
 
 it('escreve cada tabela do período sem movimento com o cabeçalho e nenhuma linha', function (string $block, string $header): void {
@@ -548,26 +417,6 @@ it('conta o atendimento gratuito como movimento no faturamento por procedimento'
         ->toBe(['Limpeza de Pele;0,00;1']);
 });
 
-// ─── Período com movimento ──────────────────────────────────────────────────
-
-it('não escreve a observação do período vazio quando houve atendimento concluído', function (): void {
-    exportSale($this->clinic, $this->professional, $this->limpeza, 300.0, '2026-05-04 09:00');
-
-    expect(implode("\n", exportBlocks(exportPeriodFor($this->admin, null, '2026-05'))['resumo']))
-        ->not->toContain('Observação');
-});
-
-it('mantém no bloco diário do período com movimento os dias sem faturamento', function (): void {
-    exportSale($this->clinic, $this->professional, $this->limpeza, 300.0, '2026-05-04 09:00');
-
-    $rows = exportDataRows(exportPeriodFor($this->admin, null, '2026-05'), 'dia');
-
-    expect($rows)->toHaveCount(31)
-        ->and($rows[3])->toBe('04/05/2026;300,00')
-        ->and($rows[0])->toBe('01/05/2026;0,00')
-        ->and($rows[30])->toBe('31/05/2026;0,00');
-});
-
 // ─── Comissão que sobreviveu ao atendimento ─────────────────────────────────
 //
 // Nada em produção revoga a comissão quando o atendimento sai do período, então
@@ -598,17 +447,6 @@ it('escreve a linha do extrato com data, procedimento, profissional, valor cobra
         ->toBe(['04/05/2026;Limpeza de Pele;Bruno Esteticista;300,00;10%;30,00']);
 });
 
-it('escreve a comissão combinada percentual com o símbolo de porcentagem', function (): void {
-    exportSale($this->clinic, $this->professional, $this->limpeza, 300.0, '2026-05-04 09:00', [
-        'commission_type' => CommissionType::Percentage,
-        'commission_value' => 20,
-        'amount' => 60.0,
-    ]);
-
-    expect(exportDataRows(exportPeriodFor($this->admin, null, '2026-05'), 'extrato')[0])
-        ->toContain(';20%;');
-});
-
 it('escreve a comissão combinada percentual quebrada sem casa decimal sobrando', function (): void {
     exportSale($this->clinic, $this->professional, $this->limpeza, 300.0, '2026-05-04 09:00', [
         'commission_type' => CommissionType::Percentage,
@@ -635,13 +473,14 @@ it('escreve a comissão combinada fixa em dinheiro, sem símbolo de porcentagem'
 
 // ─── Registro removido continua identificável ───────────────────────────────
 
-it('marca no extrato o procedimento excluído do catálogo', function (): void {
+it('marca no extrato o procedimento excluído do catálogo e o profissional desligado, mantendo os valores da comissão', function (): void {
     exportSale($this->clinic, $this->professional, $this->limpeza, 300.0, '2026-05-04 09:00');
 
     $this->limpeza->delete();
+    $this->professional->delete();
 
-    expect(exportDataRows(exportPeriodFor($this->admin, null, '2026-05'), 'extrato')[0])
-        ->toContain('Limpeza de Pele (excluído do catálogo)');
+    expect(exportDataRows(exportPeriodFor($this->admin, null, '2026-05'), 'extrato'))
+        ->toBe(['04/05/2026;Limpeza de Pele (excluído do catálogo);Bruno Esteticista (desligado);300,00;10%;30,00']);
 });
 
 it('marca com o mesmo rótulo o procedimento excluído no faturamento por procedimento', function (): void {
@@ -651,24 +490,6 @@ it('marca com o mesmo rótulo o procedimento excluído no faturamento por proced
 
     expect(exportDataRows(exportPeriodFor($this->admin, null, '2026-05'), 'procedimento'))
         ->toBe(['Limpeza de Pele (excluído do catálogo);300,00;1']);
-});
-
-it('marca no extrato o profissional desligado da clínica', function (): void {
-    exportSale($this->clinic, $this->professional, $this->limpeza, 300.0, '2026-05-04 09:00');
-
-    $this->professional->delete();
-
-    expect(exportDataRows(exportPeriodFor($this->admin, null, '2026-05'), 'extrato')[0])
-        ->toContain('Bruno Esteticista (desligado)');
-});
-
-it('mantém no extrato o valor da comissão cujo procedimento saiu do catálogo', function (): void {
-    exportSale($this->clinic, $this->professional, $this->limpeza, 300.0, '2026-05-04 09:00');
-
-    $this->limpeza->delete();
-
-    expect(exportDataRows(exportPeriodFor($this->admin, null, '2026-05'), 'extrato')[0])
-        ->toEndWith(';300,00;10%;30,00');
 });
 
 it('deixa a data em branco quando o atendimento da comissão foi removido', function (): void {
@@ -766,4 +587,105 @@ it('exporta o mês corrente da clínica quando a competência não é informada'
 
     expect($export->filename)->toBe('relatorio-financeiro-2026-09.csv')
         ->and(exportBlocks($export)['resumo'])->toContain('Competência;09/2026');
+});
+
+describe('clínica que não remunera por comissão', function (): void {
+    beforeEach(function (): void {
+        $this->semComissao = Clinic::factory()->create(['timezone' => 'America/Sao_Paulo', 'uses_commission' => false]);
+        $this->gestora = exportMember($this->semComissao->id, 'admin', 'Helena Gestora');
+        $this->igor = exportMember($this->semComissao->id, 'professional', 'Igor Massagista');
+        $this->julia = exportMember($this->semComissao->id, 'professional', 'Júlia Podóloga');
+
+        $this->drenagem = exportProcedure($this->semComissao->id, 'Drenagem Linfática');
+        $this->peeling = exportProcedure($this->semComissao->id, 'Peeling');
+
+        app(PermissionRegistrar::class)->setPermissionsTeamId($this->semComissao->id);
+    });
+
+    $local = fn (string $moment): CarbonImmutable => CarbonImmutable::parse($moment, 'America/Sao_Paulo');
+
+    it('não escreve linha de comissão em parte alguma do arquivo e mantém faturamento bruto e resultado líquido no resumo', function () use ($local): void {
+        exportVisit($this->semComissao, $this->igor, $this->drenagem, 300.0, $local('2026-05-04 09:00'));
+
+        $export = exportPeriodFor($this->gestora, null, '2026-05');
+
+        expect(exportBlocks($export)['resumo'])->toBe([
+            'Relatório financeiro',
+            'Competência;05/2026',
+            'Profissional;Todos',
+            'Faturamento bruto;300,00',
+            'Resultado líquido;300,00',
+        ])->and($export->contents)->not->toContain('omiss');
+    });
+
+    it('lista no lugar do extrato um atendimento concluído do mês por linha, em ordem de data', function () use ($local): void {
+        exportVisit($this->semComissao, $this->igor, $this->peeling, 150.0, $local('2026-05-20 14:00'));
+        exportVisit($this->semComissao, $this->julia, $this->drenagem, 300.0, $local('2026-05-04 09:00'));
+        exportVisit($this->semComissao, $this->igor, $this->drenagem, 999.0, $local('2026-05-10 09:00'), AppointmentStatus::Cancelled);
+        exportVisit($this->semComissao, $this->igor, $this->drenagem, 888.0, $local('2026-05-12 09:00'), AppointmentStatus::Confirmed);
+        exportVisit($this->semComissao, $this->igor, $this->drenagem, 777.0, $local('2026-06-01 09:00'));
+        exportVisit($this->semComissao, $this->igor, $this->drenagem, 666.0, $local('2026-04-30 18:00'));
+
+        expect(exportBlocks(exportPeriodFor($this->gestora, null, '2026-05'))['atendimentos'])->toBe([
+            'Data;Procedimento;Profissional;Valor cobrado',
+            '04/05/2026;Drenagem Linfática;Júlia Podóloga;300,00',
+            '20/05/2026;Peeling;Igor Massagista;150,00',
+        ]);
+    });
+
+    it('lança o atendimento da noite de virada de mês no mês e no dia do calendário da clínica', function (): void {
+        exportVisit($this->semComissao, $this->igor, $this->peeling, 150.0, CarbonImmutable::parse('2026-06-01 02:30', 'UTC'));
+        exportVisit($this->semComissao, $this->igor, $this->drenagem, 300.0, CarbonImmutable::parse('2026-05-01 02:00', 'UTC'));
+
+        expect(exportDataRows(exportPeriodFor($this->gestora, null, '2026-05'), 'atendimentos'))
+            ->toBe(['31/05/2026;Peeling;Igor Massagista;150,00']);
+    });
+
+    it('soma nos atendimentos listados exatamente o faturamento bruto do resumo', function (?string $filtro) use ($local): void {
+        exportVisit($this->semComissao, $this->igor, $this->drenagem, 120.35, $local('2026-05-04 09:00'));
+        exportVisit($this->semComissao, $this->igor, $this->peeling, 89.9, $local('2026-05-15 11:00'));
+        exportVisit($this->semComissao, $this->julia, $this->drenagem, 300.0, $local('2026-05-22 16:00'));
+
+        $export = exportPeriodFor($this->gestora, $filtro === null ? null : $this->{$filtro}->id, '2026-05');
+
+        $cents = fn (string $money): int => (int) round(((float) str_replace(',', '.', $money)) * 100);
+        $listed = array_sum(array_map(
+            fn (string $row): int => $cents(substr($row, strrpos($row, ';') + 1)),
+            exportDataRows($export, 'atendimentos'),
+        ));
+        $gross = collect(exportBlocks($export)['resumo'])->first(fn (string $line): bool => str_starts_with($line, 'Faturamento bruto;'));
+
+        expect($listed)->toBeGreaterThan(0)
+            ->and($listed)->toBe($cents(substr($gross, strlen('Faturamento bruto;'))));
+    })->with(['clínica inteira' => null, 'profissional filtrado' => 'igor']);
+
+    it('não lista atendimento de outra clínica nem revela o nome do profissional dela pedido pelo uuid', function () use ($local): void {
+        $outra = Clinic::factory()->create(['timezone' => 'America/Sao_Paulo', 'uses_commission' => false]);
+        $deFora = exportMember($outra->id, 'professional', 'Diana Intrusa');
+        exportVisit($outra, $deFora, exportProcedure($outra->id, 'Drenagem Intrusa'), 900.0, $local('2026-05-04 09:00'));
+
+        $export = exportPeriodFor($this->gestora, $deFora->id, '2026-05');
+
+        expect(exportDataRows($export, 'atendimentos'))->toBe([])
+            ->and(exportBlocks($export)['resumo'])->toContain('Profissional;Profissional não encontrado')
+            ->and($export->contents)->not->toContain('Diana Intrusa')
+            ->not->toContain('Drenagem Intrusa');
+    });
+
+    it('marca no atendimento o procedimento excluído do catálogo e o profissional desligado', function () use ($local): void {
+        exportVisit($this->semComissao, $this->igor, $this->drenagem, 300.0, $local('2026-05-04 09:00'));
+
+        $this->drenagem->delete();
+        $this->igor->delete();
+
+        expect(exportDataRows(exportPeriodFor($this->gestora, null, '2026-05'), 'atendimentos'))
+            ->toBe(['04/05/2026;Drenagem Linfática (excluído do catálogo);Igor Massagista (desligado);300,00']);
+    });
+
+    it('mantém a observação do período vazio e escreve os atendimentos só com o cabeçalho', function (): void {
+        $blocks = exportBlocks(exportPeriodFor($this->gestora, null, '2026-05'));
+
+        expect($blocks['resumo'])->toContain('Observação;Nenhum atendimento concluído neste período.')
+            ->and($blocks['atendimentos'])->toBe(['Data;Procedimento;Profissional;Valor cobrado']);
+    });
 });

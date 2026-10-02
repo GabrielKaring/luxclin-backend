@@ -42,4 +42,6 @@ interface CommissionRepositoryInterface
      * @return array<string, float> professional_id => soma das comissões do período
      */
     public function sumAmountsByProfessionalForPeriod(string $clinicId, string $period): array;
+
+    public function existsForPeriod(string $clinicId, string $period): bool;
 }

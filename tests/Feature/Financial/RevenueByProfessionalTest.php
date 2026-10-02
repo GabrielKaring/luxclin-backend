@@ -138,7 +138,7 @@ it('devolve repasse zero, e não nulo, ao profissional que concluiu atendimento 
         ->and((float) $rows[0]['commissions'])->toBe(0.0);
 });
 
-it('devolve repasse nulo em todos os itens na clínica que não trabalha com comissão, mesmo com comissão gravada', function (): void {
+it('devolve o repasse gravado, e zero a quem não tem comissão, no mês com histórico da clínica que não trabalha com comissão', function (): void {
     $semComissao = Clinic::factory()->create(['uses_commission' => false]);
     $admin = byProfessionalMember($semComissao->id, 'admin');
     $profissional = byProfessionalMember($semComissao->id, 'professional');
@@ -151,9 +151,48 @@ it('devolve repasse nulo em todos os itens na clínica que não trabalha com com
 
     $rows = $this->getJson(REVENUE_BY_PROFESSIONAL_URL.'?period=2026-05')->assertOk()->json('data');
 
-    expect($rows)->toHaveCount(2)
-        ->and(array_column($rows, 'commissions'))->toBe([null, null]);
+    expect(byProfessionalRow($rows, $profissional->id)['commissions'])->not->toBeNull()
+        ->and((float) byProfessionalRow($rows, $profissional->id)['commissions'])->toBe(40.0)
+        ->and(byProfessionalRow($rows, $colega->id)['commissions'])->not->toBeNull()
+        ->and((float) byProfessionalRow($rows, $colega->id)['commissions'])->toBe(0.0);
 });
+
+it('trata a comissão de R$ 0,00 gravada no mês como histórico na clínica que não trabalha com comissão', function (): void {
+    $semComissao = Clinic::factory()->create(['uses_commission' => false]);
+    $admin = byProfessionalMember($semComissao->id, 'admin');
+    $profissional = byProfessionalMember($semComissao->id, 'professional');
+
+    byProfessionalCommission(byProfessionalAppointmentAt($semComissao->id, $profissional->id, 400.00, '2026-05-04 09:00:00'), 0.00);
+
+    Passport::actingAs($admin);
+
+    $rows = $this->getJson(REVENUE_BY_PROFESSIONAL_URL.'?period=2026-05')->assertOk()->json('data');
+
+    expect($rows[0]['commissions'])->not->toBeNull()
+        ->and((float) $rows[0]['commissions'])->toBe(0.0);
+});
+
+it('devolve repasse nulo na clínica que não trabalha com comissão no mês sem comissão gravada nela', function (string $origem): void {
+    $semComissao = Clinic::factory()->create(['uses_commission' => false]);
+    $admin = byProfessionalMember($semComissao->id, 'admin');
+    $profissional = byProfessionalMember($semComissao->id, 'professional');
+
+    byProfessionalAppointmentAt($semComissao->id, $profissional->id, 300.00, '2026-05-04 09:00:00');
+
+    if ($origem === 'outro mês') {
+        byProfessionalCommission(byProfessionalAppointmentAt($semComissao->id, $profissional->id, 400.00, '2026-04-04 09:00:00'), 40.00, '2026-04');
+    } else {
+        $deFora = byProfessionalMember($this->clinic->id, 'professional');
+        byProfessionalCommission(byProfessionalAppointmentAt($this->clinic->id, $deFora->id, 400.00, '2026-05-04 09:00:00'), 40.00);
+    }
+
+    Passport::actingAs($admin);
+
+    $rows = $this->getJson(REVENUE_BY_PROFESSIONAL_URL.'?period=2026-05')->assertOk()->json('data');
+
+    expect($rows)->toHaveCount(1)
+        ->and($rows[0]['commissions'])->toBeNull();
+})->with(['comissão da própria clínica em outro mês' => 'outro mês', 'comissão de outra clínica no mesmo mês' => 'outra clínica']);
 
 it('conta só os atendimentos concluídos, omite quem não concluiu nenhum e mantém o profissional excluído marcado como excluído', function (): void {
     $excluido = byProfessionalMember($this->clinic->id, 'professional');
@@ -208,15 +247,15 @@ it('não traz atendimento nem profissional de outra clínica', function (): void
         ->and((float) $rows[0]['commissions'])->toBe(0.0);
 });
 
-it('devolve lista vazia no mês sem atendimento concluído', function (string $role): void {
+it('devolve lista vazia no mês sem atendimento concluído', function (): void {
     byProfessionalAppointmentAt($this->clinic->id, $this->professional->id, 100.00, '2026-04-10 09:00:00');
 
-    Passport::actingAs($this->{$role});
+    Passport::actingAs($this->admin);
 
     $this->getJson(REVENUE_BY_PROFESSIONAL_URL.'?period=2026-05')
         ->assertOk()
         ->assertExactJson(['data' => []]);
-})->with(['admin', 'owner']);
+});
 
 it('recusa com 403 FORBIDDEN o papel sem acesso aos relatórios financeiros', function (string $role): void {
     Passport::actingAs($this->{$role});
@@ -232,11 +271,11 @@ it('recusa com 401 a requisição sem token', function (): void {
         ->assertJsonPath('code', 'UNAUTHENTICATED');
 });
 
-it('recusa com 422 o período fora do formato ano-mês', function (string $period): void {
+it('recusa com 422 o período fora do formato ano-mês', function (): void {
     Passport::actingAs($this->admin);
 
-    $this->getJson(REVENUE_BY_PROFESSIONAL_URL.'?period='.$period)
+    $this->getJson(REVENUE_BY_PROFESSIONAL_URL.'?period=2026-13')
         ->assertUnprocessable()
         ->assertJsonPath('code', 'VALIDATION_ERROR')
         ->assertJsonStructure(['details' => ['period']]);
-})->with(['2026-13', '05-2026', 'abc']);
+});

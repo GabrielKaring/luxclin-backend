@@ -26,4 +26,19 @@ enum CommissionType: string
             self::Fixed => round($commissionValue, 2),
         };
     }
+
+    /**
+     * @template T
+     *
+     * @param  callable(float): T  $percent
+     * @param  callable(float): T  $money
+     * @return T
+     */
+    public function present(float $commissionValue, callable $percent, callable $money): mixed
+    {
+        return match ($this) {
+            self::Percentage => $percent($commissionValue),
+            self::Fixed => $money($commissionValue),
+        };
+    }
 }

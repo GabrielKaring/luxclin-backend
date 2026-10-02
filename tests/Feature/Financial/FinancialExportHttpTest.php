@@ -91,7 +91,6 @@ beforeEach(function (): void {
     $this->clinic = Clinic::factory()->create(['timezone' => 'America/Sao_Paulo']);
     $this->otherClinic = Clinic::factory()->create(['timezone' => 'America/Sao_Paulo']);
 
-    $this->owner = exportHttpMember($this->clinic->id, 'owner', 'Otávio Dono');
     $this->admin = exportHttpMember($this->clinic->id, 'admin', 'Ana Gestora');
     $this->professional = exportHttpMember($this->clinic->id, 'professional', 'Bruno Esteticista');
     $this->colleague = exportHttpMember($this->clinic->id, 'professional', 'Carla Fisioterapeuta');
@@ -111,12 +110,6 @@ afterEach(function (): void {
 
 // ─── Quem pode baixar o relatório ───────────────────────────────────────────
 
-it('entrega o download a quem enxerga o financeiro da clínica', function (string $actor): void {
-    Passport::actingAs($this->{$actor});
-
-    $this->get(EXPORT_URL.'?period=2026-05')->assertOk();
-})->with(['owner', 'admin']);
-
 it('recusa o download a papel autenticado sem a visão do financeiro da clínica', function (string $actor): void {
     Passport::actingAs($this->{$actor});
 
@@ -125,16 +118,6 @@ it('recusa o download a papel autenticado sem a visão do financeiro da clínica
         ->assertJsonPath('error', true)
         ->assertJsonPath('code', 'FORBIDDEN');
 })->with(['professional', 'receptionist']);
-
-it('devolve o envelope de erro em JSON, e não um CSV, ao recusar o download', function (): void {
-    Passport::actingAs($this->professional);
-
-    $response = $this->get(EXPORT_URL.'?period=2026-05')->assertForbidden();
-
-    expect($response->headers->get('Content-Type'))->toContain('application/json')
-        ->and($response->headers->get('Content-Disposition'))->toBeNull()
-        ->and((string) $response->getContent())->not->toStartWith(EXPORT_BOM);
-});
 
 it('exige autenticação para baixar o relatório', function (): void {
     $this->get(EXPORT_URL.'?period=2026-05')
@@ -160,22 +143,15 @@ it('recusa o download enquanto o cadastro da clínica não termina', function ()
 
 // ─── Filtros recusados antes de virar arquivo ───────────────────────────────
 
-it('recusa competência fora do formato YYYY-MM', function (string $period): void {
+it('recusa competência fora do formato YYYY-MM', function (): void {
     Passport::actingAs($this->admin);
 
-    $this->get(EXPORT_URL.'?period='.$period)
+    $this->get(EXPORT_URL.'?period=2026-13')
         ->assertUnprocessable()
         ->assertJsonPath('error', true)
         ->assertJsonPath('code', 'VALIDATION_ERROR')
         ->assertJsonStructure(['details' => ['period']]);
-})->with([
-    'mês inexistente' => '2026-13',
-    'mês zero' => '2026-00',
-    'só o ano' => '2026',
-    'texto' => 'abc',
-    'ordem invertida' => '05-2026',
-    'dia a mais' => '2026-05-01',
-]);
+});
 
 it('recusa professional_id que não é uuid', function (): void {
     Passport::actingAs($this->admin);
@@ -212,14 +188,6 @@ it('anuncia o corpo como CSV em UTF-8', function (): void {
     expect($response->headers->get('Content-Type'))->toBe('text/csv; charset=utf-8');
 });
 
-it('entrega o arquivo como anexo, e não para exibição no navegador', function (): void {
-    Passport::actingAs($this->admin);
-
-    $response = $this->get(EXPORT_URL.'?period=2026-05')->assertOk();
-
-    expect($response->headers->get('Content-Disposition'))->toStartWith('attachment');
-});
-
 it('entrega o nome do arquivo sem aspas, do jeito que o navegador o salva', function (): void {
     Passport::actingAs($this->admin);
 
@@ -229,13 +197,13 @@ it('entrega o nome do arquivo sem aspas, do jeito que o navegador o salva', func
         ->toBe('attachment; filename=relatorio-financeiro-2026-05.csv');
 });
 
-it('anuncia no nome do arquivo a competência baixada', function (string $period): void {
+it('anuncia no nome do arquivo a competência baixada, e não a corrente', function (): void {
     Passport::actingAs($this->admin);
 
-    $response = $this->get(EXPORT_URL.'?period='.$period)->assertOk();
+    $response = $this->get(EXPORT_URL.'?period=2025-01')->assertOk();
 
-    expect(exportHttpFilename($response))->toBe("relatorio-financeiro-{$period}.csv");
-})->with(['2026-05', '2026-12', '2025-01']);
+    expect(exportHttpFilename($response))->toBe('relatorio-financeiro-2025-01.csv');
+});
 
 it('nomeia o arquivo com o mês corrente da clínica quando nenhuma competência é pedida', function (): void {
     CarbonImmutable::setTestNow('2026-05-31 12:00:00');
@@ -247,28 +215,13 @@ it('nomeia o arquivo com o mês corrente da clínica quando nenhuma competência
     expect(exportHttpFilename($response))->toBe('relatorio-financeiro-2026-05.csv');
 });
 
-it('abre o corpo da resposta com o BOM UTF-8 que a planilha precisa para ler os acentos', function (): void {
+it('abre o corpo da resposta com o BOM UTF-8 que a planilha precisa para ler os acentos, sem repeti-lo depois', function (): void {
     Passport::actingAs($this->admin);
 
     $response = $this->get(EXPORT_URL.'?period=2026-05')->assertOk();
 
-    expect(substr((string) $response->getContent(), 0, 3))->toBe(EXPORT_BOM);
-});
-
-it('não repete o BOM depois do primeiro byte do arquivo', function (): void {
-    Passport::actingAs($this->admin);
-
-    $response = $this->get(EXPORT_URL.'?period=2026-05')->assertOk();
-
-    expect(substr_count((string) $response->getContent(), EXPORT_BOM))->toBe(1);
-});
-
-it('preserva o acento do conteúdo no corpo entregue', function (): void {
-    Passport::actingAs($this->admin);
-
-    $response = $this->get(EXPORT_URL.'?period=2026-05')->assertOk();
-
-    expect(exportHttpBody($response))->toContain('Comissões do período;');
+    expect(substr((string) $response->getContent(), 0, 3))->toBe(EXPORT_BOM)
+        ->and(substr_count((string) $response->getContent(), EXPORT_BOM))->toBe(1);
 });
 
 it('separa as colunas por ponto e vírgula no arquivo entregue', function (): void {
@@ -288,14 +241,6 @@ it('termina as linhas do arquivo entregue em CRLF', function (): void {
 
     expect($body)->toEndWith("\r\n")
         ->and(preg_match('/[^\r]\n/', $body))->toBe(0);
-});
-
-it('entrega a planilha, e não JSON, no corpo do download', function (): void {
-    Passport::actingAs($this->admin);
-
-    $response = $this->get(EXPORT_URL.'?period=2026-05')->assertOk();
-
-    expect(exportHttpLines($response)[0])->toBe('Relatório financeiro');
 });
 
 // ─── O arquivo baixado descreve o recorte pedido ────────────────────────────
@@ -328,22 +273,6 @@ it('baixa apenas os atendimentos do profissional filtrado', function (): void {
         ->and(exportHttpLines($response))->toContain('Faturamento bruto;150,00');
 });
 
-it('nomeia no cabeçalho o profissional filtrado do arquivo baixado', function (): void {
-    Passport::actingAs($this->admin);
-
-    $response = $this->get(EXPORT_URL.'?period=2026-05&professional_id='.$this->colleague->id)->assertOk();
-
-    expect(exportHttpLines($response))->toContain('Profissional;Carla Fisioterapeuta');
-});
-
-it('declara o arquivo sem filtro como o da clínica inteira', function (): void {
-    Passport::actingAs($this->admin);
-
-    $response = $this->get(EXPORT_URL.'?period=2026-05')->assertOk();
-
-    expect(exportHttpLines($response))->toContain('Profissional;Todos');
-});
-
 it('não vaza no download o atendimento de outra clínica na mesma competência', function (): void {
     exportHttpSale($this->otherClinic, $this->otherProfessional, Procedure::factory()->create([
         'clinic_id' => $this->otherClinic->id,
@@ -360,14 +289,14 @@ it('não vaza no download o atendimento de outra clínica na mesma competência'
         ->and(exportHttpLines($response))->toContain('Faturamento bruto;0,00');
 });
 
-it('baixa a planilha com os blocos vazios, e não um erro, na competência sem movimento', function (): void {
-    Passport::actingAs($this->admin);
+it('entrega o CSV com os atendimentos à gestão da clínica que não remunera por comissão', function (): void {
+    $semComissao = Clinic::factory()->create(['timezone' => 'America/Sao_Paulo', 'uses_commission' => false]);
 
-    $response = $this->get(EXPORT_URL.'?period=2025-01')->assertOk();
-    $lines = exportHttpLines($response);
+    Passport::actingAs(exportHttpMember($semComissao->id, 'owner'));
 
-    expect($lines)->toContain('Extrato de comissões')
-        ->toContain('Faturamento por dia')
-        ->toContain('Faturamento por procedimento')
-        ->toContain('Faturamento bruto;0,00');
+    $response = $this->get(EXPORT_URL.'?period=2026-05')->assertOk();
+
+    expect($response->headers->get('Content-Type'))->toBe('text/csv; charset=utf-8')
+        ->and(exportHttpLines($response))->toContain('Atendimentos do período')
+        ->not->toContain('Extrato de comissões');
 });

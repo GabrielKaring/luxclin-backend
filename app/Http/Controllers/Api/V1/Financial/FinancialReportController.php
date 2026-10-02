@@ -46,7 +46,7 @@ class FinancialReportController extends Controller
         return response()->json(['data' => $revenue]);
     }
 
-    #[Endpoint('Receita e repasse por profissional', 'Receita dos atendimentos concluídos no período agrupada por profissional, da maior receita para a menor (empate pelo nome). sessions conta os atendimentos concluídos; commissions é a soma das comissões do período e vem nula em todos os itens quando a clínica não trabalha com comissão. Profissional sem atendimento concluído no mês não aparece; is_deleted marca o profissional já excluído, que continua no relatório para o total fechar com o faturamento bruto')]
+    #[Endpoint('Receita e repasse por profissional', 'Receita dos atendimentos concluídos no período agrupada por profissional, da maior receita para a menor (empate pelo nome). sessions conta os atendimentos concluídos; commissions é a soma das comissões do período e vem nula em todos os itens quando a clínica não trabalha com comissão e o mês não tem nenhuma comissão gravada na clínica. Profissional sem atendimento concluído no mês não aparece; is_deleted marca o profissional já excluído, que continua no relatório para o total fechar com o faturamento bruto')]
     #[Response(['data' => [['professional_id' => '01900000-0000-7000-8000-000000000002', 'name' => 'Ana Souza', 'is_deleted' => false, 'sessions' => 12, 'gross_revenue' => 3650.5, 'commissions' => 365.05]]], status: 200)]
     public function revenueByProfessional(RevenueByProfessionalRequest $request): JsonResponse
     {

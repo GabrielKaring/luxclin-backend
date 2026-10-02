@@ -25,16 +25,10 @@ final readonly class CsvValue
         return new self(number_format($amount, 2, ',', ''));
     }
 
-    /**
-     * Percentual com o símbolo, que é como a planilha pt-BR reconhece a taxa.
-     * Casa decimal sobrando é cortada para o percentual sair igual ao que a
-     * tela mostra: 10% e não 10,00%.
-     */
+    /** Percentual com o símbolo, que é como a planilha pt-BR reconhece a taxa. */
     public static function percent(float $rate): self
     {
-        $formatted = rtrim(rtrim(number_format($rate, 2, ',', ''), '0'), ',');
-
-        return new self($formatted.'%');
+        return new self(Percent::format($rate));
     }
 
     /**

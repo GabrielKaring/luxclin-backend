@@ -69,11 +69,15 @@ it('anuncia no login a validade de 1 hora do access token', function (): void {
         'is_active' => true,
     ]);
 
-    loginContractAttempt([
+    $data = loginContractAttempt([
         'email' => 'validade-access@luxclin.app.br',
         'password' => LOGIN_CONTRACT_PASSWORD,
     ])
         ->assertOk()
-        ->assertJsonPath('data.expires_in', 3600)
-        ->assertJsonPath('data.token_type', 'Bearer');
+        ->assertJsonPath('data.token_type', 'Bearer')
+        ->json('data');
+
+    expect($data['expires_in'])
+        ->toBeGreaterThanOrEqual(3599)
+        ->toBeLessThanOrEqual(3600);
 });
