@@ -170,8 +170,8 @@ class CommissionService
      * Resumo do período. Assim como o extrato, período ausente é o mês
      * corrente — o default é do domínio, não da borda HTTP.
      *
-     * Na clínica que não trabalha com comissão, a comissão gravada antes de
-     * desligar o flag não entra: os totais saem zero e o líquido é o bruto.
+     * Fora do mês que trata comissão, os totais saem zero e o líquido é o
+     * bruto. O filtro de profissional recorta os valores, mas não decide isso.
      */
     public function getSummary(string $clinicId, ?string $period = null, ?string $professionalId = null): array
     {
@@ -186,8 +186,7 @@ class CommissionService
             ),
             2,
         );
-        $usesCommission = $this->clinic->usesCommission($clinicId);
-        $commissions = $usesCommission
+        $commissions = $this->tracksCommissionIn($clinicId, $month->value)
             ? $this->commissions->sumAmountsForPeriod($clinicId, $month->value, $professionalId)
             : ['total' => 0.0, 'paid' => 0.0, 'open' => 0.0];
 
@@ -198,8 +197,18 @@ class CommissionService
             'paid_commissions' => $commissions['paid'],
             'open_commissions' => $commissions['open'],
             'net_profit' => round($grossRevenue - $commissions['total'], 2),
-            'uses_commission' => $usesCommission,
+            'uses_commission' => $this->clinic->usesCommission($clinicId),
         ];
+    }
+
+    /**
+     * Vale também para o mês com comissão gravada antes de desligar o recurso,
+     * contada na clínica inteira para que o formato não varie com o filtro.
+     */
+    public function tracksCommissionIn(string $clinicId, string $period): bool
+    {
+        return $this->clinic->usesCommission($clinicId)
+            || $this->commissions->existsForPeriod($clinicId, $period);
     }
 
     /** A competência é o mês em que a clínica viveu o atendimento, não o do relógio UTC. */

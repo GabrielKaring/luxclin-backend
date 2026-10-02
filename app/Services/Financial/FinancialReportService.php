@@ -14,6 +14,7 @@ class FinancialReportService
         private readonly AppointmentRepositoryInterface $appointments,
         private readonly CommissionRepositoryInterface $commissions,
         private readonly ClinicProfile $clinic,
+        private readonly CommissionService $commissionService,
     ) {}
 
     /**
@@ -63,8 +64,8 @@ class FinancialReportService
 
     /**
      * Receita e repasse por profissional no período, da maior receita para a
-     * menor. Só entra quem concluiu atendimento no mês; na clínica que não
-     * trabalha com comissão o repasse sai nulo, e não zero.
+     * menor. Só entra quem concluiu atendimento no mês; fora do mês que trata
+     * comissão o repasse sai nulo, e não zero.
      *
      * @return list<array{professional_id: string, name: string, is_deleted: bool, sessions: int, gross_revenue: float, commissions: float|null}>
      */
@@ -73,7 +74,7 @@ class FinancialReportService
         $month = $this->clinic->monthFor($clinicId, $period);
 
         $revenue = $this->appointments->sumCompletedPriceByProfessionalBetween($clinicId, $month->start, $month->end());
-        $commissions = $this->clinic->usesCommission($clinicId)
+        $commissions = $this->commissionService->tracksCommissionIn($clinicId, $month->value)
             ? $this->commissions->sumAmountsByProfessionalForPeriod($clinicId, $month->value)
             : null;
 

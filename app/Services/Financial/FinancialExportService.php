@@ -7,6 +7,7 @@ namespace App\Services\Financial;
 use App\DTOs\Financial\FinancialExport;
 use App\DTOs\Financial\FinancialReport;
 use App\DTOs\Financial\FinancialScope;
+use App\Enums\CommissionType;
 use App\Enums\ExportFormat;
 use App\Models\Appointment;
 use App\Models\Commission;
@@ -19,6 +20,7 @@ use App\Services\Pdf\Contracts\PdfRendererInterface;
 use App\Support\CsvDocument;
 use App\Support\CsvValue;
 use App\Support\Money;
+use App\Support\Percent;
 use App\Support\RemovedRecordLabel;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -53,31 +55,47 @@ class FinancialExportService
     public function exportPeriod(User $actor, ?string $professionalId = null, ?string $period = null, ExportFormat $format = ExportFormat::Csv): FinancialExport
     {
         $clinicId = $actor->clinic_id;
-        $usesCommission = $this->clinic->usesCommission($clinicId);
 
-        if ($format === ExportFormat::Pdf && $usesCommission) {
+        if ($format === ExportFormat::Pdf && $this->clinic->usesCommission($clinicId)) {
             throw ValidationException::withMessages(['format' => 'O relatório em PDF está disponível apenas para clínica que não trabalha com comissão.']);
         }
 
         $scope = $this->commissions->scopeFor($actor, $professionalId, $period);
-        $report = $this->reportFor($clinicId, $scope, $usesCommission);
+        $report = $this->reportFor($actor, $scope);
 
         return new FinancialExport(
             filename: "relatorio-financeiro-{$scope->period}.{$format->value}",
             contents: match ($format) {
-                ExportFormat::Csv => $this->csv($report, $actor, $scope),
+                ExportFormat::Csv => $this->csv($report),
                 ExportFormat::Pdf => $this->pdf($report, $clinicId),
             },
         );
     }
 
-    private function reportFor(string $clinicId, FinancialScope $scope, bool $usesCommission): FinancialReport
+    private function reportFor(User $actor, FinancialScope $scope): FinancialReport
     {
+        $clinicId = $actor->clinic_id;
         $month = $this->clinic->monthFor($clinicId, $scope->period);
         $procedures = $this->reports->getRevenueByProcedure($clinicId, $scope->period, $scope->professionalId);
         $hasMovement = $this->appointmentsIn($procedures) > 0;
+        $tracksCommission = $this->commissions->tracksCommissionIn($clinicId, $scope->period);
 
-        $appointments = $usesCommission
+        $commissions = $tracksCommission
+            ? $this->commissions->extractForPeriod($actor, $scope->professionalId, $scope->period)
+                ->map(fn (Commission $commission): array => [
+                    'date' => $this->localDate($commission->appointment?->starts_at, $month->timezone),
+                    'procedure' => RemovedRecordLabel::procedure($commission->procedure),
+                    'professional' => RemovedRecordLabel::professional($commission->professional),
+                    'price' => (float) $commission->price,
+                    'commission_type' => $commission->commission_type,
+                    'commission_value' => (float) $commission->commission_value,
+                    'amount' => (float) $commission->amount,
+                ])
+                ->values()
+                ->all()
+            : [];
+
+        $appointments = $tracksCommission
             ? []
             : $this->appointments->completedBetween($clinicId, $month->start, $month->end(), $scope->professionalId)
                 ->map(fn (Appointment $appointment): array => [
@@ -103,8 +121,9 @@ class FinancialExportService
             month: $month,
             professional: $this->professionalLabel($clinicId, $scope->professionalId),
             hasMovement: $hasMovement,
-            usesCommission: $usesCommission,
+            tracksCommission: $tracksCommission,
             summary: $this->commissions->getSummary($clinicId, $scope->period, $scope->professionalId),
+            commissions: $commissions,
             appointments: $appointments,
             dailyRevenue: $dailyRevenue,
             procedures: array_map(
@@ -118,14 +137,14 @@ class FinancialExportService
         );
     }
 
-    private function csv(FinancialReport $report, User $actor, FinancialScope $scope): string
+    private function csv(FinancialReport $report): string
     {
         $document = new CsvDocument;
 
         $this->writeSummary($document, $report);
 
-        if ($report->usesCommission) {
-            $this->writeCommissions($document, $actor, $scope, $report->month->timezone);
+        if ($report->tracksCommission) {
+            $this->writeCommissions($document, $report);
         } else {
             $this->writeAppointments($document, $report);
         }
@@ -144,10 +163,25 @@ class FinancialExportService
             'period' => $report->month->competence(),
             'professional' => $report->professional,
             'notice' => $report->hasMovement ? null : self::NO_MOVEMENT,
+            'tracks_commission' => $report->tracksCommission,
             'summary' => [
                 'gross_revenue' => Money::brl($report->summary['gross_revenue']),
+                'total_commissions' => Money::brl($report->summary['total_commissions']),
+                'paid_commissions' => Money::brl($report->summary['paid_commissions']),
+                'open_commissions' => Money::brl($report->summary['open_commissions']),
                 'net_profit' => Money::brl($report->summary['net_profit']),
             ],
+            'commissions' => array_map(
+                fn (array $commission): array => [
+                    'date' => $commission['date']?->format(self::DATE),
+                    'procedure' => $commission['procedure'],
+                    'professional' => $commission['professional'],
+                    'price' => Money::brl($commission['price']),
+                    'agreed_commission' => $this->agreedCommission($commission, Percent::format(...), Money::brl(...)),
+                    'amount' => Money::brl($commission['amount']),
+                ],
+                $report->commissions,
+            ),
             'appointments' => array_map(
                 fn (array $appointment): array => [
                     'date' => $appointment['date']?->format(self::DATE),
@@ -192,7 +226,7 @@ class FinancialExportService
             ->blankRow()
             ->row(['Faturamento bruto', CsvValue::money($summary['gross_revenue'])]);
 
-        if ($report->usesCommission) {
+        if ($report->tracksCommission) {
             $document
                 ->row(['Comissões do período', CsvValue::money($summary['total_commissions'])])
                 ->row(['Comissões pagas', CsvValue::money($summary['paid_commissions'])])
@@ -202,21 +236,21 @@ class FinancialExportService
         $document->row(['Resultado líquido', CsvValue::money($summary['net_profit'])]);
     }
 
-    private function writeCommissions(CsvDocument $document, User $actor, FinancialScope $scope, string $timezone): void
+    private function writeCommissions(CsvDocument $document, FinancialReport $report): void
     {
         $document
             ->blankRow()
             ->row(['Extrato de comissões'])
             ->row(['Data', 'Procedimento', 'Profissional', 'Valor cobrado', 'Comissão combinada', 'Valor creditado']);
 
-        foreach ($this->commissions->extractForPeriod($actor, $scope->professionalId, $scope->period) as $commission) {
+        foreach ($report->commissions as $commission) {
             $document->row([
-                $this->csvDate($this->localDate($commission->appointment?->starts_at, $timezone)),
-                RemovedRecordLabel::procedure($commission->procedure) ?? '',
-                RemovedRecordLabel::professional($commission->professional) ?? '',
-                CsvValue::money((float) $commission->price),
-                $this->agreedCommission($commission),
-                CsvValue::money((float) $commission->amount),
+                $this->csvDate($commission['date']),
+                $commission['procedure'] ?? '',
+                $commission['professional'] ?? '',
+                CsvValue::money($commission['price']),
+                $this->agreedCommission($commission, CsvValue::percent(...), CsvValue::money(...)),
+                CsvValue::money($commission['amount']),
             ]);
         }
     }
@@ -269,14 +303,19 @@ class FinancialExportService
         }
     }
 
-    /** O mesmo que a coluna da tela mostra, e não o valor já creditado. */
-    private function agreedCommission(Commission $commission): CsvValue
+    /**
+     * O mesmo que a coluna da tela mostra, e não o valor já creditado.
+     *
+     * @template T
+     *
+     * @param  array{commission_type: CommissionType, commission_value: float}  $commission
+     * @param  callable(float): T  $percent
+     * @param  callable(float): T  $money
+     * @return T
+     */
+    private function agreedCommission(array $commission, callable $percent, callable $money): mixed
     {
-        return $commission->commission_type->present(
-            (float) $commission->commission_value,
-            CsvValue::percent(...),
-            CsvValue::money(...),
-        );
+        return $commission['commission_type']->present($commission['commission_value'], $percent, $money);
     }
 
     /** A data do atendimento é a do calendário da clínica, não a do relógio UTC. */

@@ -3416,7 +3416,7 @@ paths:
     get:
       summary: 'Exportar extrato de comissões em PDF'
       operationId: exportarExtratoDeComissesEmPDF
-      description: 'Baixa o extrato de comissões do profissional no período (mês corrente por padrão): cabeçalho com clínica, profissional e competência, uma linha por comissão (data do atendimento no fuso da clínica, procedimento, valor cobrado, comissão combinada, valor creditado e situação) e os totais do período, pago e em aberto. O profissional recebe sempre o próprio extrato. Recusa com 422 quando a clínica não trabalha com comissão, quando a gestão não informa o profissional ou quando o período não tem comissão dele.'
+      description: 'Baixa o extrato de comissões do profissional no período (mês corrente por padrão): cabeçalho com clínica, profissional e competência, uma linha por comissão (data do atendimento no fuso da clínica, procedimento, valor cobrado, comissão combinada, valor creditado e situação) e os totais do período, pago e em aberto. O profissional recebe sempre o próprio extrato. Recusa com 422 quando a clínica não trabalha com comissão e o mês não tem nenhuma comissão gravada na clínica, quando a gestão não informa o profissional ou quando o período não tem comissão dele.'
       parameters:
         -
           in: query
@@ -3567,7 +3567,7 @@ paths:
     get:
       summary: 'Resumo financeiro'
       operationId: resumoFinanceiro
-      description: 'Retorna faturamento bruto, comissões (total, pagas e em aberto) e lucro líquido do período. Com professional_id, o resumo inteiro descreve apenas aquele profissional. Na clínica que não trabalha com comissão, os totais de comissão saem zero mesmo com comissão gravada antes de desligar o recurso, e o lucro líquido é igual ao faturamento bruto'
+      description: 'Retorna faturamento bruto, comissões (total, pagas e em aberto) e lucro líquido do período. Com professional_id, o resumo inteiro descreve apenas aquele profissional. Na clínica que não trabalha com comissão, o mês com comissão gravada antes de desligar o recurso (contada na clínica inteira, sem o filtro de profissional) traz os totais reais e o lucro líquido desconta o total de comissões; nos demais meses, os totais de comissão saem zero e o lucro líquido é igual ao faturamento bruto. uses_commission é sempre a configuração da clínica'
       parameters:
         -
           in: query
@@ -3774,7 +3774,7 @@ paths:
     get:
       summary: 'Receita e repasse por profissional'
       operationId: receitaERepassePorProfissional
-      description: 'Receita dos atendimentos concluídos no período agrupada por profissional, da maior receita para a menor (empate pelo nome). sessions conta os atendimentos concluídos; commissions é a soma das comissões do período e vem nula em todos os itens quando a clínica não trabalha com comissão. Profissional sem atendimento concluído no mês não aparece; is_deleted marca o profissional já excluído, que continua no relatório para o total fechar com o faturamento bruto'
+      description: 'Receita dos atendimentos concluídos no período agrupada por profissional, da maior receita para a menor (empate pelo nome). sessions conta os atendimentos concluídos; commissions é a soma das comissões do período e vem nula em todos os itens quando a clínica não trabalha com comissão e o mês não tem nenhuma comissão gravada na clínica. Profissional sem atendimento concluído no mês não aparece; is_deleted marca o profissional já excluído, que continua no relatório para o total fechar com o faturamento bruto'
       parameters:
         -
           in: query
@@ -3841,7 +3841,7 @@ paths:
     get:
       summary: 'Exportar relatório financeiro'
       operationId: exportarRelatrioFinanceiro
-      description: 'Baixa o relatório do período em CSV (padrão) ou PDF, com o resumo, o extrato de comissões (na clínica sem comissão, a lista de atendimentos concluídos, sem nenhuma linha de comissão) e o faturamento por dia e por procedimento. O PDF traz o mesmo conteúdo do CSV e só existe para a clínica que não trabalha com comissão. Respeita o filtro de profissional e exige a mesma permissão da visão de gestão'
+      description: 'Baixa o relatório do período em CSV (padrão) ou PDF, com o resumo, o extrato de comissões (na clínica sem comissão em mês sem nenhuma comissão gravada na clínica, a lista de atendimentos concluídos, sem nenhuma linha de comissão) e o faturamento por dia e por procedimento. O PDF traz o mesmo conteúdo do CSV e só existe para a clínica que não trabalha com comissão. Respeita o filtro de profissional e exige a mesma permissão da visão de gestão'
       parameters:
         -
           in: query

@@ -31,30 +31,63 @@
     <h2>Resumo</h2>
     <table class="summary">
         <tr><td>Faturamento bruto</td><td class="amount">{{ $summary['gross_revenue'] }}</td></tr>
+        @if ($tracks_commission)
+            <tr><td>Comissões do período</td><td class="amount">{{ $summary['total_commissions'] }}</td></tr>
+            <tr><td>Comissões pagas</td><td class="amount">{{ $summary['paid_commissions'] }}</td></tr>
+            <tr><td>Comissões em aberto</td><td class="amount">{{ $summary['open_commissions'] }}</td></tr>
+        @endif
         <tr class="grand"><td>Resultado líquido</td><td class="amount">{{ $summary['net_profit'] }}</td></tr>
     </table>
 
-    <h2>Atendimentos do período</h2>
-    <table class="report">
-        <thead>
-            <tr>
-                <th>Data</th>
-                <th>Procedimento</th>
-                <th>Profissional</th>
-                <th class="amount">Valor cobrado</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach ($appointments as $appointment)
+    @if ($tracks_commission)
+        <h2>Extrato de comissões</h2>
+        <table class="report">
+            <thead>
                 <tr>
-                    <td>{{ $appointment['date'] ?? '—' }}</td>
-                    <td>{{ $appointment['procedure'] ?? 'Procedimento não informado' }}</td>
-                    <td>{{ $appointment['professional'] ?? '—' }}</td>
-                    <td class="amount">{{ $appointment['price'] }}</td>
+                    <th>Data</th>
+                    <th>Procedimento</th>
+                    <th>Profissional</th>
+                    <th class="amount">Valor cobrado</th>
+                    <th class="amount">Comissão combinada</th>
+                    <th class="amount">Valor creditado</th>
                 </tr>
-            @endforeach
-        </tbody>
-    </table>
+            </thead>
+            <tbody>
+                @foreach ($commissions as $commission)
+                    <tr>
+                        <td>{{ $commission['date'] ?? '—' }}</td>
+                        <td>{{ $commission['procedure'] ?? 'Procedimento não informado' }}</td>
+                        <td>{{ $commission['professional'] ?? '—' }}</td>
+                        <td class="amount">{{ $commission['price'] }}</td>
+                        <td class="amount">{{ $commission['agreed_commission'] }}</td>
+                        <td class="amount">{{ $commission['amount'] }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    @else
+        <h2>Atendimentos do período</h2>
+        <table class="report">
+            <thead>
+                <tr>
+                    <th>Data</th>
+                    <th>Procedimento</th>
+                    <th>Profissional</th>
+                    <th class="amount">Valor cobrado</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach ($appointments as $appointment)
+                    <tr>
+                        <td>{{ $appointment['date'] ?? '—' }}</td>
+                        <td>{{ $appointment['procedure'] ?? 'Procedimento não informado' }}</td>
+                        <td>{{ $appointment['professional'] ?? '—' }}</td>
+                        <td class="amount">{{ $appointment['price'] }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endif
 
     <h2>Faturamento por dia</h2>
     <table class="report">

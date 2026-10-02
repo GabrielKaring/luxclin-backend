@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
+use App\Enums\CommissionStatus;
+use App\Enums\CommissionType;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Commission;
@@ -53,12 +55,13 @@ function financialPdfVisit(Clinic $clinic, User $professional, Procedure $proced
 function financialPdfCsvBlocks(TestResponse $response): array
 {
     $titles = [
+        'Extrato de comissões' => 'extrato',
         'Atendimentos do período' => 'atendimentos',
         'Faturamento por dia' => 'dia',
         'Faturamento por procedimento' => 'procedimento',
     ];
 
-    $blocks = ['resumo' => [], 'atendimentos' => [], 'dia' => [], 'procedimento' => []];
+    $blocks = ['resumo' => [], 'extrato' => [], 'atendimentos' => [], 'dia' => [], 'procedimento' => []];
     $current = 'resumo';
     $body = ltrim((string) $response->getContent(), "\xEF\xBB\xBF");
 
@@ -76,7 +79,7 @@ function financialPdfCsvBlocks(TestResponse $response): array
         $blocks[$current][] = $line;
     }
 
-    foreach (['atendimentos', 'dia', 'procedimento'] as $table) {
+    foreach (['extrato', 'atendimentos', 'dia', 'procedimento'] as $table) {
         $blocks[$table] = array_slice($blocks[$table], 1);
     }
 
@@ -156,30 +159,74 @@ describe('GET /api/v1/financial/export?format=pdf — clínica sem comissão', f
         'profissional filtrado' => ['igor', 2],
     ]);
 
-    it('mostra no CSV e no PDF o resultado líquido igual ao faturamento bruto mesmo com comissão gravada antes de desligar o recurso', function (): void {
+    it('traz no CSV e no PDF do mês com comissão gravada as comissões no resumo e o extrato no lugar dos atendimentos', function (): void {
         $visita = financialPdfVisit($this->clinic, $this->igor, $this->drenagem, 1000.0, '2026-05-04 09:00');
+        financialPdfVisit($this->clinic, $this->julia, $this->peeling, 200.0, '2026-05-06 10:00');
         Commission::factory()->create([
             'clinic_id' => $this->clinic->id,
             'appointment_id' => $visita->id,
             'professional_id' => $this->igor->id,
             'procedure_id' => $this->drenagem->id,
             'period' => '2026-05',
+            'commission_type' => CommissionType::Percentage,
+            'commission_value' => 10,
+            'price' => 1000.0,
+            'amount' => 100.0,
+            'status' => CommissionStatus::Open,
+        ]);
+
+        Passport::actingAs($this->gestora);
+
+        $csvResponse = $this->get(FINANCIAL_PDF_URL.'?period=2026-05')->assertOk();
+        $csv = financialPdfCsvBlocks($csvResponse);
+        $this->get(FINANCIAL_PDF_URL.'?period=2026-05&format=pdf')->assertOk();
+        $pdf = $this->renderer->lastData();
+        $html = view('pdf.financial-report', $pdf)->render();
+
+        expect($csv['resumo'])->toContain('Faturamento bruto;1200,00')
+            ->toContain('Comissões do período;100,00')
+            ->toContain('Comissões pagas;0,00')
+            ->toContain('Comissões em aberto;100,00')
+            ->toContain('Resultado líquido;1100,00')
+            ->and($csv['extrato'])->toBe(['04/05/2026;Drenagem Linfática;Igor Massagista;1000,00;10%;100,00'])
+            ->and($csvResponse->getContent())->not->toContain('Atendimentos do período')
+            ->and(array_map(
+                fn (array $row): string => implode(';', [$row['date'], $row['procedure'], $row['professional'], financialPdfPlainMoney($row['price']), $row['agreed_commission'], financialPdfPlainMoney($row['amount'])]),
+                $pdf['commissions'],
+            ))->toBe($csv['extrato'])
+            ->and(financialPdfPlainMoney($pdf['summary']['net_profit']))->toBe('1100,00')
+            ->and($html)->toContain('Comissões do período')
+            ->toContain('Comissões pagas')
+            ->toContain('Comissões em aberto')
+            ->toContain('Extrato de comissões')
+            ->toContain('Comissão combinada')
+            ->toContain('Valor creditado')
+            ->not->toContain('Atendimentos do período');
+    });
+
+    it('mantém o PDF sem comissão e com os atendimentos no mês sem comissão gravada, mesmo com comissão em outro mês', function (): void {
+        $visita = financialPdfVisit($this->clinic, $this->igor, $this->drenagem, 1000.0, '2026-04-04 09:00');
+        financialPdfVisit($this->clinic, $this->julia, $this->peeling, 200.0, '2026-05-06 10:00');
+        Commission::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'appointment_id' => $visita->id,
+            'professional_id' => $this->igor->id,
+            'procedure_id' => $this->drenagem->id,
+            'period' => '2026-04',
             'price' => 1000.0,
             'amount' => 100.0,
         ]);
 
         Passport::actingAs($this->gestora);
 
-        $csvResponse = $this->get(FINANCIAL_PDF_URL.'?period=2026-05')->assertOk();
         $this->get(FINANCIAL_PDF_URL.'?period=2026-05&format=pdf')->assertOk();
         $pdf = $this->renderer->lastData();
+        $html = view('pdf.financial-report', $pdf)->render();
 
-        expect(financialPdfCsvBlocks($csvResponse)['resumo'])
-            ->toContain('Faturamento bruto;1000,00')
-            ->toContain('Resultado líquido;1000,00')
-            ->and($csvResponse->getContent())->not->toContain('omiss')
-            ->and(financialPdfPlainMoney($pdf['summary']['gross_revenue']))->toBe('1000,00')
-            ->and($pdf['summary']['net_profit'])->toBe($pdf['summary']['gross_revenue']);
+        expect($pdf['appointments'])->toHaveCount(1)
+            ->and($pdf['summary']['net_profit'])->toBe($pdf['summary']['gross_revenue'])
+            ->and($html)->toContain('Atendimentos do período')
+            ->not->toContain('omiss');
     });
 
     it('gera o PDF do período sem atendimento com a mesma observação do CSV', function (): void {

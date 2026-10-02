@@ -225,9 +225,10 @@ describe('GET /api/v1/commissions/export — conteúdo do documento', function (
 });
 
 describe('GET /api/v1/commissions/export — recusas', function (): void {
-    it('recusa com 422 em period a clínica que não trabalha com comissão, antes de cobrar o profissional da gestão', function (): void {
+    it('recusa com 422 em period a clínica que não trabalha com comissão no mês sem comissão gravada, antes de cobrar o profissional da gestão', function (): void {
         $this->clinic->update(['uses_commission' => false]);
-        statementCommission($this->clinic, $this->professional, $this->limpeza, '2026-05-10 15:00:00');
+        statementCommission($this->clinic, $this->professional, $this->limpeza, '2026-04-10 15:00:00');
+        statementCommission($this->otherClinic, $this->foreignProfessional, Procedure::factory()->create(['clinic_id' => $this->otherClinic->id]), '2026-05-10 15:00:00');
 
         Passport::actingAs($this->admin);
 
@@ -264,6 +265,41 @@ describe('GET /api/v1/commissions/export — recusas', function (): void {
         $this->getJson(STATEMENT_URL.'?period=2026-05')
             ->assertUnprocessable()
             ->assertJsonPath('code', 'VALIDATION_ERROR')
+            ->assertJsonPath('details.period.0', 'Não há comissão deste profissional neste período.');
+
+        expect($this->renderer->renders())->toBe([]);
+    });
+});
+
+describe('GET /api/v1/commissions/export — clínica que não trabalha com comissão, no mês com comissão gravada', function (): void {
+    beforeEach(function (): void {
+        statementCommission($this->clinic, $this->professional, $this->limpeza, '2026-05-05 15:00:00', ['amount' => 10]);
+        statementCommission($this->clinic, $this->colleague, $this->massagem, '2026-05-06 15:00:00', ['amount' => 90]);
+        $this->clinic->update(['uses_commission' => false]);
+    });
+
+    it('entrega o extrato do profissional ao próprio profissional e à gestão que o informa', function (string $actor, string $requested): void {
+        Passport::actingAs($this->{$actor});
+
+        $response = $this->get(STATEMENT_URL."?period=2026-05&professional_id={$this->{$requested}->id}")->assertOk();
+        $data = $this->renderer->lastData();
+
+        expect(statementFilename($response))->toBe('extrato-comissoes-bruno-esteticista-2026-05.pdf')
+            ->and($data['professional']['name'])->toBe('Bruno Esteticista')
+            ->and(collect($data['commissions'])->pluck('procedure')->all())->toBe(['Limpeza de Pele'])
+            ->and($data['totals']['total'])->toBe('R$ 10,00');
+    })->with([
+        'profissional pedindo o de um colega' => ['professional', 'colleague'],
+        'gestão informando o profissional' => ['admin', 'professional'],
+    ]);
+
+    it('recusa com 422 em period o profissional sem comissão no mês, sem tratar a clínica como sem comissão', function (): void {
+        $semComissao = statementMember($this->clinic->id, 'professional', 'Dora Sem Comissão');
+
+        Passport::actingAs($semComissao);
+
+        $this->getJson(STATEMENT_URL.'?period=2026-05')
+            ->assertUnprocessable()
             ->assertJsonPath('details.period.0', 'Não há comissão deste profissional neste período.');
 
         expect($this->renderer->renders())->toBe([]);

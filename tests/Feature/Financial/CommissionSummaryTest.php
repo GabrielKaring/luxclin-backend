@@ -838,7 +838,7 @@ it('zera as duas fatias de comissão e o líquido acompanha o faturamento na cl�
     ]);
 });
 
-it('não desconta do líquido a comissão gravada antes de a clínica desligar o recurso', function (): void {
+it('desconta do líquido a comissão gravada no mês antes de a clínica desligar o recurso, mantendo o flag desligado', function (): void {
     $clinica = Clinic::factory()->create(['uses_commission' => true]);
     $profissional = summaryMember($clinica->id, 'professional');
     $admin = summaryMember($clinica->id, 'admin');
@@ -854,16 +854,12 @@ it('não desconta do líquido a comissão gravada antes de a clínica desligar o
         ->assertOk()
         ->assertJsonPath('data.uses_commission', false);
 
-    expect($response->json('data.total_commissions'))->toBeNumeric()
-        ->and($response->json('data.paid_commissions'))->toBeNumeric()
-        ->and($response->json('data.open_commissions'))->toBeNumeric()
-        ->and(summaryCommissionTotals($response))->toBe([
-            'total_commissions' => 0.0,
-            'paid_commissions' => 0.0,
-            'open_commissions' => 0.0,
-        ])
-        ->and(summaryTotals($response)['gross_revenue'])->toBe(800.0)
-        ->and(summaryTotals($response)['net_profit'])->toBe(800.0);
+    expect(summaryCommissionTotals($response))->toBe([
+        'total_commissions' => 80.0,
+        'paid_commissions' => 50.0,
+        'open_commissions' => 30.0,
+    ])->and(summaryTotals($response)['gross_revenue'])->toBe(800.0)
+        ->and(summaryTotals($response)['net_profit'])->toBe(720.0);
 });
 
 it('recorta o faturamento por profissional também na clínica sem comissão', function (): void {

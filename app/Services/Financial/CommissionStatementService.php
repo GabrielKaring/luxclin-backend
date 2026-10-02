@@ -39,12 +39,11 @@ class CommissionStatementService
     public function export(User $actor, ?string $professionalId = null, ?string $period = null): FinancialExport
     {
         $clinicId = $actor->clinic_id;
+        $scope = $this->commissionService->scopeFor($actor, $professionalId, $period);
 
-        if (! $this->clinicProfile->usesCommission($clinicId)) {
+        if (! $this->commissionService->tracksCommissionIn($clinicId, $scope->period)) {
             throw ValidationException::withMessages(['period' => 'Esta clínica não trabalha com comissão.']);
         }
-
-        $scope = $this->commissionService->scopeFor($actor, $professionalId, $period);
 
         if ($scope->professionalId === null) {
             throw ValidationException::withMessages(['professional_id' => 'Informe o profissional do extrato.']);
