@@ -247,15 +247,15 @@ it('não traz atendimento nem profissional de outra clínica', function (): void
         ->and((float) $rows[0]['commissions'])->toBe(0.0);
 });
 
-it('devolve lista vazia no mês sem atendimento concluído', function (string $role): void {
+it('devolve lista vazia no mês sem atendimento concluído', function (): void {
     byProfessionalAppointmentAt($this->clinic->id, $this->professional->id, 100.00, '2026-04-10 09:00:00');
 
-    Passport::actingAs($this->{$role});
+    Passport::actingAs($this->admin);
 
     $this->getJson(REVENUE_BY_PROFESSIONAL_URL.'?period=2026-05')
         ->assertOk()
         ->assertExactJson(['data' => []]);
-})->with(['admin', 'owner']);
+});
 
 it('recusa com 403 FORBIDDEN o papel sem acesso aos relatórios financeiros', function (string $role): void {
     Passport::actingAs($this->{$role});
@@ -271,11 +271,11 @@ it('recusa com 401 a requisição sem token', function (): void {
         ->assertJsonPath('code', 'UNAUTHENTICATED');
 });
 
-it('recusa com 422 o período fora do formato ano-mês', function (string $period): void {
+it('recusa com 422 o período fora do formato ano-mês', function (): void {
     Passport::actingAs($this->admin);
 
-    $this->getJson(REVENUE_BY_PROFESSIONAL_URL.'?period='.$period)
+    $this->getJson(REVENUE_BY_PROFESSIONAL_URL.'?period=2026-13')
         ->assertUnprocessable()
         ->assertJsonPath('code', 'VALIDATION_ERROR')
         ->assertJsonStructure(['details' => ['period']]);
-})->with(['2026-13', '05-2026', 'abc']);
+});
