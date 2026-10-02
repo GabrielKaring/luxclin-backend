@@ -107,10 +107,12 @@ deixaria a pessoa reconhecível pelo log.
 - **O histórico é expurgado, não apagado.** Na mesma transação, os logs ligados ao titular perdem
   as chaves com PII: do User, `name`, `email`, `cpf`, `phone`, `birth_date`, `gender`,
   `guardian_name` e `guardian_cpf`; do documento, o `name`; da anotação, o `content`; do alerta,
-  a `description`; da foto, o `original_name`. O documento, a anotação e o alerta são ligados ao
-  titular pelo `client_id` do log `created` ou `deleted` deles, e a foto pelo
-  `clinical_record_id`, inclusive de prontuário excluído. A linha, o evento, o causer e as chaves
-  que não são PII continuam, e a auditoria segue de pé.
+  a `description`; da foto, o `original_name`; do agendamento, o `cancellation_reason`. O
+  documento, a anotação e o alerta são ligados ao titular pelo `client_id` do log `created` ou
+  `deleted` deles, a foto pelo `clinical_record_id`, inclusive de prontuário excluído, e o
+  agendamento pelo `client_id` da tabela `appointments`, inclusive de agendamento excluído e sem o
+  escopo de tenant, porque o log dele não grava o `client_id`. A linha, o evento, o causer e as
+  chaves que não são PII continuam, e a auditoria segue de pé.
 - **O log do prontuário é retido.** A trilha de alteração do prontuário é exigida pelo CFM
   (Resolução CFM nº 1.821/2007) e o conteúdo atual dele já fica guardado, então o expurgo não toca esses logs.
 - **O ator é da mesma clínica, ou não há ator.** A busca dos prontuários do titular passa pelo
@@ -118,11 +120,14 @@ deixaria a pessoa reconhecível pelo log.
   usuário autenticado (a migration). Com um ator de outra clínica, os logs das fotos ficariam de fora.
 - **Quem já tinha sido anonimizado** antes dessa regra é tratado pela migration
   `2026_09_28_000001_expunge_pii_from_activity_log_of_anonymized_subjects`, que aplica o mesmo
-  expurgo a todo usuário com `anonymized_at`, inclusive os removidos. Ela não tem volta.
+  expurgo a todo usuário com `anonymized_at`, inclusive os removidos. O `cancellation_reason` do
+  agendamento entrou no expurgo depois e foi aplicado aos já anonimizados pela
+  `2026_10_02_000001_expunge_cancellation_reason_from_activity_log_of_anonymized_subjects`, que
+  reexecuta o expurgo inteiro. As duas não têm volta.
 
-**Atenção:** atributo novo com PII no log do User, do documento, da anotação, do alerta ou da foto
-precisa entrar nas listas do `PrivacyAuditRepository` e no teste do expurgo. Sem isso, ele volta a
-ficar no log depois da anonimização.
+**Atenção:** atributo novo com PII no log do User, do documento, da anotação, do alerta, da foto
+ou do agendamento precisa entrar nas listas do `PrivacyAuditRepository` e no teste do expurgo. Sem
+isso, ele volta a ficar no log depois da anonimização.
 
 ## Quais campos cada model manda para o histórico
 
@@ -144,7 +149,7 @@ Os models que seguem com `logOnly()`:
 | Model | Por que não usa `logFillable()` |
 |---|---|
 | `User` | `password` está no `fillable`, `notes` é texto livre fora da lista de PII expurgada, e `login_locked_at` é logado sem estar no `fillable` |
-| `Appointment` | `notes` é texto livre da recepção, pode trazer dado de saúde e não é expurgado na anonimização. Lacuna conhecida, ainda não resolvida: o `cancellation_reason`, também texto livre e também fora do expurgo, segue logado |
+| `Appointment` | `notes` é texto livre da recepção, pode trazer dado de saúde e não é expurgado na anonimização. O `cancellation_reason`, também texto livre, é logado porque o expurgo o alcança |
 | `ClinicalRecordPhoto` | `disk`, `path` e `thumbnail_path` dizem onde mora o binário de um dado sensível; o log registra o fato, não a localização |
 | `ClientDocument` | o mesmo da foto, por `disk` e `path` |
 | `ClinicalRecordAddendum` | `notes` é texto clínico que o expurgo não alcança. A exceção do prontuário não vale aqui: o adendo não muda depois de criado, então não há alteração a registrar, e o texto já fica guardado no próprio adendo |

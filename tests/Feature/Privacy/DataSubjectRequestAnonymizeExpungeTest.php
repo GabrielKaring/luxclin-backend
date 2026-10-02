@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Enums\AppointmentStatus;
 use App\Enums\DataSubjectRequestStatus;
+use App\Models\Appointment;
 use App\Models\ClientAlert;
 use App\Models\ClientDocument;
 use App\Models\ClientNote;
@@ -10,6 +12,7 @@ use App\Models\Clinic;
 use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordPhoto;
 use App\Models\DataSubjectRequest;
+use App\Models\Procedure;
 use App\Models\User;
 use App\Repositories\Contracts\PrivacyAuditRepositoryInterface;
 use Illuminate\Database\Eloquent\Model;
@@ -50,6 +53,8 @@ const EXPUNGE_DOCUMENT_NAMES = ['Laudo Marcela Quintino.pdf', 'Exame sigiloso Qu
 const EXPUNGE_PHOTO_NAME = 'marcela-quintino-rosto-antes.jpg';
 
 const EXPUNGE_FREE_TEXTS = ['Marcela Quintino relatou alergia a dipirona', 'Marcela Quintino corrigiu: alergia a ibuprofeno'];
+
+const EXPUNGE_CANCELLATION_REASONS = ['Marcela Quintino internada com pneumonia', 'Marcela Quintino iniciou quimioterapia'];
 
 const EXPUNGE_FREE_TEXT_KINDS = [
     'nota' => [ClientNote::class, 'content'],
@@ -105,6 +110,18 @@ function expungeFreeText(Clinic $clinic, User $client, string $kind, string $tex
     $extra = $model === ClientNote::class ? ['author_id' => User::factory()->create(['clinic_id' => $clinic->id])->id] : [];
 
     return $model::factory()->create(['clinic_id' => $clinic->id, 'client_id' => $client->id, $key => $text, ...$extra]);
+}
+
+function expungeAppointment(Clinic $clinic, User $client, string $cancellationReason): Appointment
+{
+    $appointment = Appointment::factory()->create([
+        'clinic_id' => $clinic->id,
+        'client_id' => $client->id,
+        'procedure_id' => Procedure::factory()->create(['clinic_id' => $clinic->id])->id,
+    ]);
+    $appointment->update(['status' => AppointmentStatus::Cancelled, 'cancelled_at' => now(), 'cancellation_reason' => $cancellationReason]);
+
+    return $appointment;
 }
 
 function expungeLogsOf(string $subjectType, string $subjectId): Collection
@@ -253,7 +270,12 @@ describe('expurgo do histórico do titular na anonimização', function (): void
             }
         }
 
-        $untouched = [$neighbour->id, $neighbourDocument->id, $neighbourPhoto->id, $stranger->id, $strangerDocument->id, $strangerPhoto->id, ...$freeTexts];
+        $appointments = [
+            expungeAppointment($this->clinic, $neighbour, EXPUNGE_CANCELLATION_REASONS[0])->id,
+            expungeAppointment($otherClinic, $stranger, EXPUNGE_CANCELLATION_REASONS[1])->id,
+        ];
+
+        $untouched = [$neighbour->id, $neighbourDocument->id, $neighbourPhoto->id, $stranger->id, $strangerDocument->id, $strangerPhoto->id, ...$freeTexts, ...$appointments];
         $before = expungeRawRows($untouched);
 
         Passport::actingAs($this->admin);
@@ -262,6 +284,38 @@ describe('expurgo do histórico do titular na anonimização', function (): void
 
         expect($before)->not->toBeEmpty()
             ->and(expungeRawRows($untouched))->toBe($before);
+    });
+});
+
+describe('expurgo do motivo de cancelamento dos agendamentos do titular', function (): void {
+    it('remove o motivo de cancelamento de old e attributes nos logs de criação, atualização e exclusão do agendamento excluído do titular, mantendo as outras chaves', function (): void {
+        $appointment = Appointment::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'client_id' => $this->client->id,
+            'procedure_id' => Procedure::factory()->create(['clinic_id' => $this->clinic->id])->id,
+            'cancellation_reason' => EXPUNGE_CANCELLATION_REASONS[0],
+        ]);
+        $appointment->update(['status' => AppointmentStatus::Cancelled, 'cancelled_at' => now(), 'cancellation_reason' => EXPUNGE_CANCELLATION_REASONS[1]]);
+        $appointment->delete();
+
+        Passport::actingAs($this->admin);
+
+        $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")->assertOk();
+
+        $logs = expungeLogsOf($appointment->getMorphClass(), $appointment->id);
+
+        expect($logs->pluck('event')->all())->toBe(['created', 'updated', 'deleted']);
+
+        foreach ($logs as $log) {
+            foreach (['old', 'attributes'] as $section) {
+                expect($log->properties[$section] ?? [])->not->toHaveKey('cancellation_reason');
+            }
+        }
+
+        expect($logs->firstWhere('event', 'created')->properties['attributes'])->toHaveKeys(['status', 'starts_at', 'price'])
+            ->and($logs->firstWhere('event', 'updated')->properties['old'])->toHaveKeys(['status', 'cancelled_at'])
+            ->and($logs->firstWhere('event', 'updated')->properties['attributes'])->toMatchArray(['status' => AppointmentStatus::Cancelled->value])
+            ->and($logs->firstWhere('event', 'deleted')->properties['old'])->toHaveKeys(['status', 'cancelled_at', 'late_cancellation']);
     });
 });
 
@@ -314,6 +368,22 @@ describe('expurgo chamado direto no repositório', function (): void {
         $repository->expungeSubjectPii($this->client->fresh());
 
         expect(expungeRawRows($subjects))->toBe($firstRun);
+    });
+});
+
+describe('expurgo do motivo de cancelamento chamado direto no repositório', function (): void {
+    it('expurga o motivo de cancelamento do titular com um usuário autenticado de outra clínica', function (): void {
+        $appointment = expungeAppointment($this->clinic, $this->client, EXPUNGE_CANCELLATION_REASONS[0]);
+
+        Passport::actingAs(expungeActor(Clinic::factory()->create(), 'admin'));
+
+        app(PrivacyAuditRepositoryInterface::class)->expungeSubjectPii($this->client);
+
+        $updated = expungeLogsOf($appointment->getMorphClass(), $appointment->id)->firstWhere('event', 'updated')->properties;
+
+        expect($updated['attributes'])->not->toHaveKey('cancellation_reason')
+            ->and($updated['attributes'])->toHaveKey('status')
+            ->and($updated['old'])->not->toHaveKey('cancellation_reason');
     });
 });
 

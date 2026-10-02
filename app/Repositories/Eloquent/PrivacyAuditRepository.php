@@ -7,6 +7,7 @@ namespace App\Repositories\Eloquent;
 use App\Enums\ActivityLogEvent;
 use App\Enums\ActivityLogName;
 use App\Enums\PrivacyActivity;
+use App\Models\Appointment;
 use App\Models\ClientAlert;
 use App\Models\ClientDocument;
 use App\Models\ClientNote;
@@ -39,6 +40,8 @@ class PrivacyAuditRepository implements PrivacyAuditRepositoryInterface
     ];
 
     private const PHOTO_PII_KEYS = ['original_name'];
+
+    private const APPOINTMENT_PII_KEYS = ['cancellation_reason'];
 
     public function recordAnonymization(User $subject, User $actor, DataSubjectRequest $request): void
     {
@@ -73,6 +76,17 @@ class PrivacyAuditRepository implements PrivacyAuditRepositoryInterface
                 ClinicalRecord::ofClientWithTrashed($subject->id)->pluck('id')->all(),
             ),
             self::PHOTO_PII_KEYS,
+        );
+
+        $this->expunge(
+            Activity::query()
+                ->where('subject_type', (new Appointment)->getMorphClass())
+                ->whereIn('subject_id', Appointment::query()
+                    ->withoutGlobalScope('tenant')
+                    ->withTrashed()
+                    ->where('client_id', $subject->id)
+                    ->select('id')),
+            self::APPOINTMENT_PII_KEYS,
         );
     }
 
