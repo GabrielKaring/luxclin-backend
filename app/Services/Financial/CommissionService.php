@@ -29,15 +29,6 @@ class CommissionService
         private readonly AppointmentRepositoryInterface $appointments,
     ) {}
 
-    /**
-     * Extrato de comissões. Quem não tem a visão de gestão
-     * (financial.view-reports, restrita a owner/admin) enxerga apenas as
-     * próprias comissões: o professional_id recebido é ignorado, e não
-     * recusado, para que a tela do profissional não precise conhecer a regra.
-     *
-     * Sem período informado, o extrato é o do mês corrente — como no resumo —
-     * para que os totais sempre descrevam um mês concreto.
-     */
     public function list(User $actor, ?string $professionalId = null, ?string $period = null): CommissionListData
     {
         $scope = $this->scopeFor($actor, $professionalId, $period);
@@ -58,13 +49,6 @@ class CommissionService
         return $this->commissions->allForPeriod($scope->professionalId, $scope->period);
     }
 
-    /**
-     * Recorte que o domínio concede a este ator, resolvido uma única vez.
-     *
-     * É público porque a exportação monta quatro blocos sobre o mesmo recorte:
-     * se cada um resolvesse o filtro por conta própria, o resumo descreveria a
-     * clínica inteira enquanto o extrato traria só um profissional.
-     */
     public function scopeFor(User $actor, ?string $professionalId = null, ?string $period = null): FinancialScope
     {
         if (! $this->hasFullAccess($actor)) {
@@ -166,10 +150,6 @@ class CommissionService
         });
     }
 
-    /**
-     * Resumo do período. Assim como o extrato, período ausente é o mês
-     * corrente — o default é do domínio, não da borda HTTP.
-     */
     public function getSummary(string $clinicId, ?string $period = null, ?string $professionalId = null): array
     {
         $month = $this->clinic->monthFor($clinicId, $period);
@@ -196,27 +176,17 @@ class CommissionService
         ];
     }
 
-    /**
-     * Vale também para o mês com comissão gravada antes de desligar o recurso,
-     * contada na clínica inteira para que o formato não varie com o filtro.
-     */
     public function tracksCommissionIn(string $clinicId, string $period): bool
     {
         return $this->clinic->usesCommission($clinicId)
             || $this->commissions->existsForPeriod($clinicId, $period);
     }
 
-    /** A competência é o mês em que a clínica viveu o atendimento, não o do relógio UTC. */
     private function monthOf(Appointment $appointment): CarbonInterface
     {
         return Carbon::parse($appointment->starts_at)->setTimezone($this->clinic->timezoneOf($appointment->clinic_id));
     }
 
-    /**
-     * Só quem enxerga o financeiro da clínica inteira pode filtrar por outro
-     * profissional. A permissão é a mesma que guarda o resumo e o fechamento,
-     * então a lista de papéis vive apenas no RolesAndPermissionsSeeder.
-     */
     private function hasFullAccess(User $actor): bool
     {
         return $actor->can('financial.view-reports');
