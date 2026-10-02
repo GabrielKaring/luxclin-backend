@@ -169,9 +169,6 @@ class CommissionService
     /**
      * Resumo do período. Assim como o extrato, período ausente é o mês
      * corrente — o default é do domínio, não da borda HTTP.
-     *
-     * Fora do mês que trata comissão, os totais saem zero e o líquido é o
-     * bruto. O filtro de profissional recorta os valores, mas não decide isso.
      */
     public function getSummary(string $clinicId, ?string $period = null, ?string $professionalId = null): array
     {
@@ -186,9 +183,7 @@ class CommissionService
             ),
             2,
         );
-        $commissions = $this->tracksCommissionIn($clinicId, $month->value)
-            ? $this->commissions->sumAmountsForPeriod($clinicId, $month->value, $professionalId)
-            : ['total' => 0.0, 'paid' => 0.0, 'open' => 0.0];
+        $commissions = $this->commissions->sumAmountsForPeriod($clinicId, $month->value, $professionalId);
 
         return [
             'period' => $month->value,

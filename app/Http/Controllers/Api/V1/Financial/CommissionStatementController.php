@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Financial;
 
+use App\Enums\ExportFormat;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Financial\ExportCommissionStatementRequest;
 use App\Models\User;
@@ -35,7 +36,7 @@ class CommissionStatementController extends Controller
     #[ResponseDoc(
         content: ['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['period' => ['Esta clínica não trabalha com comissão.']]],
         status: 422,
-        description: 'Clínica configurada sem comissão.',
+        description: 'Clínica configurada sem comissão e mês sem nenhuma comissão gravada na clínica.',
     )]
     #[ResponseDoc(
         content: ['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['professional_id' => ['Informe o profissional do extrato.']]],
@@ -59,7 +60,7 @@ class CommissionStatementController extends Controller
         );
 
         return response($export->contents, 200, [
-            'Content-Type' => 'application/pdf',
+            'Content-Type' => ExportFormat::Pdf->contentType(),
             'Content-Disposition' => HeaderUtils::makeDisposition(
                 HeaderUtils::DISPOSITION_ATTACHMENT,
                 $export->filename,

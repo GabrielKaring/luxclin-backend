@@ -3475,7 +3475,7 @@ paths:
               schema:
                 oneOf:
                   -
-                    description: 'Clínica configurada sem comissão.'
+                    description: 'Clínica configurada sem comissão e mês sem nenhuma comissão gravada na clínica.'
                     type: object
                     example:
                       error: true

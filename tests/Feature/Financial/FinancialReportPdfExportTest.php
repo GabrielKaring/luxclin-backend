@@ -204,6 +204,37 @@ describe('GET /api/v1/financial/export?format=pdf — clínica sem comissão', f
             ->not->toContain('Atendimentos do período');
     });
 
+    it('mantém o formato com comissão no mês com histórico ao filtrar o profissional que não tem comissão gravada nele', function (): void {
+        $visita = financialPdfVisit($this->clinic, $this->igor, $this->drenagem, 1000.0, '2026-05-04 09:00');
+        financialPdfVisit($this->clinic, $this->julia, $this->peeling, 200.0, '2026-05-06 10:00');
+        Commission::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'appointment_id' => $visita->id,
+            'professional_id' => $this->igor->id,
+            'procedure_id' => $this->drenagem->id,
+            'period' => '2026-05',
+            'price' => 1000.0,
+            'amount' => 100.0,
+        ]);
+
+        Passport::actingAs($this->gestora);
+        $query = '?period=2026-05&professional_id='.$this->julia->id;
+
+        $csvResponse = $this->get(FINANCIAL_PDF_URL.$query)->assertOk();
+        $csv = financialPdfCsvBlocks($csvResponse);
+        $this->get(FINANCIAL_PDF_URL.$query.'&format=pdf')->assertOk();
+        $html = view('pdf.financial-report', $this->renderer->lastData())->render();
+
+        expect($csv['resumo'])->toContain('Faturamento bruto;200,00')
+            ->toContain('Comissões do período;0,00')
+            ->toContain('Resultado líquido;200,00')
+            ->and($csv['extrato'])->toBe([])
+            ->and($csvResponse->getContent())->toContain('Extrato de comissões')
+            ->not->toContain('Atendimentos do período')
+            ->and($html)->toContain('Extrato de comissões')
+            ->not->toContain('Atendimentos do período');
+    });
+
     it('mantém o PDF sem comissão e com os atendimentos no mês sem comissão gravada, mesmo com comissão em outro mês', function (): void {
         $visita = financialPdfVisit($this->clinic, $this->igor, $this->drenagem, 1000.0, '2026-04-04 09:00');
         financialPdfVisit($this->clinic, $this->julia, $this->peeling, 200.0, '2026-05-06 10:00');
