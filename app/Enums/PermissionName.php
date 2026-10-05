@@ -55,6 +55,76 @@ enum PermissionName: string
         return array_values(array_filter(self::cases(), fn (self $permission): bool => $permission->inMatrix()));
     }
 
+    public function module(): PermissionModule
+    {
+        return match ($this) {
+            self::AppointmentsViewAll,
+            self::AppointmentsCreate,
+            self::AppointmentsEdit,
+            self::AppointmentsCheckIn,
+            self::AppointmentsViewOwn => PermissionModule::Appointments,
+            self::MedicalRecordsView,
+            self::MedicalRecordsCreate,
+            self::MedicalRecordsUpdate,
+            self::MedicalRecordsFullAccess => PermissionModule::MedicalRecords,
+            self::PatientsView,
+            self::PatientsCreate,
+            self::PatientsEdit,
+            self::PatientsDelete,
+            self::PatientsViewIdentity,
+            self::PatientsViewOwnPortal => PermissionModule::Patients,
+            self::FinancialViewReports,
+            self::FinancialViewOwnCommissions => PermissionModule::Financial,
+            self::DashboardView => PermissionModule::Dashboard,
+            self::AnalyticsView => PermissionModule::Analytics,
+            self::PrivacyManage => PermissionModule::Privacy,
+            self::ResourcesManage => PermissionModule::Resources,
+            self::SettingsManageServices,
+            self::SettingsViewClinic,
+            self::SettingsManageClinic,
+            self::SettingsManageTeam => PermissionModule::Settings,
+            self::UsersView,
+            self::UsersManage => PermissionModule::Users,
+            self::ProfessionalsView,
+            self::ProfessionalsManage => PermissionModule::Professionals,
+        };
+    }
+
+    public function label(): string
+    {
+        return match ($this) {
+            self::AppointmentsViewAll => 'Ver a agenda da clínica',
+            self::AppointmentsCreate => 'Criar agendamentos',
+            self::AppointmentsEdit => 'Editar agendamentos',
+            self::AppointmentsCheckIn => 'Fazer check-in',
+            self::AppointmentsViewOwn => 'Ver a própria agenda',
+            self::MedicalRecordsView => 'Ver prontuários',
+            self::MedicalRecordsCreate => 'Criar registros no prontuário',
+            self::MedicalRecordsUpdate => 'Editar registros no prontuário',
+            self::MedicalRecordsFullAccess => 'Acessar e alterar o prontuário de qualquer profissional',
+            self::PatientsView => 'Ver pacientes',
+            self::PatientsCreate => 'Cadastrar pacientes',
+            self::PatientsEdit => 'Editar pacientes',
+            self::PatientsDelete => 'Excluir pacientes',
+            self::PatientsViewIdentity => 'Ver CPF e data de nascimento completos',
+            self::PatientsViewOwnPortal => 'Ver o próprio cadastro no portal',
+            self::FinancialViewReports => 'Ver relatórios financeiros',
+            self::FinancialViewOwnCommissions => 'Ver as próprias comissões',
+            self::DashboardView => 'Ver o painel da clínica',
+            self::AnalyticsView => 'Ver análises e recomendações',
+            self::PrivacyManage => 'Gerenciar solicitações de privacidade',
+            self::ResourcesManage => 'Gerenciar salas e equipamentos',
+            self::SettingsManageServices => 'Gerenciar procedimentos',
+            self::SettingsViewClinic => 'Ver a configuração da clínica',
+            self::SettingsManageClinic => 'Alterar a configuração da clínica',
+            self::SettingsManageTeam => 'Gerenciar as permissões da equipe',
+            self::UsersView => 'Ver usuários',
+            self::UsersManage => 'Cadastrar e editar usuários',
+            self::ProfessionalsView => 'Ver profissionais',
+            self::ProfessionalsManage => 'Gerenciar profissionais e ausências',
+        };
+    }
+
     /**
      * Permissão da equipe da clínica, distribuída entre os papéis pela matriz. A do portal é do paciente
      * e fica com o papel `client`.

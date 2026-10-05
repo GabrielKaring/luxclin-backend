@@ -94,6 +94,9 @@ Route::prefix('v1')->group(function () {
 
             // Analytics e recomendação (proteção analytics.view aplicada dentro do arquivo)
             require base_path('routes/api/analytics.php');
+
+            // Matriz de permissões da equipe (proteção settings.manage-team aplicada dentro do arquivo)
+            require base_path('routes/api/settings.php');
         });
     });
 });
