@@ -13,6 +13,7 @@ use Laravel\Passport\Passport;
 use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
+use Symfony\Component\Yaml\Yaml;
 use Tests\Support\FailingPermissionAuditRepository;
 
 uses(RefreshDatabase::class);
@@ -315,4 +316,17 @@ it('desfaz a troca de permissões quando a trilha não consegue ser gravada', fu
     Passport::actingAs(User::query()->findOrFail($admin->id));
 
     $this->getJson('/api/v1/rooms')->assertOk();
+});
+
+it('aceita o papel e o corpo de exemplo que a spec publica para a troca de permissões', function (): void {
+    $pathItem = Yaml::parseFile(base_path('docs/api/openapi.yaml'))['paths']['/api/v1/settings/permissions/{role}'];
+    $exampleRole = array_column($pathItem['parameters'], null, 'name')['role']['example'];
+    $exampleBody = ['permissions' => $pathItem['put']['requestBody']['content']['application/json']['schema']['properties']['permissions']['example']];
+
+    Passport::actingAs($this->owner);
+
+    $this->putJson("/api/v1/settings/permissions/{$exampleRole}", $exampleBody)
+        ->assertOk()
+        ->assertJsonPath('data.name', $exampleRole)
+        ->assertJsonPath('data.permissions', $exampleBody['permissions']);
 });

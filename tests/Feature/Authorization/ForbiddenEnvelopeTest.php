@@ -23,9 +23,9 @@ beforeEach(function (): void {
     $this->professional->assignRole('professional');
 });
 
-// ─── GET (leitura) — rota role:admin|owner ───────────────────────────────────
+// ─── GET (leitura) — rota permission:resources.manage ─────────────────────────
 
-it('GET /api/v1/rooms sem papel admin|owner retorna 403 com envelope FORBIDDEN', function (): void {
+it('GET /api/v1/rooms sem resources.manage retorna 403 com envelope FORBIDDEN', function (): void {
     Passport::actingAs($this->receptionist);
 
     $this->getJson('/api/v1/rooms')
@@ -44,9 +44,9 @@ it('GET /api/v1/rooms para professional também traz o envelope FORBIDDEN', func
         ->assertJsonPath('code', 'FORBIDDEN');
 });
 
-// ─── POST (escrita) — rota role:admin|owner ──────────────────────────────────
+// ─── POST (escrita) — rota permission:resources.manage ────────────────────────
 
-it('POST /api/v1/rooms sem papel admin|owner retorna 403 com envelope FORBIDDEN', function (): void {
+it('POST /api/v1/rooms sem resources.manage retorna 403 com envelope FORBIDDEN', function (): void {
     Passport::actingAs($this->receptionist);
 
     $this->postJson('/api/v1/rooms', ['name' => 'Sala 1'])
@@ -58,7 +58,7 @@ it('POST /api/v1/rooms sem papel admin|owner retorna 403 com envelope FORBIDDEN'
 
 // ─── PUT/DELETE (escrita) — gating precede a resolução do recurso ─────────────
 
-it('PUT /api/v1/rooms/{room} sem papel admin|owner retorna 403 com envelope FORBIDDEN', function (): void {
+it('PUT /api/v1/rooms/{room} sem resources.manage retorna 403 com envelope FORBIDDEN', function (): void {
     $room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 
     Passport::actingAs($this->professional);
@@ -69,7 +69,7 @@ it('PUT /api/v1/rooms/{room} sem papel admin|owner retorna 403 com envelope FORB
         ->assertJsonPath('code', 'FORBIDDEN');
 });
 
-it('DELETE /api/v1/rooms/{room} sem papel admin|owner retorna 403 com envelope FORBIDDEN', function (): void {
+it('DELETE /api/v1/rooms/{room} sem resources.manage retorna 403 com envelope FORBIDDEN', function (): void {
     $room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 
     Passport::actingAs($this->receptionist);

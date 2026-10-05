@@ -8,13 +8,13 @@ use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
-| Rotas do Módulo de Agendamentos (recepção/admin)
+| Rotas do Módulo de Agendamentos
 |--------------------------------------------------------------------------
 |
 | Agendamento com validação simultânea de recursos. A leitura da agenda e os
 | lookups do agendamento exigem appointments.view-all; criar exige
 | appointments.create; editar, confirmar, cancelar e marcar falta exigem
-| appointments.edit.
+| appointments.edit; o check-in exige appointments.check-in.
 |
 */
 

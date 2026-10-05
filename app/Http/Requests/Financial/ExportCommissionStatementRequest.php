@@ -14,7 +14,7 @@ class ExportCommissionStatementRequest extends FinancialReportRequest
                 'example' => '2026-05',
             ],
             'professional_id' => [
-                'description' => 'Profissional do extrato. Ignorado para o papel professional, que recebe sempre o próprio extrato.',
+                'description' => 'Profissional do extrato. Ignorado para quem não tem financial.view-reports, que recebe sempre o próprio extrato.',
                 'example' => '01900000-0000-7000-8000-000000000002',
             ],
         ];

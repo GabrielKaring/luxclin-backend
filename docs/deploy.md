@@ -166,7 +166,9 @@ Saída esperada: `Passport client criado/atualizado: <uuid>`. Se aparecer `PASSP
 sail artisan db:seed --class=RolesAndPermissionsSeeder
 ```
 
-Cria os papéis `admin`, `owner`, `professional`, `receptionist` e `client`, vinculados à clínica como *team* do Spatie Permission.
+Cria o catálogo de permissões (enum `PermissionName`) e o papel global `client`, e reprovisiona os papéis de equipe de cada clínica que já existe. Os papéis de equipe (`owner`, `admin`, `professional`, `receptionist`) são de cada clínica e nascem no provisionamento dela (`clinic:provision`); por isso o seeder roda **antes** de provisionar qualquer clínica.
+
+> **Banco criado antes das permissões por clínica:** os papéis de equipe eram globais e conviveriam com os da clínica, deixando a resolução de papel ambígua. Não há migração de dados: recrie o banco com `sail artisan migrate:fresh --seed`, que apaga tudo — vale porque ainda não há ambiente com dados reais (ver [Autorização](arquitetura/04-autorizacao-spatie-teams.md)).
 
 **Contas e dados de teste** (só em desenvolvimento — não rodar em produção):
 

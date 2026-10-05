@@ -155,9 +155,9 @@ class ClientService
     }
 
     /**
-     * Quem tem patients.view alcança qualquer cliente da clínica. O profissional
-     * chega ao cadastro por medical-records.view, vindo do prontuário, e aí vale
-     * a mesma regra que a linha do tempo aplica: só os pacientes que ele atendeu.
+     * Quem tem patients.view alcança qualquer cliente da clínica. Quem chega só
+     * por medical-records.view, vindo do prontuário, segue a mesma regra que a
+     * linha do tempo aplica: só os pacientes que atendeu.
      */
     private function ensureCanReadClient(User $actor, User $client): void
     {

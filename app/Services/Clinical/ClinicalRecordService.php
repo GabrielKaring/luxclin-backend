@@ -255,10 +255,6 @@ class ClinicalRecordService
         ];
     }
 
-    /**
-     * Garante que o ator pode escrever no prontuário de um atendimento:
-     * admin/owner sempre; profissional apenas no atendimento que conduziu.
-     */
     private function ensureCanWriteAppointment(User $actor, Appointment $appointment): void
     {
         if ($this->hasFullAccess($actor)) {
@@ -287,10 +283,6 @@ class ClinicalRecordService
         }
     }
 
-    /**
-     * Regra de acesso à linha do tempo: admin/owner irrestrito;
-     * profissional apenas de pacientes que atendeu.
-     */
     private function ensureCanAccessClient(User $actor, User $client): void
     {
         if ($client->clinic_id !== $actor->clinic_id || ! $client->hasRole('client')) {

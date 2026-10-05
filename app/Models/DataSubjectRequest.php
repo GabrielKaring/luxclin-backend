@@ -16,7 +16,7 @@ use Spatie\Activitylog\Traits\LogsActivity;
 
 /**
  * Solicitação do titular (LGPD) sobre os próprios prontuários: exportação
- * (portabilidade) ou exclusão. O cliente registra; admin/owner executa.
+ * (portabilidade) ou exclusão. O cliente registra; quem tem privacy.manage executa.
  */
 class DataSubjectRequest extends Model
 {

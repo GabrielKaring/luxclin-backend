@@ -12,13 +12,36 @@ use App\Http\Resources\RolePermissionsResource;
 use App\Services\Settings\PermissionMatrixService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Knuckles\Scribe\Attributes\Endpoint;
+use Knuckles\Scribe\Attributes\Group;
+use Knuckles\Scribe\Attributes\Response;
+use Knuckles\Scribe\Attributes\UrlParam;
 
+#[Group('Permissões da Equipe', 'Matriz papel × permissão da própria clínica: o que cada papel de equipe pode fazer')]
 class PermissionMatrixController extends Controller
 {
     public function __construct(
         private readonly PermissionMatrixService $service,
     ) {}
 
+    #[Endpoint('Consultar matriz de permissões', 'Retorna o catálogo agrupado por módulo, na ordem de exibição, e o conjunto de permissões de cada papel de equipe da clínica: sempre owner, admin, professional e receptionist, nessa ordem. O owner traz todas as permissões do catálogo e editable false. O papel client e a permissão do portal ficam fora')]
+    #[Response(['data' => [
+        'modules' => [[
+            'key' => 'appointments',
+            'label' => 'Agenda',
+            'permissions' => [
+                ['key' => 'appointments.view-all', 'label' => 'Ver a agenda da clínica'],
+                ['key' => 'appointments.edit', 'label' => 'Editar agendamentos'],
+            ],
+        ]],
+        'roles' => [
+            ['name' => 'owner', 'editable' => false, 'permissions' => ['appointments.view-all', 'appointments.edit']],
+            ['name' => 'admin', 'editable' => true, 'permissions' => ['appointments.view-all', 'appointments.edit']],
+            ['name' => 'professional', 'editable' => true, 'permissions' => []],
+            ['name' => 'receptionist', 'editable' => true, 'permissions' => ['appointments.view-all']],
+        ],
+    ]], status: 200)]
+    #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403)]
     public function show(Request $request): JsonResponse
     {
         return response()->json([
@@ -26,6 +49,12 @@ class PermissionMatrixController extends Controller
         ]);
     }
 
+    #[Endpoint('Atualizar permissões do papel', 'Substitui o conjunto inteiro de permissões do papel na clínica do usuário autenticado; lista vazia deixa o papel sem permissão. Vale a partir da próxima requisição de quem tem o papel. Cada permissão concedida ou revogada fica registrada na trilha de auditoria. O owner não é editável, e papel fora dos quatro de equipe, inclusive o client, não existe nesta rota')]
+    #[UrlParam('role', 'string', 'Papel de equipe: owner, admin, professional ou receptionist. O owner não é editável e responde 403', example: 'receptionist')]
+    #[Response(['data' => ['name' => 'receptionist', 'editable' => true, 'permissions' => ['appointments.view-all', 'appointments.edit']]], status: 200)]
+    #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403, description: 'sem settings.manage-team, ou o papel é owner')]
+    #[Response(['error' => true, 'code' => 'NOT_FOUND', 'message' => 'Recurso não encontrado.'], status: 404, description: 'papel fora de owner, admin, professional e receptionist')]
+    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['permissions.0' => ['A permissão informada não faz parte da matriz de permissões da equipe.']]], status: 422)]
     public function update(UpdatePermissionMatrixRequest $request, ClinicRole $role): JsonResponse
     {
         return response()->json([

@@ -74,9 +74,9 @@ O processo tem dois passos, de propósito:
 
 - **O cliente faz o pedido.** Ele registra a solicitação de exclusão, que fica pendente. Fazer o
   pedido não dispara nada sozinho.
-- **Um administrador (ou dono da clínica) executa.** A anonimização não tem volta, então quem
-  aperta o botão é sempre um responsável da clínica — não é algo que acontece automaticamente no
-  instante do pedido. Um administrador só consegue executar pedidos da própria clínica.
+- **Quem tem `privacy.manage` executa** (admin e owner, por padrão). A anonimização não tem volta,
+  então quem aperta o botão é sempre um responsável da clínica — não é algo que acontece
+  automaticamente no instante do pedido. Só se executam pedidos da própria clínica.
 
 ## Como a execução acontece
 
@@ -103,7 +103,7 @@ deixaria a pessoa reconhecível pelo log.
 
 - **O ato não grava PII.** A troca dos dados pessoais roda sem log de model. No lugar fica um
   evento próprio: `log_name = privacy`, `description = subject.anonymized`, com o titular como
-  subject, o administrador ou dono como causer e só o `data_subject_request_id` nas propriedades.
+  subject, quem executou como causer e só o `data_subject_request_id` nas propriedades.
 - **O histórico é expurgado, não apagado.** Na mesma transação, os logs ligados ao titular perdem
   as chaves com PII: do User, `name`, `email`, `cpf`, `phone`, `birth_date`, `gender`,
   `guardian_name` e `guardian_cpf`; do documento, o `name`; da anotação, o `content`; do alerta,
@@ -162,7 +162,7 @@ lista com o motivo.
 
 O mesmo recurso atende outro direito do cliente: **receber uma cópia dos próprios dados**. Nesse
 caso, o sistema apenas reúne os prontuários da pessoa e conclui o pedido, sem alterar nada — é só
-leitura. Assim como na exclusão, quem pede é o cliente e quem executa é um administrador.
+leitura. Assim como na exclusão, quem pede é o cliente e quem executa é quem tem `privacy.manage`.
 
 ## Em uma frase
 

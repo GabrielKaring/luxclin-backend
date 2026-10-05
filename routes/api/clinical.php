@@ -14,8 +14,8 @@ use Illuminate\Support\Facades\Route;
 | Rotas do Módulo de Prontuário (evolução clínica)
 |--------------------------------------------------------------------------
 |
-| Acesso governado pelas permissões medical-records.* (owner, admin e
-| profissional). Profissional só acessa pacientes que atendeu — regra
+| Acesso governado pelas permissões medical-records.*. Quem não tem
+| medical-records.full-access só acessa pacientes que atendeu — regra
 | aplicada no ClinicalRecordService.
 |
 */

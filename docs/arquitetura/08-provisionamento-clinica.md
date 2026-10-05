@@ -22,11 +22,13 @@ fora, conta de cortesia, clínica de teste em staging, recuperação de suporte.
 
 ## A transação, e o que ela precisa lembrar
 
-Clínica, usuário owner e o vínculo de papel nascem juntos ou não nascem:
+Clínica, papéis da clínica, usuário owner e o vínculo de papel nascem juntos ou não nascem:
 
 ```php
 DB::transaction(function () {
     $clinic = $this->clinics->create([...]);
+
+    $this->roles->provisionClinicRoles($clinic->id);
 
     app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
 
@@ -42,9 +44,17 @@ teams e `clinic_id` como chave (documento 4), e quem resolve o team numa requisi
 depois, quando a dona da clínica loga e toma 403 em tudo. É falha silenciosa e tardia, o pior par
 possível; por isso existe teste que verifica a coluna `clinic_id` do pivot.
 
-O papel `owner` é global (`clinic_id` nulo em `roles`), produzido pelo `RolesAndPermissionsSeeder` —
-o provisionamento apenas atribui. Se o papel não existir no ambiente, o `RoleDoesNotExist` do Spatie
-é convertido em mensagem própria, dentro da transação, e nada é gravado.
+Os papéis de equipe são da clínica (`roles.clinic_id` = clínica, documento 4), então o
+provisionamento os cria antes de atribuir: `RoleRepository::provisionClinicRoles` grava `owner`,
+`admin`, `professional` e `receptionist` com os defaults de `ClinicRole::defaultPermissions()`, e o
+`owner` com a matriz inteira. O `assignRole('owner')` resolve o `owner` recém-criado porque o team
+já é a clínica nova. As permissões precisam existir antes: elas vêm do `RolesAndPermissionsSeeder`,
+e sem o catálogo no ambiente o `PermissionDoesNotExist` do Spatie é convertido em mensagem própria,
+dentro da transação, e nada é gravado. O cache de permissões do Spatie é limpo depois do commit,
+para que a primeira requisição da clínica já enxergue os papéis novos.
+
+O `owner` atribuído aqui não entra na trilha de papéis (`log_name = permissions`): ela registra
+decisão de permissão da equipe, e o dono nasce dono.
 
 ## O convite
 
@@ -139,7 +149,7 @@ registro — que é público e não tem usuário para o middleware inspecionar �
 cadastro bastaria para criar conta de paciente nela.
 
 A ordem dos middlewares é deliberadamente diferente nos dois lados. Nas rotas internas a guarda vem
-**antes** do papel, porque quem está ali é da clínica e a resposta útil é "termine o cadastro". No
+**antes** da permissão, porque quem está ali é da clínica e a resposta útil é "termine o cadastro". No
 portal ela vem **depois** do `role:client`: um cliente legítimo de clínica pendente recebe
 `ONBOARDING_INCOMPLETE`, mas quem não é cliente daquele portal recebe `FORBIDDEN` e não fica sabendo
 em que passo a clínica parou.

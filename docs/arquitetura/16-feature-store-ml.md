@@ -689,7 +689,7 @@ direto — é o backend que conhece o endereço, guarda a credencial e decide o 
 
 ```
 front ──► GET /api/v1/analytics/...  ──► ProcedureRecommendationService ──► HttpPropensityClient
-             (role:admin|owner)                  │                               │
+         (permission:analytics.view)             │                               │
                                        ClientService::find              GET /api/ml/procedure-propensity...
                                         (só na rota por paciente)       Bearer <ML_SERVICE_TOKEN>
                                                                         X-Tenant-Id: <clinic_id>
@@ -698,7 +698,7 @@ front ──► GET /api/v1/analytics/...  ──► ProcedureRecommendationServ
 ### As rotas
 
 Ficam em `routes/api/analytics.php`, dentro do grupo autenticado com onboarding concluído, e todas
-exigem `role:admin|owner`.
+exigem `permission:analytics.view`.
 
 | Rota | O que devolve | Chama o ML? |
 |---|---|---|

@@ -23,6 +23,13 @@ class UpdatePermissionMatrixRequest extends FormRequest
         ];
     }
 
+    public function bodyParameters(): array
+    {
+        return [
+            'permissions.*' => ['description' => 'Chave de permissão da matriz. A lista é o conjunto completo do papel, sem repetição.', 'example' => 'appointments.view-all'],
+        ];
+    }
+
     /**
      * @return list<PermissionName>
      */

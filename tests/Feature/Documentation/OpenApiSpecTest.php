@@ -131,3 +131,15 @@ describe('filtro de listagem de procedimentos documentado como query', function 
             ->and($get)->not->toHaveKey('requestBody');
     });
 });
+
+describe('respostas documentadas das rotas autorizadas por permissão', function (): void {
+    it('documenta os status que a rota devolve', function (string $path, string $method, array $statuses): void {
+        $documented = array_map(intval(...), array_keys(openApiSpec()['paths'][$path][$method]['responses']));
+
+        expect($documented)->toEqualCanonicalizing($statuses);
+    })->with([
+        'leitura da matriz' => ['/api/v1/settings/permissions', 'get', [200, 403]],
+        'troca de permissões do papel' => ['/api/v1/settings/permissions/{role}', 'put', [200, 403, 404, 422]],
+        'listagem de clientes' => ['/api/v1/clients', 'get', [200, 403]],
+    ]);
+});

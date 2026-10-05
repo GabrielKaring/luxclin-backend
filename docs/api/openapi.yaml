@@ -9,7 +9,7 @@ servers:
 tags:
   -
     name: Agendamentos
-    description: 'Agendamento com validação simultânea de recursos (recepção/admin)'
+    description: 'Agendamento com validação simultânea de recursos (permissões appointments.*)'
   -
     name: 'Alertas do paciente'
     description: 'Alergias e ressalvas de conduta que a equipe precisa ver antes de atender'
@@ -27,7 +27,7 @@ tags:
     description: 'Cadastro e gestão de clientes/pacientes da clínica'
   -
     name: 'Configurações da Clínica'
-    description: 'Grade semanal de funcionamento, janela padrão, fuso e uso de comissão da própria clínica (leitura para quem opera a agenda, escrita para admin/owner)'
+    description: 'Grade semanal de funcionamento, janela padrão, fuso e uso de comissão da própria clínica (leitura com settings.view-clinic, escrita com settings.manage-clinic)'
   -
     name: 'Documentos do paciente'
     description: 'Termos, exames e receitas anexados à ficha do paciente'
@@ -46,6 +46,9 @@ tags:
   -
     name: Painel
     description: 'Indicadores consolidados da operação da clínica'
+  -
+    name: 'Permissões da Equipe'
+    description: 'Matriz papel × permissão da própria clínica: o que cada papel de equipe pode fazer'
   -
     name: 'Portal do Cliente'
     description: 'Endpoints do portal self-service do paciente'
@@ -1332,7 +1335,7 @@ paths:
     put:
       summary: 'Corrigir anotação'
       operationId: corrigirAnotao
-      description: 'Muda o texto de uma anotação; só o autor ou admin/owner'
+      description: 'Muda o texto de uma anotação; só o autor ou quem tem medical-records.full-access'
       parameters: []
       responses:
         200:
@@ -1385,7 +1388,7 @@ paths:
     delete:
       summary: 'Remover anotação'
       operationId: removerAnotao
-      description: 'Tira a anotação da ficha do paciente; só o autor ou admin/owner'
+      description: 'Tira a anotação da ficha do paciente; só o autor ou quem tem medical-records.full-access'
       parameters: []
       responses:
         204:
@@ -1944,7 +1947,7 @@ paths:
     get:
       summary: 'Listar clientes'
       operationId: listarClientes
-      description: 'Retorna clientes da clínica com paginação, busca (nome, CPF, telefone) e filtro por ativo. Cada item traz os dados cadastrais e mais três campos: completed_sessions e last_visit contam só os atendimentos concluídos (a quantidade e o início do mais recente; cancelado e excluído não contam). is_new é true quando o primeiro atendimento concluído começou nos últimos 30 dias, ou, sem nenhum concluído, quando o cadastro é dos últimos 30 dias; a janela conta dias corridos no fuso da clínica, com o 30º dia antes de hoje incluído. Datas em ISO 8601 UTC. O detalhe do cliente não traz esses campos'
+      description: 'Retorna clientes da clínica com paginação, busca (nome, CPF, telefone) e filtro por ativo. Quem tem patients.view recebe a clínica inteira; quem tem só medical-records.view, como o profissional por padrão, recebe apenas os pacientes que já atendeu, com agendamento em andamento ou concluído, com os mesmos filtros e a mesma forma de item. Cada item traz os dados cadastrais e mais três campos: completed_sessions e last_visit contam só os atendimentos concluídos (a quantidade e o início do mais recente; cancelado e excluído não contam). is_new é true quando o primeiro atendimento concluído começou nos últimos 30 dias, ou, sem nenhum concluído, quando o cadastro é dos últimos 30 dias; a janela conta dias corridos no fuso da clínica, com o 30º dia antes de hoje incluído. Datas em ISO 8601 UTC. O detalhe do cliente não traz esses campos'
       parameters: []
       responses:
         200:
@@ -2066,6 +2069,26 @@ paths:
                       - completed_sessions
                       - last_visit
                       - is_new
+        403:
+          description: 'sem patients.view nem medical-records.view'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
       tags:
         - Clientes
     post:
@@ -2399,7 +2422,7 @@ paths:
                     type: string
                     example: 'Acesso negado.'
         404:
-          description: 'Paciente de outra clínica, alvo que não é cliente ou profissional que não atendeu o paciente.'
+          description: 'Paciente de outra clínica, alvo que não é cliente, ou ator sem patients.view que não atendeu o paciente.'
           content:
             application/json:
               schema:
@@ -2433,7 +2456,7 @@ paths:
     get:
       summary: 'Exportar prontuário em PDF'
       operationId: exportarPronturioEmPDF
-      description: 'Baixa o prontuário do paciente em PDF: cabeçalho da clínica e data de emissão, identificação, resumo de atendimentos, alertas, sessões com prontuário (status e adendos) e anotações. Documentos e fotos não entram. Datas no fuso da clínica. Admin e owner veem o CPF completo e a data de nascimento; os demais veem o CPF parcial e só a idade. Quem não tem patients.view só exporta o paciente que atendeu'
+      description: 'Baixa o prontuário do paciente em PDF: cabeçalho da clínica e data de emissão, identificação, resumo de atendimentos, alertas, sessões com prontuário (status e adendos) e anotações. Documentos e fotos não entram. Datas no fuso da clínica. Quem tem patients.view-identity vê o CPF completo e a data de nascimento; os demais veem o CPF parcial e só a idade. Quem não tem patients.view só exporta o paciente que atendeu'
       parameters: []
       responses:
         200:
@@ -2464,7 +2487,7 @@ paths:
                     type: string
                     example: 'Acesso negado.'
         404:
-          description: 'Paciente de outra clínica, alvo que não é cliente ou profissional que não atendeu o paciente.'
+          description: 'Paciente de outra clínica, alvo que não é cliente, ou ator sem patients.view que não atendeu o paciente.'
           content:
             application/json:
               schema:
@@ -3049,7 +3072,7 @@ paths:
     delete:
       summary: 'Remover documento'
       operationId: removerDocumento
-      description: 'Apaga o documento da ficha e o arquivo do armazenamento; só quem enviou ou admin/owner'
+      description: 'Apaga o documento da ficha e o arquivo do armazenamento; só quem enviou ou quem tem medical-records.full-access'
       parameters: []
       responses:
         204:
@@ -3344,7 +3367,7 @@ paths:
     get:
       summary: 'Listar comissões'
       operationId: listarComisses
-      description: 'Lista comissões com filtro por profissional e período (mês corrente por padrão). O profissional recebe sempre apenas as próprias comissões'
+      description: 'Lista comissões com filtro por profissional e período (mês corrente por padrão). Quem não tem financial.view-reports recebe sempre apenas as próprias comissões'
       parameters:
         -
           in: query
@@ -3360,12 +3383,12 @@ paths:
         -
           in: query
           name: professional_id
-          description: 'Filtra por profissional. Ignorado para o papel professional, que recebe sempre apenas as próprias comissões. O campo value deve ser um UUID válido.'
+          description: 'Filtra por profissional. Ignorado para quem não tem financial.view-reports, que recebe sempre apenas as próprias comissões. O campo value deve ser um UUID válido.'
           example: 01900000-0000-7000-8000-000000000002
           required: false
           schema:
             type: string
-            description: 'Filtra por profissional. Ignorado para o papel professional, que recebe sempre apenas as próprias comissões. O campo value deve ser um UUID válido.'
+            description: 'Filtra por profissional. Ignorado para quem não tem financial.view-reports, que recebe sempre apenas as próprias comissões. O campo value deve ser um UUID válido.'
             example: 01900000-0000-7000-8000-000000000002
             nullable: true
       responses:
@@ -3416,7 +3439,7 @@ paths:
     get:
       summary: 'Exportar extrato de comissões em PDF'
       operationId: exportarExtratoDeComissesEmPDF
-      description: 'Baixa o extrato de comissões do profissional no período (mês corrente por padrão): cabeçalho com clínica, profissional e competência, uma linha por comissão (data do atendimento no fuso da clínica, procedimento, valor cobrado, comissão combinada, valor creditado e situação) e os totais do período, pago e em aberto. O profissional recebe sempre o próprio extrato. Recusa com 422 quando a clínica não trabalha com comissão e o mês não tem nenhuma comissão gravada na clínica, quando a gestão não informa o profissional ou quando o período não tem comissão dele.'
+      description: 'Baixa o extrato de comissões do profissional no período (mês corrente por padrão): cabeçalho com clínica, profissional e competência, uma linha por comissão (data do atendimento no fuso da clínica, procedimento, valor cobrado, comissão combinada, valor creditado e situação) e os totais do período, pago e em aberto. Quem não tem financial.view-reports recebe sempre o próprio extrato. Recusa com 422 quando a clínica não trabalha com comissão e o mês não tem nenhuma comissão gravada na clínica, quando quem tem financial.view-reports não informa o profissional ou quando o período não tem comissão dele.'
       parameters:
         -
           in: query
@@ -3432,12 +3455,12 @@ paths:
         -
           in: query
           name: professional_id
-          description: 'Profissional do extrato. Ignorado para o papel professional, que recebe sempre o próprio extrato. O campo value deve ser um UUID válido.'
+          description: 'Profissional do extrato. Ignorado para quem não tem financial.view-reports, que recebe sempre o próprio extrato. O campo value deve ser um UUID válido.'
           example: 01900000-0000-7000-8000-000000000002
           required: false
           schema:
             type: string
-            description: 'Profissional do extrato. Ignorado para o papel professional, que recebe sempre o próprio extrato. O campo value deve ser um UUID válido.'
+            description: 'Profissional do extrato. Ignorado para quem não tem financial.view-reports, que recebe sempre o próprio extrato. O campo value deve ser um UUID válido.'
             example: 01900000-0000-7000-8000-000000000002
             nullable: true
       responses:
@@ -3504,7 +3527,7 @@ paths:
                             items:
                               type: string
                   -
-                    description: 'Gestão (admin ou owner) sem professional_id.'
+                    description: 'Quem tem financial.view-reports sem professional_id.'
                     type: object
                     example:
                       error: true
@@ -4938,6 +4961,296 @@ paths:
                             example: 42
       tags:
         - Painel
+  /api/v1/settings/permissions:
+    get:
+      summary: 'Consultar matriz de permissões'
+      operationId: consultarMatrizDePermisses
+      description: 'Retorna o catálogo agrupado por módulo, na ordem de exibição, e o conjunto de permissões de cada papel de equipe da clínica: sempre owner, admin, professional e receptionist, nessa ordem. O owner traz todas as permissões do catálogo e editable false. O papel client e a permissão do portal ficam fora'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    modules:
+                      -
+                        key: appointments
+                        label: Agenda
+                        permissions:
+                          -
+                            key: appointments.view-all
+                            label: 'Ver a agenda da clínica'
+                          -
+                            key: appointments.edit
+                            label: 'Editar agendamentos'
+                    roles:
+                      -
+                        name: owner
+                        editable: false
+                        permissions:
+                          - appointments.view-all
+                          - appointments.edit
+                      -
+                        name: admin
+                        editable: true
+                        permissions:
+                          - appointments.view-all
+                          - appointments.edit
+                      -
+                        name: professional
+                        editable: true
+                        permissions: []
+                      -
+                        name: receptionist
+                        editable: true
+                        permissions:
+                          - appointments.view-all
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      modules:
+                        type: array
+                        example:
+                          -
+                            key: appointments
+                            label: Agenda
+                            permissions:
+                              -
+                                key: appointments.view-all
+                                label: 'Ver a agenda da clínica'
+                              -
+                                key: appointments.edit
+                                label: 'Editar agendamentos'
+                        items:
+                          type: object
+                          properties:
+                            key:
+                              type: string
+                              example: appointments
+                            label:
+                              type: string
+                              example: Agenda
+                            permissions:
+                              type: array
+                              example:
+                                -
+                                  key: appointments.view-all
+                                  label: 'Ver a agenda da clínica'
+                                -
+                                  key: appointments.edit
+                                  label: 'Editar agendamentos'
+                              items:
+                                type: object
+                                properties:
+                                  key:
+                                    type: string
+                                    example: appointments.view-all
+                                  label:
+                                    type: string
+                                    example: 'Ver a agenda da clínica'
+                      roles:
+                        type: array
+                        example:
+                          -
+                            name: owner
+                            editable: false
+                            permissions:
+                              - appointments.view-all
+                              - appointments.edit
+                          -
+                            name: admin
+                            editable: true
+                            permissions:
+                              - appointments.view-all
+                              - appointments.edit
+                          -
+                            name: professional
+                            editable: true
+                            permissions: []
+                          -
+                            name: receptionist
+                            editable: true
+                            permissions:
+                              - appointments.view-all
+                        items:
+                          type: object
+                          properties:
+                            name:
+                              type: string
+                              example: owner
+                            editable:
+                              type: boolean
+                              example: false
+                            permissions:
+                              type: array
+                              example:
+                                - appointments.view-all
+                                - appointments.edit
+                              items:
+                                type: string
+        403:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+      tags:
+        - 'Permissões da Equipe'
+  '/api/v1/settings/permissions/{role}':
+    put:
+      summary: 'Atualizar permissões do papel'
+      operationId: atualizarPermissesDoPapel
+      description: 'Substitui o conjunto inteiro de permissões do papel na clínica do usuário autenticado; lista vazia deixa o papel sem permissão. Vale a partir da próxima requisição de quem tem o papel. Cada permissão concedida ou revogada fica registrada na trilha de auditoria. O owner não é editável, e papel fora dos quatro de equipe, inclusive o client, não existe nesta rota'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    name: receptionist
+                    editable: true
+                    permissions:
+                      - appointments.view-all
+                      - appointments.edit
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      name:
+                        type: string
+                        example: receptionist
+                      editable:
+                        type: boolean
+                        example: true
+                      permissions:
+                        type: array
+                        example:
+                          - appointments.view-all
+                          - appointments.edit
+                        items:
+                          type: string
+        403:
+          description: 'sem settings.manage-team, ou o papel é owner'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        404:
+          description: 'papel fora de owner, admin, professional e receptionist'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+        422:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    permissions.0:
+                      - 'A permissão informada não faz parte da matriz de permissões da equipe.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      permissions.0:
+                        type: array
+                        example:
+                          - 'A permissão informada não faz parte da matriz de permissões da equipe.'
+                        items:
+                          type: string
+      tags:
+        - 'Permissões da Equipe'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                permissions:
+                  type: array
+                  description: 'Chave de permissão da matriz. A lista é o conjunto completo do papel, sem repetição.'
+                  example:
+                    - appointments.view-all
+                  items:
+                    type: string
+              required:
+                - permissions
+    parameters:
+      -
+        in: path
+        name: role
+        description: 'Papel de equipe: owner, admin, professional ou receptionist. O owner não é editável e responde 403'
+        example: receptionist
+        required: true
+        schema:
+          type: string
   /api/v1/portal/register:
     post:
       summary: 'Registro do cliente'
@@ -5538,7 +5851,7 @@ paths:
     get:
       summary: 'Listar solicitações de um titular'
       operationId: listarSolicitaesDeUmTitular
-      description: 'Admin/owner lista as solicitações de privacidade de um titular específico'
+      description: 'Lista as solicitações de privacidade de um titular específico; exige privacy.manage'
       parameters: []
       responses:
         200:
@@ -5568,7 +5881,7 @@ paths:
     post:
       summary: 'Executar exportação'
       operationId: executarExportao
-      description: 'Admin/owner executa uma solicitação de exportação e recebe os prontuários, as anotações e os metadados dos documentos do titular'
+      description: 'Executa uma solicitação de exportação, com privacy.manage, e devolve os prontuários, as anotações e os metadados dos documentos do titular'
       parameters: []
       responses:
         200:
@@ -5614,7 +5927,7 @@ paths:
     post:
       summary: 'Executar anonimização'
       operationId: executarAnonimizao
-      description: 'Admin/owner executa a exclusão anonimizando o titular e removendo as fotos, preservando os registros clínicos'
+      description: 'Executa a exclusão, com privacy.manage, anonimizando o titular e removendo as fotos, preservando os registros clínicos'
       parameters: []
       responses:
         200:

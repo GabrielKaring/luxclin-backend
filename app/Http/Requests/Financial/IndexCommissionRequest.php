@@ -19,7 +19,7 @@ class IndexCommissionRequest extends FinancialReportRequest
                 'example' => '2026-05',
             ],
             'professional_id' => [
-                'description' => 'Filtra por profissional. Ignorado para o papel professional, que recebe sempre apenas as próprias comissões.',
+                'description' => 'Filtra por profissional. Ignorado para quem não tem financial.view-reports, que recebe sempre apenas as próprias comissões.',
                 'example' => '01900000-0000-7000-8000-000000000002',
             ],
         ];

@@ -24,7 +24,7 @@ class CommissionController extends Controller
         private readonly CommissionService $commissionService,
     ) {}
 
-    #[Endpoint('Listar comissões', 'Lista comissões com filtro por profissional e período (mês corrente por padrão). O profissional recebe sempre apenas as próprias comissões')]
+    #[Endpoint('Listar comissões', 'Lista comissões com filtro por profissional e período (mês corrente por padrão). Quem não tem financial.view-reports recebe sempre apenas as próprias comissões')]
     #[Response(['data' => [], 'meta' => ['period' => 'YYYY-MM', 'total_amount' => 0.0, 'commissions_count' => 0, 'period_status' => 'open', 'paid_at' => null, 'uses_commission' => true]], status: 200)]
     public function index(IndexCommissionRequest $request): AnonymousResourceCollection
     {

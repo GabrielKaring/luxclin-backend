@@ -489,12 +489,12 @@ graph TB
     mw --> perm["Spatie Permission<br/>roles e permissions vinculados<br/>ao team = clinic_id"]
     mw --> scope["HasTenantScope<br/>global scope no model"]
 
-    perm --> gate{"role:admin|owner<br/>permission:patients.*"}
+    perm --> gate{"permission:* do catálogo<br/>role:client no portal e no titular, role:owner no onboarding"}
     scope --> q["toda query: WHERE clinic_id = ?<br/>toda criação: clinic_id preenchido"]
 
     q --> db[("PostgreSQL")]
 
-    roles["Papéis: admin · owner<br/>professional · receptionist · client<br/>RolesAndPermissionsSeeder"] -.-> perm
+    roles["Papéis de equipe por clínica: owner · admin<br/>professional · receptionist<br/>client global · catálogo PermissionName"] -.-> perm
 
     classDef risk fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
     class scope,q risk
@@ -512,10 +512,10 @@ Um fluxograma por módulo já finalizado. Todos refletem o comportamento real do
 
 ```mermaid
 flowchart TD
-    A(["Admin/owner em /professionals"]) --> B["POST /api/v1/users<br/>nome · e-mail · papel"]
+    A(["Quem tem users.manage"]) --> B["POST /api/v1/users<br/>nome · e-mail · papel"]
     B --> C{"E-mail já existe<br/>na base, mesmo<br/>soft-deleted?"}
     C -->|Sim| D["422 VALIDATION_ERROR<br/>'E-mail já está em uso.'"]
-    C -->|Não| E["Transação:<br/>cria usuário com senha aleatória<br/>email_verified_at = null<br/>clinic_id do admin"]
+    C -->|Não| E["Transação:<br/>cria usuário com senha aleatória<br/>email_verified_at = null<br/>clinic_id do ator"]
     E --> F["assignRole no team da clínica"]
     F --> G["Password broker 'invites'<br/>gera token"]
     G --> H["InviteUserNotification<br/>e-mail com link"]
@@ -534,7 +534,7 @@ flowchart TD
 
 ## 2.2 Pré-requisitos do agendamento (cadastros)
 
-A agenda só funciona depois desta cadeia. Cada passo é um CRUD em `/rooms`, `/equipment` e `/procedures`, todos restritos a `admin|owner`.
+A agenda só funciona depois desta cadeia. Cada passo é um CRUD em `/rooms`, `/equipment` e `/procedures`, restritos a `resources.manage` (salas e equipamentos) e `settings.manage-services` (procedimentos).
 
 ```mermaid
 flowchart LR
@@ -631,20 +631,20 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-    subgraph confirm["PATCH /confirm — admin·owner·receptionist"]
+    subgraph confirm["PATCH /confirm — appointments.edit"]
         C1(["pending"]) --> C2{"isConfirmable()"}
         C2 -->|Não| C3["422 'Apenas agendamentos<br/>pendentes podem<br/>ser confirmados.'"]
         C2 -->|Sim| C4(["confirmed"])
     end
 
-    subgraph cancel["PATCH /cancel — admin·owner·receptionist"]
+    subgraph cancel["PATCH /cancel — appointments.edit"]
         D1(["pending ou confirmed<br/>+ motivo obrigatório"]) --> D2{"isCancellable()"}
         D2 -->|Não| D3["422"]
         D2 -->|Sim| D4["cancelled_at = now()<br/>cancellation_reason<br/>late_cancellation = faltam<br/>menos de 2 h"]
         D4 --> D5(["cancelled<br/>libera o horário"])
     end
 
-    subgraph checkin["PATCH /check-in — + professional"]
+    subgraph checkin["PATCH /check-in — appointments.check-in"]
         E1(["pending ou confirmed"]) --> E2{"isCheckInable()"}
         E2 -->|Não| E3["422"]
         E2 -->|Sim| E4(["in_progress<br/>habilita o prontuário"])
@@ -663,7 +663,7 @@ flowchart LR
 ```mermaid
 flowchart TD
     A(["Agendamento em in_progress"]) --> B["POST /appointments/{id}/records<br/>permission: medical-records.create"]
-    B --> V1{"Ator é admin/owner<br/>ou o profissional<br/>do atendimento?"}
+    B --> V1{"Ator tem medical-records.full-access<br/>ou é o profissional<br/>do atendimento?"}
     V1 -->|Não| E1["404 'Recurso não encontrado.'<br/>não revela existência"]
     V1 -->|Sim| V2{"allowsClinicalRecord()<br/>in_progress ou completed?"}
     V2 -->|Não| E2["422 'O prontuário só pode ser<br/>criado com o atendimento em<br/>andamento ou concluído.'"]
@@ -703,7 +703,7 @@ flowchart TD
 flowchart TD
     A(["Profissional abre<br/>/patients/{id}/records"]) --> B{"Cliente é da mesma clínica<br/>e tem papel client?"}
     B -->|Não| C["404 'Recurso não encontrado.'"]
-    B -->|Sim| D{"Ator é admin/owner?"}
+    B -->|Sim| D{"Ator tem<br/>medical-records.full-access?"}
     D -->|Sim| F["Acesso irrestrito"]
     D -->|Não| E{"Profissional já<br/>atendeu este cliente?"}
     E -->|Não| C
@@ -757,7 +757,7 @@ flowchart TD
         C --> D["GET /privacy/requests<br/>só as próprias"]
     end
 
-    subgraph staff["Admin/owner"]
+    subgraph staff["Quem tem privacy.manage"]
         E["GET /privacy/requests/clients/{client}<br/>valida que o titular é cliente<br/>desta clínica antes de listar"]
         E --> F{"Tipo da solicitação"}
 
@@ -791,7 +791,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A(["Admin/owner em /financial"]) --> B["GET /commissions<br/>filtro por profissional e período"]
+    A(["Quem tem financial.view-reports<br/>em /financial"]) --> B["GET /commissions<br/>filtro por profissional e período"]
     A --> C["GET /financial/summary?period=YYYY-MM"]
     C --> C1["Receita bruta = soma de price<br/>Comissões = soma de amount<br/>Lucro líquido = bruta − comissões"]
 

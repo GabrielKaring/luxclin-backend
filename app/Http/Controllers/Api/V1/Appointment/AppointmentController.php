@@ -19,7 +19,7 @@ use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
 use Knuckles\Scribe\Attributes\Response;
 
-#[Group('Agendamentos', 'Agendamento com validação simultânea de recursos (recepção/admin)')]
+#[Group('Agendamentos', 'Agendamento com validação simultânea de recursos (permissões appointments.*)')]
 class AppointmentController extends Controller
 {
     private const PROFESSIONAL_INACTIVE = [
