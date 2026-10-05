@@ -17,8 +17,8 @@ use Illuminate\Support\Facades\Route;
 | Acesso governado pelas permissões patients.*.
 | A listagem, a leitura de um cliente, a dos seus atendimentos e a do resumo
 | aceitam também medical-records.view, que é como o profissional chega ao
-| paciente pelo prontuário; nesse caminho o ClientService só entrega quem ele
-| atendeu.
+| paciente pelo prontuário; nesse caminho, sem medical-records.full-access, o
+| ClientService só entrega quem ele atendeu.
 | Clientes são usuários com o papel 'client'.
 |
 */

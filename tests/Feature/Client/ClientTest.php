@@ -7,11 +7,13 @@ use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Procedure;
 use App\Models\User;
+use App\Services\Pdf\Contracts\PdfRendererInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Laravel\Passport\Passport;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\FakePdfRenderer;
 
 uses(RefreshDatabase::class);
 
@@ -173,12 +175,13 @@ it('GET /api/v1/clients mascara o CPF do paciente na listagem do profissional', 
         ->assertJsonPath('data.0.cpf', '***.982.247-**');
 });
 
-it('GET /api/v1/clients recorta para os atendidos o papel que perde patients.view e mantém medical-records.view', function (): void {
+it('GET /api/v1/clients recorta para os atendidos o papel que perde patients.view e medical-records.full-access e mantém medical-records.view', function (): void {
     $attended = makeClient($this->clinic->id, ['name' => 'Atendida', 'cpf' => '52998224725']);
     attendClient($this->clinic->id, $this->admin->id, $attended->id);
     makeClient($this->clinic->id, ['name' => 'Não Atendida', 'cpf' => '11144477735']);
 
-    Role::query()->where('clinic_id', $this->clinic->id)->where('name', 'admin')->sole()->revokePermissionTo('patients.view');
+    Role::query()->where('clinic_id', $this->clinic->id)->where('name', 'admin')->sole()
+        ->revokePermissionTo(['patients.view', 'medical-records.full-access']);
 
     Passport::actingAs($this->admin->fresh());
 
@@ -647,4 +650,64 @@ it('recusa gênero fora do conjunto com a mensagem traduzida na chave gender', f
         ->assertUnprocessable()
         ->assertJsonPath('code', 'VALIDATION_ERROR')
         ->assertJsonPath('details.gender', ['O valor do campo gender é inválido.']);
+});
+
+describe('papel da matriz com medical-records.full-access e sem patients.view', function (): void {
+    beforeEach(function (): void {
+        Role::query()->where('clinic_id', $this->clinic->id)->where('name', 'admin')->sole()
+            ->syncPermissions(['medical-records.view', 'medical-records.full-access', 'medical-records.create']);
+
+        $this->fullAccess = $this->admin->fresh();
+    });
+
+    it('GET /api/v1/clients lista a clínica inteira, uma vez cada, inclusive quem ele não atendeu, sem pacientes de outra clínica', function (): void {
+        $attended = makeClient($this->clinic->id, ['name' => 'Ana Atendida', 'cpf' => '52998224725']);
+        attendClient($this->clinic->id, $this->fullAccess->id, $attended->id);
+        attendClient($this->clinic->id, $this->fullAccess->id, $attended->id);
+        $neverAttended = makeClient($this->clinic->id, ['name' => 'Bia Sem Atendimento', 'cpf' => '11144477735']);
+        makeClient(Clinic::factory()->create()->id, ['name' => 'Aaa Outra Clínica', 'cpf' => '39053344705']);
+
+        Passport::actingAs($this->fullAccess);
+
+        expect(array_column($this->getJson('/api/v1/clients')->assertOk()->json('data'), 'id'))
+            ->toBe([$attended->id, $neverAttended->id]);
+    });
+
+    it('lê ficha, atendimentos, resumo, alertas, anotações, documentos e PDF do prontuário de paciente que não atendeu', function (string $path): void {
+        $this->app->instance(PdfRendererInterface::class, new FakePdfRenderer);
+        $client = makeClient($this->clinic->id);
+
+        Passport::actingAs($this->fullAccess);
+
+        $this->get("/api/v1/clients/{$client->id}{$path}", ['Accept' => 'application/json'])->assertOk();
+    })->with([
+        'ficha' => [''],
+        'atendimentos' => ['/appointments'],
+        'resumo' => ['/summary'],
+        'alertas' => ['/alerts'],
+        'anotações' => ['/notes'],
+        'documentos' => ['/documents'],
+        'PDF do prontuário' => ['/medical-record.pdf'],
+    ]);
+
+    it('registra anotação e alerta em paciente que não atendeu', function (): void {
+        $client = makeClient($this->clinic->id);
+
+        Passport::actingAs($this->fullAccess);
+
+        $this->postJson("/api/v1/clients/{$client->id}/notes", ['content' => 'Relatou melhora.'])->assertCreated();
+        $this->postJson("/api/v1/clients/{$client->id}/alerts", ['type' => 'allergy', 'description' => 'Lidocaína'])->assertCreated();
+    });
+});
+
+it('nega com 403 a lista e a ficha a quem tem só medical-records.full-access, sem patients.view nem medical-records.view', function (): void {
+    $client = makeClient($this->clinic->id);
+
+    Role::query()->where('clinic_id', $this->clinic->id)->where('name', 'admin')->sole()
+        ->syncPermissions(['medical-records.full-access']);
+
+    Passport::actingAs($this->admin->fresh());
+
+    $this->getJson('/api/v1/clients')->assertForbidden()->assertJsonPath('code', 'FORBIDDEN');
+    $this->getJson("/api/v1/clients/{$client->id}")->assertForbidden()->assertJsonPath('code', 'FORBIDDEN');
 });

@@ -32,7 +32,7 @@ class ClientController extends Controller
         private readonly ClientService $clientService,
     ) {}
 
-    #[Endpoint('Listar clientes', 'Retorna clientes da clínica com paginação, busca (nome, CPF, telefone) e filtro por ativo. Quem tem patients.view recebe a clínica inteira; quem tem só medical-records.view, como o profissional por padrão, recebe apenas os pacientes que já atendeu, com agendamento em andamento ou concluído, com os mesmos filtros e a mesma forma de item. Cada item traz os dados cadastrais e mais três campos: completed_sessions e last_visit contam só os atendimentos concluídos (a quantidade e o início do mais recente; cancelado e excluído não contam). is_new é true quando o primeiro atendimento concluído começou nos últimos 30 dias, ou, sem nenhum concluído, quando o cadastro é dos últimos 30 dias; a janela conta dias corridos no fuso da clínica, com o 30º dia antes de hoje incluído. Datas em ISO 8601 UTC. O detalhe do cliente não traz esses campos')]
+    #[Endpoint('Listar clientes', 'Retorna clientes da clínica com paginação, busca (nome, CPF, telefone) e filtro por ativo. Quem tem patients.view ou medical-records.full-access recebe a clínica inteira; quem tem medical-records.view sem nenhuma das duas, como o profissional por padrão, recebe apenas os pacientes que já atendeu, com agendamento em andamento ou concluído, com os mesmos filtros e a mesma forma de item. Cada item traz os dados cadastrais e mais três campos: completed_sessions e last_visit contam só os atendimentos concluídos (a quantidade e o início do mais recente; cancelado e excluído não contam). is_new é true quando o primeiro atendimento concluído começou nos últimos 30 dias, ou, sem nenhum concluído, quando o cadastro é dos últimos 30 dias; a janela conta dias corridos no fuso da clínica, com o 30º dia antes de hoje incluído. Datas em ISO 8601 UTC. O detalhe do cliente não traz esses campos')]
     #[Response(['data' => [[
         'id' => '01a0d8d9-f71d-700c-a452-b58c820d3a2c',
         'full_name' => 'Bia Tamoio',
@@ -53,7 +53,7 @@ class ClientController extends Controller
         'last_visit' => self::EXAMPLE_LAST_VISIT,
         'is_new' => false,
     ]]], status: 200)]
-    #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403, description: 'sem patients.view nem medical-records.view')]
+    #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403, description: 'sem patients.view nem medical-records.view; medical-records.full-access sozinho não abre a rota')]
     #[ResponseField('data.completed_sessions', 'integer', 'Quantidade de atendimentos concluídos')]
     #[ResponseField('data.last_visit', 'string', 'Início do concluído mais recente; null sem concluídos', nullable: true)]
     #[ResponseField('data.is_new', 'boolean', 'Primeiro concluído nos últimos 30 dias ou, sem concluídos, cadastro nos últimos 30 dias, no fuso da clínica')]
@@ -123,7 +123,7 @@ class ClientController extends Controller
         return ClientAppointmentResource::collection($appointments);
     }
 
-    #[Endpoint('Resumo do cliente', 'Indicadores do paciente para o cabeçalho da ficha. completed_sessions, first_visit, last_visit e total_investment contam só os atendimentos concluídos: a quantidade, o início do mais antigo, o início do mais recente e a soma dos preços. first_visit é o "paciente desde": a data do primeiro atendimento concluído, não a do cadastro. total_investment é sempre number, e valor sem centavos pode chegar inteiro (720). next_appointment é o início do atendimento pendente ou confirmado mais próximo que começa depois de agora; cancelado, falta, em andamento e concluído ficam fora. Atendimento excluído não conta. Paciente sem atendimento devolve 0, null, null, null e 0. Datas em ISO 8601 UTC. Quem não tem patients.view só lê o paciente que atendeu; os demais recebem 404, como paciente de outra clínica')]
+    #[Endpoint('Resumo do cliente', 'Indicadores do paciente para o cabeçalho da ficha. completed_sessions, first_visit, last_visit e total_investment contam só os atendimentos concluídos: a quantidade, o início do mais antigo, o início do mais recente e a soma dos preços. first_visit é o "paciente desde": a data do primeiro atendimento concluído, não a do cadastro. total_investment é sempre number, e valor sem centavos pode chegar inteiro (720). next_appointment é o início do atendimento pendente ou confirmado mais próximo que começa depois de agora; cancelado, falta, em andamento e concluído ficam fora. Atendimento excluído não conta. Paciente sem atendimento devolve 0, null, null, null e 0. Datas em ISO 8601 UTC. Quem não tem patients.view nem medical-records.full-access só lê o paciente que atendeu; os demais recebem 404, como paciente de outra clínica')]
     #[Response(['data' => [
         'completed_sessions' => 12,
         'first_visit' => '2025-03-11T12:00:00.000000Z',
@@ -137,7 +137,7 @@ class ClientController extends Controller
     #[ResponseField('data.next_appointment', 'string', 'Início do pendente ou confirmado mais próximo depois de agora; null sem nenhum', nullable: true)]
     #[ResponseField('data.total_investment', 'number', 'Soma dos preços dos concluídos; sem centavos pode chegar inteiro')]
     #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403, description: 'Papel sem patients.view nem medical-records.view, como o client.')]
-    #[Response(['error' => true, 'code' => 'NOT_FOUND', 'message' => 'Recurso não encontrado.'], status: 404, description: 'Paciente de outra clínica, alvo que não é cliente, ou ator sem patients.view que não atendeu o paciente.')]
+    #[Response(['error' => true, 'code' => 'NOT_FOUND', 'message' => 'Recurso não encontrado.'], status: 404, description: 'Paciente de outra clínica, alvo que não é cliente, ou ator sem patients.view nem medical-records.full-access que não atendeu o paciente.')]
     public function summary(Request $request, User $client): JsonResponse
     {
         $summary = $this->clientService->summary($request->user(), $client);

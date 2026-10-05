@@ -9,6 +9,7 @@ use App\DTOs\Client\ClientListItem;
 use App\DTOs\Client\ClientSummaryData;
 use App\Enums\AppointmentStatus;
 use App\Enums\Gender;
+use App\Enums\PermissionName;
 use App\Exceptions\ResourceConflictException;
 use App\Models\User;
 use App\Repositories\Contracts\ClientRepositoryInterface;
@@ -155,9 +156,7 @@ class ClientService
     }
 
     /**
-     * Quem tem patients.view alcança qualquer cliente da clínica. Quem chega só
-     * por medical-records.view, vindo do prontuário, segue a mesma regra que a
-     * linha do tempo aplica: só os pacientes que atendeu.
+     * Sem patients.view nem medical-records.full-access, só os pacientes que atendeu.
      */
     private function ensureCanReadClient(User $actor, User $client): void
     {
@@ -172,7 +171,8 @@ class ClientService
 
     private function readsWholeClinic(User $actor): bool
     {
-        return $actor->can('patients.view');
+        return $actor->can(PermissionName::PatientsView->value)
+            || $actor->can(PermissionName::MedicalRecordsFullAccess->value);
     }
 
     /**

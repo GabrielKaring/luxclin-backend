@@ -1947,7 +1947,7 @@ paths:
     get:
       summary: 'Listar clientes'
       operationId: listarClientes
-      description: 'Retorna clientes da clínica com paginação, busca (nome, CPF, telefone) e filtro por ativo. Quem tem patients.view recebe a clínica inteira; quem tem só medical-records.view, como o profissional por padrão, recebe apenas os pacientes que já atendeu, com agendamento em andamento ou concluído, com os mesmos filtros e a mesma forma de item. Cada item traz os dados cadastrais e mais três campos: completed_sessions e last_visit contam só os atendimentos concluídos (a quantidade e o início do mais recente; cancelado e excluído não contam). is_new é true quando o primeiro atendimento concluído começou nos últimos 30 dias, ou, sem nenhum concluído, quando o cadastro é dos últimos 30 dias; a janela conta dias corridos no fuso da clínica, com o 30º dia antes de hoje incluído. Datas em ISO 8601 UTC. O detalhe do cliente não traz esses campos'
+      description: 'Retorna clientes da clínica com paginação, busca (nome, CPF, telefone) e filtro por ativo. Quem tem patients.view ou medical-records.full-access recebe a clínica inteira; quem tem medical-records.view sem nenhuma das duas, como o profissional por padrão, recebe apenas os pacientes que já atendeu, com agendamento em andamento ou concluído, com os mesmos filtros e a mesma forma de item. Cada item traz os dados cadastrais e mais três campos: completed_sessions e last_visit contam só os atendimentos concluídos (a quantidade e o início do mais recente; cancelado e excluído não contam). is_new é true quando o primeiro atendimento concluído começou nos últimos 30 dias, ou, sem nenhum concluído, quando o cadastro é dos últimos 30 dias; a janela conta dias corridos no fuso da clínica, com o 30º dia antes de hoje incluído. Datas em ISO 8601 UTC. O detalhe do cliente não traz esses campos'
       parameters: []
       responses:
         200:
@@ -2070,7 +2070,7 @@ paths:
                       - last_visit
                       - is_new
         403:
-          description: 'sem patients.view nem medical-records.view'
+          description: 'sem patients.view nem medical-records.view; medical-records.full-access sozinho não abre a rota'
           content:
             application/json:
               schema:
@@ -2352,7 +2352,7 @@ paths:
     get:
       summary: 'Resumo do cliente'
       operationId: resumoDoCliente
-      description: 'Indicadores do paciente para o cabeçalho da ficha. completed_sessions, first_visit, last_visit e total_investment contam só os atendimentos concluídos: a quantidade, o início do mais antigo, o início do mais recente e a soma dos preços. first_visit é o "paciente desde": a data do primeiro atendimento concluído, não a do cadastro. total_investment é sempre number, e valor sem centavos pode chegar inteiro (720). next_appointment é o início do atendimento pendente ou confirmado mais próximo que começa depois de agora; cancelado, falta, em andamento e concluído ficam fora. Atendimento excluído não conta. Paciente sem atendimento devolve 0, null, null, null e 0. Datas em ISO 8601 UTC. Quem não tem patients.view só lê o paciente que atendeu; os demais recebem 404, como paciente de outra clínica'
+      description: 'Indicadores do paciente para o cabeçalho da ficha. completed_sessions, first_visit, last_visit e total_investment contam só os atendimentos concluídos: a quantidade, o início do mais antigo, o início do mais recente e a soma dos preços. first_visit é o "paciente desde": a data do primeiro atendimento concluído, não a do cadastro. total_investment é sempre number, e valor sem centavos pode chegar inteiro (720). next_appointment é o início do atendimento pendente ou confirmado mais próximo que começa depois de agora; cancelado, falta, em andamento e concluído ficam fora. Atendimento excluído não conta. Paciente sem atendimento devolve 0, null, null, null e 0. Datas em ISO 8601 UTC. Quem não tem patients.view nem medical-records.full-access só lê o paciente que atendeu; os demais recebem 404, como paciente de outra clínica'
       parameters: []
       responses:
         200:
@@ -2422,7 +2422,7 @@ paths:
                     type: string
                     example: 'Acesso negado.'
         404:
-          description: 'Paciente de outra clínica, alvo que não é cliente, ou ator sem patients.view que não atendeu o paciente.'
+          description: 'Paciente de outra clínica, alvo que não é cliente, ou ator sem patients.view nem medical-records.full-access que não atendeu o paciente.'
           content:
             application/json:
               schema:
@@ -2456,7 +2456,7 @@ paths:
     get:
       summary: 'Exportar prontuário em PDF'
       operationId: exportarPronturioEmPDF
-      description: 'Baixa o prontuário do paciente em PDF: cabeçalho da clínica e data de emissão, identificação, resumo de atendimentos, alertas, sessões com prontuário (status e adendos) e anotações. Documentos e fotos não entram. Datas no fuso da clínica. Quem tem patients.view-identity vê o CPF completo e a data de nascimento; os demais veem o CPF parcial e só a idade. Quem não tem patients.view só exporta o paciente que atendeu'
+      description: 'Baixa o prontuário do paciente em PDF: cabeçalho da clínica e data de emissão, identificação, resumo de atendimentos, alertas, sessões com prontuário (status e adendos) e anotações. Documentos e fotos não entram. Datas no fuso da clínica. Quem tem patients.view-identity vê o CPF completo e a data de nascimento; os demais veem o CPF parcial e só a idade. Quem não tem patients.view nem medical-records.full-access só exporta o paciente que atendeu'
       parameters: []
       responses:
         200:
@@ -2487,7 +2487,7 @@ paths:
                     type: string
                     example: 'Acesso negado.'
         404:
-          description: 'Paciente de outra clínica, alvo que não é cliente, ou ator sem patients.view que não atendeu o paciente.'
+          description: 'Paciente de outra clínica, alvo que não é cliente, ou ator sem patients.view nem medical-records.full-access que não atendeu o paciente.'
           content:
             application/json:
               schema:

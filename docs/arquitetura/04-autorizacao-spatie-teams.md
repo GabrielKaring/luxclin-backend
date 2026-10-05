@@ -80,7 +80,10 @@ o `professional` e o `receptionist` têm recortes. A lista é o `match` de
 passou a abrir o painel do profissional (`/dashboard/professional`) por ter a matriz inteira, e ele
 já podia atuar como profissional; e o `GET /clients` passou de `patients.view` para
 `patients.view|medical-records.view`, e quem só tem a segunda, como o profissional, lista apenas os
-pacientes que já atendeu, com agendamento em andamento ou concluído.
+pacientes que já atendeu, com agendamento em andamento ou concluído. `medical-records.full-access`
+amplia esse alcance para a clínica inteira, como `patients.view`, na lista e na ficha (detalhe,
+agendamentos, resumo, alertas, notas, documentos e PDF do prontuário), mas não abre a rota sozinho:
+sem `patients.view` nem `medical-records.view`, a resposta é 403.
 
 ## Rota decide por permissão, não por papel
 
