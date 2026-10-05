@@ -18,4 +18,8 @@ interface PermissionAuditRepositoryInterface
         PermissionName $permission,
         bool $granted,
     ): void;
+
+    public function recordUserRoleAssigned(User $actor, User $user, ClinicRole $role): void;
+
+    public function recordUserRoleChanged(User $actor, User $user, ?string $old, ClinicRole $new): void;
 }

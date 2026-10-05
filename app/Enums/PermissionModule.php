@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace App\Enums;
 
-/**
- * Agrupamento das permissões na tela da matriz. O `value` é o prefixo do nome da permissão.
- */
 enum PermissionModule: string
 {
     case Appointments = 'appointments';

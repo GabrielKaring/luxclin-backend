@@ -38,6 +38,8 @@ class RoleRepository implements RoleRepositoryInterface
                 $role->syncPermissions($this->resolve($catalog, $clinicRole->defaultPermissions()));
             }
         }
+
+        $this->forgetCachedPermissionsAfterCommit();
     }
 
     public function clinicRoles(string $clinicId): Collection
@@ -70,8 +72,12 @@ class RoleRepository implements RoleRepositoryInterface
     public function syncPermissions(Role $role, array $permissions): void
     {
         $role->syncPermissions($this->resolve($this->catalog(), $permissions));
-        $role->unsetRelation('permissions');
 
+        $this->forgetCachedPermissionsAfterCommit();
+    }
+
+    private function forgetCachedPermissionsAfterCommit(): void
+    {
         DB::afterCommit(fn () => $this->registrar->forgetCachedPermissions());
     }
 

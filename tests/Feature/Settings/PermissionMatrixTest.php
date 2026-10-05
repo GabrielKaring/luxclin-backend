@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Enums\ClinicRole;
 use App\Enums\PermissionName;
 use App\Models\Clinic;
 use App\Models\User;
@@ -14,6 +13,7 @@ use Laravel\Passport\Passport;
 use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\FailingPermissionAuditRepository;
 
 uses(RefreshDatabase::class);
 
@@ -302,14 +302,7 @@ it('desfaz a troca de permissões quando a trilha não consegue ser gravada', fu
     $admin = permissionMatrixMember($this->clinic, 'admin');
     $before = permissionMatrixGranted($this->clinic, 'admin');
 
-    app()->instance(PermissionAuditRepositoryInterface::class, new class implements PermissionAuditRepositoryInterface
-    {
-        // Falha já na primeira entrada; não reproduz falha parcial no meio de várias gravações.
-        public function recordRolePermissionChange(Clinic $clinic, User $actor, ClinicRole $role, PermissionName $permission, bool $granted): void
-        {
-            throw new RuntimeException('activity_log indisponível');
-        }
-    });
+    app()->instance(PermissionAuditRepositoryInterface::class, new FailingPermissionAuditRepository);
 
     Passport::actingAs($this->owner);
 

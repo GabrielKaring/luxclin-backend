@@ -69,6 +69,20 @@ it('vincula o papel owner à clínica recém-criada, e não a team nenhum', func
         ->and(Role::query()->findOrFail($vinculo->role_id)->clinic_id)->toBe($result->clinic->id);
 });
 
+it('dá ao owner as permissões logo após o provisionamento, mesmo com o cache de permissões repopulado antes do commit', function (): void {
+    $registrar = app(PermissionRegistrar::class);
+    $registrar->getPermissions();
+    $staleCache = $registrar->getCacheRepository()->get($registrar->cacheKey);
+
+    User::created(fn () => $registrar->getCacheRepository()->forever($registrar->cacheKey, $staleCache));
+
+    $result = provisionClinic($this);
+
+    $registrar->setPermissionsTeamId($result->clinic->id);
+
+    expect(User::query()->findOrFail($result->owner->id)->hasPermissionTo('settings.manage-team'))->toBeTrue();
+});
+
 it('recusa com mensagem própria quando o catálogo de permissões não foi semeado', function (): void {
     removeCatalogPermission();
 

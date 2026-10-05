@@ -8,6 +8,8 @@ enum PermissionActivity: string
 {
     case RolePermissionGranted = 'role.permission_granted';
     case RolePermissionRevoked = 'role.permission_revoked';
+    case UserRoleAssigned = 'user.role_assigned';
+    case UserRoleChanged = 'user.role_changed';
 
     public static function of(bool $granted): self
     {
