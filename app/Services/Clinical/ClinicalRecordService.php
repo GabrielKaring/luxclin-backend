@@ -7,6 +7,7 @@ namespace App\Services\Clinical;
 use App\Enums\AppointmentStatus;
 use App\Enums\ClinicalRecordPhotoType;
 use App\Enums\ClinicalRecordStatus;
+use App\Enums\PermissionName;
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\ClinicalRecord;
@@ -27,9 +28,6 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class ClinicalRecordService
 {
-    /** Papéis com acesso irrestrito aos prontuários da clínica. */
-    private const FULL_ACCESS_ROLES = ['admin', 'owner'];
-
     private const APPLIED_PRODUCT_VOCABULARY_LIMIT = 50;
 
     public function __construct(
@@ -330,6 +328,6 @@ class ClinicalRecordService
 
     private function hasFullAccess(User $actor): bool
     {
-        return $actor->hasAnyRole(self::FULL_ACCESS_ROLES);
+        return $actor->can(PermissionName::MedicalRecordsFullAccess->value);
     }
 }

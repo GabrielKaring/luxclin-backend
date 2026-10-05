@@ -7,8 +7,9 @@ namespace App\Http\Requests\Appointment;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Rules\BelongsToClinic;
+use Illuminate\Foundation\Http\FormRequest;
 
-class AvailabilityRequest extends AppointmentRequest
+class AvailabilityRequest extends FormRequest
 {
     public function rules(): array
     {

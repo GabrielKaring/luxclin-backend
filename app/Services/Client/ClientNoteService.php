@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Client;
 
+use App\Enums\PermissionName;
 use App\Models\ClientNote;
 use App\Models\User;
 use App\Repositories\Contracts\ClientNoteRepositoryInterface;
@@ -13,8 +14,6 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 
 class ClientNoteService
 {
-    private const FULL_ACCESS_ROLES = ['admin', 'owner'];
-
     public function __construct(
         private readonly ClientNoteRepositoryInterface $notes,
         private readonly ClientService $clients,
@@ -66,7 +65,7 @@ class ClientNoteService
 
     public function canEdit(User $actor, ClientNote $note): bool
     {
-        return $note->author_id === $actor->id || $actor->hasAnyRole(self::FULL_ACCESS_ROLES);
+        return $note->author_id === $actor->id || $actor->can(PermissionName::MedicalRecordsFullAccess->value);
     }
 
     /**

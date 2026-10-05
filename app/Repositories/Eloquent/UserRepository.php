@@ -198,7 +198,7 @@ class UserRepository implements UserRepositoryInterface
                 ->whereColumn("{$pivotTable}.{$morphKey}", 'users.id')
                 ->where("{$pivotTable}.model_type", (new User)->getMorphClass())
                 ->where("{$pivotTable}.{$teamKey}", $clinicId)
-                ->where(fn (QueryBuilder $roles) => $roles
+                ->where(fn (QueryBuilder $scope) => $scope
                     ->whereNull("{$rolesTable}.{$teamKey}")
                     ->orWhere("{$rolesTable}.{$teamKey}", $clinicId))
                 ->where("{$rolesTable}.guard_name", 'api')

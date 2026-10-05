@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 |
 | Solicitações do titular sobre os próprios prontuários. O cliente registra
-| a solicitação (exportação ou exclusão); a execução é de admin/owner.
+| a solicitação (exportação ou exclusão); a execução exige privacy.manage.
 |
 */
 
@@ -20,7 +20,7 @@ Route::middleware('role:client')->group(function (): void {
     Route::post('/privacy/requests', [DataSubjectRequestController::class, 'store']);
 });
 
-Route::middleware('role:admin|owner')->group(function (): void {
+Route::middleware('permission:privacy.manage')->group(function (): void {
     Route::get('/privacy/requests/clients/{client}', [DataSubjectRequestController::class, 'indexForClient']);
     Route::post('/privacy/requests/{dataSubjectRequest}/export', [DataSubjectRequestController::class, 'export']);
     Route::post('/privacy/requests/{dataSubjectRequest}/anonymize', [DataSubjectRequestController::class, 'anonymize']);

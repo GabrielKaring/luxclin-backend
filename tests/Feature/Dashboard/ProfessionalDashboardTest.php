@@ -245,7 +245,20 @@ describe('GET /api/v1/dashboard/professional — acesso', function (): void {
             ->assertForbidden()
             ->assertJsonPath('error', true)
             ->assertJsonPath('code', 'FORBIDDEN');
-    })->with(['client', 'receptionist', 'admin', 'owner']);
+    })->with(['client', 'receptionist', 'admin']);
+
+    it('abre ao owner, que também atende, o painel com a agenda dele e não a da equipe', function (): void {
+        $owner = proDashboardMember($this->clinic, 'owner');
+        $doOwner = proDashboardAppointment($this->clinic, $owner, '2026-06-15 15:00:00', AppointmentStatus::Confirmed);
+        proDashboardAppointment($this->clinic, $this->professional, '2026-06-15 16:00:00', AppointmentStatus::Confirmed);
+
+        Passport::actingAs($owner);
+
+        $data = $this->getJson(PRO_DASHBOARD_URL)->assertOk()->json('data');
+
+        expect($data['today']['total'])->toBe(1)
+            ->and(array_column($data['upcoming'], 'id'))->toBe([$doOwner->id]);
+    });
 
     it('recusa o painel sem autenticação', function (): void {
         $this->getJson(PRO_DASHBOARD_URL)

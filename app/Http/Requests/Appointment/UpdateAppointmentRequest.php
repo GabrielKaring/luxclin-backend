@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Requests\Appointment;
 
 use App\Http\Requests\Appointment\Concerns\InteractsWithAppointmentRules;
+use Illuminate\Foundation\Http\FormRequest;
 
-class UpdateAppointmentRequest extends AppointmentRequest
+class UpdateAppointmentRequest extends FormRequest
 {
     use InteractsWithAppointmentRules;
 
