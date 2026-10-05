@@ -67,6 +67,17 @@ describe('AppointmentStatus — regras derivadas do estado', function (): void {
         'falta' => [AppointmentStatus::NoShow, false],
     ]);
 
+    it('conta como atendido só o agendamento cujo atendimento começou ou terminou', function (AppointmentStatus $status, bool $attended): void {
+        expect($status->countsAsAttended())->toBe($attended);
+    })->with([
+        'pendente' => [AppointmentStatus::Pending, false],
+        'confirmado' => [AppointmentStatus::Confirmed, false],
+        'em atendimento' => [AppointmentStatus::InProgress, true],
+        'concluído' => [AppointmentStatus::Completed, true],
+        'cancelado' => [AppointmentStatus::Cancelled, false],
+        'falta' => [AppointmentStatus::NoShow, false],
+    ]);
+
     it('mantém a edição liberada só nos estados em aberto', function (AppointmentStatus $status, bool $open): void {
         expect($status->isOpen())->toBe($open);
     })->with([

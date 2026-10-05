@@ -39,7 +39,9 @@ class ClientService
             ->startOfDay()
             ->subDays(self::NEW_CLIENT_WINDOW_DAYS);
 
-        return $this->clients->paginate($actor->clinic_id, $search, $active)
+        $attendedBy = $this->readsWholeClinic($actor) ? null : $actor->id;
+
+        return $this->clients->paginate($actor->clinic_id, $search, $active, $attendedBy)
             ->through(fn (ClientListEntry $entry): ClientListItem => new ClientListItem(
                 entry: $entry,
                 isNew: $this->isNewSince($entry, $newSince),
@@ -159,13 +161,18 @@ class ClientService
      */
     private function ensureCanReadClient(User $actor, User $client): void
     {
-        if ($actor->can('patients.view')) {
+        if ($this->readsWholeClinic($actor)) {
             return;
         }
 
         if (! $this->records->professionalHasAttended($actor->id, $client->id)) {
             throw new NotFoundHttpException;
         }
+    }
+
+    private function readsWholeClinic(User $actor): bool
+    {
+        return $actor->can('patients.view');
     }
 
     /**

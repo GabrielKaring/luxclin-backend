@@ -29,7 +29,7 @@ class ClientRepository implements ClientRepositoryInterface
             ->whereHas('roles', fn ($q) => $q->where('name', 'client'));
     }
 
-    public function paginate(string $clinicId, ?string $search = null, ?bool $active = null): LengthAwarePaginator
+    public function paginate(string $clinicId, ?string $search = null, ?bool $active = null, ?string $attendedBy = null): LengthAwarePaginator
     {
         $visits = $this->selectCompletedVisits(
             Appointment::query()
@@ -48,8 +48,6 @@ class ClientRepository implements ClientRepositoryInterface
                 $q->where(function ($q) use ($search, $digits): void {
                     $q->where('users.name', 'ilike', "%{$search}%");
 
-                    // Telefone e CPF são armazenados com formatação livre; a busca compara
-                    // apenas dígitos (via regexp_replace) para casar independente da máscara.
                     if ($digits !== '') {
                         $q->orWhereRaw("regexp_replace(users.phone, '\\D', '', 'g') ilike ?", ["%{$digits}%"])
                             ->orWhere('users.cpf', 'ilike', "%{$digits}%");
@@ -57,6 +55,12 @@ class ClientRepository implements ClientRepositoryInterface
                 });
             })
             ->when($active !== null, fn ($q) => $q->where('users.is_active', $active))
+            ->when($attendedBy !== null, fn ($q) => $q->whereHas(
+                'appointmentsAsClient',
+                fn ($appointments) => $appointments
+                    ->where('professional_id', $attendedBy)
+                    ->whereIn('status', AppointmentStatus::valuesAttended()),
+            ))
             ->orderBy('users.name')
             ->paginate(15)
             ->through(fn (User $client): ClientListEntry => new ClientListEntry(

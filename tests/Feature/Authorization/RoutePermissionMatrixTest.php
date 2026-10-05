@@ -114,6 +114,8 @@ const ROUTE_MATRIX_ACCESS_BEFORE_PERMISSIONS = [
 
 const ROUTE_MATRIX_ROUTES_OPENED_TO_OWNER = ['GET api/v1/dashboard/professional'];
 
+const ROUTE_MATRIX_ROUTES_OPENED_TO_PROFESSIONAL = ['GET api/v1/clients'];
+
 /**
  * @return array<string, User>
  */
@@ -183,14 +185,15 @@ function routeMatrixPasses(User $member, array $gates): bool
     return true;
 }
 
-it('mantém o acesso de cada rota por papel igual ao de antes da troca por permissão, exceto o owner, que passa a abrir o painel do profissional', function (): void {
+it('mantém o acesso de cada rota por papel igual ao de antes da troca por permissão, exceto o owner, que passa a abrir o painel do profissional, e o profissional, que passa a listar os pacientes que atendeu', function (): void {
     $members = routeMatrixMembers();
 
     $expected = [];
 
     foreach (ROUTE_MATRIX_ACCESS_BEFORE_PERMISSIONS as $route => $roles) {
         $withOwner = in_array($route, ROUTE_MATRIX_ROUTES_OPENED_TO_OWNER, true) ? [...$roles, 'owner'] : $roles;
-        $expected[$route] = array_values(array_intersect(ROUTE_MATRIX_ROLES, $withOwner));
+        $opened = in_array($route, ROUTE_MATRIX_ROUTES_OPENED_TO_PROFESSIONAL, true) ? [...$withOwner, 'professional'] : $withOwner;
+        $expected[$route] = array_values(array_intersect(ROUTE_MATRIX_ROLES, $opened));
     }
 
     ksort($expected);
