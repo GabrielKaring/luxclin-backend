@@ -5,20 +5,23 @@ declare(strict_types=1);
 namespace Database\Seeders;
 
 use App\Enums\AppointmentStatus;
+use App\Enums\ClinicRole;
 use App\Enums\CommissionType;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Procedure;
 use App\Models\Room;
 use App\Models\User;
+use App\Repositories\Contracts\RoleRepositoryInterface;
 use App\Services\Financial\CommissionService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
-use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 
 class DemoAgendaSeeder extends Seeder
 {
+    private const CLIENT_ROLE = 'client';
+
     private const PROFESSIONALS = [
         ['Letícia Prado', 'leticia@luxclin.app.br'],
         ['Carolina Dias', 'carolina@luxclin.app.br'],
@@ -53,7 +56,7 @@ class DemoAgendaSeeder extends Seeder
         AppointmentStatus::Confirmed,
     ];
 
-    public function run(): void
+    public function run(RoleRepositoryInterface $roles): void
     {
         $clinic = Clinic::first();
 
@@ -63,12 +66,11 @@ class DemoAgendaSeeder extends Seeder
             return;
         }
 
+        $roles->provisionClinicRoles($clinic->id);
+
         app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
 
-        $professionalRole = Role::firstOrCreate(['name' => 'professional', 'guard_name' => 'api']);
-        $clientRole = Role::firstOrCreate(['name' => 'client', 'guard_name' => 'api']);
-
-        $professionals = collect(self::PROFESSIONALS)->map(function (array $data) use ($clinic, $professionalRole) {
+        $professionals = collect(self::PROFESSIONALS)->map(function (array $data) use ($clinic) {
             [$name, $email] = $data;
 
             $professional = User::updateOrCreate(
@@ -81,12 +83,12 @@ class DemoAgendaSeeder extends Seeder
                     'email_verified_at' => now(),
                 ]
             );
-            $professional->syncRoles([$professionalRole]);
+            $professional->syncRoles([ClinicRole::Professional]);
 
             return $professional;
         });
 
-        $clients = collect(self::CLIENTS)->map(function (string $name, int $index) use ($clinic, $clientRole) {
+        $clients = collect(self::CLIENTS)->map(function (string $name, int $index) use ($clinic) {
             $client = User::updateOrCreate(
                 ['email' => sprintf('paciente%d@luxclin.app.br', $index + 1)],
                 [
@@ -97,7 +99,7 @@ class DemoAgendaSeeder extends Seeder
                     'email_verified_at' => now(),
                 ]
             );
-            $client->syncRoles([$clientRole]);
+            $client->syncRoles([self::CLIENT_ROLE]);
 
             return $client;
         });

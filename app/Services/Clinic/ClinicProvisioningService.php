@@ -8,13 +8,14 @@ use App\DTOs\Clinic\ProvisionedClinicData;
 use App\Enums\OnboardingStep;
 use App\Exceptions\ClinicProvisioningException;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
+use App\Repositories\Contracts\RoleRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Mail\Contracts\MxResolverInterface;
 use App\Support\Cnpj;
 use App\Support\Email;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Spatie\Permission\Exceptions\RoleDoesNotExist;
+use Spatie\Permission\Exceptions\PermissionDoesNotExist;
 use Spatie\Permission\PermissionRegistrar;
 
 /**
@@ -30,6 +31,7 @@ class ClinicProvisioningService
     public function __construct(
         private readonly ClinicRepositoryInterface $clinics,
         private readonly UserRepositoryInterface $users,
+        private readonly RoleRepositoryInterface $roles,
         private readonly OnboardingInvitationIssuer $invitationIssuer,
         private readonly MxResolverInterface $mx,
     ) {}
@@ -62,6 +64,12 @@ class ClinicProvisioningService
                 'onboarding_step' => OnboardingStep::Registered,
             ]);
 
+            try {
+                $this->roles->provisionClinicRoles($clinic->id);
+            } catch (PermissionDoesNotExist) {
+                throw ClinicProvisioningException::permissionCatalogMissing();
+            }
+
             app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
 
             $owner = $this->users->create([
@@ -73,11 +81,7 @@ class ClinicProvisioningService
                 'email_verified_at' => null,
             ]);
 
-            try {
-                $owner->assignRole(self::OWNER_ROLE);
-            } catch (RoleDoesNotExist) {
-                throw ClinicProvisioningException::ownerRoleMissing();
-            }
+            $owner->assignRole(self::OWNER_ROLE);
 
             return [$clinic, $owner];
         });

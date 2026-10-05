@@ -6,7 +6,9 @@ use App\Models\Clinic;
 use App\Models\User;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 
 uses(RefreshDatabase::class);
@@ -123,4 +125,24 @@ it('hasRoleInClinic independe do team ativo no registrar', function (): void {
 
     expect($this->users->hasRoleInClinic($professional->id, $this->clinic->id, ['professional']))
         ->toBeTrue();
+});
+
+it('ignora vínculo da clínica apontando para papel de outra clínica', function (): void {
+    $user = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    DB::table('model_has_roles')->insert([
+        'role_id' => Role::query()->where('clinic_id', $this->otherClinic->id)->where('name', 'professional')->sole()->id,
+        'model_type' => $user->getMorphClass(),
+        'model_uuid' => $user->id,
+        'clinic_id' => $this->clinic->id,
+    ]);
+
+    expect($this->users->hasRoleInClinic($user->id, $this->clinic->id, ['professional']))->toBeFalse()
+        ->and($this->users->isProfessionalInClinic($user->id, $this->clinic->id))->toBeFalse()
+        ->and($this->users->professionalsForClinic($this->clinic->id)->pluck('id'))->not->toContain($user->id);
+});
+
+it('hasRoleInClinic reconhece o papel global client atribuído na clínica', function (): void {
+    $patient = userWithRole($this->clinic, 'client');
+
+    expect($this->users->hasRoleInClinic($patient->id, $this->clinic->id, ['client']))->toBeTrue();
 });

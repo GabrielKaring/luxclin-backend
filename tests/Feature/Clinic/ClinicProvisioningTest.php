@@ -16,7 +16,9 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 
 uses(RefreshDatabase::class);
 
@@ -40,6 +42,12 @@ function provisionClinic(object $test, array $overrides = []): object
     );
 }
 
+function removeCatalogPermission(): void
+{
+    Permission::query()->where('name', 'settings.manage-team')->delete();
+    app(PermissionRegistrar::class)->forgetCachedPermissions();
+}
+
 it('cria a clínica e o owner numa única passagem', function (): void {
     $result = provisionClinic($this);
 
@@ -57,18 +65,19 @@ it('vincula o papel owner à clínica recém-criada, e não a team nenhum', func
         ->first();
 
     expect($vinculo)->not->toBeNull()
-        ->and($vinculo->clinic_id)->toBe($result->clinic->id);
+        ->and($vinculo->clinic_id)->toBe($result->clinic->id)
+        ->and(Role::query()->findOrFail($vinculo->role_id)->clinic_id)->toBe($result->clinic->id);
 });
 
-it('recusa com mensagem própria quando o papel owner não existe no ambiente', function (): void {
-    Role::query()->where('name', 'owner')->delete();
+it('recusa com mensagem própria quando o catálogo de permissões não foi semeado', function (): void {
+    removeCatalogPermission();
 
     expect(fn () => provisionClinic($this))
         ->toThrow(ClinicProvisioningException::class, 'RolesAndPermissionsSeeder');
 });
 
-it('não deixa clínica órfã quando a criação do owner falha', function (): void {
-    Role::query()->where('name', 'owner')->delete();
+it('não deixa clínica órfã quando o provisionamento dos papéis falha', function (): void {
+    removeCatalogPermission();
 
     try {
         provisionClinic($this);
