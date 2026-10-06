@@ -11,6 +11,8 @@ use Illuminate\Support\Facades\Log;
 
 class DeliverabilityGuard
 {
+    public const BLOCKED_ADDRESS_MESSAGE = 'Este e-mail foi devolvido pelo provedor e não recebe mensagens. Confirme o endereço com a pessoa.';
+
     public function __construct(
         private readonly UndeliverableAddressRepositoryInterface $addresses,
     ) {}

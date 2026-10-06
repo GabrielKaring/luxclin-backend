@@ -54,7 +54,7 @@ qualquer reformulação contratual, deixaria o produto **menos** conforme, não 
 
 ## O que some e o que fica
 
-- **Some (ou vira placeholder):** nome, e-mail, CPF, telefone, data de nascimento, gênero,
+- **Some (ou vira placeholder):** nome, e-mail, e-mail pendente de troca, CPF, telefone, data de nascimento, gênero,
   observações e os dados do responsável. A conta é desativada e fica registrado o momento em que a
   anonimização aconteceu.
 - **Fica:** o prontuário e seus adendos. É o histórico clínico que a lei manda guardar — ele
@@ -105,8 +105,8 @@ deixaria a pessoa reconhecível pelo log.
   evento próprio: `log_name = privacy`, `description = subject.anonymized`, com o titular como
   subject, quem executou como causer e só o `data_subject_request_id` nas propriedades.
 - **O histórico é expurgado, não apagado.** Na mesma transação, os logs ligados ao titular perdem
-  as chaves com PII: do User, `name`, `email`, `cpf`, `phone`, `birth_date`, `gender`,
-  `guardian_name` e `guardian_cpf`; do documento, o `name`; da anotação, o `content`; do alerta,
+  as chaves com PII: do User, `name`, `email`, `pending_email`, `cpf`, `phone`, `birth_date`,
+  `gender`, `guardian_name` e `guardian_cpf`; do documento, o `name`; da anotação, o `content`; do alerta,
   a `description`; da foto, o `original_name`; do agendamento, o `cancellation_reason`. O
   documento, a anotação e o alerta são ligados ao titular pelo `client_id` do log `created` ou
   `deleted` deles, a foto pelo `clinical_record_id`, inclusive de prontuário excluído, e o

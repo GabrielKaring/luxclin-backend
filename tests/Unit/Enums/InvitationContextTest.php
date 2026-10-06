@@ -10,6 +10,7 @@ describe('InvitationContext — valores persistidos', function (): void {
             'clinic_onboarding',
             'password_reset',
             'login_lock',
+            'email_change',
         ]);
     });
 

@@ -1943,6 +1943,113 @@ paths:
       responses: {  }
       tags:
         - Autenticação
+  /api/v1/me/email-change:
+    post:
+      summary: 'Pedir a troca do e-mail'
+      operationId: pedirATrocaDoEMail
+      description: 'Guarda o endereço novo como pendente, envia a ele o link de confirmação e avisa o endereço atual. O e-mail da conta só muda depois da confirmação; a resposta é a mesma quando o endereço já pertence a outra conta'
+      parameters: []
+      responses:
+        202:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    pending_email: novo@clinica.com.br
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      pending_email:
+                        type: string
+                        example: novo@clinica.com.br
+        422:
+          description: ''
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  -
+                    description: ''
+                    type: object
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        current_password:
+                          - 'A senha informada está incorreta.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          current_password:
+                            type: array
+                            example:
+                              - 'A senha informada está incorreta.'
+                            items:
+                              type: string
+                  -
+                    description: ''
+                    type: object
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        email:
+                          - 'O novo e-mail é igual ao atual.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          email:
+                            type: array
+                            example:
+                              - 'O novo e-mail é igual ao atual.'
+                            items:
+                              type: string
+      tags:
+        - Autenticação
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  description: 'Endereço que passa a ser o e-mail da conta depois da confirmação. O campo value deve ser um e-mail válido. O campo value não pode ter mais de 255 caracteres.'
+                  example: novo@clinica.com.br
+                current_password:
+                  type: string
+                  description: 'Senha em uso, como prova de posse da conta.'
+                  example: SenhaAtual@123
+              required:
+                - email
+                - current_password
   /api/v1/clients:
     get:
       summary: 'Listar clientes'

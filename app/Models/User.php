@@ -43,6 +43,7 @@ class User extends Authenticatable
     protected $fillable = [
         'name',
         'email',
+        'pending_email',
         'password',
         'clinic_id',
         'is_active',
@@ -141,6 +142,7 @@ class User extends Authenticatable
             ->logOnly([
                 'name',
                 'email',
+                'pending_email',
                 'clinic_id',
                 'is_active',
                 'is_vip',

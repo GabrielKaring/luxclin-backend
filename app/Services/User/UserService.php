@@ -51,9 +51,7 @@ class UserService
         }
 
         if ($this->deliverability->blocking($email) !== null) {
-            throw ValidationException::withMessages([
-                'email' => 'Este e-mail foi devolvido pelo provedor e não recebe mensagens. Confirme o endereço com a pessoa.',
-            ]);
+            throw ValidationException::withMessages(['email' => DeliverabilityGuard::BLOCKED_ADDRESS_MESSAGE]);
         }
 
         app(PermissionRegistrar::class)->setPermissionsTeamId($admin->clinic_id);

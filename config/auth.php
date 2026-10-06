@@ -156,6 +156,8 @@ return [
 
     'login_lock_link_expire_minutes' => (int) env('AUTH_LOGIN_LOCK_LINK_EXPIRE_MINUTES', 60),
 
+    'email_change_expire_minutes' => (int) env('AUTH_EMAIL_CHANGE_EXPIRE_MINUTES', 60),
+
     /*
     |--------------------------------------------------------------------------
     | Janela de graça da rotação do refresh token
