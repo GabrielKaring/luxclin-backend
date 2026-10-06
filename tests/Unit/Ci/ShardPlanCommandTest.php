@@ -62,6 +62,23 @@ test('com --configuration fora do diretório atual a contagem de testes lê os a
         ]]);
 });
 
+test('a configuração da fatia pedida lista só os arquivos dela numa suíte com o número da fatia', function () {
+    file_put_contents($this->dir.'/phpunit.xml', '<phpunit><testsuites><testsuite name="All"><directory>tests</directory></testsuite></testsuites></phpunit>');
+    file_put_contents($this->dir.'/plan.json', json_encode(['shards' => [
+        ['number' => 1, 'weight' => 1.0, 'files' => ['tests/ATest.php']],
+        ['number' => 2, 'weight' => 1.0, 'files' => ['tests/BTest.php', 'tests/CTest.php']],
+    ]]));
+
+    $result = Process::path($this->dir)->run([
+        PHP_BINARY, base_path('scripts/ci/shard.php'), 'config', '--plan=plan.json', '--shard=2', '--output=phpunit.shard.xml',
+    ]);
+    $configuration = simplexml_load_file($this->dir.'/phpunit.shard.xml');
+
+    expect($result->exitCode())->toBe(0, $result->errorOutput())
+        ->and(array_map('strval', $configuration->xpath('//testsuite/@name')))->toBe(['Shard 2'])
+        ->and(array_map('strval', $configuration->xpath('//testsuite/file')))->toBe(['tests/BTest.php', 'tests/CTest.php']);
+});
+
 test('o :dataset sai com 1 e explica quando não consegue gravar a saída', function (array $arguments) {
     file_put_contents($this->dir.'/phpunit.xml', '<phpunit><testsuites><testsuite name="All"><directory>tests</directory></testsuite></testsuites></phpunit>');
     file_put_contents($this->dir.'/tests/ATest.php', "<?php\nit('um', fn () => true);\n");

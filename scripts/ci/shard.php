@@ -53,7 +53,7 @@ try {
         case 'config':
             $shard = ShardPlan::fromJsonFile($arguments->requiredOption('plan'))->shard($arguments->positiveIntOption('shard'));
             $output = $arguments->requiredOption('output');
-            (new ShardConfigWriter)->write($configuration, $shard, $output);
+            (new ShardConfigWriter)->write($configuration, "Shard {$shard->number}", $shard->files, $output);
 
             fwrite(STDOUT, sprintf("Fatia %d: %d arquivos em %s.\n", $shard->number, count($shard->files), $output));
             break;

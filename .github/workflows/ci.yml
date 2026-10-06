@@ -354,13 +354,12 @@ jobs:
           key: affected-map-${{ github.sha }}
           restore-keys: affected-map-
 
-      # --no-renames lista o caminho antigo do arquivo renomeado, que é o que o mapa conhece.
+      # O HEAD do PR é o merge commit, e o HEAD^1 é a base com que ele foi montado. O --no-renames lista
+      # o caminho antigo do arquivo renomeado, que é o que o mapa conhece.
       - name: List changed files
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           mkdir -p coverage
-          git diff --name-only --no-renames "$BASE_SHA" HEAD > coverage/changed-files.txt
+          git diff --name-only --no-renames HEAD^1 HEAD > coverage/changed-files.txt
           cat coverage/changed-files.txt
 
       - name: Select affected tests

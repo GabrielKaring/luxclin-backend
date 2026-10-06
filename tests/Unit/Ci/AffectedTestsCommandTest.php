@@ -103,7 +103,7 @@ test('o mapa sai com 1 e não grava nada quando nenhum arquivo coberto está sob
         ->and(file_exists($this->dir.'/mapa.json'))->toBeFalse();
 });
 
-test('a seleção relê o mapa gravado e junta os testes alterados aos mapeados para o app alterado, só os que estão na suíte, listando o PHP fora do mapa', function () {
+test('a seleção relê o mapa gravado e junta numa suíte Affected os testes alterados aos mapeados para o app alterado, só os que estão na suíte, listando o PHP fora do mapa', function () {
     writeAffectedCoverage($this->dir.'/shard-1.cov', [
         $this->dir.'/app/Services/AgendaService.php' => [
             7 => [
@@ -133,6 +133,7 @@ test('a seleção relê o mapa gravado e junta os testes alterados aos mapeados 
             'tests/Unit/AlteradoTest.php',
             'tests/Unit/SlotTest.php',
         ])
+        ->and(array_map('strval', simplexml_load_file($this->dir.'/phpunit.affected.xml')->xpath('//testsuite/@name')))->toBe(['Affected'])
         ->and($result->output())->toMatch('/::notice::Fora do mapa de testes:.*app\/Novo\.php/')
         ->and($result->output())->not->toContain('README.md');
 });
@@ -162,6 +163,7 @@ test('a seleção sai com 0, avisa e apaga a configuração antiga quando não h
     'tests/Pest.php' => [['app/Services/AgendaService.php', 'tests/Pest.php'], true],
     'tests/Support/' => [['app/Services/AgendaService.php', 'tests/Support/FakeMxResolver.php'], true],
     'lang/' => [['app/Services/AgendaService.php', 'lang/pt_BR/validation.php'], true],
+    '.env.example' => [['app/Services/AgendaService.php', '.env.example'], true],
     'seleção vazia' => [['app/Novo.php', 'README.md'], true],
 ]);
 

@@ -8,15 +8,18 @@ use DOMDocument;
 use InvalidArgumentException;
 use RuntimeException;
 
-// O paratest aceita um caminho só: a fatia roda com uma cópia da configuração base listando os arquivos
-// dela, gravada ao lado da base para os caminhos relativos continuarem valendo.
+// O paratest aceita um caminho só: a fatia e a seleção de testes afetados rodam com uma cópia da configuração
+// base listando os arquivos delas, gravada ao lado da base para os caminhos relativos continuarem valendo.
 final class ShardConfigWriter
 {
-    public function write(string $baseConfiguration, Shard $shard, string $output): void
+    /**
+     * @param  list<string>  $files
+     */
+    public function write(string $baseConfiguration, string $suiteName, array $files, string $output): void
     {
         if (realpath(dirname($output)) !== realpath(dirname($baseConfiguration))) {
             throw new InvalidArgumentException(
-                "A configuração da fatia precisa ficar no diretório de {$baseConfiguration}, não em {$output}.",
+                "A configuração gerada precisa ficar no diretório de {$baseConfiguration}, não em {$output}.",
             );
         }
 
@@ -39,9 +42,9 @@ final class ShardConfigWriter
         }
 
         $suite = $suites->appendChild($document->createElement('testsuite'));
-        $suite->setAttribute('name', "Shard {$shard->number}");
+        $suite->setAttribute('name', $suiteName);
 
-        foreach ($shard->files as $file) {
+        foreach ($files as $file) {
             $suite->appendChild($document->createElement('file'))->appendChild($document->createTextNode($file));
         }
 

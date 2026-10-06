@@ -7,7 +7,6 @@ use Ci\Affected\TestMap;
 use Ci\Affected\TestSelector;
 use Ci\Console\Arguments;
 use Ci\Console\OutputFile;
-use Ci\Sharding\Shard;
 use Ci\Sharding\ShardConfigWriter;
 use Ci\Sharding\TestFileLocator;
 
@@ -65,7 +64,7 @@ try {
                 break;
             }
 
-            (new ShardConfigWriter)->write($configuration, new Shard(1, count($selection->tests), $selection->tests), $output);
+            (new ShardConfigWriter)->write($configuration, 'Affected', $selection->tests, $output);
 
             fwrite(STDOUT, sprintf("%d arquivos de teste afetados em %s:\n", count($selection->tests), $output));
             foreach ($selection->tests as $test) {

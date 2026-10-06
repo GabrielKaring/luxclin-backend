@@ -132,6 +132,16 @@ test('o Affected tests roda só em PR fora de rascunho, com o mapa restaurado do
         ->and($pest[0])->toContain('--configuration=phpunit.affected.xml')->not->toContain('--coverage');
 });
 
+test('o Affected tests lista os alterados pelo diff do merge commit do PR contra o primeiro pai, sem renomeação, e não pelo base.sha', function () {
+    [, $job] = ciJobByName('Affected tests');
+
+    $listing = array_values(array_filter($job['steps'], fn (array $step): bool => str_contains($step['run'] ?? '', 'git diff')));
+
+    expect($listing)->toHaveCount(1)
+        ->and($listing[0]['run'])->toContain('git diff --name-only --no-renames HEAD^1 HEAD > coverage/changed-files.txt')
+        ->and(json_encode($listing[0]))->not->toContain('base.sha')->not->toContain('BASE_SHA');
+});
+
 test('nenhum job depende do Affected tests, que não é gate do check obrigatório', function () {
     [$affectedKey] = ciJobByName('Affected tests');
 

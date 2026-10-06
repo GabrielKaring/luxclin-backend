@@ -14,6 +14,7 @@ final readonly class TestSelector
         'bootstrap/*',
         'lang/*',
         'composer.*',
+        '.env.example',
         'phpunit*.xml',
         'tests/TestCase.php',
         'tests/Pest.php',
