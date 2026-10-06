@@ -18,16 +18,21 @@ function ciJobByName(string $name): array
     return [array_key_first($jobs), reset($jobs)];
 }
 
-function ciJobRunningConfiguration(string $configuration): array
+function ciJobRunning(string $command): array
 {
     $jobs = array_filter(
         ciWorkflow()['jobs'],
-        fn (array $job): bool => str_contains(ciJobScript($job), "--configuration={$configuration}"),
+        fn (array $job): bool => str_contains(ciJobScript($job), $command),
     );
 
     expect($jobs)->toHaveCount(1);
 
     return [array_key_first($jobs), reset($jobs)];
+}
+
+function ciJobRunningConfiguration(string $configuration): array
+{
+    return ciJobRunning("--configuration={$configuration}");
 }
 
 function ciJobScript(array $job): string
@@ -52,11 +57,56 @@ function ciJobNeeds(array $job): array
 
 const CI_DRAFT_GUARD = 'github.event.pull_request.draft != true';
 
-test('o check obrigatório Tests + Coverage roda a suíte com piso de 75% e publica a cobertura do Sonar', function () {
+test('o check obrigatório Tests + Coverage junta a cobertura das fatias, aplica o piso de 75% e publica o clover do Sonar', function () {
     [, $job] = ciJobByName('Tests + Coverage');
 
-    expect(ciJobScript($job))->toContain('--coverage')->toContain('--min=75')
+    expect(ciJobScript($job))
+        ->toContain('phpcov merge --clover coverage.xml coverage')
+        ->toContain('php scripts/ci/coverage.php check coverage.xml --min=75')
         ->and(ciJobArtifacts($job, 'actions/upload-artifact'))->toContain('coverage-report');
+});
+
+test('o Tests + Coverage espera as fatias e os dois recortes, roda sempre e reprova se algum deles não passou', function () {
+    [, $job] = ciJobByName('Tests + Coverage');
+    [$shardKey] = ciJobRunning('shard.php config');
+    [$appointmentKey] = ciJobRunningConfiguration('phpunit.appointment.xml');
+    [$financialKey] = ciJobRunningConfiguration('phpunit.financial.xml');
+
+    $gate = array_values(array_filter(
+        $job['steps'],
+        fn (array $step): bool => ($step['env']['NEEDS'] ?? null) === '${{ toJSON(needs) }}',
+    ));
+
+    expect(ciJobNeeds($job))->toEqualCanonicalizing([$shardKey, $appointmentKey, $financialKey])
+        ->and($job['if'])->toStartWith('always() && ')->toContain(CI_DRAFT_GUARD)
+        ->and($gate)->toHaveCount(1)
+        ->and($gate[0])->not->toHaveKey('if')
+        ->and($gate[0]['run'])->toContain('.result != "success"')->toContain('exit 1');
+});
+
+test('as quatro fatias da matriz consomem o plano único gerado pelo job de plano', function () {
+    [$planKey, $plan] = ciJobRunning('shard.php plan');
+    [, $shard] = ciJobRunning('shard.php config');
+
+    expect(ciJobScript($plan))->toContain('--shards=4')
+        ->and(ciJobArtifacts($plan, 'actions/upload-artifact'))->toBe(['test-plan'])
+        ->and(ciJobNeeds($shard))->toBe([$planKey])
+        ->and($shard['strategy']['matrix']['shard'])->toBe([1, 2, 3, 4])
+        ->and(ciJobArtifacts($shard, 'actions/download-artifact'))->toBe(['test-plan'])
+        ->and(ciJobScript($shard))->toContain('--shard=${{ matrix.shard }}');
+});
+
+test('o cache de pesos só é gerado no push da develop e o XML de cobertura não é gerado nem publicado', function () {
+    [, $job] = ciJobByName('Tests + Coverage');
+
+    $developOnly = array_filter($job['steps'], fn (array $step): bool => str_contains($step['run'] ?? '', 'shard.php weights')
+        || str_starts_with($step['uses'] ?? '', 'actions/cache/save'));
+
+    expect($developOnly)->toHaveCount(2)
+        ->and(array_values(array_map(fn (array $step): ?string => $step['if'] ?? null, $developOnly)))
+        ->each->toBe("github.event_name == 'push' && github.ref == 'refs/heads/develop'")
+        ->and(ciJobScript($job))->not->toContain('--xml')
+        ->and(ciJobArtifacts($job, 'actions/upload-artifact'))->not->toContain('coverage-xml');
 });
 
 test('o recorte de :dataset roda com a própria configuração, piso de 90% e publica o artifact', function (string $configuration, string $artifact) {
@@ -69,16 +119,18 @@ test('o recorte de :dataset roda com a própria configuração, piso de 90% e pu
     'financeiro' => ['phpunit.financial.xml', 'coverage-report-financial'],
 ]);
 
-test('a suíte e os recortes rodam em paralelo, sem dependência entre si, e pulam PR em rascunho', function () {
+test('plano, fatias e recortes não dependem entre si, exceto as fatias no plano, e pulam PR em rascunho', function () {
     $jobs = [
-        ciJobByName('Tests + Coverage'),
+        ciJobRunning('shard.php plan'),
+        ciJobRunning('shard.php config'),
         ciJobRunningConfiguration('phpunit.appointment.xml'),
         ciJobRunningConfiguration('phpunit.financial.xml'),
     ];
     $keys = array_column($jobs, 0);
+    $allowed = [$keys[1] => [$keys[0]]];
 
     foreach ($jobs as [$key, $job]) {
-        expect(array_intersect(ciJobNeeds($job), $keys))->toBe([], "{$key} depende de outro job de teste")
+        expect(array_values(array_intersect(ciJobNeeds($job), $keys)))->toBe($allowed[$key] ?? [], "{$key} depende de outro job de teste")
             ->and($job['if'] ?? '')->toContain(CI_DRAFT_GUARD);
     }
 });

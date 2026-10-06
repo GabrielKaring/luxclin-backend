@@ -113,10 +113,65 @@ jobs:
             docs/api/
             !docs/api/openapi.yaml
 
-  test:
-    name: Tests + Coverage
+  # O plano de fatias sai de um job só, para que as quatro fatias da rodada recebam a mesma repartição.
+  # Os pesos vêm da última rodada da develop guardada em cache; sem cache, da contagem de testes.
+  test-plan:
+    name: 'Tests: plan'
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+          coverage: none
+
+      - name: Cache Composer
+        uses: actions/cache@v4
+        with:
+          path: vendor
+          key: ${{ runner.os }}-composer-${{ hashFiles('composer.lock') }}
+          restore-keys: ${{ runner.os }}-composer-
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Restore test weights
+        uses: actions/cache/restore@v4
+        with:
+          path: coverage/test-weights.json
+          key: test-weights-${{ github.sha }}
+          restore-keys: test-weights-
+
+      # O número de fatias aqui e a lista da matriz do test-shard andam juntos.
+      - name: Plan shards
+        run: php scripts/ci/shard.php plan --shards=4 --weights=coverage/test-weights.json --output=coverage/shard-plan.json
+
+      - name: Upload shard plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-plan
+          path: coverage/shard-plan.json
+          if-no-files-found: error
+          retention-days: 1
+
+  # O paratest aceita um caminho só, então cada fatia roda com uma cópia do phpunit.xml que lista os
+  # arquivos dela. O log TeamCity substitui o JUnit porque o merge de JUnit do paratest quebra com nome
+  # de dataset cortado no meio de um caractere acentuado.
+  test-shard:
+    name: 'Tests: shard ${{ matrix.shard }}/4'
+    needs: test-plan
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
 
     services:
       postgres:
@@ -147,17 +202,99 @@ jobs:
       - name: Setup backend
         uses: ./.github/actions/setup-backend
 
-      - name: Run tests with coverage
-        run: php artisan test --coverage --coverage-clover=coverage.xml --min=75
+      - name: Download shard plan
+        uses: actions/download-artifact@v4
+        with:
+          name: test-plan
+          path: coverage
+
+      - name: Configure shard
+        run: php scripts/ci/shard.php config --plan=coverage/shard-plan.json --shard=${{ matrix.shard }} --output=phpunit.shard.xml
+
+      - name: Run shard tests with coverage
+        run: |
+          ./vendor/bin/pest --parallel --processes=2 --configuration=phpunit.shard.xml \
+            --coverage-php=coverage/shard-${{ matrix.shard }}.cov \
+            --log-teamcity=coverage/shard-${{ matrix.shard }}.teamcity
         env:
           PASSPORT_PROXY_CLIENT_ID: ${{ secrets.PASSPORT_PROXY_CLIENT_ID }}
           PASSPORT_PROXY_CLIENT_SECRET: ${{ secrets.PASSPORT_PROXY_CLIENT_SECRET }}
+
+      - name: Upload shard coverage and timings
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-shard-${{ matrix.shard }}
+          path: |
+            coverage/shard-${{ matrix.shard }}.cov
+            coverage/shard-${{ matrix.shard }}.teamcity
+          if-no-files-found: error
+          retention-days: 1
+
+  test:
+    name: Tests + Coverage
+    needs: [test-shard, coverage-appointment, coverage-financial]
+    if: always() && github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Require every test job to have passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          failed=$(jq -r 'to_entries[] | select(.value.result != "success") | "\(.key): \(.value.result)"' <<< "$NEEDS")
+          if [ -n "$failed" ]; then
+            echo "::error::Job de teste sem sucesso: $(echo "$failed" | paste -sd ',' -)"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+          coverage: none
+
+      - name: Cache Composer
+        uses: actions/cache@v4
+        with:
+          path: vendor
+          key: ${{ runner.os }}-composer-${{ hashFiles('composer.lock') }}
+          restore-keys: ${{ runner.os }}-composer-
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Download shard coverage and timings
+        uses: actions/download-artifact@v4
+        with:
+          pattern: test-shard-*
+          path: coverage
+          merge-multiple: true
+
+      - name: Merge coverage
+        run: php -d memory_limit=-1 ./vendor/bin/phpcov merge --clover coverage.xml coverage
+
+      - name: Enforce minimum coverage
+        run: php scripts/ci/coverage.php check coverage.xml --min=75
 
       - name: Upload coverage artifact
         uses: actions/upload-artifact@v4
         with:
           name: coverage-report
           path: coverage.xml
+
+      - name: Build test weights
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        run: php scripts/ci/shard.php weights --output=coverage/test-weights.json coverage/shard-*.teamcity
+
+      - name: Save test weights
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        uses: actions/cache/save@v4
+        with:
+          path: coverage/test-weights.json
+          key: test-weights-${{ github.sha }}
 
   # O módulo de agendamento é medido à parte e com piso mais alto: um bug
   # aqui gera overbooking real. O binário do Pest é chamado direto porque o

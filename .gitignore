@@ -37,5 +37,8 @@ Thumbs.db
 /coverage*.xml
 /coverage/
 
+# Configuração de fatia gerada por scripts/ci/shard.php
+/phpunit.shard.xml
+
 # Contratos de API definidos no planejamento, mantidos fora do versionamento
 /docs/contratos/

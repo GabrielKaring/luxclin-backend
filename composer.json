@@ -28,6 +28,7 @@
         "nunomaduro/collision": "^8.6",
         "pestphp/pest": "^3.0",
         "pestphp/pest-plugin-laravel": "^3.0",
+        "phpunit/phpcov": "^10",
         "phpunit/phpunit": "^11.4"
     },
     "autoload": {
@@ -39,6 +40,7 @@
     },
     "autoload-dev": {
         "psr-4": {
+            "Ci\\": "scripts/ci/src/",
             "Tests\\": "tests/"
         }
     },
