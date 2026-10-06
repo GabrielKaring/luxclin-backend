@@ -8,6 +8,10 @@ on:
     branches: [main, develop]
     types: [opened, synchronize, reopened, ready_for_review]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   lint:
     name: Lint (Pint)
@@ -129,62 +133,23 @@ jobs:
           --health-timeout 5s
           --health-retries 5
 
+    env:
+      DB_CONNECTION: pgsql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_DATABASE: luxclin_testing
+      DB_USERNAME: sail
+      DB_PASSWORD: secret
+
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup PHP
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.4'
-          extensions: pdo_pgsql, pgsql, pcov
-          tools: composer:v2
-          coverage: pcov
-
-      - name: Cache Composer
-        uses: actions/cache@v4
-        with:
-          path: vendor
-          key: ${{ runner.os }}-composer-${{ hashFiles('composer.lock') }}
-          restore-keys: ${{ runner.os }}-composer-
-
-      - name: Install dependencies
-        run: composer install --no-interaction --prefer-dist --optimize-autoloader
-
-      - name: Copy .env
-        run: cp .env.example .env
-
-      - name: Generate app key
-        run: php artisan key:generate
-
-      - name: Run migrations
-        run: php artisan migrate --force
-        env:
-          DB_CONNECTION: pgsql
-          DB_HOST: 127.0.0.1
-          DB_PORT: 5432
-          DB_DATABASE: luxclin_testing
-          DB_USERNAME: sail
-          DB_PASSWORD: secret
-
-      - name: Install Passport keys
-        run: php artisan passport:keys --force
-        env:
-          DB_CONNECTION: pgsql
-          DB_HOST: 127.0.0.1
-          DB_PORT: 5432
-          DB_DATABASE: luxclin_testing
-          DB_USERNAME: sail
-          DB_PASSWORD: secret
+      - name: Setup backend
+        uses: ./.github/actions/setup-backend
 
       - name: Run tests with coverage
         run: php artisan test --coverage --coverage-clover=coverage.xml --min=75
         env:
-          DB_CONNECTION: pgsql
-          DB_HOST: 127.0.0.1
-          DB_PORT: 5432
-          DB_DATABASE: luxclin_testing
-          DB_USERNAME: sail
-          DB_PASSWORD: secret
           PASSPORT_PROXY_CLIENT_ID: ${{ secrets.PASSPORT_PROXY_CLIENT_ID }}
           PASSPORT_PROXY_CLIENT_SECRET: ${{ secrets.PASSPORT_PROXY_CLIENT_SECRET }}
 
@@ -194,20 +159,48 @@ jobs:
           name: coverage-report
           path: coverage.xml
 
-      # O módulo de agendamento é medido à parte e com piso mais alto: um bug
-      # aqui gera overbooking real. O binário do Pest é chamado direto porque o
-      # `artisan test` descarta o --coverage quando recebe uma configuração.
+  # O módulo de agendamento é medido à parte e com piso mais alto: um bug
+  # aqui gera overbooking real. O binário do Pest é chamado direto porque o
+  # `artisan test` descarta o --coverage quando recebe uma configuração.
+  coverage-appointment:
+    name: 'Coverage: Appointment ≥90%'
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: luxclin_testing
+          POSTGRES_USER: sail
+          POSTGRES_PASSWORD: secret
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DB_CONNECTION: pgsql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_DATABASE: luxclin_testing
+      DB_USERNAME: sail
+      DB_PASSWORD: secret
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup backend
+        uses: ./.github/actions/setup-backend
+
       - name: Run appointment module tests with coverage
         run: |
           ./vendor/bin/pest --configuration=phpunit.appointment.xml \
             --coverage --coverage-clover=coverage-appointment.xml --min=90
         env:
-          DB_CONNECTION: pgsql
-          DB_HOST: 127.0.0.1
-          DB_PORT: 5432
-          DB_DATABASE: luxclin_testing
-          DB_USERNAME: sail
-          DB_PASSWORD: secret
           PASSPORT_PROXY_CLIENT_ID: ${{ secrets.PASSPORT_PROXY_CLIENT_ID }}
           PASSPORT_PROXY_CLIENT_SECRET: ${{ secrets.PASSPORT_PROXY_CLIENT_SECRET }}
 
@@ -217,17 +210,45 @@ jobs:
           name: coverage-report-appointment
           path: coverage-appointment.xml
 
+  coverage-financial:
+    name: 'Coverage: Financial ≥90%'
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: luxclin_testing
+          POSTGRES_USER: sail
+          POSTGRES_PASSWORD: secret
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DB_CONNECTION: pgsql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_DATABASE: luxclin_testing
+      DB_USERNAME: sail
+      DB_PASSWORD: secret
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup backend
+        uses: ./.github/actions/setup-backend
+
       - name: Run financial module tests with coverage
         run: |
           ./vendor/bin/pest --configuration=phpunit.financial.xml \
             --coverage --coverage-clover=coverage-financial.xml --min=90
         env:
-          DB_CONNECTION: pgsql
-          DB_HOST: 127.0.0.1
-          DB_PORT: 5432
-          DB_DATABASE: luxclin_testing
-          DB_USERNAME: sail
-          DB_PASSWORD: secret
           PASSPORT_PROXY_CLIENT_ID: ${{ secrets.PASSPORT_PROXY_CLIENT_ID }}
           PASSPORT_PROXY_CLIENT_SECRET: ${{ secrets.PASSPORT_PROXY_CLIENT_SECRET }}
 
