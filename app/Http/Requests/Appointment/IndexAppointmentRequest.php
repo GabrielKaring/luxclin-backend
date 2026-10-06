@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Appointment;
 
-class IndexAppointmentRequest extends AppointmentRequest
+use Illuminate\Foundation\Http\FormRequest;
+
+class IndexAppointmentRequest extends FormRequest
 {
     public function rules(): array
     {

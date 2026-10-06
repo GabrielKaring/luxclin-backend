@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services\User;
 
+use App\Enums\ClinicRole;
 use App\Models\User;
 use App\Notifications\InviteUserNotification;
+use App\Repositories\Contracts\PermissionAuditRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Appointment\AppointmentReviewFlagging;
 use App\Services\Mail\DeliverabilityGuard;
@@ -23,6 +25,7 @@ class UserService
         private readonly UserRepositoryInterface $users,
         private readonly DeliverabilityGuard $deliverability,
         private readonly AppointmentReviewFlagging $reviewFlagging,
+        private readonly PermissionAuditRepositoryInterface $audit,
     ) {}
 
     public function list(User $admin, ?string $search = null): LengthAwarePaginator
@@ -66,6 +69,7 @@ class UserService
             ]);
 
             $user->assignRole($role);
+            $this->audit->recordUserRoleAssigned($admin, $user, ClinicRole::from($role));
 
             if ($withinTransaction !== null) {
                 $withinTransaction($user);
@@ -86,12 +90,18 @@ class UserService
 
         app(PermissionRegistrar::class)->setPermissionsTeamId($admin->clinic_id);
 
-        DB::transaction(function () use ($user, $name, $isActive, $role): void {
+        DB::transaction(function () use ($admin, $user, $name, $isActive, $role): void {
+            $this->users->lockForNoKeyUpdate([$user->id]);
+            $previousRole = $user->load('roles')->getRoleNames()->first();
             $staysActiveAsProfessional = $user->is_active && $isActive && $this->isProfessional($user);
 
             $this->updateWithActivation($user, ['name' => $name], $isActive);
 
             $user->syncRoles([$role]);
+
+            if ($previousRole !== $role) {
+                $this->audit->recordUserRoleChanged($admin, $user, $previousRole, ClinicRole::from($role));
+            }
 
             if ($staysActiveAsProfessional && ! $this->isProfessional($user)) {
                 $this->reviewFlagging->flagForDeactivatedProfessional($user);

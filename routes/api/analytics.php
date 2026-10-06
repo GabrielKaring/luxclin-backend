@@ -11,11 +11,11 @@ use Illuminate\Support\Facades\Route;
 | Rotas de Analytics
 |--------------------------------------------------------------------------
 |
-| Recomendação de procedimentos. Todas as rotas exigem papel 'admin' ou 'owner'.
+| Recomendação de procedimentos. Todas as rotas exigem a permissão analytics.view.
 |
 */
 
-Route::middleware('role:admin|owner')->prefix('analytics')->group(function (): void {
+Route::middleware('permission:analytics.view')->prefix('analytics')->group(function (): void {
     Route::get('/age-bands', AgeBandController::class);
     Route::get('/procedure-propensity', [ProcedurePropensityController::class, 'byAgeBand']);
     Route::get('/procedure-propensity/clients/{client}', [ProcedurePropensityController::class, 'byClient']);

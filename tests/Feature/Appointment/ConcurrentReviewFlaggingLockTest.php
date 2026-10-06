@@ -353,6 +353,6 @@ it('trava profissionais e agendamentos marcados para revisão em ordem de id, pa
                 'is_active' => false,
             ]);
         },
-        [['users', true], ['appointments', true]],
+        [['users', true], ['users', true], ['appointments', true]],
     ],
 ]);

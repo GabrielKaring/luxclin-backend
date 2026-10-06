@@ -14,7 +14,7 @@ use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
 use Knuckles\Scribe\Attributes\Response;
 
-#[Group('Configurações da Clínica', 'Grade semanal de funcionamento, janela padrão, fuso e uso de comissão da própria clínica (leitura para quem opera a agenda, escrita para admin/owner)')]
+#[Group('Configurações da Clínica', 'Grade semanal de funcionamento, janela padrão, fuso e uso de comissão da própria clínica (leitura com settings.view-clinic, escrita com settings.manage-clinic)')]
 class ClinicSettingsController extends Controller
 {
     public function __construct(

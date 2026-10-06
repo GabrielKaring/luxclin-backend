@@ -46,7 +46,7 @@ class ClientNoteController extends Controller
         return response()->json(['data' => $this->present($actor, $note)], 201);
     }
 
-    #[Endpoint('Corrigir anotação', 'Muda o texto de uma anotação; só o autor ou admin/owner')]
+    #[Endpoint('Corrigir anotação', 'Muda o texto de uma anotação; só o autor ou quem tem medical-records.full-access')]
     #[Response(['data' => []], status: 200)]
     #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403)]
     public function update(StoreClientNoteRequest $request, User $client, string $id): JsonResponse
@@ -57,7 +57,7 @@ class ClientNoteController extends Controller
         return response()->json(['data' => $this->present($actor, $note)]);
     }
 
-    #[Endpoint('Remover anotação', 'Tira a anotação da ficha do paciente; só o autor ou admin/owner')]
+    #[Endpoint('Remover anotação', 'Tira a anotação da ficha do paciente; só o autor ou quem tem medical-records.full-access')]
     #[Response([], status: 204)]
     #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403)]
     public function destroy(Request $request, User $client, string $id): JsonResponse

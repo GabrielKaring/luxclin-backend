@@ -21,7 +21,7 @@ class MedicalRecordExportController extends Controller
         private readonly MedicalRecordExportService $exportService,
     ) {}
 
-    #[Endpoint('Exportar prontuário em PDF', 'Baixa o prontuário do paciente em PDF: cabeçalho da clínica e data de emissão, identificação, resumo de atendimentos, alertas, sessões com prontuário (status e adendos) e anotações. Documentos e fotos não entram. Datas no fuso da clínica. Admin e owner veem o CPF completo e a data de nascimento; os demais veem o CPF parcial e só a idade. Quem não tem patients.view só exporta o paciente que atendeu')]
+    #[Endpoint('Exportar prontuário em PDF', 'Baixa o prontuário do paciente em PDF: cabeçalho da clínica e data de emissão, identificação, resumo de atendimentos, alertas, sessões com prontuário (status e adendos) e anotações. Documentos e fotos não entram. Datas no fuso da clínica. Quem tem patients.view-identity vê o CPF completo e a data de nascimento; os demais veem o CPF parcial e só a idade. Quem não tem patients.view nem medical-records.full-access só exporta o paciente que atendeu')]
     #[ResponseDoc(
         content: '%PDF-1.7',
         status: 200,
@@ -35,7 +35,7 @@ class MedicalRecordExportController extends Controller
     #[ResponseDoc(
         content: ['error' => true, 'code' => 'NOT_FOUND', 'message' => 'Recurso não encontrado.'],
         status: 404,
-        description: 'Paciente de outra clínica, alvo que não é cliente ou profissional que não atendeu o paciente.',
+        description: 'Paciente de outra clínica, alvo que não é cliente, ou ator sem patients.view nem medical-records.full-access que não atendeu o paciente.',
     )]
     public function __invoke(Request $request, User $client): Response
     {

@@ -16,11 +16,10 @@ use Illuminate\Support\Facades\Route;
 |
 */
 
-Route::middleware('role:admin|owner|receptionist')->group(function (): void {
-    Route::get('/professionals', [ProfessionalController::class, 'index']);
-});
+Route::get('/professionals', [ProfessionalController::class, 'index'])
+    ->middleware('permission:professionals.view');
 
-Route::middleware('role:admin|owner')->group(function (): void {
+Route::middleware('permission:professionals.manage')->group(function (): void {
     Route::post('/professionals', [ProfessionalController::class, 'store']);
     Route::put('/professionals/{professional}', [ProfessionalController::class, 'update'])
         ->whereUuid('professional')

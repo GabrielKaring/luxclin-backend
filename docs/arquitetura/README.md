@@ -11,7 +11,7 @@ ela funciona por dentro, sempre apontando para os arquivos reais do código.
 | 1 | [Camadas: Controller → Service → Repository](01-camadas.md) | Onde cada tipo de código vive e por quê |
 | 2 | [Multi-tenancy com HasTenantScope](02-multi-tenancy.md) | Isolamento por `clinic_id` e riscos de vazamento |
 | 3 | [Autenticação: Passport proxy](03-autenticacao-passport.md) | OAuth2 Password Grant sem requisição HTTP interna |
-| 4 | [Autorização: Spatie Permission com teams](04-autorizacao-spatie-teams.md) | Roles por clínica e o middleware `SetPermissionTeamId` |
+| 4 | [Autorização: Spatie Permission com teams](04-autorizacao-spatie-teams.md) | Papéis por clínica, catálogo de permissões, matriz editável, trilha e o middleware `SetPermissionTeamId` |
 | 5 | [Estratégia de testes (Pest)](05-testes-pest.md) | Como o projeto testa e as armadilhas comuns |
 | 6 | [Concorrência e lock pessimista](06-concorrencia-lock.md) | Transações, race conditions e a base da LUX-108 |
 | 7 | [Privacidade e LGPD: anonimização do titular](07-lgpd-privacidade.md) | Por que anonimizar em vez de apagar o prontuário |

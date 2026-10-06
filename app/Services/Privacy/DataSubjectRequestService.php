@@ -40,7 +40,7 @@ class DataSubjectRequestService
 
     /**
      * Registra a solicitação do titular sobre os próprios prontuários. A
-     * execução (exportação ou anonimização) é feita depois por admin/owner.
+     * execução (exportação ou anonimização) é feita depois por quem tem privacy.manage.
      */
     public function createForClient(User $client, DataSubjectRequestType $type): DataSubjectRequest
     {

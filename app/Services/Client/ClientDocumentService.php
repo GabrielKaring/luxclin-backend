@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Client;
 
 use App\Enums\ClientDocumentCategory;
+use App\Enums\PermissionName;
 use App\Models\ClientDocument;
 use App\Models\User;
 use App\Repositories\Contracts\ClientDocumentRepositoryInterface;
@@ -25,8 +26,6 @@ class ClientDocumentService
     ];
 
     private const NAME_MAX_LENGTH = 255;
-
-    private const FULL_ACCESS_ROLES = ['admin', 'owner'];
 
     public function __construct(
         private readonly ClientDocumentRepositoryInterface $documents,
@@ -109,7 +108,7 @@ class ClientDocumentService
 
     public function canDelete(User $actor, ClientDocument $document): bool
     {
-        return $document->uploaded_by === $actor->id || $actor->hasAnyRole(self::FULL_ACCESS_ROLES);
+        return $document->uploaded_by === $actor->id || $actor->can(PermissionName::MedicalRecordsFullAccess->value);
     }
 
     private function displayName(?string $name, UploadedFile $file): string

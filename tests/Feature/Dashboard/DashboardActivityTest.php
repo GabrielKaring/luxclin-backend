@@ -7,6 +7,7 @@ use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Procedure;
 use App\Models\User;
+use App\Repositories\Contracts\PrivacyAuditRepositoryInterface;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -174,6 +175,22 @@ describe('GET /api/v1/dashboard/activity', function (): void {
                 'procedure_name' => 'Limpeza de pele',
             ],
         ]]]);
+    });
+
+    it('mantém o feed igual depois que o motivo de cancelamento do titular é expurgado', function (): void {
+        $appointment = activityAppointment($this->clinic, activityMinutesAgo(60), ['status' => AppointmentStatus::Confirmed]);
+        activityAt(activityMinutesAgo(30), null, fn () => $appointment->update([
+            'status' => AppointmentStatus::Cancelled,
+            'cancelled_at' => ACTIVITY_NOW,
+            'cancellation_reason' => 'Cliente internada',
+        ]));
+        $before = activityFeed($this->admin);
+
+        app(PrivacyAuditRepositoryInterface::class)->expungeSubjectPii($appointment->client);
+
+        expect(Activity::query()->where('subject_id', $appointment->id)->where('event', 'updated')->sole()->properties['attributes'])->not->toHaveKey('cancellation_reason')
+            ->and(array_column($before, 'action'))->toBe(['cancelled', 'created'])
+            ->and(activityFeed($this->admin))->toBe($before);
     });
 
     it('considera só os últimos 7 dias', function (): void {

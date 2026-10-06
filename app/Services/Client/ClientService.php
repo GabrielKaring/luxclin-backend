@@ -9,6 +9,7 @@ use App\DTOs\Client\ClientListItem;
 use App\DTOs\Client\ClientSummaryData;
 use App\Enums\AppointmentStatus;
 use App\Enums\Gender;
+use App\Enums\PermissionName;
 use App\Exceptions\ResourceConflictException;
 use App\Models\User;
 use App\Repositories\Contracts\ClientRepositoryInterface;
@@ -39,7 +40,9 @@ class ClientService
             ->startOfDay()
             ->subDays(self::NEW_CLIENT_WINDOW_DAYS);
 
-        return $this->clients->paginate($actor->clinic_id, $search, $active)
+        $attendedBy = $this->readsWholeClinic($actor) ? null : $actor->id;
+
+        return $this->clients->paginate($actor->clinic_id, $search, $active, $attendedBy)
             ->through(fn (ClientListEntry $entry): ClientListItem => new ClientListItem(
                 entry: $entry,
                 isNew: $this->isNewSince($entry, $newSince),
@@ -153,19 +156,23 @@ class ClientService
     }
 
     /**
-     * Quem tem patients.view alcança qualquer cliente da clínica. O profissional
-     * chega ao cadastro por medical-records.view, vindo do prontuário, e aí vale
-     * a mesma regra que a linha do tempo aplica: só os pacientes que ele atendeu.
+     * Sem patients.view nem medical-records.full-access, só os pacientes que atendeu.
      */
     private function ensureCanReadClient(User $actor, User $client): void
     {
-        if ($actor->can('patients.view')) {
+        if ($this->readsWholeClinic($actor)) {
             return;
         }
 
         if (! $this->records->professionalHasAttended($actor->id, $client->id)) {
             throw new NotFoundHttpException;
         }
+    }
+
+    private function readsWholeClinic(User $actor): bool
+    {
+        return $actor->can(PermissionName::PatientsView->value)
+            || $actor->can(PermissionName::MedicalRecordsFullAccess->value);
     }
 
     /**

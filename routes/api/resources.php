@@ -13,11 +13,12 @@ use Illuminate\Support\Facades\Route;
 | Rotas do Módulo de Recursos Físicos
 |--------------------------------------------------------------------------
 |
-| Todas as rotas aqui exigem autenticação e papel 'admin' ou 'owner'.
+| Salas, equipamentos e janelas de manutenção exigem resources.manage; o
+| catálogo de procedimentos exige settings.manage-services.
 |
 */
 
-Route::middleware('role:admin|owner')->group(function (): void {
+Route::middleware('permission:resources.manage')->group(function (): void {
     Route::get('/rooms', [RoomController::class, 'index']);
     Route::get('/rooms/occupancy', [RoomController::class, 'occupancy']);
     Route::post('/rooms', [RoomController::class, 'store']);
@@ -38,7 +39,9 @@ Route::middleware('role:admin|owner')->group(function (): void {
     Route::post('/maintenance-windows', [MaintenanceWindowController::class, 'store']);
     Route::put('/maintenance-windows/{id}', [MaintenanceWindowController::class, 'update'])->whereUuid('id');
     Route::delete('/maintenance-windows/{id}', [MaintenanceWindowController::class, 'destroy'])->whereUuid('id');
+});
 
+Route::middleware('permission:settings.manage-services')->group(function (): void {
     Route::get('/procedures', [ProcedureController::class, 'index']);
     Route::post('/procedures', [ProcedureController::class, 'store']);
     Route::put('/procedures/{procedure}', [ProcedureController::class, 'update']);

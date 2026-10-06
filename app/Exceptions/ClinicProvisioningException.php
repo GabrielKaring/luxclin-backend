@@ -43,9 +43,9 @@ class ClinicProvisioningException extends RuntimeException
         );
     }
 
-    public static function ownerRoleMissing(): self
+    public static function permissionCatalogMissing(): self
     {
-        return new self('O papel owner não existe neste ambiente. Rode o RolesAndPermissionsSeeder antes de provisionar.');
+        return new self('O catálogo de permissões não existe neste ambiente. Rode o RolesAndPermissionsSeeder antes de provisionar.');
     }
 
     public static function clinicNotFound(string $document): self

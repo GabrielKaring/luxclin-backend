@@ -7,8 +7,9 @@ namespace App\Http\Requests\Appointment;
 use App\Http\Requests\Appointment\Concerns\InteractsWithAppointmentRules;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Rules\BelongsToClinic;
+use Illuminate\Foundation\Http\FormRequest;
 
-class StoreAppointmentRequest extends AppointmentRequest
+class StoreAppointmentRequest extends FormRequest
 {
     use InteractsWithAppointmentRules;
 

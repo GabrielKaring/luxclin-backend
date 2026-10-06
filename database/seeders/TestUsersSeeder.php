@@ -4,15 +4,16 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
+use App\Enums\ClinicRole;
 use App\Models\Clinic;
 use App\Models\User;
+use App\Repositories\Contracts\RoleRepositoryInterface;
 use Illuminate\Database\Seeder;
-use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 
 class TestUsersSeeder extends Seeder
 {
-    public function run(): void
+    public function run(RoleRepositoryInterface $roles): void
     {
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
@@ -26,12 +27,9 @@ class TestUsersSeeder extends Seeder
             ]
         );
 
-        app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
+        $roles->provisionClinicRoles($clinic->id);
 
-        // Garante que as roles existem para o guard api
-        $ownerRole = Role::firstOrCreate(['name' => 'owner', 'guard_name' => 'api']);
-        $adminRole = Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'api']);
-        $professionalRole = Role::firstOrCreate(['name' => 'professional', 'guard_name' => 'api']);
+        app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
 
         // Conta 1 — Owner (dono da clínica, admin master)
         $owner = User::updateOrCreate(
@@ -44,7 +42,7 @@ class TestUsersSeeder extends Seeder
                 'email_verified_at' => now(),
             ]
         );
-        $owner->syncRoles([$ownerRole]);
+        $owner->syncRoles([ClinicRole::Owner]);
 
         // Conta 2 — Admin
         $admin = User::updateOrCreate(
@@ -57,7 +55,7 @@ class TestUsersSeeder extends Seeder
                 'email_verified_at' => now(),
             ]
         );
-        $admin->syncRoles([$adminRole]);
+        $admin->syncRoles([ClinicRole::Admin]);
 
         // Conta 3 — Profissional
         $professional = User::updateOrCreate(
@@ -70,7 +68,7 @@ class TestUsersSeeder extends Seeder
                 'email_verified_at' => now(),
             ]
         );
-        $professional->syncRoles([$professionalRole]);
+        $professional->syncRoles([ClinicRole::Professional]);
 
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 

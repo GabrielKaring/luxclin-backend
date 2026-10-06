@@ -4,10 +4,6 @@ declare(strict_types=1);
 
 namespace App\Enums;
 
-/**
- * Ciclo de vida do agendamento. Os valores são os mesmos persistidos na coluna
- * `appointments.status` e cobertos pela CHECK constraint do banco.
- */
 enum AppointmentStatus: string
 {
     case Pending = 'pending';
@@ -22,10 +18,6 @@ enum AppointmentStatus: string
 
     case NoShow = 'no_show';
 
-    /**
-     * O agendamento ainda está em aberto: não começou nem foi encerrado, então
-     * aceita edição. Cancelamento e check-in têm regra própria.
-     */
     public function isOpen(): bool
     {
         return match ($this) {
@@ -58,10 +50,6 @@ enum AppointmentStatus: string
         };
     }
 
-    /**
-     * O check-in só faz sentido no agendamento ainda marcado, tenha o cliente
-     * confirmado presença ou não.
-     */
     public function isCheckInable(): bool
     {
         return match ($this) {
@@ -70,26 +58,11 @@ enum AppointmentStatus: string
         };
     }
 
-    /**
-     * A falta só faz sentido no agendamento que continuava de pé à espera do
-     * cliente. O que já começou tem check-in, e o que foi encerrado — concluído,
-     * cancelado ou já marcado como falta — não volta atrás.
-     *
-     * É exatamente o conjunto em aberto, então a regra é derivada em vez de
-     * repetida: se um estado novo passar a contar como em aberto, a falta o
-     * acompanha. No dia em que as duas divergirem, este método volta a ter
-     * `match` próprio.
-     */
     public function isMissable(): bool
     {
         return $this->isOpen();
     }
 
-    /**
-     * O atendimento ainda espera acontecer: não foi executado nem descartado.
-     * Mais largo que isOpen(), porque o que já está em andamento também ainda
-     * não terminou.
-     */
     public function awaitsExecution(): bool
     {
         return match ($this) {
@@ -98,10 +71,15 @@ enum AppointmentStatus: string
         };
     }
 
-    /**
-     * O prontuário só pode ser aberto depois que o atendimento começou.
-     */
     public function allowsClinicalRecord(): bool
+    {
+        return match ($this) {
+            self::InProgress, self::Completed => true,
+            self::Pending, self::Confirmed, self::Cancelled, self::NoShow => false,
+        };
+    }
+
+    public function countsAsAttended(): bool
     {
         return match ($this) {
             self::InProgress, self::Completed => true,
@@ -159,6 +137,20 @@ enum AppointmentStatus: string
     {
         return array_column(
             array_filter(self::cases(), fn (self $status): bool => $status->awaitsExecution()),
+            'value',
+        );
+    }
+
+    /**
+     * Valores do atendimento que já aconteceu, para restringir consultas aos
+     * pacientes que o profissional atendeu.
+     *
+     * @return list<string>
+     */
+    public static function valuesAttended(): array
+    {
+        return array_column(
+            array_filter(self::cases(), fn (self $status): bool => $status->countsAsAttended()),
             'value',
         );
     }

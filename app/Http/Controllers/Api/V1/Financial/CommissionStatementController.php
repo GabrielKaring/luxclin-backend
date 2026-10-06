@@ -24,7 +24,7 @@ class CommissionStatementController extends Controller
         private readonly CommissionStatementService $statementService,
     ) {}
 
-    #[Endpoint('Exportar extrato de comissões em PDF', 'Baixa o extrato de comissões do profissional no período (mês corrente por padrão): cabeçalho com clínica, profissional e competência, uma linha por comissão (data do atendimento no fuso da clínica, procedimento, valor cobrado, comissão combinada, valor creditado e situação) e os totais do período, pago e em aberto. O profissional recebe sempre o próprio extrato. Recusa com 422 quando a clínica não trabalha com comissão e o mês não tem nenhuma comissão gravada na clínica, quando a gestão não informa o profissional ou quando o período não tem comissão dele.')]
+    #[Endpoint('Exportar extrato de comissões em PDF', 'Baixa o extrato de comissões do profissional no período (mês corrente por padrão): cabeçalho com clínica, profissional e competência, uma linha por comissão (data do atendimento no fuso da clínica, procedimento, valor cobrado, comissão combinada, valor creditado e situação) e os totais do período, pago e em aberto. Quem não tem financial.view-reports recebe sempre o próprio extrato. Recusa com 422 quando a clínica não trabalha com comissão e o mês não tem nenhuma comissão gravada na clínica, quando quem tem financial.view-reports não informa o profissional ou quando o período não tem comissão dele.')]
     #[ResponseDoc(
         content: '%PDF-1.7',
         status: 200,
@@ -43,7 +43,7 @@ class CommissionStatementController extends Controller
     #[ResponseDoc(
         content: ['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => self::INVALID_DATA, 'details' => ['professional_id' => ['Informe o profissional do extrato.']]],
         status: 422,
-        description: 'Gestão (admin ou owner) sem professional_id.',
+        description: 'Quem tem financial.view-reports sem professional_id.',
     )]
     #[ResponseDoc(
         content: ['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => self::INVALID_DATA, 'details' => ['period' => ['Não há comissão deste profissional neste período.']]],

@@ -37,7 +37,7 @@ class DataSubjectRequestController extends Controller
         return response()->json(['data' => DataSubjectRequestResource::collection($solicitations)]);
     }
 
-    #[Endpoint('Listar solicitações de um titular', 'Admin/owner lista as solicitações de privacidade de um titular específico')]
+    #[Endpoint('Listar solicitações de um titular', 'Lista as solicitações de privacidade de um titular específico; exige privacy.manage')]
     #[Response(['data' => []], status: 200)]
     public function indexForClient(Request $request, User $client): JsonResponse
     {
@@ -58,7 +58,7 @@ class DataSubjectRequestController extends Controller
         return response()->json(['data' => new DataSubjectRequestResource($solicitation)], 201);
     }
 
-    #[Endpoint('Executar exportação', 'Admin/owner executa uma solicitação de exportação e recebe os prontuários, as anotações e os metadados dos documentos do titular')]
+    #[Endpoint('Executar exportação', 'Executa uma solicitação de exportação, com privacy.manage, e devolve os prontuários, as anotações e os metadados dos documentos do titular')]
     #[Response(['data' => ['client' => [], 'records' => [], 'notes' => [], 'documents' => []]], status: 200)]
     public function export(Request $request, DataSubjectRequest $dataSubjectRequest): JsonResponse
     {
@@ -74,7 +74,7 @@ class DataSubjectRequestController extends Controller
         ]);
     }
 
-    #[Endpoint('Executar anonimização', 'Admin/owner executa a exclusão anonimizando o titular e removendo as fotos, preservando os registros clínicos')]
+    #[Endpoint('Executar anonimização', 'Executa a exclusão, com privacy.manage, anonimizando o titular e removendo as fotos, preservando os registros clínicos')]
     #[Response(['data' => []], status: 200)]
     public function anonymize(Request $request, DataSubjectRequest $dataSubjectRequest): JsonResponse
     {

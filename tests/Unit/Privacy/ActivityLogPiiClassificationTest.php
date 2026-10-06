@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Models\Appointment;
 use App\Models\ClientAlert;
 use App\Models\ClientDocument;
 use App\Models\ClientNote;
@@ -32,4 +33,5 @@ it('classifica como PII ou não-PII todo atributo que o :dataset grava no activi
     'ClinicalRecordPhoto' => [ClinicalRecordPhoto::class, ['original_name'], ['clinical_record_id', 'type']],
     'ClientNote' => [ClientNote::class, ['content'], ['clinic_id', 'client_id', 'author_id']],
     'ClientAlert' => [ClientAlert::class, ['description'], ['clinic_id', 'client_id', 'type']],
+    'Appointment' => [Appointment::class, ['cancellation_reason'], ['status', 'starts_at', 'ends_at', 'professional_id', 'procedure_id', 'room_id', 'equipment_id', 'price', 'review_reason', 'cancelled_at', 'late_cancellation']],
 ]);

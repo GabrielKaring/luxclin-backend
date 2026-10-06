@@ -46,7 +46,7 @@ class ClientDocumentController extends Controller
         return response()->json(['data' => $this->present($actor, $document)], 201);
     }
 
-    #[Endpoint('Remover documento', 'Apaga o documento da ficha e o arquivo do armazenamento; só quem enviou ou admin/owner')]
+    #[Endpoint('Remover documento', 'Apaga o documento da ficha e o arquivo do armazenamento; só quem enviou ou quem tem medical-records.full-access')]
     #[Response([], status: 204)]
     #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403)]
     public function destroy(Request $request, User $client, string $id): JsonResponse

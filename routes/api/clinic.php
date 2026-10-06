@@ -16,10 +16,8 @@ use Illuminate\Support\Facades\Route;
 |
 */
 
-Route::middleware('role:admin|owner|receptionist|professional')->group(function (): void {
-    Route::get('/clinic/settings', [ClinicSettingsController::class, 'show']);
-});
+Route::get('/clinic/settings', [ClinicSettingsController::class, 'show'])
+    ->middleware('permission:settings.view-clinic');
 
-Route::middleware('role:admin|owner')->group(function (): void {
-    Route::put('/clinic/settings', [ClinicSettingsController::class, 'update']);
-});
+Route::put('/clinic/settings', [ClinicSettingsController::class, 'update'])
+    ->middleware('permission:settings.manage-clinic');

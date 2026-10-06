@@ -14,10 +14,10 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 |
 | Acesso governado pelas permissões financial.*: o extrato de comissões é
-| aberto a quem tem financial.view-own-commissions (owner, admin e
-| profissional), enquanto a visão de gestão e o fechamento do período
-| exigem financial.view-reports (owner e admin). O profissional só enxerga
-| as próprias comissões — regra aplicada no CommissionService.
+| aberto a quem tem financial.view-own-commissions, enquanto a visão de
+| gestão e o fechamento do período exigem financial.view-reports. Quem não tem
+| financial.view-reports só enxerga as próprias comissões — regra aplicada no
+| CommissionService.
 |
 */
 

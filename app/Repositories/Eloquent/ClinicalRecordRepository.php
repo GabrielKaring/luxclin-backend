@@ -141,7 +141,7 @@ class ClinicalRecordRepository implements ClinicalRecordRepositoryInterface
         return Appointment::query()
             ->where('professional_id', $professionalId)
             ->where('client_id', $clientId)
-            ->whereIn('status', [AppointmentStatus::InProgress->value, AppointmentStatus::Completed->value])
+            ->whereIn('status', AppointmentStatus::valuesAttended())
             ->exists();
     }
 

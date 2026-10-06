@@ -17,11 +17,10 @@ use Illuminate\Support\Facades\Route;
 |
 */
 
-Route::middleware('role:admin|owner|receptionist')->group(function (): void {
+Route::middleware('permission:dashboard.view')->group(function (): void {
     Route::get('/dashboard', DashboardController::class);
     Route::get('/dashboard/activity', DashboardActivityController::class);
 });
 
-Route::middleware('role:professional')->group(function (): void {
-    Route::get('/dashboard/professional', ProfessionalDashboardController::class);
-});
+Route::get('/dashboard/professional', ProfessionalDashboardController::class)
+    ->middleware('permission:appointments.view-own');

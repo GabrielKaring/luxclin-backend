@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\Gender;
+use App\Enums\PermissionName;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Mail\DeliverabilityGuard;
 use App\Services\Mail\MailConfigurationGuard;
@@ -212,6 +213,6 @@ class User extends Authenticatable
 
     public function seesFullPatientIdentity(): bool
     {
-        return $this->hasAnyRole(['admin', 'owner', 'receptionist']);
+        return $this->can(PermissionName::PatientsViewIdentity->value);
     }
 }

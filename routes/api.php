@@ -58,42 +58,45 @@ Route::prefix('v1')->group(function () {
         // O resto da API só atende clínica com o cadastro concluído.
         Route::middleware('onboarding.completed')->group(function (): void {
 
-            // Gestão de Usuários (admin e owner)
-            Route::middleware('role:admin|owner')->group(function (): void {
-                Route::get('/users', [UserController::class, 'index']);
+            // Gestão de Usuários (users.view para listar, users.manage para cadastrar e editar)
+            Route::get('/users', [UserController::class, 'index'])->middleware('permission:users.view');
+            Route::middleware('permission:users.manage')->group(function (): void {
                 Route::post('/users', [UserController::class, 'store']);
                 Route::put('/users/{user}', [UserController::class, 'update']);
             });
 
-            // Painel Administrativo (proteção de papéis aplicada dentro do arquivo)
+            // Painel Administrativo (proteção dashboard.view e appointments.view-own aplicada dentro do arquivo)
             require base_path('routes/api/dashboard.php');
 
-            // Profissionais da clínica (proteção de papéis aplicada dentro do arquivo)
+            // Profissionais da clínica (proteção professionals.* aplicada dentro do arquivo)
             require base_path('routes/api/professionals.php');
 
             // Módulo Financeiro (proteção permission:financial.* aplicada dentro do arquivo)
             require base_path('routes/api/financial.php');
 
-            // Módulo de Recursos Físicos (proteção role:admin|owner aplicada dentro do arquivo)
+            // Módulo de Recursos Físicos (proteção resources.manage e settings.manage-services aplicada dentro do arquivo)
             require base_path('routes/api/resources.php');
 
-            // Configuração da Clínica (proteção por papel aplicada dentro do arquivo: leitura ampla, escrita restrita)
+            // Configuração da Clínica (proteção settings.view-clinic e settings.manage-clinic aplicada dentro do arquivo)
             require base_path('routes/api/clinic.php');
 
             // Módulo de Prontuário (permissões medical-records.*)
             require base_path('routes/api/clinical.php');
 
-            // Módulo de Agendamentos (proteção de papéis aplicada dentro do arquivo)
+            // Módulo de Agendamentos (proteção appointments.* aplicada dentro do arquivo)
             require base_path('routes/api/appointments.php');
 
             // Módulo de Clientes/Pacientes (proteção via permissões patients.* aplicada dentro do arquivo)
             require base_path('routes/api/clients.php');
 
-            // Módulo de Privacidade/LGPD (proteção de papéis aplicada dentro do arquivo)
+            // Módulo de Privacidade/LGPD (papel client para o titular, privacy.manage para a execução)
             require base_path('routes/api/privacy.php');
 
-            // Analytics e recomendação (proteção role:admin|owner aplicada dentro do arquivo)
+            // Analytics e recomendação (proteção analytics.view aplicada dentro do arquivo)
             require base_path('routes/api/analytics.php');
+
+            // Matriz de permissões da equipe (proteção settings.manage-team aplicada dentro do arquivo)
+            require base_path('routes/api/settings.php');
         });
     });
 });

@@ -11,4 +11,6 @@ enum ActivityLogName: string
     case MedicalRecords = 'medical-records';
 
     case Privacy = 'privacy';
+
+    case Permissions = 'permissions';
 }

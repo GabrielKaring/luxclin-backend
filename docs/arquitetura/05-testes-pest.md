@@ -35,14 +35,20 @@ exercitar o fluxo OAuth inteiro em cada teste (ele tem seus próprios testes em
 
 O `RolesAndPermissionsSeeder` roda no `setUp` base (`tests/TestCase.php`) para os testes que
 declaram trait de banco — `RefreshDatabase`, `DatabaseTruncation`, `DatabaseMigrations` ou
-`DatabaseTransactions` —, que são os que recebem banco próprio por processo no `--parallel`. Teste
-de unidade sem trait nenhuma não é semeado, e um `assignRole` ali falha com role inexistente: se
-precisar dos papéis, declare o trait.
+`DatabaseTransactions` —, que são os que recebem banco próprio por processo no `--parallel`. Ele
+cria o catálogo de permissões e o papel global `client`. Os papéis de equipe (`owner`, `admin`,
+`professional`, `receptionist`) são da clínica e nascem com ela: o `afterCreating` da
+`ClinicFactory` chama `RoleRepository::provisionClinicRoles` (documento 4).
+
+Teste sem trait nenhuma não é semeado. Se ele criar clínica pela factory, falha já no
+`Clinic::factory()->create()`, com `PermissionDoesNotExist` ("There is no permission named
+`appointments.view-all` for guard `api`"), porque o provisionamento não acha o catálogo — e, sem
+transação, deixa a clínica gravada no banco de teste. Se precisar dos papéis, declare o trait.
 
 A lista de traits em `TestCase::DATABASE_TRAITS` não é escolha nossa: ela espelha
 `Illuminate\Testing\Concerns\TestDatabases`, a mesma definição que o `artisan test` usa para decidir
 quem recebe `testing_test_{token}`. Num upgrade da Laravel que acrescente um trait de banco, a lista
-precisa acompanhar — o sintoma de esquecer é o teste novo cair com role inexistente.
+precisa acompanhar — o sintoma de esquecer é o teste novo cair com o `PermissionDoesNotExist` acima.
 
 Nos testes que têm banco, atribuir uma role ainda exige definir o team antes (documento 4):
 

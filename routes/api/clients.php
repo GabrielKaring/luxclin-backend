@@ -14,15 +14,16 @@ use Illuminate\Support\Facades\Route;
 | Rotas do Módulo de Clientes/Pacientes
 |--------------------------------------------------------------------------
 |
-| Acesso governado pelas permissões patients.* (admin, owner e recepcionista).
-| A leitura de um cliente, a dos seus atendimentos e a do resumo aceitam também
-| medical-records.view, que é como o profissional chega ao paciente pelo
-| prontuário; nesse caminho o ClientService só entrega quem ele atendeu.
+| Acesso governado pelas permissões patients.*.
+| A listagem, a leitura de um cliente, a dos seus atendimentos e a do resumo
+| aceitam também medical-records.view, que é como o profissional chega ao
+| paciente pelo prontuário; nesse caminho, sem medical-records.full-access, o
+| ClientService só entrega quem ele atendeu.
 | Clientes são usuários com o papel 'client'.
 |
 */
 
-Route::get('/clients', [ClientController::class, 'index'])->middleware('permission:patients.view');
+Route::get('/clients', [ClientController::class, 'index'])->middleware('permission:patients.view|medical-records.view');
 Route::post('/clients', [ClientController::class, 'store'])->middleware('permission:patients.create');
 Route::get('/clients/{client}', [ClientController::class, 'show'])->middleware('permission:patients.view|medical-records.view');
 Route::get('/clients/{client}/appointments', [ClientController::class, 'appointments'])->middleware('permission:patients.view|medical-records.view');
