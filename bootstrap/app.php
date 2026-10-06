@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Exceptions\EmailChangeException;
 use App\Exceptions\MailConfigurationException;
 use App\Exceptions\MlServiceUnavailableException;
 use App\Exceptions\ResourceConflictException;
@@ -68,10 +69,12 @@ return Application::configure(basePath: dirname(__DIR__))
         // Reporta ao Sentry o que o Laravel já considera reportável. Sem DSN é no-op.
         Integration::handles($exceptions);
 
-        // Conflito de agenda é fluxo normal de uso e sai como 409, não como falha: os 4xx
-        // restantes daqui para baixo já são ignorados pelo próprio Laravel.
+        // Conflito de agenda e link de troca de e-mail recusado são fluxo normal de uso e saem
+        // como 4xx, não como falha: os 4xx restantes daqui para baixo já são ignorados pelo
+        // próprio Laravel.
         $exceptions->dontReport([
             ResourceConflictException::class,
+            EmailChangeException::class,
         ]);
 
         $isApi = static fn (Request $r): bool => $r->is('api/*') || $r->expectsJson();
@@ -107,6 +110,16 @@ return Application::configure(basePath: dirname(__DIR__))
                     'suggestions' => $e->suggestions,
                     'appointments_count' => $e->appointmentsCount,
                 ], static fn ($value): bool => $value !== null), 409);
+            }
+        });
+
+        $exceptions->render(function (EmailChangeException $e, Request $request) use ($isApi) {
+            if ($isApi($request)) {
+                return response()->json([
+                    'error' => true,
+                    'code' => $e->failure->value,
+                    'message' => $e->getMessage(),
+                ], 422);
             }
         });
 

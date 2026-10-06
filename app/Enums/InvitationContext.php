@@ -20,4 +20,20 @@ enum InvitationContext: string
             self::EMAIL_CHANGE => (int) config('auth.email_change_expire_minutes'),
         };
     }
+
+    public function concludesPasswordReset(): bool
+    {
+        return match ($this) {
+            self::PASSWORD_RESET, self::LOGIN_LOCK => true,
+            self::CLINIC_ONBOARDING, self::EMAIL_CHANGE => false,
+        };
+    }
+
+    /**
+     * @return list<self>
+     */
+    public static function concludingPasswordReset(): array
+    {
+        return array_values(array_filter(self::cases(), fn (self $context): bool => $context->concludesPasswordReset()));
+    }
 }

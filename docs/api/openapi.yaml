@@ -1834,6 +1834,131 @@ paths:
                 - token
                 - password
       security: []
+  /api/v1/auth/email-change/confirm:
+    post:
+      summary: 'Confirmar a troca do e-mail'
+      operationId: confirmarATrocaDoEMail
+      description: 'Troca o e-mail da conta pelo endereço pendente a partir do token do link enviado a ele, e encerra todas as sessões da conta'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    email: novo@clinica.com.br
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      email:
+                        type: string
+                        example: novo@clinica.com.br
+        422:
+          description: ''
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  -
+                    description: 'Token vencido, desconhecido ou substituído por um pedido mais novo.'
+                    type: object
+                    example:
+                      error: true
+                      code: EMAIL_CHANGE_LINK_EXPIRED
+                      message: 'Este link expirou ou não é mais válido. Peça um novo em Configurações → Segurança.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: EMAIL_CHANGE_LINK_EXPIRED
+                      message:
+                        type: string
+                        example: 'Este link expirou ou não é mais válido. Peça um novo em Configurações → Segurança.'
+                  -
+                    description: 'Token já consumido.'
+                    type: object
+                    example:
+                      error: true
+                      code: EMAIL_CHANGE_LINK_USED
+                      message: 'Este link já foi usado.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: EMAIL_CHANGE_LINK_USED
+                      message:
+                        type: string
+                        example: 'Este link já foi usado.'
+                  -
+                    description: 'O endereço passou a ser de outra conta depois do pedido. A troca pendente é descartada.'
+                    type: object
+                    example:
+                      error: true
+                      code: EMAIL_ADDRESS_TAKEN
+                      message: 'Este endereço passou a ser usado por outra conta. Seu e-mail atual continua valendo.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: EMAIL_ADDRESS_TAKEN
+                      message:
+                        type: string
+                        example: 'Este endereço passou a ser usado por outra conta. Seu e-mail atual continua valendo.'
+                  -
+                    description: ''
+                    type: object
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        token:
+                          - 'O link de confirmação é obrigatório.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          token:
+                            type: array
+                            example:
+                              - 'O link de confirmação é obrigatório.'
+                            items:
+                              type: string
+      tags:
+        - Autenticação
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+                  description: 'Token recebido no link enviado ao endereço novo.'
+                  example: Hn3kQ...
+              required:
+                - token
+      security: []
   /api/v1/auth/logout:
     post:
       summary: Logout

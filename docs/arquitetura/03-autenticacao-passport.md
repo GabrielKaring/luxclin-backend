@@ -352,6 +352,52 @@ o 429 da espera vigente e o 401 da conta já travada — porque nelas nada de no
 repetir o que a linha anterior já registrou. A gravação é best-effort: falha ao gravar loga warning e
 não derruba o login, a espera nem o travamento.
 
+## `email_verified_at` e a troca de e-mail
+
+`email_verified_at` registra que o dono da conta **provou a posse do endereço** abrindo um link
+mandado a ele: o convite (`SetPasswordService`), o cadastro da clínica (`ClinicOnboardingService`) ou
+a redefinição de senha (`PasswordResetService`). Conta criada por convite nasce com o campo nulo, e é
+isso que o `UserResource` expõe como `pending_activation`. O projeto não usa `MustVerifyEmail`: o
+campo não barra rota nenhuma.
+
+A troca de e-mail não toca nesse campo. O endereço novo fica em `users.pending_email` até a
+confirmação, e o link de confirmação vai **só** para ele, então efetivar a troca já é a prova de
+posse do endereço novo.
+
+O fluxo tem duas pontas:
+
+1. **Pedido** (`POST /api/v1/me/email-change`, autenticado, com a senha atual). O
+   `EmailChangeService::request` trava a linha do usuário, descarta o link pendente anterior, grava
+   um token `InvitationContext::EMAIL_CHANGE` e o `pending_email`. Depois do commit, manda o link ao
+   endereço novo e um aviso ao antigo. A resposta é a mesma quando o endereço já é de outra conta:
+   dizer o contrário revelaria quem tem conta.
+2. **Confirmação** (`POST /api/v1/auth/email-change/confirm`, pública, só com o token). O
+   `EmailChangeService::confirm` trava o usuário antes de consumir o token, na mesma ordem do
+   pedido e da redefinição de senha, para que os fluxos não se travem um ao outro. Conta inativa é
+   recusada como link expirado, sem consumir o token. Em seguida troca `email` por `pending_email`,
+   revoga **todas** as sessões e descarta os links pendentes que foram para o endereço antigo e que o
+   `PasswordResetService` aceita: o de redefinição (`PASSWORD_RESET`) e o de conta travada
+   (`LOGIN_LOCK`). A unicidade é decidida pelo unique de `users.email`, que vale também para conta excluída,
+   numa transação aninhada (savepoint) para que o pendente ainda possa ser limpo.
+
+Recusas da confirmação, todas `422`:
+
+| code | quando |
+|---|---|
+| `EMAIL_CHANGE_LINK_EXPIRED` | token vencido, desconhecido, substituído por pedido mais novo, conta sem troca pendente ou conta inativa |
+| `EMAIL_CHANGE_LINK_USED` | token já consumido, vencido ou não |
+| `EMAIL_ADDRESS_TAKEN` | o endereço passou a ser de outra conta: o link é consumido, o `pending_email` é limpo e o e-mail atual continua |
+
+A redefinição de senha derruba a troca pendente (descarta o token e limpa `pending_email`). O
+aviso mandado ao endereço antigo orienta quem não pediu a troca a redefinir a senha, e o link já
+enviado ao endereço novo não pode sobreviver a isso.
+
+Das travas do login (seção anterior), só a espera e o contador de erros são chaveados pelo e-mail:
+depois da troca, o que se acumulou no endereço antigo não acompanha o novo. O travamento é da conta
+(`users.login_locked_at`) e continua depois da troca. Como a confirmação descarta o link de
+desbloqueio, a saída de uma conta travada é o `/forgot-password` pelo endereço novo: a redefinição
+limpa a trava.
+
 ## Como o token protege as rotas
 
 As rotas autenticadas usam `auth:api` (guard do Passport). O middleware valida o Bearer token e
