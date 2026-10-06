@@ -103,7 +103,11 @@ sail exec -e XDEBUG_MODE=coverage laravel.test php artisan test --coverage
 
 O número local sai pelo Xdebug, enquanto a CI mede pelo pcov (`.github/workflows/ci.yml`) e é ela
 quem aplica o piso. Os dois drivers dão line coverage equivalente, então divergência de décimos
-entre o local e o gate é esperada.
+entre o local e a CI é esperada.
 
 Meta geral ≥ 75%, com ≥ 90% nos módulos de agendamento e
 financeiro (LUX-87/LUX-108/LUX-110).
+
+Na CI, a suíte roda em quatro fatias paralelas cuja cobertura é juntada antes do piso de 75%, e os
+recortes de 90% rodam em jobs próprios ao lado delas. O desenho, os tempos medidos e o perfil do custo
+por teste estão no [documento 17](17-ci-testes.md).
