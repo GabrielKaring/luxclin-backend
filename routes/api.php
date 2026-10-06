@@ -55,7 +55,10 @@ Route::prefix('v1')->group(function () {
     // cada rota, para que rota nova nasça coberta.
     Route::middleware(['auth:api', 'throttle:authenticated'])->group(function () {
         Route::get('/me', [MeController::class, 'show']);
-        Route::post('/me/email-change', [EmailChangeController::class, 'store']);
+        Route::middleware('throttle:email-change')->group(function (): void {
+            Route::post('/me/email-change', [EmailChangeController::class, 'store']);
+            Route::post('/me/email-change/resend', [EmailChangeController::class, 'resend']);
+        });
 
         // O resto da API só atende clínica com o cadastro concluído.
         Route::middleware('onboarding.completed')->group(function (): void {

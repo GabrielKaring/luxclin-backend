@@ -364,14 +364,19 @@ A troca de e-mail não toca nesse campo. O endereço novo fica em `users.pending
 confirmação, e o link de confirmação vai **só** para ele, então efetivar a troca já é a prova de
 posse do endereço novo.
 
-O fluxo tem duas pontas:
+O fluxo tem três passos:
 
 1. **Pedido** (`POST /api/v1/me/email-change`, autenticado, com a senha atual). O
    `EmailChangeService::request` trava a linha do usuário, descarta o link pendente anterior, grava
    um token `InvitationContext::EMAIL_CHANGE` e o `pending_email`. Depois do commit, manda o link ao
    endereço novo e um aviso ao antigo. A resposta é a mesma quando o endereço já é de outra conta:
    dizer o contrário revelaria quem tem conta.
-2. **Confirmação** (`POST /api/v1/auth/email-change/confirm`, pública, só com o token). O
+2. **Reenvio** (`POST /api/v1/me/email-change/resend`, autenticado, sem corpo). O
+   `EmailChangeService::resend` trava o usuário, troca o token pendente por um novo e, depois do
+   commit, manda o link de novo ao endereço pendente. O link anterior deixa de valer e o endereço
+   antigo não é avisado outra vez, porque já foi no pedido. Sem troca pendente, responde `409
+   RESOURCE_CONFLICT`.
+3. **Confirmação** (`POST /api/v1/auth/email-change/confirm`, pública, só com o token). O
    `EmailChangeService::confirm` trava o usuário antes de consumir o token, na mesma ordem do
    pedido e da redefinição de senha, para que os fluxos não se travem um ao outro. Conta inativa é
    recusada como link expirado, sem consumir o token. Em seguida troca `email` por `pending_email`,
@@ -379,6 +384,11 @@ O fluxo tem duas pontas:
    `PasswordResetService` aceita: o de redefinição (`PASSWORD_RESET`) e o de conta travada
    (`LOGIN_LOCK`). A unicidade é decidida pelo unique de `users.email`, que vale também para conta excluída,
    numa transação aninhada (savepoint) para que o pendente ainda possa ser limpo.
+
+Pedido e reenvio dividem o limiter `email-change`: 5 por minuto por IP e 3 por hora por usuário,
+no mesmo balde. Os dois disparam e-mail para um endereço escolhido por quem pede, e o pedido ainda
+confere a senha atual. Toda chamada conta, inclusive a recusada por `422` ou `409`. O estouro
+responde `429 TOO_MANY_REQUESTS` com `Retry-After`.
 
 Recusas da confirmação, todas `422`:
 

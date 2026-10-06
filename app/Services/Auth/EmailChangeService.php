@@ -7,6 +7,7 @@ namespace App\Services\Auth;
 use App\Enums\EmailChangeFailure;
 use App\Enums\InvitationContext;
 use App\Exceptions\EmailChangeException;
+use App\Exceptions\ResourceConflictException;
 use App\Models\User;
 use App\Notifications\EmailChangeConfirmationNotification;
 use App\Notifications\EmailChangeRequestedNotification;
@@ -46,25 +47,39 @@ class EmailChangeService
 
         $this->mailConfiguration->ensureCanDispatch();
 
-        $context = InvitationContext::EMAIL_CHANGE;
-        $token = Str::random(64);
-
-        $user = DB::transaction(function () use ($user, $email, $context, $token): User {
+        [$user, $token] = DB::transaction(function () use ($user, $email): array {
             $this->users->lockForUpdate($user->id);
-            $this->invitations->discardPending($user->id, $context);
-            $this->invitations->store(
-                $user->id,
-                $context,
-                $token,
-                now()->addMinutes($context->expiresInMinutes()),
-            );
+            $token = $this->replaceConfirmationToken($user->id);
 
-            return $this->users->update($user, ['pending_email' => $email]);
+            return [$this->users->update($user, ['pending_email' => $email]), $token];
         });
 
         $this->sendConfirmation($email, $token);
 
         $user->notify(new EmailChangeRequestedNotification($user->email, $email));
+
+        return $user;
+    }
+
+    /**
+     * @throws ResourceConflictException
+     */
+    public function resend(User $user): User
+    {
+        [$user, $token] = DB::transaction(function () use ($user): array {
+            $this->users->lockForUpdate($user->id);
+            $current = $this->users->find($user->id);
+
+            if ($current?->pending_email === null) {
+                throw new ResourceConflictException('Não há troca de e-mail pendente.');
+            }
+
+            $this->mailConfiguration->ensureCanDispatch();
+
+            return [$current, $this->replaceConfirmationToken($current->id)];
+        });
+
+        $this->sendConfirmation($user->pending_email, $token);
 
         return $user;
     }
@@ -139,6 +154,17 @@ class EmailChangeService
         foreach (InvitationContext::concludingPasswordReset() as $context) {
             $this->invitations->discardPending($userId, $context);
         }
+    }
+
+    private function replaceConfirmationToken(string $userId): string
+    {
+        $context = InvitationContext::EMAIL_CHANGE;
+        $token = Str::random(64);
+
+        $this->invitations->discardPending($userId, $context);
+        $this->invitations->store($userId, $context, $token, now()->addMinutes($context->expiresInMinutes()));
+
+        return $token;
     }
 
     private function sendConfirmation(string $address, string $token): void

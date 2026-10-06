@@ -2155,6 +2155,26 @@ paths:
                               - 'O novo e-mail é igual ao atual.'
                             items:
                               type: string
+        429:
+          description: 'Teto de 5 por minuto por IP e 3 por hora por usuário, compartilhado entre pedido e reenvio. O cabeçalho Retry-After diz quantos segundos esperar.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
       tags:
         - Autenticação
       requestBody:
@@ -2175,6 +2195,71 @@ paths:
               required:
                 - email
                 - current_password
+  /api/v1/me/email-change/resend:
+    post:
+      summary: 'Reenviar o link da troca do e-mail'
+      operationId: reenviarOLinkDaTrocaDoEMail
+      description: 'Gera um link novo para a troca pendente e o envia ao endereço novo. O link anterior deixa de valer, e o endereço atual não é avisado de novo'
+      parameters: []
+      responses:
+        202:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    pending_email: novo@clinica.com.br
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      pending_email:
+                        type: string
+                        example: novo@clinica.com.br
+        409:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                  message: 'Não há troca de e-mail pendente.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+                  message:
+                    type: string
+                    example: 'Não há troca de e-mail pendente.'
+        429:
+          description: 'Teto de 5 por minuto por IP e 3 por hora por usuário, compartilhado entre pedido e reenvio. O cabeçalho Retry-After diz quantos segundos esperar.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+      tags:
+        - Autenticação
   /api/v1/clients:
     get:
       summary: 'Listar clientes'
