@@ -52,11 +52,12 @@ O `.env.example` já traz valores funcionais para desenvolvimento. As variáveis
 | `CLINICAL_DISK` | `local` | `clinical` (Cloudflare R2) |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_ENDPOINT` | vazias | obrigatórias quando `CLINICAL_DISK=clinical` |
 | `MAIL_MAILER`, `MAIL_HOST`, `MAIL_PORT` | `smtp` para o Mailpit (`mailpit:1025`) | `resend`; `MAIL_HOST` e `MAIL_PORT` deixam de ser usados |
-| `MAIL_FROM_ADDRESS` | `suporte@luxclin.app.br` | o mesmo endereço, e a caixa precisa receber resposta de verdade |
+| `MAIL_FROM_ADDRESS` | `noreply@luxclin.app.br` | o `noreply@` do domínio verificado |
+| `MAIL_SUPPORT_ADDRESS` | `luxclin.app@gmail.com` | a caixa de suporte monitorada; é o Reply-To de todo e-mail e o endereço impresso no rodapé |
 | `RESEND_API_KEY` | vazia | obrigatória quando `MAIL_MAILER=resend`, e o `MAIL_FROM_ADDRESS` precisa estar no domínio verificado |
 | `RESEND_WEBHOOK_SECRET` | vazia | obrigatória: sem ela a rota de webhook recusa **todo** evento de devolução, e o sistema para de aprender quais endereços não recebem mais |
 
-> **O remetente não é `no-reply`.** O corpo do e-mail convida a responder e mostra o endereço de suporte, então o `MAIL_FROM_ADDRESS` é a mesma caixa do `MAIL_SUPPORT_ADDRESS`. Remetente que não recebe resposta contradiz o próprio corpo e ainda joga contra a reputação do domínio, porque provedor grande lê caixa de retorno morta como sinal de remetente descuidado. A caixa precisa estar monitorada por alguém.
+> **O remetente é `noreply@` no domínio, e a resposta vai para o suporte.** O corpo do e-mail convida a responder e mostra o endereço de suporte, então todo e-mail sai com `Reply-To` igual ao `MAIL_SUPPORT_ADDRESS` (`mail.reply_to` em `config/mail.php`). Assim o remetente fica no domínio verificado e a resposta ainda chega numa caixa viva: caixa de retorno morta contradiz o próprio corpo e joga contra a reputação do domínio, porque provedor grande lê isso como sinal de remetente descuidado. A caixa de suporte precisa estar monitorada por alguém.
 
 As fotos clínicas são dado sensível de saúde: o disco `clinical` é declarado com `visibility: private` e o acesso é sempre por URL assinada com TTL de `CLINICAL_PHOTO_URL_TTL` minutos (padrão 60). **Nunca aponte `CLINICAL_DISK` para um disco público.**
 

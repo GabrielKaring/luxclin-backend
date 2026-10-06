@@ -7,16 +7,21 @@ use App\Notifications\InviteUserNotification;
 use App\Notifications\LoginLockedNotification;
 use App\Notifications\PasswordChangedNotification;
 use App\Notifications\PasswordResetNotification;
+use Illuminate\Mail\Mailable;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification as NotificationFacade;
 
-function renderTransactionalMail(Notification $notification): array
+function renderTransactionalMail(Notification|Mailable $mail): array
 {
     $transport = Mail::mailer()->getSymfonyTransport();
     $transport->flush();
 
-    NotificationFacade::route('mail', 'destinatario@luxclin.app.br')->notifyNow($notification);
+    if ($mail instanceof Mailable) {
+        Mail::to('destinatario@luxclin.app.br')->send($mail);
+    } else {
+        NotificationFacade::route('mail', 'destinatario@luxclin.app.br')->notifyNow($mail);
+    }
 
     $email = $transport->messages()->last()->getOriginalMessage();
 
@@ -24,7 +29,8 @@ function renderTransactionalMail(Notification $notification): array
         'subject' => $email->getSubject(),
         'html' => $email->getHtmlBody(),
         'text' => $email->getTextBody(),
-        'from' => $email->getFrom()[0]->getAddress(),
+        'from' => array_map(fn ($address) => $address->getAddress(), $email->getFrom()),
+        'replyTo' => array_map(fn ($address) => $address->getAddress(), $email->getReplyTo()),
     ];
 }
 
@@ -186,14 +192,22 @@ it('imprime o endereço de suporte da configuração e só mostra a linha legal 
         ->and($textComLinhaLegal)->toContain('Luxclin Tecnologia LTDA - CNPJ 00.000.000/0001-00');
 });
 
-it('envia com remetente igual ao endereço de suporte que o subcopy convida a responder', function (): void {
-    config([
-        'mail.from.address' => 'sentinela@luxclin.app.br',
-        'mail.brand.support_address' => 'sentinela@luxclin.app.br',
-    ]);
+it('envia notificação e mailable do remetente configurado com Reply-To na caixa de suporte do rodapé', function (): void {
+    config(['mail.from.address' => 'remetente@luxclin.test']);
 
-    ['from' => $from, 'html' => $html] = renderTransactionalMail(new PasswordChangedNotification('destinatario@luxclin.app.br'));
+    $suporte = (string) config('mail.brand.support_address');
 
-    expect($from)->toBe(config('mail.brand.support_address'))
-        ->and($html)->toContain((string) config('mail.brand.support_address'));
+    ['from' => $fromNotificacao, 'replyTo' => $replyToNotificacao, 'html' => $html] = renderTransactionalMail(
+        new PasswordChangedNotification('destinatario@luxclin.app.br')
+    );
+
+    ['from' => $fromMailable, 'replyTo' => $replyToMailable] = renderTransactionalMail(
+        (new Mailable)->subject('Aviso')->html('<p>Aviso</p>')
+    );
+
+    expect($html)->toContain($suporte)
+        ->and($fromNotificacao)->toBe(['remetente@luxclin.test'])
+        ->and($replyToNotificacao)->toBe([$suporte])
+        ->and($fromMailable)->toBe(['remetente@luxclin.test'])
+        ->and($replyToMailable)->toBe([$suporte]);
 });
