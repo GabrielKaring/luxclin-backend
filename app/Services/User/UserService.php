@@ -91,7 +91,7 @@ class UserService
         app(PermissionRegistrar::class)->setPermissionsTeamId($admin->clinic_id);
 
         DB::transaction(function () use ($admin, $user, $name, $isActive, $role): void {
-            $this->users->lockForUpdate($user->id);
+            $this->users->lockForNoKeyUpdate([$user->id]);
             $previousRole = $user->load('roles')->getRoleNames()->first();
             $staysActiveAsProfessional = $user->is_active && $isActive && $this->isProfessional($user);
 
