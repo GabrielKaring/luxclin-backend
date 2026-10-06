@@ -1,0 +1,49 @@
+name: Setup backend
+description: PHP com pcov, dependências, .env, banco migrado e chaves do Passport, com o Postgres do serviço ajustado para teste. Exige DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME e DB_PASSWORD no env do job.
+
+runs:
+  using: composite
+  steps:
+    - name: Tune Postgres for tests
+      shell: bash
+      run: |
+        PGPASSWORD="$DB_PASSWORD" psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USERNAME" -d "$DB_DATABASE" -v ON_ERROR_STOP=1 \
+          -c "ALTER SYSTEM SET fsync = off" \
+          -c "ALTER SYSTEM SET synchronous_commit = off" \
+          -c "ALTER SYSTEM SET full_page_writes = off" \
+          -c "SELECT pg_reload_conf()"
+
+    - name: Setup PHP
+      uses: shivammathur/setup-php@v2
+      with:
+        php-version: '8.4'
+        extensions: pdo_pgsql, pgsql, pcov
+        tools: composer:v2
+        coverage: pcov
+
+    - name: Cache Composer
+      uses: actions/cache@v4
+      with:
+        path: vendor
+        key: ${{ runner.os }}-composer-${{ hashFiles('composer.lock') }}
+        restore-keys: ${{ runner.os }}-composer-
+
+    - name: Install dependencies
+      shell: bash
+      run: composer install --no-interaction --prefer-dist --optimize-autoloader
+
+    - name: Copy .env
+      shell: bash
+      run: cp .env.example .env
+
+    - name: Generate app key
+      shell: bash
+      run: php artisan key:generate
+
+    - name: Run migrations
+      shell: bash
+      run: php artisan migrate --force
+
+    - name: Install Passport keys
+      shell: bash
+      run: php artisan passport:keys --force

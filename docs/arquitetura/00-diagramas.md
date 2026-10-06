@@ -880,35 +880,44 @@ gitGraph
 - Base de toda feature: `develop`. Nomenclatura `feat/lux-NNN-slug`.
 - CI dispara em `push` e `pull_request` para `main` e `develop`.
 - **No frontend**, a proteção da `develop` exige `Lint + Typecheck`, `Build` e o contexto **`E2E (Playwright)`** — por isso existe o job agregador `e2e-gate` com esse nome exato: a matrix de shards reporta `E2E shard 1/3`, `2/3`, `3/3`, e sem o agregador a PR ficaria esperando um check que ninguém reporta.
-- **No backend não há branch protection nenhuma** (`404 Branch not protected` na `develop` e na `main`): o CI roda e passa, mas nada impede merge com ele vermelho. É o CA 06 da [LUX-112](https://gabhenkar.atlassian.net/browse/LUX-112), em aberto.
+- **No backend**, a proteção da `develop` exige `Lint (Pint)`, `Tests + Coverage`, `SonarCloud Analysis` e `Verify CI Image`, e a da `main` exige os três primeiros. O `Tests + Coverage` é o agregador das fatias e dos recortes: eles não são checks obrigatórios, e quem garante que passaram é o agregador (ver 3.3 e o [documento 17](17-ci-testes.md)).
 - Commits e corpos de PR não levam rastro de IA.
 
 ## 3.3 CI — backend
 
 ```mermaid
 flowchart TD
-    A(["push ou PR em main/develop"]) --> B["Job: Lint (Pint)<br/>PHP 8.4 + composer install<br/>pint --test"]
-    A --> C["Job: Tests + Coverage<br/>service postgres:17"]
+    A(["push ou PR em main/develop<br/>concurrency: push novo no PR cancela<br/>a rodada anterior; develop e main nunca"]) --> B["Job: Lint (Pint)<br/>pint --test"]
+    A --> P["Job: Tests: plan<br/>shard.php plan --shards=4<br/>pesos do cache ou contagem"]
+    A --> R1["Job: Coverage: Appointment ≥90%<br/>pest --configuration=phpunit.appointment.xml"]
+    A --> R2["Job: Coverage: Financial ≥90%<br/>pest --configuration=phpunit.financial.xml"]
+    A --> X{"Evento é<br/>pull_request?"}
+    X -->|Sim| AF["Job: Affected tests<br/>testes ligados aos alterados<br/>pelo mapa da develop, sem cobertura"]
 
-    C --> C1["cp .env.example .env<br/>key:generate<br/>migrate --force<br/>passport:keys --force"]
-    C1 --> C2["php artisan test --coverage<br/>--min=75"]
-    C2 --> C3["pest --configuration=phpunit.appointment.xml<br/>--min=90"]
-    C3 --> C3b["pest --configuration=phpunit.financial.xml<br/>--min=90"]
-    C3b --> C4["Upload de coverage.xml,<br/>coverage-appointment.xml e<br/>coverage-financial.xml"]
+    P --> S["Job: Tests: shard 1..4<br/>pest --parallel --processes=2<br/>--coverage-php e --log-teamcity"]
 
-    C4 --> D{"Evento é<br/>pull_request?"}
-    D -->|Não| E(["CI concluída"])
-    D -->|Sim| F["Job: SonarCloud<br/>needs: test<br/>fetch-depth: 0"]
+    S --> T["Job: Tests + Coverage (agregador)<br/>if: always(), exige needs.*.result == success<br/>phpcov merge → coverage.xml<br/>coverage.php check --min=75"]
+    R1 --> T
+    R2 --> T
+
+    T --> D{"push na<br/>develop?"}
+    D -->|Sim| W["Pesos (TeamCity) e mapa de afetados (.cov)<br/>salvos em actions/cache"]
+    T --> Y{"Evento é<br/>pull_request?"}
+    Y -->|Sim| F["Job: SonarCloud<br/>needs: test<br/>baixa o coverage.xml"]
     F --> G(["CI concluída"])
-    I["O job do Sonar tem continue-on-error: true,<br/>então o quality gate NÃO reprova a PR.<br/>Removê-lo é o CA 07 da LUX-112."] -.- F
+    W --> E(["CI concluída"])
+    AF --> G
 
-    H["Piso maior em agendamento e financeiro:<br/>um bug ali gera overbooking ou<br/>comissão errada.<br/>O binário do Pest é chamado direto porque<br/>artisan test descarta --coverage quando<br/>recebe uma configuração."] -.- C3
+    H["Recortes e fatias rodam em paralelo.<br/>Neste workflow, só o agregador, o Lint e o Sonar<br/>são checks obrigatórios; o agregador reprova se qualquer<br/>fatia ou recorte não passou ou foi pulado."] -.- T
+    I["Postgres de cada job com fsync,<br/>synchronous_commit e full_page_writes off<br/>(.github/actions/setup-backend)"] -.- S
 
-    classDef gate fill:#ede9fe,stroke:#7c3aed,color:#2e1065
+    classDef obrigatorio fill:#ede9fe,stroke:#7c3aed,color:#2e1065
     classDef ok fill:#dcfce7,stroke:#16a34a,color:#14532d
-    class B,C2,C3,C3b gate
+    class B,T,F obrigatorio
     class E,G ok
 ```
+
+Detalhes e tempos medidos no [documento 17](17-ci-testes.md).
 
 ## 3.4 CI — frontend
 
