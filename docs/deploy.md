@@ -270,7 +270,36 @@ chmod -R 775 storage bootstrap/cache
 
 **Não existe ainda.** O sistema não está em produção; o deploy em nuvem com CI/CD é a [LUX-99](https://gabhenkar.atlassian.net/browse/LUX-99), pendente. Este guia cobre o ambiente reproduzível via Sail, que é o que existe hoje.
 
-Quando a LUX-99 for executada, este arquivo precisa ganhar: build da imagem de produção (sem Xdebug nem pcov), `php artisan config:cache route:cache view:cache`, provisionamento do bucket R2, `APP_DEBUG=false`, backup do PostgreSQL e rotação de segredos. Nada disso está escrito aqui porque nada disso foi decidido ou testado. O worker de fila supervisionado saiu desta lista: a [LUX-194](https://gabhenkar.atlassian.net/browse/LUX-194) já o entregou, e o procedimento está em [`docs/arquitetura/09-fila-e-worker.md`](arquitetura/09-fila-e-worker.md).
+Quando a LUX-99 for executada, este arquivo precisa ganhar: build da imagem de produção (sem Xdebug nem pcov), `php artisan config:cache route:cache view:cache`, provisionamento do bucket R2, `APP_DEBUG=false`, backup do PostgreSQL, rotação de segredos, e o nginx e o `TRUSTED_PROXIES` (ver a subseção abaixo). Nada disso está escrito aqui porque nada disso foi decidido ou testado. O worker de fila supervisionado saiu desta lista: a [LUX-194](https://gabhenkar.atlassian.net/browse/LUX-194) já o entregou, e o procedimento está em [`docs/arquitetura/09-fila-e-worker.md`](arquitetura/09-fila-e-worker.md).
+
+### IP do cliente: pré-requisito de topologia
+
+Os tetos por IP das rotas sem sessão só contam por cliente se o deploy seguir esta topologia:
+
+```
+Navegador → nginx → Next → API
+```
+
+- **O nginx na frente do Next é obrigatório, e precisa ser exatamente um proxy.** Ele acrescenta o IP do cliente ao header com `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. O Next lê o último hop da lista, o único que o navegador não controla, e repassa só ele à API.
+- **Proxy que não envia o header vira balde único.** O Next 15.3.1 preenche o `x-forwarded-for` com o endereço da conexão quando o header não vem, então o último hop passa a ser o IP do proxy, igual para todos os clientes.
+- **Sem proxy não serve para produção.** O Next só preenche o header quando ele não vem: se o navegador mandar um, ele fica como está, e o cliente escolhe o próprio balde. Proxy que repassa o header sem acrescentar dá no mesmo. Dois proxies em série fazem o último hop ser o endereço do primeiro proxy.
+- **O endereço de onde o Next conecta na API vai no `TRUSTED_PROXIES`.** O Laravel só lê o `X-Forwarded-For` de conexão vinda de um endereço dessa lista (`config/app.php`). Mesmo host: o loopback, `127.0.0.1,::1`. Container: o IP ou o CIDR da rede Docker. Nunca `*`, que deixaria qualquer origem forjar o header. O Next conecta direto na API; se entrar um proxy entre os dois, o IP dele também vai para a lista, porque o Laravel percorre a cadeia de hops confiáveis.
+
+Sem isso, estes tetos viram um balde único para a instalação inteira:
+
+| Rota | Limiter | Teto por IP |
+|---|---|---|
+| `POST /api/v1/auth/login` | `login` | 60 por minuto |
+| `POST /api/v1/auth/forgot-password` | `password-reset` | 5 por minuto |
+| `POST /api/v1/onboarding/resend` | `onboarding-resend` | 5 por minuto |
+| `POST /api/v1/portal/register` | `portal-register` | 30 por minuto e 60 por hora |
+| `POST /api/v1/auth/set-password` e `POST /api/v1/auth/reset-password` | `credential-exchange` | piso de 30 por minuto e 200 por hora |
+
+`POST /api/v1/onboarding/session` (`credential-exchange`, piso de 30 por minuto e 200 por hora) e `POST /api/v1/auth/refresh` (`token-refresh`, piso de 600 por minuto) saem do Next sem `X-Forwarded-For` por desenho, então o piso por IP deles já é balde da instalação inteira em qualquer topologia, o que foi aceito em 06/10/2026. O teto principal desses dois é pela chave do token. Os pisos são os padrões de `credential_throttle` em `config/auth.php`, ajustáveis por variável de ambiente. O teto `authenticated` conta por usuário e não depende de nada desta subseção.
+
+O `POST /api/webhooks/resend` (`mail-webhook`, 60 por minuto por IP) fica fora dessa topologia: o Resend chama a API direto, sem passar pelo Next, e o IP contado é o do Resend, ou o do proxy na frente da API, se houver um.
+
+**A falha é silenciosa.** Nada quebra e o backend não loga nada: o teto só passa a valer para todos os clientes juntos. O único aviso é a linha `[client-ip]` no log do servidor Next. A parte do frontend está em `docs/arquitetura/02-bff-proxy-api.md`, no repositório `luxclin-frontend`, seção "IP do cliente: login e BFF".
 
 ---
 
