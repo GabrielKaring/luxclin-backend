@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace Ci\Sharding;
 
+use Ci\Support\TestClassFile;
 use RuntimeException;
 
 // O paratest intercala os processos num log só: a duração vai para a classe do último teste iniciado no
-// mesmo flowId. A classe do Pest vem do caminho (P\Tests\Feature\FooTest → tests/Feature/FooTest.php).
+// mesmo flowId.
 final class TeamCityLog
 {
     private const MESSAGE = '/^##teamcity\[(testStarted|testFinished) (.*)\]$/';
@@ -15,8 +16,6 @@ final class TeamCityLog
     private const ATTRIBUTE = "/(\\w+)='((?:[^'|]|\\|.)*)'/";
 
     private const LOCATION_CLASS = '/::\\\\([^:]+)::/';
-
-    private const PEST_CLASS_PREFIX = 'P\\';
 
     /**
      * @return array<string, float>
@@ -78,12 +77,6 @@ final class TeamCityLog
             return null;
         }
 
-        $class = $match[1];
-
-        if (str_starts_with($class, self::PEST_CLASS_PREFIX)) {
-            $class = substr($class, strlen(self::PEST_CLASS_PREFIX));
-        }
-
-        return lcfirst(str_replace('\\', '/', $class)).'.php';
+        return TestClassFile::path($match[1]);
     }
 }

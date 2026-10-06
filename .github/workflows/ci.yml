@@ -296,6 +296,83 @@ jobs:
           path: coverage/test-weights.json
           key: test-weights-${{ github.sha }}
 
+      # Os .cov guardam, por linha de app/, os testes que a executaram: viram o mapa do job de testes afetados.
+      - name: Build affected test map
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        run: php -d memory_limit=-1 scripts/ci/affected.php map --output=coverage/affected-map.json coverage/shard-*.cov
+
+      - name: Save affected test map
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        uses: actions/cache/save@v4
+        with:
+          path: coverage/affected-map.json
+          key: affected-map-${{ github.sha }}
+
+  # Retorno rápido no PR: roda só os testes ligados aos arquivos alterados, pelo mapa da última develop.
+  # Não é check obrigatório nem substitui nada: a suíte em fatias e os recortes seguem com todos os gates.
+  # Sem mapa, PR que mexe em configuração ou infraestrutura de teste, ou seleção vazia: sai verde com aviso.
+  affected-tests:
+    name: Affected tests
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: luxclin_testing
+          POSTGRES_USER: sail
+          POSTGRES_PASSWORD: secret
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DB_CONNECTION: pgsql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_DATABASE: luxclin_testing
+      DB_USERNAME: sail
+      DB_PASSWORD: secret
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup backend
+        uses: ./.github/actions/setup-backend
+
+      - name: Restore affected test map
+        uses: actions/cache/restore@v4
+        with:
+          path: coverage/affected-map.json
+          key: affected-map-${{ github.sha }}
+          restore-keys: affected-map-
+
+      # --no-renames lista o caminho antigo do arquivo renomeado, que é o que o mapa conhece.
+      - name: List changed files
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mkdir -p coverage
+          git diff --name-only --no-renames "$BASE_SHA" HEAD > coverage/changed-files.txt
+          cat coverage/changed-files.txt
+
+      - name: Select affected tests
+        run: php scripts/ci/affected.php select --map=coverage/affected-map.json --changed=coverage/changed-files.txt --output=phpunit.affected.xml
+
+      - name: Run affected tests
+        if: hashFiles('phpunit.affected.xml') != ''
+        run: ./vendor/bin/pest --parallel --configuration=phpunit.affected.xml
+        env:
+          PASSPORT_PROXY_CLIENT_ID: ${{ secrets.PASSPORT_PROXY_CLIENT_ID }}
+          PASSPORT_PROXY_CLIENT_SECRET: ${{ secrets.PASSPORT_PROXY_CLIENT_SECRET }}
+
   # O módulo de agendamento é medido à parte e com piso mais alto: um bug
   # aqui gera overbooking real. O binário do Pest é chamado direto porque o
   # `artisan test` descarta o --coverage quando recebe uma configuração.
