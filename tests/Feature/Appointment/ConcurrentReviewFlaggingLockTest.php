@@ -49,7 +49,6 @@ function concurrentFlaggingAppointment(TestCase $test, string $localStart, Appoi
         'professional_id' => $test->professional->id,
         'procedure_id' => $test->procedure->id,
         'room_id' => $test->room->id,
-        'equipment_id' => null,
         'starts_at' => $start,
         'ends_at' => $start->copy()->addHour(),
         'status' => $status,
@@ -215,7 +214,6 @@ beforeEach(function (): void {
     $this->procedure = Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
-        'equipment_id' => null,
     ]);
     $this->procedure->professionals()->attach($this->professional->id);
 });

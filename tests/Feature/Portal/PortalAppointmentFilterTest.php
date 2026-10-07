@@ -196,7 +196,6 @@ it('restringe a listagem ao procedimento informado', function (): void {
     $outroProcedimento = Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
-        'equipment_id' => null,
         'available_online' => true,
     ]);
 
@@ -214,7 +213,6 @@ it('combina procedimento, recorte temporal e situação num único filtro', func
     $alvoProcedimento = Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
-        'equipment_id' => null,
         'available_online' => true,
     ]);
 
@@ -323,7 +321,7 @@ it('ignora o recorte temporal enviado em branco e devolve passados e futuros', f
 });
 
 it('ignora o procedimento enviado em branco e devolve todos os procedimentos', function (): void {
-    $outro = Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'equipment_id' => null]);
+    $outro = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
 
     $doFixture = portalAppointmentAt('2026-09-10 09:00:00');
     $doOutro = portalAppointmentAt('2026-09-11 09:00:00', procedure: $outro);

@@ -38,7 +38,6 @@ beforeEach(function (): void {
     $this->procedure = Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
-        'equipment_id' => null,
     ]);
 
     // 13:00 UTC = 10:00 local (America/Sao_Paulo), dentro da janela 08:00–18:00
@@ -88,7 +87,6 @@ it('recusa profissional habilitado apenas em outro procedimento', function (): v
     $outroProcedimento = Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
-        'equipment_id' => null,
     ]);
     $outroProcedimento->professionals()->attach($this->professional->id);
 
@@ -151,7 +149,6 @@ it('recusa procedure_id de outra clínica na criação', function (): void {
     $procedimentoEstrangeiro = Procedure::factory()->create([
         'clinic_id' => $outraClinica->id,
         'duration_minutes' => 60,
-        'equipment_id' => null,
     ]);
     $procedimentoEstrangeiro->professionals()->attach($this->professional->id);
 

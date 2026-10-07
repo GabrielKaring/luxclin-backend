@@ -335,7 +335,7 @@ class AppointmentSchedulingService
      * equipamentos do procedimento e ao menos uma sala compatível livre), fora
      * de ausência do profissional e de manutenção da sala e do equipamento.
      *
-     * @return list<string> horários de início em ISO 8601
+     * @return list<string> horários de início em ISO 8601, em UTC
      *
      * @throws ValidationException
      */
@@ -444,7 +444,7 @@ class AppointmentSchedulingService
      * sugerido. Devolve no máximo os primeiros três; dia sem vaga resulta em
      * lista vazia.
      *
-     * @return list<string> horários de início em ISO 8601
+     * @return list<string> horários de início em ISO 8601, em UTC
      */
     private function nextFreeSlots(AppointmentPlan $plan, string $professionalId, string $roomId, ?string $ignoreId = null): array
     {
@@ -472,7 +472,7 @@ class AppointmentSchedulingService
      * @param  string|null  $ignoreId  agendamento a desconsiderar — no
      *                                 reagendamento, o horário que ele ocupa
      *                                 hoje está livre para ele mesmo
-     * @return list<string> horários de início em ISO 8601
+     * @return list<string> horários de início em ISO 8601, em UTC
      */
     private function freeSlotsForDay(Clinic $clinic, string $professionalId, Procedure $procedure, array $equipmentIds, Carbon $day, array $roomIds, ?string $ignoreId = null): array
     {

@@ -103,7 +103,6 @@ function reviewAppointmentAt(string $localDateTime, AppointmentStatus $status = 
         'professional_id' => $test->professional->id,
         'procedure_id' => $test->procedure->id,
         'room_id' => $test->room->id,
-        'equipment_id' => null,
         'starts_at' => $startsAt,
         'ends_at' => $startsAt->copy()->addHour(),
         'status' => $status,

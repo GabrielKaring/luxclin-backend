@@ -26,7 +26,7 @@ class AppointmentResource extends JsonResource
             'professional_id' => $this->professional_id,
             'procedure_id' => $this->procedure_id,
             'room_id' => $this->room_id,
-            'equipment_id' => $this->equipment_id,
+            'equipment_ids' => $this->equipment->pluck('id')->values(),
             'client' => $this->whenLoaded('client', fn () => [
                 'id' => $this->client->id,
                 'name' => $this->client->name,

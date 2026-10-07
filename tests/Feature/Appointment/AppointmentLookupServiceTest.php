@@ -65,7 +65,7 @@ it('rejeita procedimento inativo no lookup de profissionais', function (): void 
 // ─── roomsForProcedure ───────────────────────────────────────────────────────
 
 it('procedimento sem equipamento aceita todas as salas ativas da clínica', function (): void {
-    $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'equipment_id' => null]);
+    $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
 
     $active = Room::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
     Room::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => false]);
@@ -108,7 +108,7 @@ it('sala inativa que abriga o equipamento resulta em lista vazia', function (): 
 });
 
 it('não retorna salas de outra clínica no lookup', function (): void {
-    $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'equipment_id' => null]);
+    $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
 
     $otherClinic = Clinic::factory()->create();
     Room::factory()->create(['clinic_id' => $otherClinic->id, 'is_active' => true]);

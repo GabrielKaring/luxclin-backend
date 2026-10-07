@@ -30,7 +30,7 @@ class AppointmentLookupController extends Controller
         );
     }
 
-    #[Endpoint('Salas compatíveis por procedimento', 'Lista as salas ativas compatíveis com o procedimento (derivadas do equipamento exigido)')]
+    #[Endpoint('Salas compatíveis por procedimento', 'Lista as salas ativas compatíveis com o procedimento: as que atendem a todos os equipamentos exigidos. Equipamento portátil não restringe a sala; quando nenhuma sala atende a todos, a lista vem vazia')]
     #[Response(['data' => [['id' => 'uuid', 'name' => 'Sala 1']]], status: 200)]
     public function rooms(Request $request, string $procedure): AnonymousResourceCollection
     {

@@ -51,7 +51,6 @@ beforeEach(function (): void {
     $this->procedure = Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
-        'equipment_id' => null,
     ]);
 
     // Pré-condição do POST /appointments: profissional habilitado ao procedimento.
@@ -88,7 +87,6 @@ function commitRivalAppointment(array $overrides = [], array $equipmentIds = [])
         'professional_id' => $test->professional->id,
         'procedure_id' => $test->procedure->id,
         'room_id' => $test->room->id,
-        'equipment_id' => null,
         'starts_at' => $test->slotStart,
         'ends_at' => $test->slotStart->copy()->addMinutes(60),
         'status' => AppointmentStatus::Pending,
@@ -218,7 +216,6 @@ it('identifica o equipamento como recurso conflitante quando a rival reserva só
     $this->procedure = Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
-        'equipment_id' => null,
     ]);
     $this->procedure->equipment()->attach([$laser->id, $cooler->id]);
     $this->procedure->professionals()->attach($this->professional->id);

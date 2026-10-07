@@ -29,7 +29,6 @@ class Appointment extends Model
         'professional_id',
         'procedure_id',
         'room_id',
-        'equipment_id',
         'starts_at',
         'ends_at',
         'status',
@@ -75,7 +74,6 @@ class Appointment extends Model
                 'professional_id',
                 'procedure_id',
                 'room_id',
-                'equipment_id',
                 'price',
                 'review_reason',
                 'cancelled_at',
@@ -120,7 +118,8 @@ class Appointment extends Model
     {
         return $this->belongsToMany(Equipment::class, 'appointment_equipment')
             ->withPivot(['starts_at', 'ends_at', 'occupies_agenda'])
-            ->withTrashed();
+            ->withTrashed()
+            ->orderBy('equipment.id');
     }
 
     public function commission(): HasOne

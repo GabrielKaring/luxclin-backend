@@ -50,7 +50,6 @@ function procedureAvailableOnline(bool $availableOnline, array $overrides = []):
     $procedure = Procedure::factory()->create([
         'clinic_id' => $test->clinic->id,
         'duration_minutes' => 60,
-        'equipment_id' => null,
         'is_active' => true,
         'available_online' => $availableOnline,
         ...$overrides,
@@ -157,7 +156,6 @@ it('recusa no portal por tenant, não pelo interruptor online, procedimento offl
     $foreign = Procedure::factory()->create([
         'clinic_id' => $otherClinic->id,
         'duration_minutes' => 60,
-        'equipment_id' => null,
         'available_online' => false,
     ]);
 

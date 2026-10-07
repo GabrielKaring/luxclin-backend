@@ -184,7 +184,6 @@ it('recusa no portal agendamento de procedimento inativo', function (): void {
     $inactive = Procedure::factory()->create([
         'clinic_id' => $test->clinic->id,
         'duration_minutes' => 60,
-        'equipment_id' => null,
         'available_online' => true,
         'is_active' => false,
     ]);
@@ -208,7 +207,6 @@ it('recusa no portal agendamento de procedimento removido', function (): void {
     $deleted = Procedure::factory()->create([
         'clinic_id' => $test->clinic->id,
         'duration_minutes' => 60,
-        'equipment_id' => null,
         'available_online' => true,
     ]);
     $deleted->delete();

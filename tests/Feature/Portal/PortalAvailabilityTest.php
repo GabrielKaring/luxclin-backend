@@ -130,7 +130,6 @@ function bookPortalAvailabilitySlot(array $attrs, string $startsAtUtc = '2026-09
         'professional_id' => $test->professional->id,
         'procedure_id' => $test->procedure->id,
         'room_id' => null,
-        'equipment_id' => null,
         'starts_at' => Carbon::parse($startsAtUtc, 'UTC'),
         'ends_at' => Carbon::parse($endsAtUtc, 'UTC'),
         'status' => AppointmentStatus::Pending,
@@ -279,7 +278,7 @@ it('não deixa a agenda de outra clínica ocupar horário na grade do cliente', 
         'clinic_id' => $vizinha->id,
         'client_id' => User::factory()->create(['clinic_id' => $vizinha->id])->id,
         'professional_id' => $this->professional->id,
-        'procedure_id' => Procedure::factory()->create(['clinic_id' => $vizinha->id, 'equipment_id' => null])->id,
+        'procedure_id' => Procedure::factory()->create(['clinic_id' => $vizinha->id])->id,
         'room_id' => null,
         'starts_at' => Carbon::parse('2026-09-10 13:00:00', 'UTC'),
         'ends_at' => Carbon::parse('2026-09-10 14:00:00', 'UTC'),
@@ -457,7 +456,6 @@ it('não alcança pela disponibilidade o procedimento agendável de outra clíni
 
     $estrangeiro = Procedure::factory()->create([
         'clinic_id' => $vizinha->id,
-        'equipment_id' => null,
         'is_active' => true,
         'available_online' => true,
     ]);

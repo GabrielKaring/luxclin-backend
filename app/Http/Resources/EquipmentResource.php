@@ -19,6 +19,7 @@ class EquipmentResource extends JsonResource
             'is_active' => $this->is_active,
             'room_id' => $this->room_id,
             'room' => $this->whenLoaded('room', fn () => new RoomResource($this->room)),
+            'sessions_count' => $this->whenCounted('sessions'),
             'created_at' => $this->created_at?->toISOString(),
         ];
     }

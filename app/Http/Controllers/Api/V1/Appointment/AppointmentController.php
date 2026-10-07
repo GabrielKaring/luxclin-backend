@@ -54,7 +54,7 @@ class AppointmentController extends Controller
         return AppointmentResource::collection($appointments);
     }
 
-    #[Endpoint('Criar agendamento', 'Cria um agendamento validando profissional, sala e equipamento. Profissional inativo dá 422 em professional_id, e o intervalo que se sobrepõe a uma ausência do profissional também; encostar no início ou no fim da ausência é aceito')]
+    #[Endpoint('Criar agendamento', 'Cria um agendamento validando profissional, sala e todos os equipamentos do procedimento, que ficam reservados no horário (equipment_ids na resposta). Profissional inativo dá 422 em professional_id, e o intervalo que se sobrepõe a uma ausência do profissional também; encostar no início ou no fim da ausência é aceito')]
     #[Response(['data' => []], status: 201)]
     #[Response(self::PROFESSIONAL_INACTIVE, status: 422)]
     #[Response(self::PROFESSIONAL_ABSENT, status: 422)]
@@ -64,11 +64,11 @@ class AppointmentController extends Controller
         $appointment = $this->scheduling->create($request->user(), $request->validated());
 
         return response()->json([
-            'data' => new AppointmentResource($appointment->load(['client', 'professional', 'procedure', 'room'])),
+            'data' => new AppointmentResource($appointment->load(['client', 'professional', 'procedure', 'room', 'equipment'])),
         ], 201);
     }
 
-    #[Endpoint('Editar agendamento', 'Reagenda/edita um agendamento revalidando profissional, sala e equipamento. Trocar para um profissional inativo dá 422 em professional_id; manter o profissional que já está no agendamento, mesmo inativo, é aceito, para remarcar o que foi para revisão. Trocar o profissional ou o intervalo para cima de uma ausência do profissional dá 422 em professional_id; mantidos os dois, a edição passa mesmo que o agendamento já caia numa ausência')]
+    #[Endpoint('Editar agendamento', 'Reagenda/edita um agendamento revalidando profissional, sala e todos os equipamentos do procedimento; a reserva de equipamentos acompanha o novo horário e o procedimento. Trocar para um profissional inativo dá 422 em professional_id; manter o profissional que já está no agendamento, mesmo inativo, é aceito, para remarcar o que foi para revisão. Trocar o profissional ou o intervalo para cima de uma ausência do profissional dá 422 em professional_id; mantidos os dois, a edição passa mesmo que o agendamento já caia numa ausência')]
     #[Response(['data' => []], status: 200)]
     #[Response(self::PROFESSIONAL_INACTIVE, status: 422)]
     #[Response(self::PROFESSIONAL_ABSENT, status: 422)]
@@ -78,7 +78,7 @@ class AppointmentController extends Controller
         $appointment = $this->scheduling->update($request->user(), $id, $request->validated());
 
         return response()->json([
-            'data' => new AppointmentResource($appointment->load(['client', 'professional', 'procedure', 'room'])),
+            'data' => new AppointmentResource($appointment->load(['client', 'professional', 'procedure', 'room', 'equipment'])),
         ]);
     }
 

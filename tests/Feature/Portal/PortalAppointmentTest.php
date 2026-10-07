@@ -14,6 +14,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\EquipmentReservations;
 use Tests\Support\PortalFixtures;
 use Tests\TestCase;
 
@@ -453,7 +454,7 @@ const PORTAL_INTERNAL_FIELDS = [
     'professional_id',
     'procedure_id',
     'room_id',
-    'equipment_id',
+    'equipment_ids',
     'notes',
     'review_reason',
     'cancelled_at',
@@ -472,19 +473,18 @@ function portalAppointmentWithInternalData(AppointmentStatus $status = Appointme
 
     $startsAt = Carbon::now()->addDays(3);
 
-    return Appointment::factory()->create([
+    return EquipmentReservations::reserve(Appointment::factory()->create([
         'clinic_id' => $test->clinic->id,
         'client_id' => $test->client->id,
         'professional_id' => $test->professional->id,
         'procedure_id' => $test->procedure->id,
         'room_id' => Room::factory()->create(['clinic_id' => $test->clinic->id])->id,
-        'equipment_id' => Equipment::factory()->create(['clinic_id' => $test->clinic->id])->id,
         'starts_at' => $startsAt,
         'ends_at' => $startsAt->copy()->addHour(),
         'status' => $status,
         'notes' => 'Anotação interna da recepção.',
         'review_reason' => 'Motivo interno de revisão.',
-    ]);
+    ]), Equipment::factory()->create(['clinic_id' => $test->clinic->id]));
 }
 
 /** Aponta a coluna interna que escapou, em vez de só acusar contagem de chaves. */

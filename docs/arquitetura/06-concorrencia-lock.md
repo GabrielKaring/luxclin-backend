@@ -76,7 +76,9 @@ recurso. A ordem vale também para o que a chave estrangeira pede:
 
 - o `UPDATE equipment SET room_id` pede a sala nova quando já segura o equipamento; por isso a
   edição de equipamento trava as salas **antes** de gravar. Travar também a sala atual faz o
-  agendamento que ainda confere a compatibilidade com a sala antiga esperar a mudança. A sala atual
+  agendamento pela recepção, que confere a compatibilidade com a sala antiga, esperar a mudança. O
+  portal não espera do mesmo jeito: ele lê as salas compatíveis antes de travá-las e não relê a
+  compatibilidade depois da trava. A sala atual
   é relida depois da trava: se outra edição a trocou nesse meio tempo, as travas voltam ao savepoint
   e a leitura recomeça, em vez de travar a sala certa por cima e sair da ordem por id;
 - os vínculos do procedimento pedem os profissionais e os equipamentos vinculados; por isso os

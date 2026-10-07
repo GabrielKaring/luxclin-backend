@@ -54,7 +54,6 @@ function portalProcedureWithoutProfessional(array $overrides = []): Procedure
 
     return Procedure::factory()->create([
         'clinic_id' => $test->clinic->id,
-        'equipment_id' => null,
         'is_active' => true,
         'available_online' => true,
         ...$overrides,
@@ -194,7 +193,6 @@ it('nunca mostra ao cliente procedimento agendável de outra clínica', function
 
     $estrangeiro = Procedure::factory()->create([
         'clinic_id' => $outraClinica->id,
-        'equipment_id' => null,
         'is_active' => true,
         'available_online' => true,
     ]);
@@ -212,7 +210,6 @@ it('mostra a cada cliente somente a vitrine da própria clínica', function (): 
 
     $doVizinho = Procedure::factory()->create([
         'clinic_id' => $vizinho->clinic_id,
-        'equipment_id' => null,
         'is_active' => true,
         'available_online' => true,
     ]);

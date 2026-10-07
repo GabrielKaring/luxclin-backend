@@ -44,7 +44,6 @@ function bootWindowClinic(array $clinicAttrs = [], int $durationMinutes = 60)
     $test->procedure = Procedure::factory()->create([
         'clinic_id' => $test->clinic->id,
         'duration_minutes' => $durationMinutes,
-        'equipment_id' => null,
     ]);
 
     $test->procedure->professionals()->attach($test->professional->id);

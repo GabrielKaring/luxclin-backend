@@ -16,6 +16,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\EquipmentReservations;
 
 uses(RefreshDatabase::class);
 
@@ -565,11 +566,10 @@ describe('GET /api/v1/dashboard — recursos desativados com agenda pela frente'
         $equipment = Equipment::factory()->inactive()->create(['clinic_id' => $this->clinic->id]);
         $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => false]);
 
-        dashboardAppointment($this->clinic, '2026-06-16 08:00:00', AppointmentStatus::Pending, [
+        EquipmentReservations::reserve(dashboardAppointment($this->clinic, '2026-06-16 08:00:00', AppointmentStatus::Pending, [
             'room_id' => $room->id,
-            'equipment_id' => $equipment->id,
             'procedure_id' => $procedure->id,
-        ]);
+        ]), $equipment);
 
         Passport::actingAs($this->admin);
 
@@ -586,11 +586,10 @@ describe('GET /api/v1/dashboard — recursos desativados com agenda pela frente'
         $equipment = Equipment::factory()->create(['clinic_id' => $this->clinic->id]);
         $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
 
-        dashboardAppointment($this->clinic, '2026-06-16 08:00:00', AppointmentStatus::Pending, [
+        EquipmentReservations::reserve(dashboardAppointment($this->clinic, '2026-06-16 08:00:00', AppointmentStatus::Pending, [
             'room_id' => $room->id,
-            'equipment_id' => $equipment->id,
             'procedure_id' => $procedure->id,
-        ]);
+        ]), $equipment);
 
         $room->delete();
         $equipment->delete();
@@ -675,11 +674,10 @@ describe('GET /api/v1/dashboard — custo no banco', function (): void {
         }
 
         foreach (range(1, 3) as $ignorado) {
-            dashboardAppointment($movimentada, '2026-06-16 08:00:00', AppointmentStatus::Pending, [
+            EquipmentReservations::reserve(dashboardAppointment($movimentada, '2026-06-16 08:00:00', AppointmentStatus::Pending, [
                 'room_id' => dashboardInactiveRoom($movimentada)->id,
-                'equipment_id' => Equipment::factory()->inactive()->create(['clinic_id' => $movimentada->id])->id,
                 'procedure_id' => Procedure::factory()->create(['clinic_id' => $movimentada->id, 'is_active' => false])->id,
-            ]);
+            ]), Equipment::factory()->inactive()->create(['clinic_id' => $movimentada->id]));
         }
 
         dashboardWarmPermissionCache($gerente, $this->admin);

@@ -61,7 +61,6 @@ function updateAppointmentToProfessional(User $professional): TestResponse
         'professional_id' => $test->professional->id,
         'procedure_id' => $test->procedure->id,
         'room_id' => $test->room->id,
-        'equipment_id' => null,
         'starts_at' => Carbon::parse('2026-08-06 13:00:00'),
         'ends_at' => Carbon::parse('2026-08-06 14:00:00'),
         'status' => AppointmentStatus::Pending,

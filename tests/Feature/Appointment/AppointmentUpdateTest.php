@@ -40,7 +40,6 @@ beforeEach(function (): void {
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
         'price' => 200.00,
-        'equipment_id' => null,
     ]);
 
     $this->procedure->professionals()->attach($this->professional->id);
@@ -82,7 +81,6 @@ function bookedAt(int $hour, int $durationMinutes = 60, array $overrides = []): 
         'professional_id' => $test->professional->id,
         'procedure_id' => $test->procedure->id,
         'room_id' => $test->room->id,
-        'equipment_id' => null,
         'starts_at' => $startsAt,
         'ends_at' => $startsAt->copy()->addMinutes($durationMinutes),
         'status' => AppointmentStatus::Pending,
@@ -152,7 +150,6 @@ it('troca procedimento, sala e observações recalculando término, preço e equ
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 90,
         'price' => 350.00,
-        'equipment_id' => $equipment->id,
     ]), $equipment);
     $longerProcedure->professionals()->attach($this->professional->id);
 
@@ -614,7 +611,6 @@ it('recusa payload inválido apontando o campo certo', function (string $case, s
             $procedure = Procedure::factory()->create([
                 'clinic_id' => test()->clinic->id,
                 'duration_minutes' => 60,
-                'equipment_id' => null,
                 'is_active' => false,
             ]);
             $procedure->professionals()->attach(test()->professional->id);

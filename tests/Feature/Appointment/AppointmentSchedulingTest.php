@@ -39,7 +39,6 @@ beforeEach(function (): void {
     $this->procedure = Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
-        'equipment_id' => null,
     ]);
 
     // O agendamento só aceita profissional habilitado ao procedimento; sem o
@@ -921,7 +920,6 @@ it('libera o restante da janela do faltoso para encaixar outro cliente nos mesmo
     $longProcedure = Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 180,
-        'equipment_id' => null,
     ]);
     enableProfessionals($longProcedure, $this->professional);
 

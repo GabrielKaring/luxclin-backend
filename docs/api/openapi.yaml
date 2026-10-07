@@ -190,7 +190,7 @@ paths:
     get:
       summary: 'Salas compatíveis por procedimento'
       operationId: salasCompatveisPorProcedimento
-      description: 'Lista as salas ativas compatíveis com o procedimento (derivadas do equipamento exigido)'
+      description: 'Lista as salas ativas compatíveis com o procedimento: as que atendem a todos os equipamentos exigidos. Equipamento portátil não restringe a sala; quando nenhuma sala atende a todos, a lista vem vazia'
       parameters: []
       responses:
         200:
@@ -287,7 +287,7 @@ paths:
     post:
       summary: 'Criar agendamento'
       operationId: criarAgendamento
-      description: 'Cria um agendamento validando profissional, sala e equipamento. Profissional inativo dá 422 em professional_id, e o intervalo que se sobrepõe a uma ausência do profissional também; encostar no início ou no fim da ausência é aceito'
+      description: 'Cria um agendamento validando profissional, sala e todos os equipamentos do procedimento, que ficam reservados no horário (equipment_ids na resposta). Profissional inativo dá 422 em professional_id, e o intervalo que se sobrepõe a uma ausência do profissional também; encostar no início ou no fim da ausência é aceito'
       parameters: []
       responses:
         201:
@@ -430,7 +430,7 @@ paths:
     put:
       summary: 'Editar agendamento'
       operationId: editarAgendamento
-      description: 'Reagenda/edita um agendamento revalidando profissional, sala e equipamento. Trocar para um profissional inativo dá 422 em professional_id; manter o profissional que já está no agendamento, mesmo inativo, é aceito, para remarcar o que foi para revisão. Trocar o profissional ou o intervalo para cima de uma ausência do profissional dá 422 em professional_id; mantidos os dois, a edição passa mesmo que o agendamento já caia numa ausência'
+      description: 'Reagenda/edita um agendamento revalidando profissional, sala e todos os equipamentos do procedimento; a reserva de equipamentos acompanha o novo horário e o procedimento. Trocar para um profissional inativo dá 422 em professional_id; manter o profissional que já está no agendamento, mesmo inativo, é aceito, para remarcar o que foi para revisão. Trocar o profissional ou o intervalo para cima de uma ausência do profissional dá 422 em professional_id; mantidos os dois, a edição passa mesmo que o agendamento já caia numa ausência'
       parameters: []
       responses:
         200:

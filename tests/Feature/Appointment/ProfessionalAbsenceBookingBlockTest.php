@@ -128,7 +128,6 @@ beforeEach(function (): void {
     $this->procedure = Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
-        'equipment_id' => null,
         'available_online' => true,
     ]);
     $this->procedure->professionals()->attach($this->professional->id);
@@ -195,13 +194,13 @@ describe('edição de agendamento sobre ausência do profissional', function ():
             return [absenceBlockAppointment($colleague, '13:30:00'), ['professional_id' => $test->professional->id]];
         }],
         'mesmo início com procedimento mais longo invadindo a ausência' => [function ($test) {
-            $longer = Procedure::factory()->create(['clinic_id' => $test->clinic->id, 'duration_minutes' => 90, 'equipment_id' => null]);
+            $longer = Procedure::factory()->create(['clinic_id' => $test->clinic->id, 'duration_minutes' => 90]);
             $longer->professionals()->attach($test->professional->id);
 
             return [absenceBlockAppointment($test->professional, '12:00:00'), ['procedure_id' => $longer->id]];
         }],
         'início antecipado para dentro da ausência mantendo o fim' => [function ($test) {
-            $longer = Procedure::factory()->create(['clinic_id' => $test->clinic->id, 'duration_minutes' => 120, 'equipment_id' => null]);
+            $longer = Procedure::factory()->create(['clinic_id' => $test->clinic->id, 'duration_minutes' => 120]);
             $longer->professionals()->attach($test->professional->id);
 
             return [absenceBlockAppointment($test->professional, '15:00:00'), ['procedure_id' => $longer->id, 'starts_at' => '2026-09-10T14:00:00']];

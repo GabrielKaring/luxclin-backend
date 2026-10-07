@@ -44,7 +44,6 @@ final class PortalFixtures
         $test->procedure = Procedure::factory()->create([
             'clinic_id' => $test->clinic->id,
             'duration_minutes' => $durationMinutes,
-            'equipment_id' => null,
             'available_online' => true,
         ]);
 

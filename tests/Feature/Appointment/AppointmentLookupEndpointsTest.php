@@ -22,7 +22,7 @@ beforeEach(function (): void {
     $this->receptionist = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
     $this->receptionist->assignRole('receptionist');
 
-    $this->procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'equipment_id' => null]);
+    $this->procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
 });
 
 // ─── GET /api/v1/procedures/{procedure}/professionals ────────────────────────

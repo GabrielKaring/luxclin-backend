@@ -54,7 +54,6 @@ function commitRivalPortalAppointment(): void
         'professional_id' => $test->professional->id,
         'procedure_id' => $test->procedure->id,
         'room_id' => null,
-        'equipment_id' => null,
         'starts_at' => $test->slotStart,
         'ends_at' => $test->slotStart->copy()->addMinutes(60),
         'status' => AppointmentStatus::Pending,
