@@ -117,7 +117,6 @@ class Appointment extends Model
     public function equipment(): BelongsToMany
     {
         return $this->belongsToMany(Equipment::class, 'appointment_equipment')
-            ->withPivot(['starts_at', 'ends_at', 'occupies_agenda'])
             ->withTrashed()
             ->orderBy('equipment.id');
     }

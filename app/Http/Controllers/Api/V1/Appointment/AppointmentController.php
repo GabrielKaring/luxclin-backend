@@ -54,7 +54,7 @@ class AppointmentController extends Controller
         return AppointmentResource::collection($appointments);
     }
 
-    #[Endpoint('Criar agendamento', 'Cria um agendamento validando profissional, sala e todos os equipamentos do procedimento, que ficam reservados no horário (equipment_ids na resposta). Profissional inativo dá 422 em professional_id, e o intervalo que se sobrepõe a uma ausência do profissional também; encostar no início ou no fim da ausência é aceito')]
+    #[Endpoint('Criar agendamento', 'Cria um agendamento validando profissional, sala e todos os equipamentos do procedimento, que ficam reservados no horário (equipment_ids na resposta). Equipamento do procedimento inativo dá 422 em procedure_id ("O equipamento <nome> está inativo."), e sala que não abriga um equipamento fixo do procedimento dá 422 em room_id ("A sala selecionada não é compatível com o equipamento <nome>."). Profissional inativo dá 422 em professional_id, e o intervalo que se sobrepõe a uma ausência do profissional também; encostar no início ou no fim da ausência é aceito')]
     #[Response(['data' => []], status: 201)]
     #[Response(self::PROFESSIONAL_INACTIVE, status: 422)]
     #[Response(self::PROFESSIONAL_ABSENT, status: 422)]
@@ -68,7 +68,7 @@ class AppointmentController extends Controller
         ], 201);
     }
 
-    #[Endpoint('Editar agendamento', 'Reagenda/edita um agendamento revalidando profissional, sala e todos os equipamentos do procedimento; a reserva de equipamentos acompanha o novo horário e o procedimento. Trocar para um profissional inativo dá 422 em professional_id; manter o profissional que já está no agendamento, mesmo inativo, é aceito, para remarcar o que foi para revisão. Trocar o profissional ou o intervalo para cima de uma ausência do profissional dá 422 em professional_id; mantidos os dois, a edição passa mesmo que o agendamento já caia numa ausência')]
+    #[Endpoint('Editar agendamento', 'Reagenda/edita um agendamento revalidando profissional, sala e todos os equipamentos do procedimento; a reserva de equipamentos acompanha o novo horário e o procedimento. Equipamento do procedimento inativo dá 422 em procedure_id ("O equipamento <nome> está inativo."), e sala que não abriga um equipamento fixo do procedimento dá 422 em room_id ("A sala selecionada não é compatível com o equipamento <nome>."). Trocar para um profissional inativo dá 422 em professional_id; manter o profissional que já está no agendamento, mesmo inativo, é aceito, para remarcar o que foi para revisão. Trocar o profissional ou o intervalo para cima de uma ausência do profissional dá 422 em professional_id; mantidos os dois, a edição passa mesmo que o agendamento já caia numa ausência')]
     #[Response(['data' => []], status: 200)]
     #[Response(self::PROFESSIONAL_INACTIVE, status: 422)]
     #[Response(self::PROFESSIONAL_ABSENT, status: 422)]
@@ -82,7 +82,7 @@ class AppointmentController extends Controller
         ]);
     }
 
-    #[Endpoint('Disponibilidade', 'Retorna os slots livres do dia considerando os 3 recursos. Horário que se sobrepõe a ausência do profissional, a manutenção do equipamento do procedimento ou a manutenção de todas as salas livres não é oferecido. Profissional inativo devolve lista vazia. Os horários saem em UTC (ISO 8601 com Z)')]
+    #[Endpoint('Disponibilidade', 'Retorna os slots livres do dia considerando profissional, sala e equipamentos. Só entram as salas compatíveis com o procedimento: a interseção das salas que abrigam os equipamentos exigidos, em que equipamento portátil (sem sala) não restringe; procedimento sem equipamento considera todas as salas ativas. O horário só é oferecido com todos os equipamentos exigidos livres. Horário que se sobrepõe a ausência do profissional, a manutenção de algum equipamento do procedimento ou a manutenção de todas as salas compatíveis não é oferecido. Profissional inativo ou equipamento do procedimento inativo devolve lista vazia. Os horários saem em UTC (ISO 8601 com Z)')]
     #[Response(['data' => ['2026-07-10T17:00:00.000000Z']], status: 200)]
     public function availability(AvailabilityRequest $request): JsonResponse
     {

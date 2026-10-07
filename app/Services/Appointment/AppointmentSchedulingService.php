@@ -358,14 +358,13 @@ class AppointmentSchedulingService
         // O dia consultado é interpretado no fuso da clínica (a janela é local).
         $day = Carbon::parse($date, $clinic->timezone)->startOfDay();
 
-        $equipmentIds = $this->procedures->equipmentIds($procedure);
+        $resources = $this->gridResources($clinicId, $procedure);
 
-        if ($this->reservation->inactiveEquipment($clinicId, $equipmentIds) !== null) {
+        if ($resources === null) {
             return [];
         }
 
-        // Disponibilidade da grade: livre se qualquer sala compatível com o procedimento comporta o slot.
-        $roomIds = $this->roomCompatibility->compatibleRooms($clinicId, $procedure)->modelKeys();
+        [$equipmentIds, $roomIds] = $resources;
 
         return $this->freeSlotsForDay($clinic, $professionalId, $procedure, $equipmentIds, $day, $roomIds);
     }
@@ -392,13 +391,13 @@ class AppointmentSchedulingService
             return [];
         }
 
-        $equipmentIds = $this->procedures->equipmentIds($procedure);
+        $resources = $this->gridResources($clinicId, $procedure);
 
-        if ($this->reservation->inactiveEquipment($clinicId, $equipmentIds) !== null) {
+        if ($resources === null) {
             return [];
         }
 
-        $roomIds = $this->roomCompatibility->compatibleRooms($clinicId, $procedure)->modelKeys();
+        [$equipmentIds, $roomIds] = $resources;
         $occupancy = $this->occupancyOn($clinic, $day);
         $minStart = $this->timeRules->minimumStart();
 
@@ -424,6 +423,23 @@ class AppointmentSchedulingService
             array_keys($holderByStart),
             array_values($holderByStart),
         );
+    }
+
+    /**
+     * Equipamentos exigidos e salas compatíveis para montar a grade; nulo quando
+     * algum equipamento do procedimento está inativo e a grade sai vazia.
+     *
+     * @return array{0: list<string>, 1: list<string>}|null
+     */
+    private function gridResources(string $clinicId, Procedure $procedure): ?array
+    {
+        $equipmentIds = $this->procedures->equipmentIds($procedure);
+
+        if ($this->reservation->inactiveEquipment($clinicId, $equipmentIds) !== null) {
+            return null;
+        }
+
+        return [$equipmentIds, $this->roomCompatibility->compatibleRooms($clinicId, $procedure)->modelKeys()];
     }
 
     /**

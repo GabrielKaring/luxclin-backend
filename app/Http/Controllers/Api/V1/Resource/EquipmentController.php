@@ -25,7 +25,7 @@ class EquipmentController extends Controller
         private readonly EquipmentService $equipmentService,
     ) {}
 
-    #[Endpoint('Listar equipamentos', 'Retorna equipamentos da clínica com paginação e busca opcional')]
+    #[Endpoint('Listar equipamentos', 'Retorna equipamentos da clínica com paginação e busca opcional. Cada item traz sessions_count conta só os atendimentos completed que reservaram o equipamento')]
     #[Response(['data' => []], status: 200)]
     public function index(Request $request): AnonymousResourceCollection
     {
@@ -46,7 +46,7 @@ class EquipmentController extends Controller
         );
     }
 
-    #[Endpoint('Criar equipamento', 'Cria novo equipamento na clínica')]
+    #[Endpoint('Criar equipamento', 'Cria novo equipamento na clínica. A resposta traz sessions_count conta só os atendimentos completed que reservaram o equipamento (0 no equipamento novo)')]
     #[Response(['data' => []], status: 201)]
     public function store(StoreEquipmentRequest $request): JsonResponse
     {
@@ -61,7 +61,7 @@ class EquipmentController extends Controller
         return response()->json(['data' => new EquipmentResource($equipment)], 201);
     }
 
-    #[Endpoint('Atualizar equipamento', 'Atualiza dados do equipamento')]
+    #[Endpoint('Atualizar equipamento', 'Atualiza dados do equipamento. A resposta traz sessions_count conta só os atendimentos completed que reservaram o equipamento')]
     #[Response(['data' => []], status: 200)]
     public function update(UpdateEquipmentRequest $request, Equipment $equipment): JsonResponse
     {
@@ -86,7 +86,7 @@ class EquipmentController extends Controller
         return response()->json(null, 204);
     }
 
-    #[Endpoint('Inativar equipamento', 'Inativa o equipamento (marca is_active=false)')]
+    #[Endpoint('Inativar equipamento', 'Inativa o equipamento (marca is_active=false). A resposta traz sessions_count conta só os atendimentos completed que reservaram o equipamento')]
     #[Response(['data' => []], status: 200)]
     public function deactivate(Equipment $equipment): JsonResponse
     {
@@ -95,7 +95,7 @@ class EquipmentController extends Controller
         return response()->json(['data' => new EquipmentResource($deactivated)]);
     }
 
-    #[Endpoint('Reativar equipamento', 'Reativa o equipamento (marca is_active=true)')]
+    #[Endpoint('Reativar equipamento', 'Reativa o equipamento (marca is_active=true). A resposta traz sessions_count conta só os atendimentos completed que reservaram o equipamento')]
     #[Response(['data' => []], status: 200)]
     public function activate(Equipment $equipment): JsonResponse
     {

@@ -651,7 +651,9 @@ flowchart LR
     end
 
     subgraph checkin["PATCH /check-in — appointments.check-in"]
-        E1(["pending ou confirmed"]) --> E2{"isCheckInable()"}
+        E1(["pending ou confirmed"]) --> E5{"tem appointments.view-all<br/>ou é o profissional<br/>do agendamento?"}
+        E5 -->|Não| E6["404 NOT_FOUND"]
+        E5 -->|Sim| E2{"isCheckInable()"}
         E2 -->|Não| E3["422"]
         E2 -->|Sim| E4(["in_progress<br/>habilita o prontuário"])
     end
@@ -659,7 +661,7 @@ flowchart LR
     classDef ok fill:#dcfce7,stroke:#16a34a,color:#14532d
     classDef bad fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
     class C4,D5,E4 ok
-    class C3,D3,E3 bad
+    class C3,D3,E3,E6 bad
 ```
 
 **Quanto disso chega à tela:** o `AppointmentDetailsDrawer` expõe **cancelar** (com motivo obrigatório) e **check-in**. O `PATCH /confirm` existe na API e tem teste, mas **não tem botão na agenda** — é a LUX-166, ainda pendente, que entrega confirmar e marcar falta na mesma tela.

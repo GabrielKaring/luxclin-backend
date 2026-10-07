@@ -43,7 +43,7 @@ class PortalAppointmentController extends Controller
         ]);
     }
 
-    #[Endpoint('Horários disponíveis', 'Lista os horários livres do dia para o procedimento escolhido. O profissional devolvido é quem atenderia o horário; a tela o apresenta como informação, não como escolha, e o devolve ao agendar. Horário que se sobrepõe a ausência do profissional, a manutenção do equipamento do procedimento ou a manutenção de todas as salas livres não é oferecido. Dia fechado na grade da clínica devolve lista vazia. O starts_at sai em UTC (ISO 8601 com Z), e o agendamento aceita esse valor como veio.')]
+    #[Endpoint('Horários disponíveis', 'Lista os horários livres do dia para o procedimento escolhido. O profissional devolvido é quem atenderia o horário; a tela o apresenta como informação, não como escolha, e o devolve ao agendar. Só entram as salas compatíveis com o procedimento: a interseção das salas que abrigam os equipamentos exigidos, em que equipamento portátil (sem sala) não restringe; procedimento sem equipamento considera todas as salas ativas. O horário só é oferecido com todos os equipamentos exigidos livres. Horário que se sobrepõe a ausência do profissional, a manutenção de algum equipamento do procedimento ou a manutenção de todas as salas compatíveis não é oferecido. Dia fechado na grade da clínica ou equipamento do procedimento inativo devolve lista vazia. O starts_at sai em UTC (ISO 8601 com Z), e o agendamento aceita esse valor como veio.')]
     #[Response(['data' => [['starts_at' => '2026-09-10T12:00:00.000000Z', 'professional' => ['id' => 'uuid', 'name' => 'Ana Lima']]]], status: 200)]
     public function availability(PortalAvailabilityRequest $request): JsonResponse
     {
