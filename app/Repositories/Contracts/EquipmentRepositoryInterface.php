@@ -23,7 +23,12 @@ interface EquipmentRepositoryInterface extends HasUniqueNamePerClinic, ScopedByC
 
     public function findForClinic(string $clinicId, string $id): ?Equipment;
 
-    public function lockForUpdate(string $id): void;
+    /**
+     * Trava as linhas (FOR UPDATE), em ordem de id.
+     *
+     * @param  list<string>  $ids
+     */
+    public function lockForUpdate(array $ids): void;
 
     public function create(array $data): Equipment;
 

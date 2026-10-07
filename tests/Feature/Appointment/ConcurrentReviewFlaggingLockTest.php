@@ -158,14 +158,14 @@ function concurrentFlaggingRepository(stdClass $outcome): void
             return parent::openForProfessionalStartingAfter($clinicId, $professionalId, $moment);
         }
 
-        public function update(Appointment $appointment, array $data): Appointment
+        public function update(Appointment $appointment, array $data, ?array $equipmentIds = null): Appointment
         {
             if ($this->outcome->whileWriting !== null) {
                 $this->outcome->rivalError = ($this->outcome->whileWriting)($appointment->id);
                 $this->outcome->whileWriting = null;
             }
 
-            return parent::update($appointment, $data);
+            return parent::update($appointment, $data, $equipmentIds);
         }
 
         private function probeProfessional(): void

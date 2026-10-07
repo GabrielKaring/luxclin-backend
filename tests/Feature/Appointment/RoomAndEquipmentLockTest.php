@@ -26,6 +26,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\EquipmentReservations;
 use Tests\TestCase;
 
 uses(DatabaseTruncation::class);
@@ -189,17 +190,16 @@ function rivalMovesEquipmentWhileCheckingAbsence(stdClass $outcome, Closure $mov
 
 function resourceLockBookedAppointment(TestCase $test, Room $room): Appointment
 {
-    return Appointment::factory()->create([
+    return EquipmentReservations::reserve(Appointment::factory()->create([
         'clinic_id' => $test->clinic->id,
         'client_id' => $test->client->id,
         'professional_id' => $test->professional->id,
         'procedure_id' => $test->procedure->id,
         'room_id' => $room->id,
-        'equipment_id' => $test->equipment->id,
         'starts_at' => Carbon::parse('2026-09-10 10:00:00', RESOURCE_LOCK_TIMEZONE)->utc(),
         'ends_at' => Carbon::parse('2026-09-10 11:00:00', RESOURCE_LOCK_TIMEZONE)->utc(),
         'status' => AppointmentStatus::Pending,
-    ]);
+    ]), $test->equipment);
 }
 
 function resourceLockWindow(TestCase $test, string $type, string $id): MaintenanceWindow
@@ -230,11 +230,10 @@ beforeEach(function (): void {
     $this->room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
     $this->otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
     $this->equipment = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => null]);
-    $this->procedure = Procedure::factory()->create([
+    $this->procedure = EquipmentReservations::require(Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
-        'equipment_id' => $this->equipment->id,
-    ]);
+    ]), $this->equipment);
     $this->procedure->professionals()->attach($this->professional->id);
 });
 
@@ -338,8 +337,10 @@ it('mantém travado o recurso da manutenção enquanto grava a janela e marca os
     'equipamento reagendado' => ['equipment', true],
 ]);
 
-it('trava profissional, salas em ordem de id e equipamento sempre nessa sequência, para dois agendamentos não se travarem em cruz', function (): void {
+it('trava profissional, salas e equipamentos em ordem de id sempre nessa sequência, para dois agendamentos não se travarem em cruz', function (): void {
     [$lower, $higher] = collect([$this->room, $this->otherRoom])->sortBy('id')->values()->all();
+
+    EquipmentReservations::require($this->procedure, Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => null]));
 
     $booked = resourceLockBookedAppointment($this, $lower);
 
@@ -361,7 +362,8 @@ it('trava profissional, salas em ordem de id e equipamento sempre nessa sequênc
     ])->assertOk();
 
     expect(array_column($locks, 'table'))->toBe(['users', 'rooms', 'equipment'])
-        ->and($locks[1]['sql'])->toContain('order by "id" asc');
+        ->and($locks[1]['sql'])->toContain('order by "id" asc')
+        ->and($locks[2]['sql'])->toContain('order by "id" asc');
 });
 
 it('trava a sala atual e a nova do equipamento antes de gravar a troca de sala', function (): void {

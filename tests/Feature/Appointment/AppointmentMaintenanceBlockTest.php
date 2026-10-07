@@ -13,6 +13,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\EquipmentReservations;
 
 uses(RefreshDatabase::class);
 
@@ -98,11 +99,11 @@ describe('Agendamento em recurso parado para manutenção', function (): void {
         blockPost('2026-06-16 09:00:00')->assertCreated();
     });
 
-    it('recusa quando o equipamento do procedimento está parado', function (): void {
-        $equipamento = Equipment::factory()->create(['clinic_id' => $this->clinic->id]);
-        $this->procedure->update(['equipment_id' => $equipamento->id]);
+    it('recusa quando qualquer um dos equipamentos do procedimento está parado', function (): void {
+        $equipamentos = Equipment::factory()->count(2)->create(['clinic_id' => $this->clinic->id])->sortBy('id')->values();
+        EquipmentReservations::require($this->procedure, ...$equipamentos);
 
-        blockPark(Equipment::class, $equipamento->id, $this->clinic->id, '2026-06-16 08:00:00', '2026-06-16 18:00:00');
+        blockPark(Equipment::class, $equipamentos->last()->id, $this->clinic->id, '2026-06-16 08:00:00', '2026-06-16 18:00:00');
 
         blockPost('2026-06-16 09:00:00')
             ->assertStatus(422)

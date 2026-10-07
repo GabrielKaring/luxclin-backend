@@ -36,9 +36,35 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->exists();
     }
 
-    public function create(array $data): Appointment
+    public function hasEquipmentOverlap(
+        string $clinicId,
+        array $equipmentIds,
+        CarbonInterface $startsAt,
+        CarbonInterface $endsAt,
+        bool $lock = false,
+        ?string $ignoreId = null,
+    ): bool {
+        if ($equipmentIds === []) {
+            return false;
+        }
+
+        return Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->whereHas('equipment', fn ($q) => $q->whereIn('equipment.id', $equipmentIds))
+            ->whereNotIn('status', AppointmentStatus::valuesFreeingAgenda())
+            ->when($ignoreId, fn ($q) => $q->where('id', '!=', $ignoreId))
+            ->overlapping($startsAt, $endsAt)
+            ->when($lock, fn ($q) => $q->lockForUpdate())
+            ->exists();
+    }
+
+    public function create(array $data, array $equipmentIds = []): Appointment
     {
-        return Appointment::create($data)->fresh();
+        $appointment = Appointment::create($data);
+
+        $appointment->equipment()->attach(array_fill_keys($equipmentIds, $this->equipmentReservation($appointment)));
+
+        return $appointment->fresh();
     }
 
     public function listForRange(string $clinicId, CarbonInterface $from, CarbonInterface $to, ?string $professionalId = null): Collection
@@ -84,11 +110,37 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->paginate($filters->perPage);
     }
 
-    public function update(Appointment $appointment, array $data): Appointment
+    public function update(Appointment $appointment, array $data, ?array $equipmentIds = null): Appointment
     {
         $appointment->update($data);
 
+        if ($equipmentIds !== null) {
+            $appointment->equipment()->sync(array_fill_keys($equipmentIds, $this->equipmentReservation($appointment)));
+        } elseif ($appointment->wasChanged(['starts_at', 'ends_at', 'status'])) {
+            $this->refreshEquipmentReservation($appointment);
+        }
+
         return $appointment->fresh();
+    }
+
+    public function refreshEquipmentReservation(Appointment $appointment): void
+    {
+        $appointment->equipment()->newPivotQuery()->update($this->equipmentReservation($appointment));
+    }
+
+    /**
+     * Período e ocupação que a reserva de equipamento replica do agendamento,
+     * para a constraint do banco enxergar o mesmo que a agenda.
+     *
+     * @return array{starts_at: CarbonInterface, ends_at: CarbonInterface, occupies_agenda: bool}
+     */
+    private function equipmentReservation(Appointment $appointment): array
+    {
+        return [
+            'starts_at' => $appointment->starts_at,
+            'ends_at' => $appointment->ends_at,
+            'occupies_agenda' => $appointment->status->occupiesAgenda() && ! $appointment->trashed(),
+        ];
     }
 
     public function activeBetween(string $clinicId, CarbonInterface $from, CarbonInterface $to): Collection
@@ -97,7 +149,8 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->where('clinic_id', $clinicId)
             ->whereNotIn('status', AppointmentStatus::valuesFreeingAgenda())
             ->overlapping($from, $to)
-            ->get(['id', 'professional_id', 'room_id', 'equipment_id', 'starts_at', 'ends_at']);
+            ->with('equipment:id')
+            ->get(['id', 'professional_id', 'room_id', 'starts_at', 'ends_at']);
     }
 
     public function sumCompletedPriceBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): float

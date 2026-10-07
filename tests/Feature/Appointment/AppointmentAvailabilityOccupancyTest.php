@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\EquipmentReservations;
 
 uses(RefreshDatabase::class);
 
@@ -167,7 +168,7 @@ describe('grade da recepção', function (): void {
     it('remove os horários que sobrepõem a manutenção do equipamento do procedimento e ignora a de outro equipamento', function (): void {
         $equipment = Equipment::factory()->create(['clinic_id' => $this->clinic->id]);
         $other = Equipment::factory()->create(['clinic_id' => $this->clinic->id]);
-        $this->procedure->update(['equipment_id' => $equipment->id]);
+        EquipmentReservations::require($this->procedure, $equipment);
 
         occupancyMaintenance(Equipment::class, $equipment->id, $this->clinic->id, '11:00', '13:00');
         occupancyMaintenance(Equipment::class, $other->id, $this->clinic->id, '14:00', '16:00');

@@ -25,7 +25,26 @@ interface AppointmentRepositoryInterface
         ?string $ignoreId = null,
     ): bool;
 
-    public function create(array $data): Appointment;
+    /**
+     * Se algum dos equipamentos já está reservado no intervalo.
+     *
+     * @param  list<string>  $equipmentIds
+     * @param  bool  $lock  aplica lock pessimista (FOR UPDATE)
+     */
+    public function hasEquipmentOverlap(
+        string $clinicId,
+        array $equipmentIds,
+        CarbonInterface $startsAt,
+        CarbonInterface $endsAt,
+        bool $lock = false,
+        ?string $ignoreId = null,
+    ): bool;
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  list<string>  $equipmentIds  equipamentos que o agendamento reserva
+     */
+    public function create(array $data, array $equipmentIds = []): Appointment;
 
     /**
      * @return Collection<int, Appointment>
@@ -48,11 +67,23 @@ interface AppointmentRepositoryInterface
     public function listForClient(string $clientId, ClientAppointmentFilters $filters): LengthAwarePaginator;
 
     /**
+     * Toda gravação leva o período e a ocupação do agendamento para os
+     * equipamentos que ele reserva.
+     *
      * @param  array<string, mixed>  $data
+     * @param  list<string>|null  $equipmentIds  substitui os equipamentos reservados; null mantém os atuais
      */
-    public function update(Appointment $appointment, array $data): Appointment;
+    public function update(Appointment $appointment, array $data, ?array $equipmentIds = null): Appointment;
 
     /**
+     * Regrava período e ocupação dos equipamentos reservados a partir do estado
+     * atual do agendamento — removido não ocupa, seja qual for o status.
+     */
+    public function refreshEquipmentReservation(Appointment $appointment): void;
+
+    /**
+     * Com os equipamentos reservados carregados.
+     *
      * @return Collection<int, Appointment>
      */
     public function activeBetween(string $clinicId, CarbonInterface $from, CarbonInterface $to): Collection;

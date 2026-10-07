@@ -73,7 +73,7 @@ afterEach(function (): void {
  * Insere um agendamento por fora da conexão da requisição, commitando na hora —
  * a requisição rival que venceu a corrida.
  */
-function commitRivalAppointment(array $overrides = []): void
+function commitRivalAppointment(array $overrides = [], array $equipmentIds = []): void
 {
     /** @var TestCase $test */
     $test = test();
@@ -81,7 +81,7 @@ function commitRivalAppointment(array $overrides = []): void
     $rival = DB::connection('concurrent');
     $rival->statement("SET lock_timeout = '2s'");
 
-    $rival->table('appointments')->insert(array_merge([
+    $appointment = array_merge([
         'id' => (string) Str::uuid(),
         'clinic_id' => $test->clinic->id,
         'client_id' => $test->client->id,
@@ -95,7 +95,21 @@ function commitRivalAppointment(array $overrides = []): void
         'price' => 100,
         'created_at' => now(),
         'updated_at' => now(),
-    ], $overrides));
+    ], $overrides);
+
+    $rival->transaction(function () use ($rival, $appointment, $equipmentIds): void {
+        $rival->table('appointments')->insert($appointment);
+
+        foreach ($equipmentIds as $equipmentId) {
+            $rival->table('appointment_equipment')->insert([
+                'appointment_id' => $appointment['id'],
+                'equipment_id' => $equipmentId,
+                'starts_at' => $appointment['starts_at'],
+                'ends_at' => $appointment['ends_at'],
+                'occupies_agenda' => $appointment['status']->occupiesAgenda(),
+            ]);
+        }
+    });
 }
 
 /**
@@ -103,17 +117,17 @@ function commitRivalAppointment(array $overrides = []): void
  * a janela exata em que o FOR UPDATE não protege, por não existir linha para
  * travar enquanto o horário está livre.
  */
-function raceOnInsert(array $rivalOverrides = []): void
+function raceOnInsert(array $rivalOverrides = [], array $rivalEquipmentIds = []): void
 {
-    app()->bind(AppointmentRepositoryInterface::class, fn () => new class($rivalOverrides) extends AppointmentRepository
+    app()->bind(AppointmentRepositoryInterface::class, fn () => new class($rivalOverrides, $rivalEquipmentIds) extends AppointmentRepository
     {
-        public function __construct(private readonly array $rivalOverrides) {}
+        public function __construct(private readonly array $rivalOverrides, private readonly array $rivalEquipmentIds) {}
 
-        public function create(array $data): Appointment
+        public function create(array $data, array $equipmentIds = []): Appointment
         {
-            commitRivalAppointment($this->rivalOverrides);
+            commitRivalAppointment($this->rivalOverrides, $this->rivalEquipmentIds);
 
-            return parent::create($data);
+            return parent::create($data, $equipmentIds);
         }
     });
 }
@@ -145,7 +159,7 @@ function bypassReceptionResourceLocks(): void
          * Não trava: com o equipamento travado, a chave estrangeira da rival
          * esperaria o fim da requisição em vez de chegar à constraint.
          */
-        public function lockForUpdate(string $id): void {}
+        public function lockForUpdate(array $ids): void {}
     });
 }
 
@@ -198,14 +212,15 @@ it('identifica a sala como recurso conflitante quando só ela colide', function 
     expect(Appointment::withoutGlobalScopes()->count())->toBe(1);
 });
 
-it('identifica o equipamento como recurso conflitante quando só ele colide', function (): void {
-    $equipment = Equipment::factory()->create(['clinic_id' => $this->clinic->id]);
+it('identifica o equipamento como recurso conflitante quando a rival reserva só um dos equipamentos do procedimento', function (): void {
+    [$laser, $cooler] = Equipment::factory()->count(2)->create(['clinic_id' => $this->clinic->id]);
 
     $this->procedure = Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
-        'equipment_id' => $equipment->id,
+        'equipment_id' => null,
     ]);
+    $this->procedure->equipment()->attach([$laser->id, $cooler->id]);
     $this->procedure->professionals()->attach($this->professional->id);
 
     $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
@@ -217,8 +232,7 @@ it('identifica o equipamento como recurso conflitante quando só ele colide', fu
     raceOnInsert([
         'professional_id' => $otherProfessional->id,
         'room_id' => $otherRoom->id,
-        'equipment_id' => $equipment->id,
-    ]);
+    ], [$cooler->id]);
 
     postAppointment()
         ->assertStatus(409)

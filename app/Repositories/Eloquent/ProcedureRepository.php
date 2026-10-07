@@ -128,6 +128,15 @@ class ProcedureRepository implements ProcedureRepositoryInterface
             ->get();
     }
 
+    public function equipmentIds(Procedure $procedure): array
+    {
+        return $procedure->equipment()
+            ->where('equipment.clinic_id', $procedure->clinic_id)
+            ->orderBy('equipment.id')
+            ->pluck('equipment.id')
+            ->all();
+    }
+
     public function hasProfessional(Procedure $procedure, string $professionalId): bool
     {
         // O vínculo não basta: users não tem escopo de tenant, então a clínica

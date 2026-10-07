@@ -9,6 +9,7 @@ use App\Models\Commission;
 use App\Models\Equipment;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 
@@ -105,7 +106,7 @@ describe('Appointment — relações', function (): void {
         $appointment = new Appointment;
 
         expect($appointment->clinic())->toBeInstanceOf(BelongsTo::class)
-            ->and($appointment->equipment())->toBeInstanceOf(BelongsTo::class)
+            ->and($appointment->equipment())->toBeInstanceOf(BelongsToMany::class)
             ->and($appointment->commission())->toBeInstanceOf(HasOne::class);
 
         expect($appointment->clinic()->getRelated())->toBeInstanceOf(Clinic::class)

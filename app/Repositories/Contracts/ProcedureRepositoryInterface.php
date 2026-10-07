@@ -53,6 +53,13 @@ interface ProcedureRepositoryInterface extends HasUniqueNamePerClinic, ScopedByC
     public function hasProfessional(Procedure $procedure, string $professionalId): bool;
 
     /**
+     * Equipamentos que o procedimento exige, em ordem de id — a mesma ordem em que são travados.
+     *
+     * @return list<string>
+     */
+    public function equipmentIds(Procedure $procedure): array;
+
+    /**
      * Desativados que ainda têm agendamento a partir do instante informado.
      *
      * @return Collection<int, Procedure>

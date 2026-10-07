@@ -127,7 +127,7 @@ class MaintenanceService
             return;
         }
 
-        $this->equipment->lockForUpdate($id);
+        $this->equipment->lockForUpdate([$id]);
     }
 
     private function withFlaggedAppointments(MaintenanceWindow $window): MaintenanceWindowSchedule

@@ -53,9 +53,9 @@ class EquipmentRepository implements EquipmentRepositoryInterface
             ->find($id);
     }
 
-    public function lockForUpdate(string $id): void
+    public function lockForUpdate(array $ids): void
     {
-        Equipment::query()->whereKey($id)->lockForUpdate()->first(['id']);
+        Equipment::query()->whereKey($ids)->orderBy('id')->lockForUpdate()->get(['id']);
     }
 
     public function create(array $data): Equipment

@@ -73,11 +73,11 @@ function racePortalInsert(): void
 
     app()->bind(AppointmentRepositoryInterface::class, fn () => new class extends AppointmentRepository
     {
-        public function create(array $data): Appointment
+        public function create(array $data, array $equipmentIds = []): Appointment
         {
             commitRivalPortalAppointment();
 
-            return parent::create($data);
+            return parent::create($data, $equipmentIds);
         }
     });
 }

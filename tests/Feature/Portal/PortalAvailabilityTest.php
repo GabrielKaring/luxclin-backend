@@ -16,6 +16,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\EquipmentReservations;
 use Tests\Support\PortalFixtures;
 use Tests\Support\WeeklyScheduleFixtures;
 use Tests\TestCase;
@@ -241,16 +242,15 @@ it('retira da grade o horário em que o equipamento do procedimento já está em
     bootPortalAvailability(roomCount: 2);
 
     $equipment = Equipment::factory()->create(['clinic_id' => $this->clinic->id]);
-    $this->procedure->forceFill(['equipment_id' => $equipment->id])->save();
+    EquipmentReservations::require($this->procedure, $equipment);
 
     $outro = portalAvailabilityProfessional(['name' => 'Zulmira Rocha']);
     $this->procedure->professionals()->detach($outro->id);
 
-    bookPortalAvailabilitySlot([
+    EquipmentReservations::reserve(bookPortalAvailabilitySlot([
         'professional_id' => $outro->id,
         'room_id' => $this->rooms[1]->id,
-        'equipment_id' => $equipment->id,
-    ]);
+    ]), $equipment);
 
     $times = portalAvailabilityTimes(getPortalAvailability()->assertOk());
 
