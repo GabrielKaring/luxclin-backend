@@ -6,17 +6,19 @@ namespace App\Services\Appointment;
 
 use App\DTOs\Portal\ClientAppointmentFilters;
 use App\Enums\AppointmentStatus;
+use App\Enums\ResourceConflictKind;
+use App\Exceptions\ProfessionalUnavailableException;
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Clinic;
+use App\Models\Procedure;
+use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
-use App\Repositories\Contracts\UserRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
-use Illuminate\Database\QueryException;
-use Illuminate\Support\Carbon;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -29,7 +31,8 @@ class AppointmentService
         private readonly AppointmentTimeRules $timeRules,
         private readonly OnlineBookingRules $onlineBooking,
         private readonly ProfessionalAssignmentRules $assignment,
-        private readonly UserRepositoryInterface $users,
+        private readonly ProcedureRoomCompatibility $roomCompatibility,
+        private readonly AppointmentResourceReservation $reservation,
     ) {}
 
     /**
@@ -60,7 +63,10 @@ class AppointmentService
     }
 
     /**
-     * Cria um agendamento, validando conflitos de horário do profissional.
+     * Cria o agendamento do cliente reservando profissional, a primeira sala
+     * compatível livre e os equipamentos do procedimento, pelo mesmo caminho da
+     * recepção. Recurso que não atende vira 422 em `starts_at`: o cliente não
+     * escolhe sala nem equipamento, só o horário.
      *
      * @param array{
      *     client_id: string,
@@ -75,54 +81,141 @@ class AppointmentService
     public function create(string $clinicId, array $data): Appointment
     {
         return DB::transaction(function () use ($clinicId, $data): Appointment {
-            $this->users->lockForUpdate($data['professional_id']);
-
             $procedure = $this->onlineBooking->resolveProcedure($clinicId, $data['procedure_id']);
 
-            $this->assignment->assertActive($data['professional_id']);
+            $roomIds = $this->roomCompatibility->compatibleRooms($clinicId, $procedure)->modelKeys();
 
-            if (! $this->procedures->hasProfessional($procedure, $data['professional_id'])) {
-                throw ValidationException::withMessages([
-                    'professional_id' => ['O profissional selecionado não realiza este procedimento.'],
-                ]);
+            $refusal = null;
+
+            foreach ($this->candidateProfessionals($procedure, $data['professional_id']) as $professionalId) {
+                try {
+                    return DB::transaction(fn (): Appointment => $this->reserveWith(
+                        $clinicId,
+                        $procedure,
+                        $roomIds,
+                        $professionalId,
+                        preferred: $professionalId === $data['professional_id'],
+                        data: $data,
+                    ));
+                } catch (ProfessionalUnavailableException $e) {
+                    $refusal ??= $e->refusal;
+                }
             }
 
-            $clinic = $this->clinic($clinicId);
+            throw $refusal;
+        });
+    }
 
-            $startsAt = $this->timeRules->parse($clinic, $data['starts_at']);
+    /**
+     * O enviado primeiro, depois os demais ativos habilitados na ordem da grade.
+     *
+     * @return list<string>
+     */
+    private function candidateProfessionals(Procedure $procedure, string $preferredId): array
+    {
+        $others = $this->procedures->activeProfessionals($procedure)
+            ->reject(fn (User $professional): bool => strcasecmp($professional->id, $preferredId) === 0)
+            ->modelKeys();
 
-            $this->timeRules->assertMinimumAdvance($startsAt);
+        return [$preferredId, ...$others];
+    }
 
-            $endsAt = $startsAt->copy()->addMinutes($procedure->duration_minutes);
+    /**
+     * Valida e reserva com um profissional
+     */
+    private function reserveWith(
+        string $clinicId,
+        Procedure $procedure,
+        array $roomIds,
+        string $professionalId,
+        bool $preferred,
+        array $data,
+    ): Appointment {
+        $this->reservation->lockProfessionalAndRooms($professionalId, $roomIds);
 
-            // O cliente marca a qualquer hora, sem depender da recepção — o que não
-            // pode é o atendimento cair fora do funcionamento da clínica.
-            $this->timeRules->assertWithinBusinessHours($clinic, $startsAt, $endsAt);
+        if ($preferred) {
+            $this->assertAssignable($procedure, $professionalId);
+        } elseif (! $this->assignment->isActive($professionalId)) {
+            throw new ProfessionalUnavailableException(ValidationException::withMessages([
+                'professional_id' => ['O profissional está inativo.'],
+            ]));
+        }
 
-            $this->assignment->assertNotAbsent($clinicId, $data['professional_id'], $startsAt, $endsAt);
+        $clinic = $this->clinic($clinicId);
 
-            $this->assertProfessionalAvailable($clinicId, $data['professional_id'], $startsAt, $endsAt);
+        $startsAt = $this->timeRules->parse($clinic, $data['starts_at']);
 
-            try {
-                return $this->appointments->create([
+        $this->timeRules->assertMinimumAdvance($startsAt);
+
+        $endsAt = $startsAt->copy()->addMinutes($procedure->duration_minutes);
+
+        $this->timeRules->assertWithinBusinessHours($clinic, $startsAt, $endsAt);
+
+        try {
+            $this->assignment->assertNotAbsent($clinicId, $professionalId, $startsAt, $endsAt);
+        } catch (ValidationException $e) {
+            throw new ProfessionalUnavailableException(self::onStartsAt($e));
+        }
+
+        if ($roomIds === []) {
+            throw ValidationException::withMessages([
+                'starts_at' => ['Não há sala compatível com este procedimento.'],
+            ]);
+        }
+
+        $equipmentIds = $this->procedures->equipmentIds($procedure);
+
+        $this->reservation->lockEquipment($equipmentIds);
+
+        $plan = new AppointmentPlan($clinic, $procedure, $equipmentIds, $startsAt, $endsAt);
+
+        try {
+            return $this->reservation->reserve(
+                professionalId: $professionalId,
+                roomIds: $roomIds,
+                plan: $plan,
+                ignoreId: null,
+                persist: fn (string $roomId): Appointment => $this->appointments->create([
                     'clinic_id' => $clinicId,
                     'client_id' => $data['client_id'],
-                    'professional_id' => $data['professional_id'],
+                    'professional_id' => $professionalId,
                     'procedure_id' => $procedure->id,
+                    'room_id' => $roomId,
                     'starts_at' => $startsAt,
                     'ends_at' => $endsAt,
                     'status' => AppointmentStatus::Pending,
                     'price' => $procedure->price,
                     'notes' => $data['notes'] ?? null,
-                ]);
-            } catch (QueryException $e) {
-                $conflict = ResourceConflictException::fromOverlapViolation($e);
+                ], $equipmentIds),
+            );
+        } catch (ResourceConflictException $e) {
+            $refusal = ValidationException::withMessages(['starts_at' => [$e->getMessage()]]);
 
-                throw $conflict === null ? $e : ValidationException::withMessages([
-                    'starts_at' => [$conflict->getMessage()],
-                ]);
-            }
-        });
+            throw $e->conflict === ResourceConflictKind::Professional
+                ? new ProfessionalUnavailableException($refusal)
+                : $refusal;
+        } catch (ValidationException $e) {
+            throw self::onStartsAt($e);
+        }
+    }
+
+    private static function onStartsAt(ValidationException $e): ValidationException
+    {
+        return ValidationException::withMessages(['starts_at' => Arr::flatten($e->errors())]);
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function assertAssignable(Procedure $procedure, string $professionalId): void
+    {
+        $this->assignment->assertActive($professionalId);
+
+        if (! $this->procedures->hasProfessional($procedure, $professionalId)) {
+            throw ValidationException::withMessages([
+                'professional_id' => ['O profissional selecionado não realiza este procedimento.'],
+            ]);
+        }
     }
 
     /**
@@ -160,19 +253,5 @@ class AppointmentService
     private function clinic(string $clinicId): Clinic
     {
         return $this->clinics->find($clinicId) ?? throw new ModelNotFoundException;
-    }
-
-    /**
-     * Valida que não há conflito de horário para o profissional na clínica.
-     *
-     * @throws ValidationException
-     */
-    private function assertProfessionalAvailable(string $clinicId, string $professionalId, Carbon $startsAt, Carbon $endsAt): void
-    {
-        if ($this->appointments->hasOverlap($clinicId, 'professional_id', $professionalId, $startsAt, $endsAt)) {
-            throw ValidationException::withMessages([
-                'starts_at' => ['O profissional já possui um agendamento nesse horário.'],
-            ]);
-        }
     }
 }

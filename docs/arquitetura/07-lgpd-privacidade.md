@@ -149,11 +149,24 @@ Os models que seguem com `logOnly()`:
 | Model | Por que não usa `logFillable()` |
 |---|---|
 | `User` | `password` está no `fillable`, `notes` é texto livre fora da lista de PII expurgada, e `login_locked_at` é logado sem estar no `fillable` |
-| `Appointment` | `notes` é texto livre da recepção, pode trazer dado de saúde e não é expurgado na anonimização. O `cancellation_reason`, também texto livre, é logado porque o expurgo o alcança |
+| `Appointment` | `notes` é texto livre da recepção, pode trazer dado de saúde e não é expurgado na anonimização. O `cancellation_reason`, também texto livre, é logado porque o expurgo o alcança. `equipment_id` saiu da lista junto com a coluna: os equipamentos reservados vivem em `appointment_equipment` e entram no histórico como `equipment_ids` (ver abaixo) |
 | `ClinicalRecordPhoto` | `disk`, `path` e `thumbnail_path` dizem onde mora o binário de um dado sensível; o log registra o fato, não a localização |
 | `ClientDocument` | o mesmo da foto, por `disk` e `path` |
 | `ClinicalRecordAddendum` | `notes` é texto clínico que o expurgo não alcança. A exceção do prontuário não vale aqui: o adendo não muda depois de criado, então não há alteração a registrar, e o texto já fica guardado no próprio adendo |
 | `ProfessionalAbsence` | `reason` é texto livre que pode trazer dado de saúde do profissional ("licença médica") |
+
+Os equipamentos reservados pelo agendamento não são coluna do `Appointment`, então o `logOnly()` não
+os alcança. O `AppointmentRepository`, único que grava `appointment_equipment`, registra uma entrada
+`updated` própria no histórico do agendamento sempre que o conjunto muda (na criação, no
+reagendamento e na troca de procedimento), com `attributes.equipment_ids` e `old.equipment_ids` em
+ordem por id. Mudança só de período ou de ocupação, com o mesmo conjunto, não gera entrada: o
+período já está no log do próprio agendamento. A entrada existe porque o conjunto é uma foto dos
+equipamentos do procedimento no momento da escrita e pode divergir do procedimento atual, que
+troca de equipamentos sem log; `procedure_id` e período não bastam para reconstruí-lo. Não é dado
+pessoal: são ids de equipamento da clínica. Fica numa entrada separada, e não na do `updated` do
+model, porque o Spatie monta essa entrada no evento do Eloquent, antes de a reserva ser gravada, e
+ela nem existe quando só o conjunto muda. O feed de atividade do painel não a mostra, porque ele só
+lê criação, mudança de status e reagendamento.
 
 Model novo nasce com `logFillable()`. Se ele tiver um desses campos, usa `logOnly()` e entra nesta
 lista com o motivo.

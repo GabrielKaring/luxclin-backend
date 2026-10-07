@@ -473,10 +473,10 @@ describe('PUT legado propaga para a grade', function (): void {
             'date' => '2026-08-10',
         ]))->assertOk()->json('data');
 
-        expect($slots[0])->toBe('2026-08-10T09:00:00-03:00')
-            ->and(end($slots))->toBe('2026-08-10T16:00:00-03:00')
-            ->and($slots)->not->toContain('2026-08-10T08:00:00-03:00')
-            ->and($slots)->not->toContain('2026-08-10T16:30:00-03:00');
+        expect($slots[0])->toBe('2026-08-10T12:00:00.000000Z')
+            ->and(end($slots))->toBe('2026-08-10T19:00:00.000000Z')
+            ->and($slots)->not->toContain('2026-08-10T11:00:00.000000Z')
+            ->and($slots)->not->toContain('2026-08-10T19:30:00.000000Z');
     });
 
     it('fechar um dia pela grade zera a disponibilidade daquele dia', function (): void {

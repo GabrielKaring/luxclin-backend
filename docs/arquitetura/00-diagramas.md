@@ -320,7 +320,8 @@ erDiagram
 
     ROOM ||--o{ EQUIPMENT : "aloja"
     ROOM ||--o{ APPOINTMENT : "reserva de sala"
-    EQUIPMENT ||--o{ APPOINTMENT : "reserva de equipamento"
+    APPOINTMENT ||--o{ APPOINTMENT_EQUIPMENT : "equipamentos reservados"
+    EQUIPMENT ||--o{ APPOINTMENT_EQUIPMENT : "reserva de equipamento"
 
     APPOINTMENT ||--o| COMMISSION : "gera"
     APPOINTMENT ||--o| CLINICAL_RECORD : "atendimento"
@@ -355,7 +356,6 @@ erDiagram
     PROCEDURE {
         uuid id PK
         uuid clinic_id FK
-        uuid equipment_id FK "sempre NULL — LUX-156"
         string name
         int duration_minutes
         decimal price
@@ -371,7 +371,6 @@ erDiagram
         uuid professional_id FK
         uuid procedure_id FK
         uuid room_id FK
-        uuid equipment_id FK "sempre NULL — LUX-156"
         enum status
         timestamp starts_at
         timestamp ends_at
@@ -379,6 +378,13 @@ erDiagram
         timestamp cancelled_at
         string cancellation_reason
         bool late_cancellation
+    }
+    APPOINTMENT_EQUIPMENT {
+        uuid appointment_id PK, FK
+        uuid equipment_id PK, FK
+        timestamp starts_at "copiado do agendamento"
+        timestamp ends_at "copiado do agendamento"
+        bool occupies_agenda "status e exclusão do agendamento"
     }
     CLINICAL_RECORD {
         uuid id PK
@@ -428,7 +434,7 @@ erDiagram
 
 **Defesas no próprio banco**
 
-- `appointments` tem **exclusion constraint** de sobreposição: profissional, sala e equipamento não podem ser reservados em horários que se cruzam. A regra também existe em PHP (`AppointmentSchedulingService`), mas o banco é quem garante sob concorrência. ⚠️ A parte de equipamento nunca dispara, porque `appointments.equipment_id` nunca é preenchido — LUX-156.
+- `appointments` tem **exclusion constraint** de sobreposição de profissional e de sala, e `appointment_equipment` tem a de cada equipamento reservado (`appointment_equipment_no_overlap`): nenhum dos três pode ser reservado em horários que se cruzam. A regra também existe em PHP (`AppointmentSchedulingService`), mas o banco é quem garante sob concorrência. Como a EXCLUDE não aceita subquery, `appointment_equipment` replica o período e a ocupação do agendamento (`occupies_agenda`, falso para cancelado, falta ou excluído), e o `AppointmentRepository` mantém a cópia em toda escrita de horário ou status.
 - `clinical_records` tem índice único por `appointment_id` — um prontuário por atendimento.
 - `clinic_business_hours` tem único por `(clinic_id, weekday)`.
 
@@ -562,7 +568,7 @@ O fluxo central do sistema. A ordem das validações em `AppointmentSchedulingSe
 flowchart TD
     A(["Recepção abre a agenda"]) --> B["Escolhe procedimento"]
     B --> C["GET /procedures/{id}/professionals<br/>só habilitados"]
-    B --> D["GET /procedures/{id}/rooms<br/>⚠️ filtro por equipamento inerte<br/>LUX-156"]
+    B --> D["GET /procedures/{id}/rooms<br/>salas que atendem a todos<br/>os equipamentos"]
     C --> E["Escolhe profissional e sala"]
     D --> E
     E --> F["GET /appointments/availability<br/>slots de 30 min do dia"]
@@ -577,10 +583,12 @@ flowchart TD
     V3 -->|Não| E3["422 starts_at"]
     V3 -->|Sim| V4{"Início e fim dentro<br/>da janela do dia<br/>na grade semanal?"}
     V4 -->|Não| E4["422 starts_at<br/>fim calculado pela<br/>duração do procedimento"]
-    V4 -->|Sim| V5{"Profissional habilitado<br/>no procedimento?<br/>⚠️ metade da sala inerte<br/>LUX-156"}
+    V4 -->|Sim| V5{"Profissional habilitado<br/>no procedimento?"}
     V5 -->|Não| E5["422 professional_id"]
+    V5 -->|Sim| V5b{"Sala atende a todos<br/>os equipamentos?"}
+    V5b -->|Não| E6["422 room_id<br/>nomeia o equipamento"]
 
-    V5 -->|Sim| T["Transação:<br/>verifica profissional + sala<br/>no intervalo<br/>⚠️ equipamento inerte<br/>LUX-156"]
+    V5b -->|Sim| T["Transação:<br/>verifica profissional, sala<br/>e equipamentos no intervalo"]
     T --> V6{"Algum recurso<br/>ocupado?"}
     V6 -->|Sim| S["409 RESOURCE_CONFLICT<br/>diz qual recurso<br/>+ até 3 horários alternativos<br/>na mesma sala"]
     S --> G
@@ -593,13 +601,11 @@ flowchart TD
     classDef bad fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
     classDef warn fill:#fef3c7,stroke:#d97706,color:#78350f
     class OK,P ok
-    class E1,E2,E3,E4,E5 bad
+    class E1,E2,E3,E4,E5,E6 bad
     class S,T warn
 ```
 
-> A verificação prévia em PHP existe para dar **mensagem boa e sugestões**. Quem garante a integridade sob concorrência é a exclusion constraint do Postgres — o `FOR UPDATE` da verificação não trava nada quando o horário está livre, porque não existe linha para travar. Antes disso, a gravação trava as linhas do profissional, da sala e do equipamento, sempre nessa ordem, e ausência, manutenção e edição de equipamento travam as mesmas linhas: quem chega depois espera e lê o que o primeiro gravou, e a constraint fica como rede. Ver [Concorrência e lock pessimista](./06-concorrencia-lock.md).
-
-> ⚠️ **Os três pontos marcados com LUX-156 estão escritos e corretos no código, mas rodam sobre `NULL`.** O CRUD grava o equipamento exigido no pivot `procedure_equipment` e nunca em `procedures.equipment_id`, que é a coluna que o agendamento lê. Na prática só profissional e sala são reservados. Ver [Pendências conhecidas](#pendências-conhecidas).
+> A verificação prévia em PHP existe para dar **mensagem boa e sugestões**. Quem garante a integridade sob concorrência é a exclusion constraint do Postgres — o `FOR UPDATE` da verificação não trava nada quando o horário está livre, porque não existe linha para travar. Antes disso, a gravação trava as linhas do profissional, da sala e dos equipamentos (por id crescente), sempre nessa ordem, e ausência, manutenção e edição de equipamento travam as mesmas linhas: quem chega depois espera e lê o que o primeiro gravou, e a constraint fica como rede. Ver [Concorrência e lock pessimista](./06-concorrencia-lock.md).
 
 ## 2.4 Reagendar e editar
 
@@ -645,7 +651,9 @@ flowchart LR
     end
 
     subgraph checkin["PATCH /check-in — appointments.check-in"]
-        E1(["pending ou confirmed"]) --> E2{"isCheckInable()"}
+        E1(["pending ou confirmed"]) --> E5{"tem appointments.view-all<br/>ou é o profissional<br/>do agendamento?"}
+        E5 -->|Não| E6["404 NOT_FOUND"]
+        E5 -->|Sim| E2{"isCheckInable()"}
         E2 -->|Não| E3["422"]
         E2 -->|Sim| E4(["in_progress<br/>habilita o prontuário"])
     end
@@ -653,7 +661,7 @@ flowchart LR
     classDef ok fill:#dcfce7,stroke:#16a34a,color:#14532d
     classDef bad fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
     class C4,D5,E4 ok
-    class C3,D3,E3 bad
+    class C3,D3,E3,E6 bad
 ```
 
 **Quanto disso chega à tela:** o `AppointmentDetailsDrawer` expõe **cancelar** (com motivo obrigatório) e **check-in**. O `PATCH /confirm` existe na API e tem teste, mas **não tem botão na agenda** — é a LUX-166, ainda pendente, que entrega confirmar e marcar falta na mesma tela.
@@ -975,11 +983,11 @@ Total no frontend: **90 specs Playwright**. Gestão de profissionais é o que ai
 
 Coisas que o código revela como incompletas. **Nenhuma aparece nos diagramas acima** — ficam aqui, cada uma com a task que já tem dono no Jira, para não se perderem na próxima vez que este documento for regerado.
 
-Reconferido item a item contra a `develop` em **2026-09-03**. Quatro dos seis itens do levantamento de 05/08 já foram fechados.
+Reconferido item a item contra a `develop` em **2026-09-03**, quando quatro dos seis itens do levantamento de 05/08 já tinham sido fechados. O item 1 foi fechado depois, pela LUX-156.
 
 | # | Pendência | Task | Status em 2026-09-03 |
 |---|---|---|---|
-| 1 | Equipamento nunca é reservado no agendamento | [LUX-156](https://gabhenkar.atlassian.net/browse/LUX-156) | **Ainda pendente** |
+| 1 | Equipamento nunca é reservado no agendamento | [LUX-156](https://gabhenkar.atlassian.net/browse/LUX-156) | ✅ Resolvido |
 | 2 | Comissão nunca é gerada pelo fluxo real | [LUX-164](https://gabhenkar.atlassian.net/browse/LUX-164) | ✅ Resolvido |
 | 3 | `no_show` sem transição | [LUX-162](https://gabhenkar.atlassian.net/browse/LUX-162) | ✅ Resolvido |
 | 4 | Confirmar e marcar falta sem botão na agenda | [LUX-166](https://gabhenkar.atlassian.net/browse/LUX-166) | ✅ Resolvido |
@@ -988,8 +996,8 @@ Reconferido item a item contra a `develop` em **2026-09-03**. Quatro dos seis it
 
 ## Funcionalidade
 
-**1. O equipamento exigido pelo procedimento nunca é reservado — [LUX-156](https://gabhenkar.atlassian.net/browse/LUX-156).**
-Existem duas modelagens concorrentes de "equipamento do procedimento" que não conversam: o pivot `procedure_equipment` (N:N), que é o que o CRUD escreve e o contrato público da API promete (`equipment_ids[]` na entrada, `equipment[]` na saída), e a coluna `procedures.equipment_id` (1:1), que **ninguém escreve** e é justamente a que o agendamento lê. Todo procedimento cadastrado pela tela fica com `equipment_id` NULL, então `appointments.equipment_id` também fica NULL: o equipamento nunca entra na checagem tríplice sob lock, nunca dispara a constraint `appointments_equipment_no_overlap` e nunca restringe a sala em `roomsForProcedure`. **Dois atendimentos simultâneos que disputam o mesmo aparelho são aceitos hoje.** A lógica existe e está correta — roda sobre NULL. A task decide N:N como verdade e move a constraint para uma tabela `appointment_equipment`.
+**1. Reserva de equipamento — resolvido pela [LUX-156](https://gabhenkar.atlassian.net/browse/LUX-156).** ✅
+O levantamento registrava duas modelagens de "equipamento do procedimento" que não conversavam: o pivot `procedure_equipment` (N:N), que o CRUD escreve, e a coluna `procedures.equipment_id` (1:1), que ninguém escrevia e era a que o agendamento lia. O equipamento nunca entrava na checagem sob lock e dois atendimentos no mesmo aparelho eram aceitos. **Fechado:** o pivot é a única modelagem; o agendamento, pela recepção e pelo portal, reserva todos os equipamentos do procedimento em `appointment_equipment`, com a exclusion constraint nessa tabela, e a sala compatível é a interseção das salas dos equipamentos. As colunas `procedures.equipment_id` e `appointments.equipment_id` saíram do banco sem migração de dados, porque ainda não havia produção.
 
 **2. Comissões — resolvido pela [LUX-164](https://gabhenkar.atlassian.net/browse/LUX-164).** ✅
 O levantamento de 05/08 registrava que `CommissionService::generateForAppointment()` não tinha chamador em `app/` — só nos testes —, o que deixava a tabela `commissions` sempre vazia em uso real, `financial/summary` devolvendo zeros e `commissions/close` caindo sempre na `ValidationException`. **Fechado:** o `ClinicalRecordService` hoje recebe o `CommissionService` por injeção de construtor e chama `generateForAppointment($appointment)` dentro da transação do `finalize()` (`app/Services/Clinical/ClinicalRecordService.php:155`). Continua não havendo `app/Events/`, `app/Listeners/` nem `app/Observers/` — a ligação é chamada direta, como a task decidiu.

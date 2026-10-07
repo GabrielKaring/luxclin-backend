@@ -90,7 +90,7 @@ paths:
     get:
       summary: Disponibilidade
       operationId: disponibilidade
-      description: 'Retorna os slots livres do dia considerando os 3 recursos. Horário que se sobrepõe a ausência do profissional, a manutenção do equipamento do procedimento ou a manutenção de todas as salas livres não é oferecido. Profissional inativo devolve lista vazia'
+      description: 'Retorna os slots livres do dia considerando profissional, sala e equipamentos. Só entram as salas compatíveis com o procedimento: a interseção das salas que abrigam os equipamentos exigidos, em que equipamento portátil (sem sala) não restringe; procedimento sem equipamento considera todas as salas ativas. O horário só é oferecido com todos os equipamentos exigidos livres. Horário que se sobrepõe a ausência do profissional, a manutenção de algum equipamento do procedimento ou a manutenção de todas as salas compatíveis não é oferecido. Profissional inativo ou equipamento do procedimento inativo devolve lista vazia. Os horários saem em UTC (ISO 8601 com Z)'
       parameters:
         -
           in: query
@@ -131,12 +131,12 @@ paths:
                 type: object
                 example:
                   data:
-                    - '2026-07-10T14:00:00-03:00'
+                    - '2026-07-10T17:00:00.000000Z'
                 properties:
                   data:
                     type: array
                     example:
-                      - '2026-07-10T14:00:00-03:00'
+                      - '2026-07-10T17:00:00.000000Z'
                     items:
                       type: string
       tags:
@@ -190,7 +190,7 @@ paths:
     get:
       summary: 'Salas compatíveis por procedimento'
       operationId: salasCompatveisPorProcedimento
-      description: 'Lista as salas ativas compatíveis com o procedimento (derivadas do equipamento exigido)'
+      description: 'Lista as salas ativas compatíveis com o procedimento: as que atendem a todos os equipamentos exigidos. Equipamento portátil não restringe a sala; quando nenhuma sala atende a todos, a lista vem vazia'
       parameters: []
       responses:
         200:
@@ -287,7 +287,7 @@ paths:
     post:
       summary: 'Criar agendamento'
       operationId: criarAgendamento
-      description: 'Cria um agendamento validando profissional, sala e equipamento. Profissional inativo dá 422 em professional_id, e o intervalo que se sobrepõe a uma ausência do profissional também; encostar no início ou no fim da ausência é aceito'
+      description: 'Cria um agendamento validando profissional, sala e todos os equipamentos do procedimento, que ficam reservados no horário (equipment_ids na resposta). Equipamento do procedimento inativo dá 422 em procedure_id ("O equipamento <nome> está inativo."), e sala que não abriga um equipamento fixo do procedimento dá 422 em room_id ("A sala selecionada não é compatível com o equipamento <nome>."). Profissional inativo dá 422 em professional_id, e o intervalo que se sobrepõe a uma ausência do profissional também; encostar no início ou no fim da ausência é aceito'
       parameters: []
       responses:
         201:
@@ -430,7 +430,7 @@ paths:
     put:
       summary: 'Editar agendamento'
       operationId: editarAgendamento
-      description: 'Reagenda/edita um agendamento revalidando profissional, sala e equipamento. Trocar para um profissional inativo dá 422 em professional_id; manter o profissional que já está no agendamento, mesmo inativo, é aceito, para remarcar o que foi para revisão. Trocar o profissional ou o intervalo para cima de uma ausência do profissional dá 422 em professional_id; mantidos os dois, a edição passa mesmo que o agendamento já caia numa ausência'
+      description: 'Reagenda/edita um agendamento revalidando profissional, sala e todos os equipamentos do procedimento; a reserva de equipamentos acompanha o novo horário e o procedimento. Equipamento do procedimento inativo dá 422 em procedure_id ("O equipamento <nome> está inativo."), e sala que não abriga um equipamento fixo do procedimento dá 422 em room_id ("A sala selecionada não é compatível com o equipamento <nome>."). Trocar para um profissional inativo dá 422 em professional_id; manter o profissional que já está no agendamento, mesmo inativo, é aceito, para remarcar o que foi para revisão. Trocar o profissional ou o intervalo para cima de uma ausência do profissional dá 422 em professional_id; mantidos os dois, a edição passa mesmo que o agendamento já caia numa ausência'
       parameters: []
       responses:
         200:
@@ -680,7 +680,7 @@ paths:
     patch:
       summary: 'Iniciar atendimento'
       operationId: iniciarAtendimento
-      description: 'Move o agendamento para in_progress (check-in)'
+      description: 'Move o agendamento para in_progress (check-in). Sem appointments.view-all, só o profissional do agendamento faz o check-in'
       parameters: []
       responses:
         200:
@@ -695,6 +695,26 @@ paths:
                   data:
                     type: array
                     example: []
+        404:
+          description: 'Agendamento inexistente, de outra clínica, ou de outro profissional quando o ator não tem appointments.view-all.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
       tags:
         - Agendamentos
     parameters:
@@ -3444,7 +3464,7 @@ paths:
     get:
       summary: 'Listar equipamentos'
       operationId: listarEquipamentos
-      description: 'Retorna equipamentos da clínica com paginação e busca opcional'
+      description: 'Retorna equipamentos da clínica com paginação e busca opcional. Cada item traz sessions_count conta só os atendimentos completed que reservaram o equipamento'
       parameters: []
       responses:
         200:
@@ -3464,7 +3484,7 @@ paths:
     post:
       summary: 'Criar equipamento'
       operationId: criarEquipamento
-      description: 'Cria novo equipamento na clínica'
+      description: 'Cria novo equipamento na clínica. A resposta traz sessions_count conta só os atendimentos completed que reservaram o equipamento (0 no equipamento novo)'
       parameters: []
       responses:
         201:
@@ -3549,7 +3569,7 @@ paths:
     put:
       summary: 'Atualizar equipamento'
       operationId: atualizarEquipamento
-      description: 'Atualiza dados do equipamento'
+      description: 'Atualiza dados do equipamento. A resposta traz sessions_count conta só os atendimentos completed que reservaram o equipamento'
       parameters: []
       responses:
         200:
@@ -3624,7 +3644,7 @@ paths:
     post:
       summary: 'Reativar equipamento'
       operationId: reativarEquipamento
-      description: 'Reativa o equipamento (marca is_active=true)'
+      description: 'Reativa o equipamento (marca is_active=true). A resposta traz sessions_count conta só os atendimentos completed que reservaram o equipamento'
       parameters: []
       responses:
         200:
@@ -3654,7 +3674,7 @@ paths:
     post:
       summary: 'Inativar equipamento'
       operationId: inativarEquipamento
-      description: 'Inativa o equipamento (marca is_active=false)'
+      description: 'Inativa o equipamento (marca is_active=false). A resposta traz sessions_count conta só os atendimentos completed que reservaram o equipamento'
       parameters: []
       responses:
         200:
@@ -5776,7 +5796,7 @@ paths:
     get:
       summary: 'Procedimentos agendáveis'
       operationId: procedimentosAgendveis
-      description: 'Lista os procedimentos que o cliente pode agendar pelo portal: ativos e liberados para agendamento online. Clínica sem nenhum devolve lista vazia.'
+      description: 'Lista os procedimentos que o cliente pode agendar pelo portal: ativos, liberados para agendamento online e com ao menos um profissional ativo da clínica vinculado. Clínica sem nenhum devolve lista vazia.'
       parameters: []
       responses:
         200:
@@ -5828,7 +5848,7 @@ paths:
     get:
       summary: 'Horários disponíveis'
       operationId: horriosDisponveis
-      description: 'Lista os horários livres do dia para o procedimento escolhido. O profissional devolvido é quem atenderia o horário; a tela o apresenta como informação, não como escolha, e o devolve ao agendar. Horário que se sobrepõe a ausência do profissional, a manutenção do equipamento do procedimento ou a manutenção de todas as salas livres não é oferecido. Dia fechado na grade da clínica devolve lista vazia.'
+      description: 'Lista os horários livres do dia para o procedimento escolhido. O profissional devolvido é quem atenderia o horário; a tela o apresenta como informação, não como escolha, e o devolve ao agendar. Só entram as salas compatíveis com o procedimento: a interseção das salas que abrigam os equipamentos exigidos, em que equipamento portátil (sem sala) não restringe; procedimento sem equipamento considera todas as salas ativas. O horário só é oferecido com todos os equipamentos exigidos livres. Horário que se sobrepõe a ausência do profissional, a manutenção de algum equipamento do procedimento ou a manutenção de todas as salas compatíveis não é oferecido. Dia fechado na grade da clínica ou equipamento do procedimento inativo devolve lista vazia. O starts_at sai em UTC (ISO 8601 com Z), e o agendamento aceita esse valor como veio.'
       parameters:
         -
           in: query
@@ -5860,7 +5880,7 @@ paths:
                 example:
                   data:
                     -
-                      starts_at: '2026-09-10T09:00:00-03:00'
+                      starts_at: '2026-09-10T12:00:00.000000Z'
                       professional:
                         id: uuid
                         name: 'Ana Lima'
@@ -5869,7 +5889,7 @@ paths:
                     type: array
                     example:
                       -
-                        starts_at: '2026-09-10T09:00:00-03:00'
+                        starts_at: '2026-09-10T12:00:00.000000Z'
                         professional:
                           id: uuid
                           name: 'Ana Lima'
@@ -5878,7 +5898,7 @@ paths:
                       properties:
                         starts_at:
                           type: string
-                          example: '2026-09-10T09:00:00-03:00'
+                          example: '2026-09-10T12:00:00.000000Z'
                         professional:
                           type: object
                           properties:
@@ -5968,7 +5988,7 @@ paths:
     post:
       summary: 'Agendar procedimento'
       operationId: agendarProcedimento
-      description: 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id. Profissional inativo dá 422 em professional_id, e o horário que se sobrepõe a uma ausência do profissional também.'
+      description: 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id. O professional_id enviado inativo ou que não realiza o procedimento dá 422 em professional_id. Se o enviado não puder atender o horário (ausência ou agenda ocupada), outro profissional ativo habilitado assume, então o professional da resposta pode ser diferente do enviado. Quando ninguém atende o horário, inclusive pela ausência do enviado, a recusa sai em 422 em starts_at.'
       parameters: []
       responses:
         201:
@@ -6026,7 +6046,7 @@ paths:
                       code: VALIDATION_ERROR
                       message: 'Os dados fornecidos são inválidos.'
                       details:
-                        professional_id:
+                        starts_at:
                           - 'O profissional estará ausente no período escolhido.'
                     properties:
                       error:
@@ -6041,7 +6061,7 @@ paths:
                       details:
                         type: object
                         properties:
-                          professional_id:
+                          starts_at:
                             type: array
                             example:
                               - 'O profissional estará ausente no período escolhido.'

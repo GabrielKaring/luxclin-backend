@@ -27,7 +27,7 @@ class ResourceConflictException extends Exception
     private const OVERLAP_CONSTRAINTS = [
         'appointments_professional_no_overlap' => [ResourceConflictKind::Professional, 'O profissional já possui um agendamento nesse horário.'],
         'appointments_room_no_overlap' => [ResourceConflictKind::Room, 'A sala já está ocupada nesse horário.'],
-        'appointments_equipment_no_overlap' => [ResourceConflictKind::Equipment, 'O equipamento necessário está em uso nesse horário.'],
+        'appointment_equipment_no_overlap' => [ResourceConflictKind::Equipment, 'O equipamento necessário está em uso nesse horário.'],
     ];
 
     /**

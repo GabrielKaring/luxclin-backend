@@ -29,11 +29,13 @@ trait FindsInactiveWithUpcomingAppointments
      * @template TModel of Model
      *
      * @param  class-string<TModel>  $model
+     * @param  string|null  $reservationTable  tabela que liga o agendamento ao recurso, quando a chave não está no próprio agendamento
      * @return Collection<int, TModel>
      */
-    protected function inactiveWithUpcomingAppointmentsIn(string $model, string $foreignKey, string $clinicId, CarbonInterface $moment): Collection
+    protected function inactiveWithUpcomingAppointmentsIn(string $model, string $foreignKey, string $clinicId, CarbonInterface $moment, ?string $reservationTable = null): Collection
     {
         $table = (new $model)->getTable();
+        $foreignKeyTable = $reservationTable ?? 'appointments';
 
         return $model::query()
             ->withTrashed()
@@ -43,7 +45,9 @@ trait FindsInactiveWithUpcomingAppointments
                 ->orWhereNotNull($table.'.deleted_at'))
             ->whereExists(fn (Builder $query) => $query
                 ->from('appointments')
-                ->whereColumn('appointments.'.$foreignKey, $table.'.id')
+                ->when($reservationTable, fn (Builder $query, string $reservation) => $query
+                    ->join($reservation, $reservation.'.appointment_id', '=', 'appointments.id'))
+                ->whereColumn($foreignKeyTable.'.'.$foreignKey, $table.'.id')
                 ->whereNull('appointments.deleted_at')
                 ->where('appointments.starts_at', '>=', $moment)
                 ->whereIn('appointments.status', AppointmentStatus::valuesAwaitingExecution()))

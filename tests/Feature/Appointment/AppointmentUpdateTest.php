@@ -15,6 +15,7 @@ use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\EquipmentReservations;
 use Tests\TestCase;
 
 uses(RefreshDatabase::class);
@@ -39,7 +40,6 @@ beforeEach(function (): void {
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
         'price' => 200.00,
-        'equipment_id' => null,
     ]);
 
     $this->procedure->professionals()->attach($this->professional->id);
@@ -55,12 +55,12 @@ function utcAt(int $hour, int $minute = 0, string $date = '2026-09-10'): Carbon
 }
 
 /**
- * Horário local da clínica em ISO 8601 com offset — formato em que as sugestões
- * do 409 são devolvidas.
+ * Horário local da clínica convertido para UTC em ISO 8601 com Z — formato em que
+ * as sugestões do 409 são devolvidas.
  */
 function clinicIso(int $hour, int $minute = 0, string $date = '2026-09-10'): string
 {
-    return Carbon::parse($date.' 00:00:00', 'America/Sao_Paulo')->setTime($hour, $minute)->toIso8601String();
+    return Carbon::parse($date.' 00:00:00', 'America/Sao_Paulo')->setTime($hour, $minute)->toISOString();
 }
 
 /**
@@ -81,7 +81,6 @@ function bookedAt(int $hour, int $durationMinutes = 60, array $overrides = []): 
         'professional_id' => $test->professional->id,
         'procedure_id' => $test->procedure->id,
         'room_id' => $test->room->id,
-        'equipment_id' => null,
         'starts_at' => $startsAt,
         'ends_at' => $startsAt->copy()->addMinutes($durationMinutes),
         'status' => AppointmentStatus::Pending,
@@ -126,12 +125,11 @@ function procedureWithPortableEquipment(): Procedure
         'room_id' => null,
     ]);
 
-    $procedure = Procedure::factory()->create([
+    $procedure = EquipmentReservations::require(Procedure::factory()->create([
         'clinic_id' => $test->clinic->id,
         'duration_minutes' => 60,
         'price' => 200.00,
-        'equipment_id' => $equipment->id,
-    ]);
+    ]), $equipment);
 
     $procedure->professionals()->attach($test->professional->id);
 
@@ -148,12 +146,11 @@ it('troca procedimento, sala e observações recalculando término, preço e equ
         'clinic_id' => $this->clinic->id,
         'room_id' => $equipmentRoom->id,
     ]);
-    $longerProcedure = Procedure::factory()->create([
+    $longerProcedure = EquipmentReservations::require(Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 90,
         'price' => 350.00,
-        'equipment_id' => $equipment->id,
-    ]);
+    ]), $equipment);
     $longerProcedure->professionals()->attach($this->professional->id);
 
     $otherPatient = User::factory()->create(['clinic_id' => $this->clinic->id]);
@@ -173,20 +170,26 @@ it('troca procedimento, sala e observações recalculando término, preço e equ
         ->assertJsonPath('data.procedure.id', $longerProcedure->id)
         ->assertJsonPath('data.procedure.duration_minutes', 90)
         ->assertJsonPath('data.room.id', $equipmentRoom->id)
-        ->assertJsonPath('data.client_id', $this->patient->id)
-        ->assertJsonPath('data.equipment_id', $equipment->id);
+        ->assertJsonPath('data.client_id', $this->patient->id);
 
     $this->assertDatabaseHas('appointments', [
         'id' => $appointment->id,
         'client_id' => $this->patient->id,
         'procedure_id' => $longerProcedure->id,
         'room_id' => $equipmentRoom->id,
-        'equipment_id' => $equipment->id,
         'price' => '350.00',
         'notes' => 'Cliente pediu o procedimento mais longo.',
         // 10:00 local + 90 min = 11:30 local = 14:30 UTC.
         'starts_at' => utcAt(10)->format('Y-m-d H:i:s'),
         'ends_at' => utcAt(11, 30)->format('Y-m-d H:i:s'),
+    ]);
+
+    $this->assertDatabaseHas('appointment_equipment', [
+        'appointment_id' => $appointment->id,
+        'equipment_id' => $equipment->id,
+        'starts_at' => utcAt(10)->format('Y-m-d H:i:s'),
+        'ends_at' => utcAt(11, 30)->format('Y-m-d H:i:s'),
+        'occupies_agenda' => true,
     ]);
 });
 
@@ -354,20 +357,20 @@ it('sugere no 409 o horário que o próprio agendamento ocupa hoje', function ()
 it('devolve 409 conflict=equipment com sugestões quando só o equipamento está ocupado no novo horário', function (): void {
     $procedure = procedureWithPortableEquipment();
 
-    $appointment = bookedAt(10, overrides: [
+    $equipment = $procedure->equipment()->sole();
+
+    $appointment = EquipmentReservations::reserve(bookedAt(10, overrides: [
         'procedure_id' => $procedure->id,
-        'equipment_id' => $procedure->equipment_id,
-    ]);
+    ]), $equipment);
 
     // Rival das 14:00 às 15:00: outro profissional, outra sala — o único recurso
     // disputado é o equipamento.
-    bookedAt(14, overrides: [
+    EquipmentReservations::reserve(bookedAt(14, overrides: [
         'client_id' => User::factory()->create(['clinic_id' => $this->clinic->id])->id,
         'professional_id' => User::factory()->create(['clinic_id' => $this->clinic->id])->id,
         'room_id' => Room::factory()->create(['clinic_id' => $this->clinic->id])->id,
         'procedure_id' => $procedure->id,
-        'equipment_id' => $procedure->equipment_id,
-    ]);
+    ]), $equipment);
 
     $freeRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 
@@ -399,10 +402,11 @@ it('devolve 409 conflict=equipment com sugestões quando só o equipamento está
 it('não conflita com o equipamento que ele próprio ocupa ao trocar de sala mantendo o horário', function (): void {
     $procedure = procedureWithPortableEquipment();
 
-    $appointment = bookedAt(10, overrides: [
+    $equipment = $procedure->equipment()->sole();
+
+    $appointment = EquipmentReservations::reserve(bookedAt(10, overrides: [
         'procedure_id' => $procedure->id,
-        'equipment_id' => $procedure->equipment_id,
-    ]);
+    ]), $equipment);
 
     $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 
@@ -414,7 +418,11 @@ it('não conflita com o equipamento que ele próprio ocupa ao trocar de sala man
     $this->assertDatabaseHas('appointments', [
         'id' => $appointment->id,
         'room_id' => $otherRoom->id,
-        'equipment_id' => $procedure->equipment_id,
+    ]);
+
+    $this->assertDatabaseHas('appointment_equipment', [
+        'appointment_id' => $appointment->id,
+        'equipment_id' => $equipment->id,
     ]);
 });
 
@@ -587,12 +595,12 @@ it('recusa payload inválido apontando o campo certo', function (string $case, s
             $equipment = Equipment::factory()->create([
                 'clinic_id' => $this->clinic->id,
                 'room_id' => $equipmentRoom->id,
+                'name' => 'Laser Fracionado',
             ]);
-            $procedure = Procedure::factory()->create([
+            $procedure = EquipmentReservations::require(Procedure::factory()->create([
                 'clinic_id' => $this->clinic->id,
                 'duration_minutes' => 60,
-                'equipment_id' => $equipment->id,
-            ]);
+            ]), $equipment);
             $procedure->professionals()->attach(test()->professional->id);
 
             // Procedimento exige a sala do equipamento; enviamos outra.
@@ -603,7 +611,6 @@ it('recusa payload inválido apontando o campo certo', function (string $case, s
             $procedure = Procedure::factory()->create([
                 'clinic_id' => test()->clinic->id,
                 'duration_minutes' => 60,
-                'equipment_id' => null,
                 'is_active' => false,
             ]);
             $procedure->professionals()->attach(test()->professional->id);
@@ -626,7 +633,7 @@ it('recusa payload inválido apontando o campo certo', function (string $case, s
     'menos de 1h de antecedência' => ['antecedencia', 'starts_at', 'antecedência'],
     'fora do horário de funcionamento' => ['janela', 'starts_at', 'horário de funcionamento'],
     'profissional não realiza o procedimento' => ['profissional-incompativel', 'professional_id', 'não realiza este procedimento'],
-    'sala não comporta o equipamento' => ['sala-incompativel', 'room_id', 'não é compatível'],
+    'sala não comporta o equipamento' => ['sala-incompativel', 'room_id', 'A sala selecionada não é compatível com o equipamento Laser Fracionado.'],
     'procedimento inativo tem precedência sobre sala inativa' => ['procedimento-e-sala-inativos', 'procedure_id', 'não encontrado ou inativo'],
 ]);
 
@@ -722,19 +729,13 @@ function latestActivityProperties(Appointment $appointment): array
 }
 
 describe('trilha de auditoria da edição do agendamento', function (): void {
-    it('registra procedimento, preço e equipamento antigos e novos ao trocar o procedimento', function (): void {
+    it('registra procedimento e preço antigos e novos ao trocar o procedimento', function (): void {
         $appointment = bookedAt(10);
-
-        $equipment = Equipment::factory()->create([
-            'clinic_id' => $this->clinic->id,
-            'room_id' => null,
-        ]);
 
         $moreExpensiveProcedure = Procedure::factory()->create([
             'clinic_id' => $this->clinic->id,
             'duration_minutes' => 60,
             'price' => 350.00,
-            'equipment_id' => $equipment->id,
         ]);
 
         $moreExpensiveProcedure->professionals()->attach($this->professional->id);
@@ -746,9 +747,7 @@ describe('trilha de auditoria da edição do agendamento', function (): void {
         expect($properties['old']['procedure_id'])->toBe($this->procedure->id)
             ->and($properties['attributes']['procedure_id'])->toBe($moreExpensiveProcedure->id)
             ->and((float) $properties['old']['price'])->toBe(200.00)
-            ->and((float) $properties['attributes']['price'])->toBe(350.00)
-            ->and($properties['old']['equipment_id'])->toBeNull()
-            ->and($properties['attributes']['equipment_id'])->toBe($equipment->id);
+            ->and((float) $properties['attributes']['price'])->toBe(350.00);
     });
 
     it('registra a sala antiga e a nova ao trocar a sala', function (): void {

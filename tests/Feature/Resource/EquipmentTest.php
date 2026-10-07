@@ -2,13 +2,17 @@
 
 declare(strict_types=1);
 
+use App\Enums\AppointmentStatus;
+use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Equipment;
+use App\Models\Procedure;
 use App\Models\Room;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\EquipmentReservations;
 
 uses(RefreshDatabase::class);
 
@@ -234,3 +238,53 @@ it('GET /api/v1/equipment/lookup exige autenticação e recusa quem não é admi
             ->assertJsonPath('code', 'FORBIDDEN');
     }
 });
+
+// ─── Sessões realizadas com o equipamento ────────────────────────────────────
+
+function equipmentSession(Equipment $equipment, AppointmentStatus $status, ?Clinic $clinic = null): Appointment
+{
+    $clinic ??= test()->clinic;
+
+    return EquipmentReservations::reserve(Appointment::factory()->create([
+        'clinic_id' => $clinic->id,
+        'procedure_id' => Procedure::factory()->create(['clinic_id' => $clinic->id])->id,
+        'status' => $status,
+    ]), $equipment);
+}
+
+it('GET /api/v1/equipment conta em sessions_count só os atendimentos concluídos que reservaram o equipamento', function (): void {
+    $equipment = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'Laser']);
+    $unused = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'Ponteira']);
+
+    equipmentSession($equipment, AppointmentStatus::Completed);
+    equipmentSession($equipment, AppointmentStatus::Completed);
+
+    foreach ([AppointmentStatus::Cancelled, AppointmentStatus::NoShow, AppointmentStatus::InProgress, AppointmentStatus::Pending] as $status) {
+        equipmentSession($equipment, $status);
+    }
+
+    equipmentSession($equipment, AppointmentStatus::Completed)->delete();
+    equipmentSession($equipment, AppointmentStatus::Completed, Clinic::factory()->create());
+
+    Passport::actingAs($this->admin);
+
+    $counts = collect($this->getJson('/api/v1/equipment')->assertOk()->json('data'))->pluck('sessions_count', 'id');
+
+    expect($counts->all())->toBe([$equipment->id => 2, $unused->id => 0]);
+});
+
+it('devolve sessions_count na resposta de escrita do equipamento', function (Closure $request, int $expected): void {
+    $equipment = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'Laser']);
+    equipmentSession($equipment, AppointmentStatus::Completed);
+
+    Passport::actingAs($this->admin);
+
+    $request($equipment)
+        ->assertSuccessful()
+        ->assertJsonPath('data.sessions_count', $expected);
+})->with([
+    'criação' => [fn (Equipment $equipment) => test()->postJson('/api/v1/equipment', ['name' => 'Novo']), 0],
+    'edição' => [fn (Equipment $equipment) => test()->putJson("/api/v1/equipment/{$equipment->id}", ['name' => 'Laser renomeado']), 1],
+    'desativação' => [fn (Equipment $equipment) => test()->postJson("/api/v1/equipment/{$equipment->id}/deactivate"), 1],
+    'ativação' => [fn (Equipment $equipment) => test()->postJson("/api/v1/equipment/{$equipment->id}/activate"), 1],
+]);

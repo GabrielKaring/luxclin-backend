@@ -97,7 +97,6 @@ beforeEach(function (): void {
     $this->procedure = Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
-        'equipment_id' => null,
         'available_online' => true,
     ]);
     $this->procedure->professionals()->attach($this->professional->id);

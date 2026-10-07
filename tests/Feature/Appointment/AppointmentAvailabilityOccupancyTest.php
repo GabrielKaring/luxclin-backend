@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\EquipmentReservations;
 
 uses(RefreshDatabase::class);
 
@@ -30,7 +31,7 @@ function occupancyAt(string $time): Carbon
 
 function occupancySlot(string $time): string
 {
-    return Carbon::parse(OCCUPANCY_DATE." {$time}", OCCUPANCY_TIMEZONE)->toIso8601String();
+    return Carbon::parse(OCCUPANCY_DATE." {$time}", OCCUPANCY_TIMEZONE)->toISOString();
 }
 
 /** @return list<string> */
@@ -39,7 +40,7 @@ function occupancyFullDay(): array
     $slots = [];
 
     for ($cursor = Carbon::parse(OCCUPANCY_DATE.' 08:00', OCCUPANCY_TIMEZONE); $cursor->lte(Carbon::parse(OCCUPANCY_DATE.' 17:00', OCCUPANCY_TIMEZONE)); $cursor->addMinutes(30)) {
-        $slots[] = $cursor->toIso8601String();
+        $slots[] = $cursor->toISOString();
     }
 
     return $slots;
@@ -137,7 +138,6 @@ beforeEach(function (): void {
     $this->procedure = Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
-        'equipment_id' => null,
         'available_online' => true,
     ]);
     $this->procedure->professionals()->attach($this->professional->id);
@@ -167,12 +167,41 @@ describe('grade da recepção', function (): void {
     it('remove os horários que sobrepõem a manutenção do equipamento do procedimento e ignora a de outro equipamento', function (): void {
         $equipment = Equipment::factory()->create(['clinic_id' => $this->clinic->id]);
         $other = Equipment::factory()->create(['clinic_id' => $this->clinic->id]);
-        $this->procedure->update(['equipment_id' => $equipment->id]);
+        EquipmentReservations::require($this->procedure, $equipment);
 
         occupancyMaintenance(Equipment::class, $equipment->id, $this->clinic->id, '11:00', '13:00');
         occupancyMaintenance(Equipment::class, $other->id, $this->clinic->id, '14:00', '16:00');
 
         expect(occupancyReceptionSlots())->toBe(occupancyDayWithout(['10:30', '11:00', '11:30', '12:00', '12:30']));
+    });
+
+    it('remove o horário em que a única sala compatível está ocupada, mesmo com outra sala ativa livre', function (): void {
+        Room::factory()->create(['clinic_id' => $this->clinic->id]);
+        EquipmentReservations::require($this->procedure, Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => $this->room->id]));
+
+        Appointment::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'client_id' => $this->client->id,
+            'professional_id' => occupancyMember($this->clinic, 'professional')->id,
+            'procedure_id' => Procedure::factory()->create(['clinic_id' => $this->clinic->id])->id,
+            'room_id' => $this->room->id,
+            'starts_at' => occupancyAt('11:00'),
+            'ends_at' => occupancyAt('12:00'),
+            'status' => AppointmentStatus::Confirmed,
+        ]);
+
+        expect(occupancyReceptionSlots())->toBe(occupancyDayWithout(['10:30', '11:00', '11:30']));
+    });
+
+    it('não oferece horário nenhum quando os equipamentos exigidos ficam fixos em salas diferentes', function (): void {
+        $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+        EquipmentReservations::require(
+            $this->procedure,
+            Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => $this->room->id]),
+            Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => $otherRoom->id]),
+        );
+
+        expect(occupancyReceptionSlots())->toBe([]);
     });
 
     it('ignora ausência e manutenção lançadas por outra clínica sobre os mesmos ids', function (): void {

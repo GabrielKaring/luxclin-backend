@@ -14,13 +14,6 @@ interface RoomRepositoryInterface extends HasUniqueNamePerClinic, ScopedByClinic
     public function list(string $clinicId, ?string $search = null): LengthAwarePaginator;
 
     /**
-     * IDs das salas ativas da clínica (usado no cálculo de disponibilidade).
-     *
-     * @return list<string>
-     */
-    public function activeIds(string $clinicId): array;
-
-    /**
      * Salas ativas da clínica, ordenadas por nome.
      *
      * @return Collection<int, Room>

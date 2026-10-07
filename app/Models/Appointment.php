@@ -7,10 +7,12 @@ namespace App\Models;
 use App\Enums\AppointmentStatus;
 use App\Models\Concerns\HasTenantScope;
 use App\Models\Concerns\OccupiesInterval;
+use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -27,7 +29,6 @@ class Appointment extends Model
         'professional_id',
         'procedure_id',
         'room_id',
-        'equipment_id',
         'starts_at',
         'ends_at',
         'status',
@@ -38,6 +39,18 @@ class Appointment extends Model
         'cancellation_reason',
         'late_cancellation',
     ];
+
+    /**
+     * Remover e restaurar não passam pelo repositório, mas mudam a ocupação que
+     * a constraint dos equipamentos lê.
+     */
+    protected static function booted(): void
+    {
+        $refresh = static fn (self $appointment) => app(AppointmentRepositoryInterface::class)->refreshEquipmentReservation($appointment);
+
+        static::deleted($refresh);
+        static::restored($refresh);
+    }
 
     protected function casts(): array
     {
@@ -61,7 +74,6 @@ class Appointment extends Model
                 'professional_id',
                 'procedure_id',
                 'room_id',
-                'equipment_id',
                 'price',
                 'review_reason',
                 'cancelled_at',
@@ -102,9 +114,11 @@ class Appointment extends Model
         return $this->belongsTo(Room::class)->withTrashed();
     }
 
-    public function equipment(): BelongsTo
+    public function equipment(): BelongsToMany
     {
-        return $this->belongsTo(Equipment::class)->withTrashed();
+        return $this->belongsToMany(Equipment::class, 'appointment_equipment')
+            ->withTrashed()
+            ->orderBy('equipment.id');
     }
 
     public function commission(): HasOne

@@ -362,7 +362,7 @@ describe('troca de papel na edição de usuário', function (): void {
 describe('profissional inativo na grade da recepção', function (): void {
     it('não oferece horário algum do profissional inativo', function (): void {
         Room::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-        $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'duration_minutes' => 60, 'equipment_id' => null]);
+        $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'duration_minutes' => 60]);
         $procedure->professionals()->attach($this->professional->id);
 
         $query = http_build_query(['professional_id' => $this->professional->id, 'procedure_id' => $procedure->id, 'date' => '2026-09-10']);

@@ -34,19 +34,38 @@ const PORTAL_PROCEDURES_URL = '/api/v1/portal/procedures';
 /** Chaves que o contrato do portal permite no item de procedimento. */
 const PORTAL_PROCEDURE_KEYS = ['id', 'name', 'description', 'duration_minutes', 'price'];
 
-/** Procedimento da clínica do teste, agendável online salvo indicação contrária. */
+/** Procedimento da clínica do teste, agendável online e com o profissional do fixture, salvo indicação contrária. */
 function portalProcedure(array $overrides = []): Procedure
+{
+    /** @var TestCase $test */
+    $test = test();
+
+    $procedure = portalProcedureWithoutProfessional($overrides);
+
+    PortalFixtures::enableProfessional($procedure, $test->professional);
+
+    return $procedure;
+}
+
+function portalProcedureWithoutProfessional(array $overrides = []): Procedure
 {
     /** @var TestCase $test */
     $test = test();
 
     return Procedure::factory()->create([
         'clinic_id' => $test->clinic->id,
-        'equipment_id' => null,
         'is_active' => true,
         'available_online' => true,
         ...$overrides,
     ]);
+}
+
+function clinicProfessional(string $clinicId, bool $active = true): User
+{
+    app(PermissionRegistrar::class)->setPermissionsTeamId($clinicId);
+
+    return tap(User::factory()->create(['clinic_id' => $clinicId, 'is_active' => $active]))
+        ->assignRole('professional');
 }
 
 /** Dispara o GET da vitrine como o cliente do fixture (ou outro informado). */
@@ -141,6 +160,25 @@ it('omite da vitrine o procedimento inativo, ainda que liberado para agendamento
         ->toContain($this->procedure->id);
 });
 
+it('omite da vitrine o procedimento ativo e liberado online sem profissional ativo da clínica vinculado', function (Closure $link): void {
+    $semQuemAtenda = portalProcedureWithoutProfessional();
+    $link->call($this, $semQuemAtenda);
+
+    $response = getPortalProcedures()->assertOk();
+
+    expect(listedProcedureIds($response))
+        ->not->toContain($semQuemAtenda->id)
+        ->toContain($this->procedure->id);
+})->with([
+    'sem nenhum vínculo' => [function (Procedure $procedure): void {}],
+    'só com profissional inativo' => [function (Procedure $procedure): void {
+        PortalFixtures::enableProfessional($procedure, clinicProfessional($this->clinic->id, active: false));
+    }],
+    'só com profissional de outra clínica' => [function (Procedure $procedure): void {
+        PortalFixtures::enableProfessional($procedure, clinicProfessional(Clinic::factory()->create()->id));
+    }],
+]);
+
 it('omite da vitrine o procedimento excluído', function (): void {
     $excluido = portalProcedure();
     $excluido->delete();
@@ -155,10 +193,10 @@ it('nunca mostra ao cliente procedimento agendável de outra clínica', function
 
     $estrangeiro = Procedure::factory()->create([
         'clinic_id' => $outraClinica->id,
-        'equipment_id' => null,
         'is_active' => true,
         'available_online' => true,
     ]);
+    PortalFixtures::enableProfessional($estrangeiro, clinicProfessional($outraClinica->id));
 
     $response = getPortalProcedures()->assertOk();
 
@@ -172,10 +210,10 @@ it('mostra a cada cliente somente a vitrine da própria clínica', function (): 
 
     $doVizinho = Procedure::factory()->create([
         'clinic_id' => $vizinho->clinic_id,
-        'equipment_id' => null,
         'is_active' => true,
         'available_online' => true,
     ]);
+    PortalFixtures::enableProfessional($doVizinho, clinicProfessional($vizinho->clinic_id));
 
     expect(listedProcedureIds(getPortalProcedures($vizinho)->assertOk()))
         ->toBe([$doVizinho->id]);

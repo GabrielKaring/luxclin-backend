@@ -50,7 +50,6 @@ final class WeeklyScheduleFixtures
         $test->procedure = Procedure::factory()->create([
             'clinic_id' => $test->clinic->id,
             'duration_minutes' => $durationMinutes,
-            'equipment_id' => null,
         ]);
 
         // Pré-condição do POST /appointments: profissional habilitado ao procedimento.

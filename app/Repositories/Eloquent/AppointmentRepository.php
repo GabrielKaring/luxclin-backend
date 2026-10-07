@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repositories\Eloquent;
 
 use App\DTOs\Portal\ClientAppointmentFilters;
+use App\Enums\ActivityLogEvent;
 use App\Enums\AppointmentStatus;
 use App\Enums\ClientAppointmentScope;
 use App\Models\Appointment;
@@ -36,9 +37,36 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->exists();
     }
 
-    public function create(array $data): Appointment
+    public function hasEquipmentOverlap(
+        string $clinicId,
+        array $equipmentIds,
+        CarbonInterface $startsAt,
+        CarbonInterface $endsAt,
+        bool $lock = false,
+        ?string $ignoreId = null,
+    ): bool {
+        if ($equipmentIds === []) {
+            return false;
+        }
+
+        return Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->whereHas('equipment', fn ($q) => $q->whereIn('equipment.id', $equipmentIds))
+            ->whereNotIn('status', AppointmentStatus::valuesFreeingAgenda())
+            ->when($ignoreId, fn ($q) => $q->where('id', '!=', $ignoreId))
+            ->overlapping($startsAt, $endsAt)
+            ->when($lock, fn ($q) => $q->lockForUpdate())
+            ->exists();
+    }
+
+    public function create(array $data, array $equipmentIds = []): Appointment
     {
-        return Appointment::create($data)->fresh();
+        $appointment = Appointment::create($data);
+
+        $appointment->equipment()->attach(array_fill_keys($equipmentIds, $this->equipmentReservation($appointment)));
+        $this->logReservedEquipmentChange($appointment, [], $equipmentIds);
+
+        return $appointment->fresh();
     }
 
     public function listForRange(string $clinicId, CarbonInterface $from, CarbonInterface $to, ?string $professionalId = null): Collection
@@ -47,7 +75,7 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->where('clinic_id', $clinicId)
             ->overlapping($from, $to)
             ->when($professionalId, fn ($q) => $q->where('professional_id', $professionalId))
-            ->with(['client', 'professional', 'procedure', 'room'])
+            ->with(['client', 'professional', 'procedure', 'room', 'equipment'])
             ->orderBy('starts_at')
             ->get();
     }
@@ -84,11 +112,67 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->paginate($filters->perPage);
     }
 
-    public function update(Appointment $appointment, array $data): Appointment
+    public function update(Appointment $appointment, array $data, ?array $equipmentIds = null): Appointment
     {
         $appointment->update($data);
 
+        if ($equipmentIds !== null) {
+            $reserved = $appointment->equipment()->pluck('equipment.id')->all();
+            $appointment->equipment()->sync(array_fill_keys($equipmentIds, $this->equipmentReservation($appointment)));
+            $this->logReservedEquipmentChange($appointment, $reserved, $equipmentIds);
+        } elseif ($appointment->wasChanged(['starts_at', 'ends_at', 'status'])) {
+            $this->refreshEquipmentReservation($appointment);
+        }
+
         return $appointment->fresh();
+    }
+
+    public function refreshEquipmentReservation(Appointment $appointment): void
+    {
+        $appointment->equipment()->newPivotQuery()->update($this->equipmentReservation($appointment));
+    }
+
+    /**
+     * O conjunto reservado é uma foto dos equipamentos do procedimento no
+     * momento da escrita e não se deduz do histórico do procedimento. Vai numa
+     * entrada própria porque a do agendamento nasce no evento do model, antes
+     * de a reserva ser gravada, e nem existe quando só o conjunto muda.
+     *
+     * @param  list<string>  $old
+     * @param  list<string>  $new
+     */
+    private function logReservedEquipmentChange(Appointment $appointment, array $old, array $new): void
+    {
+        sort($old);
+        sort($new);
+
+        if ($old === $new) {
+            return;
+        }
+
+        activity($appointment->getActivitylogOptions()->logName)
+            ->performedOn($appointment)
+            ->event(ActivityLogEvent::Updated->value)
+            ->withProperties([
+                'attributes' => ['equipment_ids' => $new],
+                'old' => ['equipment_ids' => $old],
+            ])
+            ->log(ActivityLogEvent::Updated->value);
+    }
+
+    /**
+     * Período e ocupação que a reserva de equipamento replica do agendamento,
+     * para a constraint do banco enxergar o mesmo que a agenda.
+     *
+     * @return array{starts_at: CarbonInterface, ends_at: CarbonInterface, occupies_agenda: bool}
+     */
+    private function equipmentReservation(Appointment $appointment): array
+    {
+        return [
+            'starts_at' => $appointment->starts_at,
+            'ends_at' => $appointment->ends_at,
+            'occupies_agenda' => $appointment->status->occupiesAgenda() && ! $appointment->trashed(),
+        ];
     }
 
     public function activeBetween(string $clinicId, CarbonInterface $from, CarbonInterface $to): Collection
@@ -97,7 +181,8 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->where('clinic_id', $clinicId)
             ->whereNotIn('status', AppointmentStatus::valuesFreeingAgenda())
             ->overlapping($from, $to)
-            ->get(['id', 'professional_id', 'room_id', 'equipment_id', 'starts_at', 'ends_at']);
+            ->with('equipment:id')
+            ->get(['id', 'professional_id', 'room_id', 'starts_at', 'ends_at']);
     }
 
     public function sumCompletedPriceBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): float

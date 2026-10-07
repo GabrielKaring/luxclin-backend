@@ -33,7 +33,6 @@ class Procedure extends Model
         'available_online',
         'room_required',
         'is_active',
-        'equipment_id',
         'min_age',
         'max_age',
     ];

@@ -49,7 +49,6 @@ function concurrentFlaggingAppointment(TestCase $test, string $localStart, Appoi
         'professional_id' => $test->professional->id,
         'procedure_id' => $test->procedure->id,
         'room_id' => $test->room->id,
-        'equipment_id' => null,
         'starts_at' => $start,
         'ends_at' => $start->copy()->addHour(),
         'status' => $status,
@@ -158,14 +157,14 @@ function concurrentFlaggingRepository(stdClass $outcome): void
             return parent::openForProfessionalStartingAfter($clinicId, $professionalId, $moment);
         }
 
-        public function update(Appointment $appointment, array $data): Appointment
+        public function update(Appointment $appointment, array $data, ?array $equipmentIds = null): Appointment
         {
             if ($this->outcome->whileWriting !== null) {
                 $this->outcome->rivalError = ($this->outcome->whileWriting)($appointment->id);
                 $this->outcome->whileWriting = null;
             }
 
-            return parent::update($appointment, $data);
+            return parent::update($appointment, $data, $equipmentIds);
         }
 
         private function probeProfessional(): void
@@ -215,7 +214,6 @@ beforeEach(function (): void {
     $this->procedure = Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
-        'equipment_id' => null,
     ]);
     $this->procedure->professionals()->attach($this->professional->id);
 });

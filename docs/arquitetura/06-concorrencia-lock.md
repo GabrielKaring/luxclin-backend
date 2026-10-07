@@ -55,10 +55,10 @@ lê o que ela gravou.
 
 | quem | o que trava, nesta ordem |
 |---|---|
-| agendamento pela recepção, criação e edição (`AppointmentSchedulingService::reserve`) | profissional → salas (a escolhida e, na edição, a de onde o agendamento sai), por id → equipamento do procedimento → na edição, o próprio agendamento → agendamentos (`hasOverlap`) |
+| agendamento pela recepção, criação e edição (`AppointmentSchedulingService::reserve`, via `AppointmentResourceReservation`) | profissional → salas (a escolhida e, na edição, a de onde o agendamento sai), por id → equipamentos do procedimento, por id → na edição, o próprio agendamento → agendamentos (`hasOverlap`) |
 | mudança de status pela recepção (`AppointmentSchedulingService::cancel`, `confirm`, `markNoShow`, `checkIn`) | o agendamento |
 | cancelamento pelo portal (`AppointmentService::cancelForClient`) | o agendamento |
-| agendamento pelo portal (`AppointmentService::create`) | profissional. O `hasOverlap` do portal lê sem trava: a do profissional já serializa quem agenda com ele. O agendamento do portal não tem sala nem equipamento |
+| agendamento pelo portal (`AppointmentService::create`, via `AppointmentResourceReservation`) | profissional → todas as salas compatíveis com o procedimento, por id, antes de escolher a primeira livre → equipamentos do procedimento, por id → agendamentos (`hasOverlap`) |
 | ausência do profissional (`ProfessionalAbsenceService`) | profissional |
 | manutenção criada ou reagendada (`MaintenanceService::schedule`, `reschedule`) | a sala **ou** o equipamento da janela → agendamentos da sala marcados para revisão, por id |
 | horário da clínica salvo (`AppointmentReviewFlagging::flagOutsideSchedule`) | profissionais dos agendamentos que saem da grade, por id (`FOR NO KEY UPDATE`) → esses agendamentos, por id |
@@ -76,7 +76,9 @@ recurso. A ordem vale também para o que a chave estrangeira pede:
 
 - o `UPDATE equipment SET room_id` pede a sala nova quando já segura o equipamento; por isso a
   edição de equipamento trava as salas **antes** de gravar. Travar também a sala atual faz o
-  agendamento que ainda confere a compatibilidade com a sala antiga esperar a mudança. A sala atual
+  agendamento pela recepção, que confere a compatibilidade com a sala antiga, esperar a mudança. O
+  portal não espera do mesmo jeito: ele lê as salas compatíveis antes de travá-las e não relê a
+  compatibilidade depois da trava. A sala atual
   é relida depois da trava: se outra edição a trocou nesse meio tempo, as travas voltam ao savepoint
   e a leitura recomeça, em vez de travar a sala certa por cima e sair da ordem por id;
 - os vínculos do procedimento pedem os profissionais e os equipamentos vinculados; por isso os

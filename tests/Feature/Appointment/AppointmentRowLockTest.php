@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\EquipmentReservations;
 use Tests\TestCase;
 
 uses(DatabaseTruncation::class);
@@ -92,11 +93,11 @@ function appointmentRowLockRivalWhileWriting(stdClass $outcome, Closure $rival):
     {
         public function __construct(private readonly stdClass $outcome, private readonly Closure $rival) {}
 
-        public function update(Appointment $appointment, array $data): Appointment
+        public function update(Appointment $appointment, array $data, ?array $equipmentIds = null): Appointment
         {
             $this->outcome->rivalError = ($this->rival)($appointment->id);
 
-            return parent::update($appointment, $data);
+            return parent::update($appointment, $data, $equipmentIds);
         }
     });
 }
@@ -148,24 +149,22 @@ beforeEach(function (): void {
     $this->otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
     $this->targetRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
     $this->equipment = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => null]);
-    $this->procedure = Procedure::factory()->create([
+    $this->procedure = EquipmentReservations::require(Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
-        'equipment_id' => $this->equipment->id,
-    ]);
+    ]), $this->equipment);
     $this->procedure->professionals()->attach($this->professional->id);
 
-    $this->booked = Appointment::factory()->create([
+    $this->booked = EquipmentReservations::reserve(Appointment::factory()->create([
         'clinic_id' => $this->clinic->id,
         'client_id' => $this->client->id,
         'professional_id' => $this->professional->id,
         'procedure_id' => $this->procedure->id,
         'room_id' => $this->room->id,
-        'equipment_id' => $this->equipment->id,
         'starts_at' => Carbon::parse('2026-09-10 10:00:00', APPOINTMENT_ROW_LOCK_TIMEZONE)->utc(),
         'ends_at' => Carbon::parse('2026-09-10 11:00:00', APPOINTMENT_ROW_LOCK_TIMEZONE)->utc(),
         'status' => AppointmentStatus::Pending,
-    ]);
+    ]), $this->equipment);
 });
 
 afterEach(function (): void {

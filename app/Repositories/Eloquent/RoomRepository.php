@@ -37,16 +37,6 @@ class RoomRepository implements RoomRepositoryInterface
             ->paginate(15);
     }
 
-    public function activeIds(string $clinicId): array
-    {
-        return Room::query()
-            ->where('clinic_id', $clinicId)
-            ->where('is_active', true)
-            ->orderBy('name')
-            ->pluck('id')
-            ->all();
-    }
-
     public function activeForClinic(string $clinicId): Collection
     {
         return Room::query()
