@@ -48,15 +48,16 @@ function raceRivalReset(string $token, string $password): void
 }
 
 /**
- * Faz a rival commitar entre a leitura e a marcação do token — a janela em que as
- * duas requisições já viram o link como disponível.
+ * Faz a rival commitar depois que a requisição sob teste já leu o link como
+ * disponível e antes de ela travar o usuário. Mais tarde a rival esperaria na
+ * trava, que só se solta no commit desta mesma requisição.
  */
-function raceOnTokenUpdate(string $token, string $password): void
+function raceAfterTokenRead(string $token, string $password): void
 {
     $jaCorreu = false;
 
     DB::connection()->beforeExecuting(function (string $query) use (&$jaCorreu, $token, $password): void {
-        if ($jaCorreu || ! str_contains($query, 'update "invitation_tokens"')) {
+        if ($jaCorreu || ! (str_contains($query, 'from "users"') && str_contains($query, 'for update'))) {
             return;
         }
 
@@ -117,7 +118,7 @@ afterEach(function (): void {
 });
 
 it('grava a senha uma única vez quando duas redefinições disputam o mesmo link', function (): void {
-    raceOnTokenUpdate('token-disputado', RACE_WINNER_PASSWORD);
+    raceAfterTokenRead('token-disputado', RACE_WINNER_PASSWORD);
 
     raceReset('token-disputado', RACE_LOSER_PASSWORD)
         ->assertUnprocessable()
@@ -137,7 +138,7 @@ it('grava a senha uma única vez quando duas redefinições disputam o mesmo lin
 });
 
 it('deixa entrar apenas com a senha da redefinição que venceu a disputa', function (): void {
-    raceOnTokenUpdate('token-disputado', RACE_WINNER_PASSWORD);
+    raceAfterTokenRead('token-disputado', RACE_WINNER_PASSWORD);
 
     raceReset('token-disputado', RACE_LOSER_PASSWORD)->assertUnprocessable();
 
@@ -155,7 +156,7 @@ it('não deixa a redefinição perdedora reabrir a sessão que a vencedora derru
     $payload = explode('.', (string) $sessao['access_token'])[1];
     $accessTokenId = json_decode((string) base64_decode(strtr($payload, '-_', '+/'), true), true)['jti'];
 
-    raceOnTokenUpdate('token-disputado', RACE_WINNER_PASSWORD);
+    raceAfterTokenRead('token-disputado', RACE_WINNER_PASSWORD);
 
     raceReset('token-disputado', RACE_LOSER_PASSWORD)->assertUnprocessable();
 

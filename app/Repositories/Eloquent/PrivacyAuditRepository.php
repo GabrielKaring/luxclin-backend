@@ -25,6 +25,7 @@ class PrivacyAuditRepository implements PrivacyAuditRepositoryInterface
     private const USER_PII_KEYS = [
         'name',
         'email',
+        'pending_email',
         'cpf',
         'phone',
         'birth_date',

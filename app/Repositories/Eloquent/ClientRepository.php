@@ -100,6 +100,7 @@ class ClientRepository implements ClientRepositoryInterface
         activity()->withoutLogs(fn () => $client->update([
             'name' => 'Titular anonimizado',
             'email' => "anon-{$client->id}@anonimizado.invalid",
+            'pending_email' => null,
             'cpf' => null,
             'phone' => null,
             'birth_date' => null,

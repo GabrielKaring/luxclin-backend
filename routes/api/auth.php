@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Auth\ChangePasswordController;
+use App\Http\Controllers\Api\V1\Auth\ConfirmEmailChangeController;
 use App\Http\Controllers\Api\V1\Auth\ForgotPasswordController;
 use App\Http\Controllers\Api\V1\Auth\ResetPasswordController;
 use App\Http\Controllers\Api\V1\Auth\SecurityController;
@@ -25,6 +26,7 @@ Route::post('/refresh', [AuthController::class, 'refresh'])->middleware('throttl
 Route::post('/set-password', SetPasswordController::class)->middleware('throttle:credential-exchange');
 Route::post('/forgot-password', ForgotPasswordController::class)->middleware('throttle:password-reset');
 Route::post('/reset-password', ResetPasswordController::class)->middleware('throttle:credential-exchange');
+Route::post('/email-change/confirm', ConfirmEmailChangeController::class)->middleware('throttle:credential-exchange');
 
 Route::middleware(['auth:api', 'throttle:authenticated'])->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);

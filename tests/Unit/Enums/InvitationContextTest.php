@@ -10,6 +10,7 @@ describe('InvitationContext — valores persistidos', function (): void {
             'clinic_onboarding',
             'password_reset',
             'login_lock',
+            'email_change',
         ]);
     });
 
@@ -79,5 +80,14 @@ describe('InvitationContext — janela de validade', function (): void {
 
         expect(InvitationContext::CLINIC_ONBOARDING->expiresInMinutes())->toBe(1440)
             ->and(InvitationContext::LOGIN_LOCK->expiresInMinutes())->toBe(60);
+    });
+});
+
+describe('InvitationContext — links que concluem a redefinição de senha', function (): void {
+    it('aceita só o link da redefinição e o do travamento de login, e nunca o do onboarding ou da troca de e-mail', function (): void {
+        expect(InvitationContext::concludingPasswordReset())->toBe([
+            InvitationContext::PASSWORD_RESET,
+            InvitationContext::LOGIN_LOCK,
+        ]);
     });
 });

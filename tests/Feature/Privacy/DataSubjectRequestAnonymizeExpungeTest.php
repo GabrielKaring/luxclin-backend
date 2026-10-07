@@ -40,6 +40,7 @@ const EXPUNGE_ORIGINAL_PII = [
 const EXPUNGE_PREVIOUS_PII = [
     'name' => 'Marcela Quintino Antiga',
     'email' => 'marcela.antiga@exemplo.com',
+    'pending_email' => 'marcela.pendente@exemplo.com',
     'cpf' => '999.888.777-66',
     'phone' => '(21) 98888-7777',
     'birth_date' => '1985-01-20',
