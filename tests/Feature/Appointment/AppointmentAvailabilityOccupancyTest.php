@@ -176,6 +176,35 @@ describe('grade da recepção', function (): void {
         expect(occupancyReceptionSlots())->toBe(occupancyDayWithout(['10:30', '11:00', '11:30', '12:00', '12:30']));
     });
 
+    it('remove o horário em que a única sala compatível está ocupada, mesmo com outra sala ativa livre', function (): void {
+        Room::factory()->create(['clinic_id' => $this->clinic->id]);
+        EquipmentReservations::require($this->procedure, Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => $this->room->id]));
+
+        Appointment::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'client_id' => $this->client->id,
+            'professional_id' => occupancyMember($this->clinic, 'professional')->id,
+            'procedure_id' => Procedure::factory()->create(['clinic_id' => $this->clinic->id])->id,
+            'room_id' => $this->room->id,
+            'starts_at' => occupancyAt('11:00'),
+            'ends_at' => occupancyAt('12:00'),
+            'status' => AppointmentStatus::Confirmed,
+        ]);
+
+        expect(occupancyReceptionSlots())->toBe(occupancyDayWithout(['10:30', '11:00', '11:30']));
+    });
+
+    it('não oferece horário nenhum quando os equipamentos exigidos ficam fixos em salas diferentes', function (): void {
+        $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+        EquipmentReservations::require(
+            $this->procedure,
+            Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => $this->room->id]),
+            Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => $otherRoom->id]),
+        );
+
+        expect(occupancyReceptionSlots())->toBe([]);
+    });
+
     it('ignora ausência e manutenção lançadas por outra clínica sobre os mesmos ids', function (): void {
         $other = Clinic::factory()->create(['timezone' => OCCUPANCY_TIMEZONE]);
 

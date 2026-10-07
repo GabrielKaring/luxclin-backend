@@ -598,12 +598,12 @@ it('recusa payload inválido apontando o campo certo', function (string $case, s
             $equipment = Equipment::factory()->create([
                 'clinic_id' => $this->clinic->id,
                 'room_id' => $equipmentRoom->id,
+                'name' => 'Laser Fracionado',
             ]);
-            $procedure = Procedure::factory()->create([
+            $procedure = EquipmentReservations::require(Procedure::factory()->create([
                 'clinic_id' => $this->clinic->id,
                 'duration_minutes' => 60,
-                'equipment_id' => $equipment->id,
-            ]);
+            ]), $equipment);
             $procedure->professionals()->attach(test()->professional->id);
 
             // Procedimento exige a sala do equipamento; enviamos outra.
@@ -637,7 +637,7 @@ it('recusa payload inválido apontando o campo certo', function (string $case, s
     'menos de 1h de antecedência' => ['antecedencia', 'starts_at', 'antecedência'],
     'fora do horário de funcionamento' => ['janela', 'starts_at', 'horário de funcionamento'],
     'profissional não realiza o procedimento' => ['profissional-incompativel', 'professional_id', 'não realiza este procedimento'],
-    'sala não comporta o equipamento' => ['sala-incompativel', 'room_id', 'não é compatível'],
+    'sala não comporta o equipamento' => ['sala-incompativel', 'room_id', 'A sala selecionada não é compatível com o equipamento Laser Fracionado.'],
     'procedimento inativo tem precedência sobre sala inativa' => ['procedimento-e-sala-inativos', 'procedure_id', 'não encontrado ou inativo'],
 ]);
 

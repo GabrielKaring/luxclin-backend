@@ -15,6 +15,7 @@ use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\EquipmentReservations;
 use Tests\TestCase;
 
 uses(RefreshDatabase::class);
@@ -228,7 +229,7 @@ it('procedimento sem equipamento aceita qualquer sala ativa da clínica', functi
 
 it('procedimento com equipamento portátil (sem sala) aceita qualquer sala ativa', function (): void {
     $equipamento = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => null]);
-    $this->procedure->update(['equipment_id' => $equipamento->id]);
+    EquipmentReservations::require($this->procedure, $equipamento);
     $this->procedure->professionals()->attach($this->professional->id);
 
     createAppointment()->assertCreated();
@@ -236,15 +237,23 @@ it('procedimento com equipamento portátil (sem sala) aceita qualquer sala ativa
 
 it('aceita a sala que abriga o equipamento exigido pelo procedimento', function (): void {
     $equipamento = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => $this->room->id]);
-    $this->procedure->update(['equipment_id' => $equipamento->id]);
+    EquipmentReservations::require($this->procedure, $equipamento);
     $this->procedure->professionals()->attach($this->professional->id);
 
     createAppointment()->assertCreated();
 });
 
+it('aceita room_id em uuid maiúsculo na sala que abriga o equipamento exigido', function (): void {
+    $equipamento = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => $this->room->id]);
+    EquipmentReservations::require($this->procedure, $equipamento);
+    $this->procedure->professionals()->attach($this->professional->id);
+
+    createAppointment(['room_id' => Str::upper($this->room->id)])->assertCreated();
+});
+
 it('recusa sala que não abriga o equipamento exigido pelo procedimento', function (): void {
     $equipamento = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => $this->room->id]);
-    $this->procedure->update(['equipment_id' => $equipamento->id]);
+    EquipmentReservations::require($this->procedure, $equipamento);
     $this->procedure->professionals()->attach($this->professional->id);
 
     $salaIncompativel = Room::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
@@ -257,10 +266,41 @@ it('recusa sala que não abriga o equipamento exigido pelo procedimento', functi
     $this->assertDatabaseCount('appointments', 0);
 });
 
+it('nomeia na recusa o primeiro equipamento em ordem alfabética entre os que ficam fora da sala', function (): void {
+    $ultrassom = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => $this->room->id, 'name' => 'Ultrassom']);
+    $laser = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => $this->room->id, 'name' => 'Laser']);
+    EquipmentReservations::require($this->procedure, $ultrassom, $laser);
+    $this->procedure->professionals()->attach($this->professional->id);
+
+    $salaIncompativel = Room::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+
+    createAppointment(['room_id' => $salaIncompativel->id])
+        ->assertUnprocessable()
+        ->assertJsonPath('details.room_id', ['A sala selecionada não é compatível com o equipamento Laser.']);
+});
+
+it('recusa toda sala quando os equipamentos exigidos ficam fixos em salas diferentes', function (): void {
+    $outraSala = Room::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $laser = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => $this->room->id, 'name' => 'Laser']);
+    $ultrassom = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => $outraSala->id, 'name' => 'Ultrassom']);
+    EquipmentReservations::require($this->procedure, $laser, $ultrassom);
+    $this->procedure->professionals()->attach($this->professional->id);
+
+    createAppointment(['room_id' => $this->room->id])
+        ->assertUnprocessable()
+        ->assertJsonPath('details.room_id', ['A sala selecionada não é compatível com o equipamento Ultrassom.']);
+
+    createAppointment(['room_id' => $outraSala->id])
+        ->assertUnprocessable()
+        ->assertJsonPath('details.room_id', ['A sala selecionada não é compatível com o equipamento Laser.']);
+
+    $this->assertDatabaseCount('appointments', 0);
+});
+
 it('recusa em room_id quando a sala do equipamento está inativa, pela checagem de sala ativa', function (): void {
     $salaInativa = Room::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => false]);
     $equipamento = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => $salaInativa->id]);
-    $this->procedure->update(['equipment_id' => $equipamento->id]);
+    EquipmentReservations::require($this->procedure, $equipamento);
     $this->procedure->professionals()->attach($this->professional->id);
 
     $response = createAppointment(['room_id' => $salaInativa->id])
@@ -299,7 +339,7 @@ it('aceita toda sala oferecida pelo lookup para procedimento sem equipamento', f
 
 it('aceita a única sala oferecida pelo lookup e recusa qualquer outra', function (): void {
     $equipamento = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => $this->room->id]);
-    $this->procedure->update(['equipment_id' => $equipamento->id]);
+    EquipmentReservations::require($this->procedure, $equipamento);
     $this->procedure->professionals()->attach($this->professional->id);
 
     $foraDaLista = Room::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
@@ -357,7 +397,7 @@ it('reporta o procedimento inativo antes da incompatibilidade de recursos', func
 
 it('reporta o profissional antes da sala quando ambos são incompatíveis', function (): void {
     $equipamento = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => $this->room->id]);
-    $this->procedure->update(['equipment_id' => $equipamento->id]);
+    EquipmentReservations::require($this->procedure, $equipamento);
 
     $salaIncompativel = Room::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
 

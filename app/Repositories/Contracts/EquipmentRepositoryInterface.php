@@ -24,6 +24,14 @@ interface EquipmentRepositoryInterface extends HasUniqueNamePerClinic, ScopedByC
     public function findForClinic(string $clinicId, string $id): ?Equipment;
 
     /**
+     * Equipamentos da clínica entre os ids informados, em ordem de nome.
+     *
+     * @param  list<string>  $ids
+     * @return Collection<int, Equipment>
+     */
+    public function findManyForClinic(string $clinicId, array $ids): Collection;
+
+    /**
      * Trava as linhas (FOR UPDATE), em ordem de id.
      *
      * @param  list<string>  $ids

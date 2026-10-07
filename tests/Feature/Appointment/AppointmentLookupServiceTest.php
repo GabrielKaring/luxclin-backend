@@ -11,6 +11,7 @@ use App\Services\Appointment\AppointmentLookupService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\EquipmentReservations;
 
 uses(RefreshDatabase::class);
 
@@ -79,7 +80,7 @@ it('procedimento com equipamento retorna somente a sala que abriga o equipamento
     Room::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
 
     $equipment = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => $room->id]);
-    $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'equipment_id' => $equipment->id]);
+    $procedure = EquipmentReservations::require(Procedure::factory()->create(['clinic_id' => $this->clinic->id]), $equipment);
 
     $result = $this->service->roomsForProcedure($this->actor, $procedure->id);
 
@@ -88,7 +89,7 @@ it('procedimento com equipamento retorna somente a sala que abriga o equipamento
 
 it('equipamento sem sala definida libera todas as salas ativas', function (): void {
     $equipment = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => null]);
-    $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'equipment_id' => $equipment->id]);
+    $procedure = EquipmentReservations::require(Procedure::factory()->create(['clinic_id' => $this->clinic->id]), $equipment);
 
     $rooms = Room::factory()->count(2)->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
 
@@ -101,7 +102,7 @@ it('equipamento sem sala definida libera todas as salas ativas', function (): vo
 it('sala inativa que abriga o equipamento resulta em lista vazia', function (): void {
     $room = Room::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => false]);
     $equipment = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => $room->id]);
-    $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'equipment_id' => $equipment->id]);
+    $procedure = EquipmentReservations::require(Procedure::factory()->create(['clinic_id' => $this->clinic->id]), $equipment);
 
     expect($this->service->roomsForProcedure($this->actor, $procedure->id))->toBeEmpty();
 });

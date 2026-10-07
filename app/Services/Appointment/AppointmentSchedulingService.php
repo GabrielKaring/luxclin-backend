@@ -375,7 +375,7 @@ class AppointmentSchedulingService
 
     /**
      * Slots livres do dia considerando os três recursos (profissional,
-     * equipamento do procedimento e ao menos uma sala ativa disponível), fora
+     * equipamentos do procedimento e ao menos uma sala compatível livre), fora
      * de ausência do profissional e de manutenção da sala e do equipamento.
      *
      * @return list<string> horários de início em ISO 8601
@@ -400,8 +400,10 @@ class AppointmentSchedulingService
         // O dia consultado é interpretado no fuso da clínica (a janela é local).
         $day = Carbon::parse($date, $clinic->timezone)->startOfDay();
 
-        // Disponibilidade da grade: livre se qualquer sala ativa comporta o slot.
-        return $this->freeSlotsForDay($clinic, $professionalId, $procedure, $this->procedures->equipmentIds($procedure), $day, $this->rooms->activeIds($clinicId));
+        // Disponibilidade da grade: livre se qualquer sala compatível com o procedimento comporta o slot.
+        $roomIds = $this->roomCompatibility->compatibleRooms($clinicId, $procedure)->modelKeys();
+
+        return $this->freeSlotsForDay($clinic, $professionalId, $procedure, $this->procedures->equipmentIds($procedure), $day, $roomIds);
     }
 
     /**
@@ -724,7 +726,7 @@ class AppointmentSchedulingService
      * Recusa profissional e sala que o procedimento não aceita. O agendamento
      * só admite a combinação que os lookups do formulário oferecem: o
      * profissional precisa estar habilitado ao procedimento e a sala precisa
-     * abrigar o equipamento que ele exige.
+     * abrigar todo equipamento fixo que ele exige.
      *
      * @throws ValidationException
      */
@@ -740,9 +742,11 @@ class AppointmentSchedulingService
             ]);
         }
 
-        if (! $this->roomCompatibility->accepts($clinicId, $procedure, $roomId)) {
+        $outside = $this->roomCompatibility->equipmentOutsideRoom($clinicId, $procedure, $roomId);
+
+        if ($outside !== null) {
             throw ValidationException::withMessages([
-                'room_id' => ['A sala selecionada não é compatível com o equipamento exigido pelo procedimento.'],
+                'room_id' => ["A sala selecionada não é compatível com o equipamento {$outside->name}."],
             ]);
         }
     }

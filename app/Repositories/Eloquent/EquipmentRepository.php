@@ -53,6 +53,16 @@ class EquipmentRepository implements EquipmentRepositoryInterface
             ->find($id);
     }
 
+    public function findManyForClinic(string $clinicId, array $ids): Collection
+    {
+        return Equipment::query()
+            ->where('clinic_id', $clinicId)
+            ->whereKey($ids)
+            ->orderBy('name')
+            ->orderBy('id')
+            ->get();
+    }
+
     public function lockForUpdate(array $ids): void
     {
         Equipment::query()->whereKey($ids)->orderBy('id')->lockForUpdate()->get(['id']);
