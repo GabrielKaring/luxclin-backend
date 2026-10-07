@@ -167,8 +167,8 @@ it('devolve ao cliente a grade inteira do dia atendido quando nada está ocupado
 
     // Janela 08:00–18:00, procedimento de 60 min, passo de 30 min.
     expect($times)->toHaveCount(19)
-        ->and($times[0])->toBe('2026-09-10T08:00:00-03:00')
-        ->and(end($times))->toBe('2026-09-10T17:00:00-03:00');
+        ->and($times[0])->toBe('2026-09-10T11:00:00.000000Z')
+        ->and(end($times))->toBe('2026-09-10T20:00:00.000000Z');
 });
 
 it('devolve em cada horário o profissional que atenderia, com id e nome', function (): void {
@@ -200,7 +200,7 @@ it('ordena os horários cronologicamente mesmo com profissionais diferentes aten
     usort($sorted, fn (string $a, string $b): int => Carbon::parse($a) <=> Carbon::parse($b));
 
     expect($times)->toBe($sorted)
-        ->and($times)->toContain('2026-09-10T10:00:00-03:00')
+        ->and($times)->toContain('2026-09-10T13:00:00.000000Z')
         ->and(portalAvailabilityProfessionalIds(getPortalAvailability()->assertOk()))
         ->toContain($outro->id);
 });
@@ -217,11 +217,11 @@ it('retira da grade os horários que se sobrepõem ao compromisso do único prof
     $times = portalAvailabilityTimes(getPortalAvailability()->assertOk());
 
     expect($times)
-        ->not->toContain('2026-09-10T09:30:00-03:00')
-        ->not->toContain('2026-09-10T10:00:00-03:00')
-        ->not->toContain('2026-09-10T10:30:00-03:00')
-        ->toContain('2026-09-10T09:00:00-03:00')
-        ->toContain('2026-09-10T11:00:00-03:00');
+        ->not->toContain('2026-09-10T12:30:00.000000Z')
+        ->not->toContain('2026-09-10T13:00:00.000000Z')
+        ->not->toContain('2026-09-10T13:30:00.000000Z')
+        ->toContain('2026-09-10T12:00:00.000000Z')
+        ->toContain('2026-09-10T14:00:00.000000Z');
 });
 
 it('retira da grade o horário sem sala livre, ainda que o profissional esteja disponível', function (): void {
@@ -236,8 +236,8 @@ it('retira da grade o horário sem sala livre, ainda que o profissional esteja d
     $times = portalAvailabilityTimes(getPortalAvailability()->assertOk());
 
     expect($times)
-        ->not->toContain('2026-09-10T10:00:00-03:00')
-        ->toContain('2026-09-10T11:00:00-03:00');
+        ->not->toContain('2026-09-10T13:00:00.000000Z')
+        ->toContain('2026-09-10T14:00:00.000000Z');
 });
 
 it('retira da grade o horário em que o equipamento do procedimento já está em uso', function (): void {
@@ -257,8 +257,8 @@ it('retira da grade o horário em que o equipamento do procedimento já está em
     $times = portalAvailabilityTimes(getPortalAvailability()->assertOk());
 
     expect($times)
-        ->not->toContain('2026-09-10T10:00:00-03:00')
-        ->toContain('2026-09-10T11:00:00-03:00');
+        ->not->toContain('2026-09-10T13:00:00.000000Z')
+        ->toContain('2026-09-10T14:00:00.000000Z');
 });
 
 it('ignora na grade o agendamento cancelado, que devolveu o horário à agenda', function (): void {
@@ -269,7 +269,7 @@ it('ignora na grade o agendamento cancelado, que devolveu o horário à agenda',
     ]);
 
     expect(portalAvailabilityTimes(getPortalAvailability()->assertOk()))
-        ->toContain('2026-09-10T10:00:00-03:00');
+        ->toContain('2026-09-10T13:00:00.000000Z');
 });
 
 it('não deixa a agenda de outra clínica ocupar horário na grade do cliente', function (): void {
@@ -287,7 +287,7 @@ it('não deixa a agenda de outra clínica ocupar horário na grade do cliente', 
     ]);
 
     expect(portalAvailabilityTimes(getPortalAvailability()->assertOk()))
-        ->toContain('2026-09-10T10:00:00-03:00');
+        ->toContain('2026-09-10T13:00:00.000000Z');
 });
 
 // ─── Antecedência mínima com o relógio congelado ─────────────────────────────
@@ -298,9 +298,9 @@ it('começa a grade de hoje no primeiro horário que respeita a antecedência m�
 
     $times = portalAvailabilityTimes(getPortalAvailability()->assertOk());
 
-    expect($times[0])->toBe('2026-09-10T10:30:00-03:00')
-        ->and($times)->not->toContain('2026-09-10T10:00:00-03:00')
-        ->and($times)->not->toContain('2026-09-10T08:00:00-03:00');
+    expect($times[0])->toBe('2026-09-10T13:30:00.000000Z')
+        ->and($times)->not->toContain('2026-09-10T13:00:00.000000Z')
+        ->and($times)->not->toContain('2026-09-10T11:00:00.000000Z');
 });
 
 it('mantém na grade o horário que cai exatamente sobre o corte de antecedência', function (): void {
@@ -308,7 +308,7 @@ it('mantém na grade o horário que cai exatamente sobre o corte de antecedênci
     Carbon::setTestNow('2026-09-10 12:00:00');
 
     expect(portalAvailabilityTimes(getPortalAvailability()->assertOk())[0])
-        ->toBe('2026-09-10T10:00:00-03:00');
+        ->toBe('2026-09-10T13:00:00.000000Z');
 });
 
 it('devolve grade vazia para dia inteiramente no passado', function (): void {
@@ -338,11 +338,11 @@ it('respeita a janela própria do dia consultado na grade semanal', function ():
     $times = portalAvailabilityTimes(getPortalAvailability()->assertOk());
 
     expect($times)->toBe([
-        '2026-09-10T09:00:00-03:00',
-        '2026-09-10T09:30:00-03:00',
-        '2026-09-10T10:00:00-03:00',
-        '2026-09-10T10:30:00-03:00',
-        '2026-09-10T11:00:00-03:00',
+        '2026-09-10T12:00:00.000000Z',
+        '2026-09-10T12:30:00.000000Z',
+        '2026-09-10T13:00:00.000000Z',
+        '2026-09-10T13:30:00.000000Z',
+        '2026-09-10T14:00:00.000000Z',
     ]);
 });
 
@@ -351,8 +351,8 @@ it('lê o dia consultado no fuso da clínica, não no do servidor', function ():
 
     $times = portalAvailabilityTimes(getPortalAvailability()->assertOk());
 
-    expect($times[0])->toBe('2026-09-10T08:00:00+09:00')
-        ->and(end($times))->toBe('2026-09-10T17:00:00+09:00');
+    expect($times[0])->toBe('2026-09-09T23:00:00.000000Z')
+        ->and(end($times))->toBe('2026-09-10T08:00:00.000000Z');
 });
 
 // ─── Escolha determinística do profissional ──────────────────────────────────
@@ -396,7 +396,7 @@ it('passa o horário ao segundo profissional quando o primeiro da ordem está oc
     bookPortalAvailabilitySlot(['room_id' => $this->rooms[0]->id]);
 
     $data = collect(getPortalAvailability()->assertOk()->json('data'))
-        ->firstWhere('starts_at', '2026-09-10T10:00:00-03:00');
+        ->firstWhere('starts_at', '2026-09-10T13:00:00.000000Z');
 
     expect($data)->not->toBeNull()
         ->and($data['professional']['id'])->toBe($segundo->id);
@@ -529,7 +529,7 @@ it('mantém a grade da recepção respondendo aos papéis dela', function (): vo
     ]))->assertOk()->json('data');
 
     expect($slots)->toHaveCount(19)
-        ->and($slots[0])->toBe('2026-09-10T08:00:00-03:00');
+        ->and($slots[0])->toBe('2026-09-10T11:00:00.000000Z');
 });
 
 it('mantém a grade da recepção fora do alcance do cliente', function (): void {
@@ -562,7 +562,7 @@ it('recusa a consulta de disponibilidade com entrada inválida', function (array
 
 // ─── A grade e a criação não divergem ────────────────────────────────────────
 
-it('aceita na criação o primeiro horário que a disponibilidade ofereceu', function (): void {
+it('aceita na criação o primeiro horário que a disponibilidade ofereceu e agenda nesse mesmo instante', function (): void {
     $slot = getPortalAvailability()->assertOk()->json('data.0');
 
     Passport::actingAs($this->client);
@@ -571,7 +571,7 @@ it('aceita na criação o primeiro horário que a disponibilidade ofereceu', fun
         'professional_id' => $slot['professional']['id'],
         'procedure_id' => $this->procedure->id,
         'starts_at' => $slot['starts_at'],
-    ])->assertCreated();
+    ])->assertCreated()->assertJsonPath('data.starts_at', $slot['starts_at']);
 });
 
 it('aceita na criação o último horário que a disponibilidade ofereceu', function (): void {

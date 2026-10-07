@@ -189,10 +189,10 @@ it('aceita apenas uma de duas criações concorrentes no mesmo horário', functi
         ->assertJsonPath('conflict', 'professional');
 
     // O conflito vindo da constraint do banco também traz as sugestões, e elas
-    // saem no fuso local da clínica (11:00 local = próximo slot livre após o
+    // saem em UTC (11:00 local = próximo slot livre após o
     // horário ocupado das 10:00–11:00 local).
     expect($response->json('suggestions'))->toContain(
-        $this->slotStart->copy()->setTimezone('America/Sao_Paulo')->setTime(11, 0)->toIso8601String()
+        $this->slotStart->copy()->setTimezone('America/Sao_Paulo')->setTime(11, 0)->toISOString()
     );
 
     expect(Appointment::withoutGlobalScopes()->count())->toBe(1);

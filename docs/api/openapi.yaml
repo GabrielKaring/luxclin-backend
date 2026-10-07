@@ -90,7 +90,7 @@ paths:
     get:
       summary: Disponibilidade
       operationId: disponibilidade
-      description: 'Retorna os slots livres do dia considerando os 3 recursos. Horário que se sobrepõe a ausência do profissional, a manutenção do equipamento do procedimento ou a manutenção de todas as salas livres não é oferecido. Profissional inativo devolve lista vazia'
+      description: 'Retorna os slots livres do dia considerando os 3 recursos. Horário que se sobrepõe a ausência do profissional, a manutenção do equipamento do procedimento ou a manutenção de todas as salas livres não é oferecido. Profissional inativo devolve lista vazia. Os horários saem em UTC (ISO 8601 com Z)'
       parameters:
         -
           in: query
@@ -131,12 +131,12 @@ paths:
                 type: object
                 example:
                   data:
-                    - '2026-07-10T14:00:00-03:00'
+                    - '2026-07-10T17:00:00.000000Z'
                 properties:
                   data:
                     type: array
                     example:
-                      - '2026-07-10T14:00:00-03:00'
+                      - '2026-07-10T17:00:00.000000Z'
                     items:
                       type: string
       tags:
@@ -5828,7 +5828,7 @@ paths:
     get:
       summary: 'Horários disponíveis'
       operationId: horriosDisponveis
-      description: 'Lista os horários livres do dia para o procedimento escolhido. O profissional devolvido é quem atenderia o horário; a tela o apresenta como informação, não como escolha, e o devolve ao agendar. Horário que se sobrepõe a ausência do profissional, a manutenção do equipamento do procedimento ou a manutenção de todas as salas livres não é oferecido. Dia fechado na grade da clínica devolve lista vazia.'
+      description: 'Lista os horários livres do dia para o procedimento escolhido. O profissional devolvido é quem atenderia o horário; a tela o apresenta como informação, não como escolha, e o devolve ao agendar. Horário que se sobrepõe a ausência do profissional, a manutenção do equipamento do procedimento ou a manutenção de todas as salas livres não é oferecido. Dia fechado na grade da clínica devolve lista vazia. O starts_at sai em UTC (ISO 8601 com Z), e o agendamento aceita esse valor como veio.'
       parameters:
         -
           in: query
@@ -5860,7 +5860,7 @@ paths:
                 example:
                   data:
                     -
-                      starts_at: '2026-09-10T09:00:00-03:00'
+                      starts_at: '2026-09-10T12:00:00.000000Z'
                       professional:
                         id: uuid
                         name: 'Ana Lima'
@@ -5869,7 +5869,7 @@ paths:
                     type: array
                     example:
                       -
-                        starts_at: '2026-09-10T09:00:00-03:00'
+                        starts_at: '2026-09-10T12:00:00.000000Z'
                         professional:
                           id: uuid
                           name: 'Ana Lima'
@@ -5878,7 +5878,7 @@ paths:
                       properties:
                         starts_at:
                           type: string
-                          example: '2026-09-10T09:00:00-03:00'
+                          example: '2026-09-10T12:00:00.000000Z'
                         professional:
                           type: object
                           properties:
@@ -5968,7 +5968,7 @@ paths:
     post:
       summary: 'Agendar procedimento'
       operationId: agendarProcedimento
-      description: 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id. Profissional inativo dá 422 em professional_id, e o horário que se sobrepõe a uma ausência do profissional também.'
+      description: 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id. O professional_id enviado inativo ou que não realiza o procedimento dá 422 em professional_id. Se o enviado não puder atender o horário (ausência ou agenda ocupada), outro profissional ativo habilitado assume, então o professional da resposta pode ser diferente do enviado. Quando ninguém atende o horário, inclusive pela ausência do enviado, a recusa sai em 422 em starts_at.'
       parameters: []
       responses:
         201:
@@ -6026,7 +6026,7 @@ paths:
                       code: VALIDATION_ERROR
                       message: 'Os dados fornecidos são inválidos.'
                       details:
-                        professional_id:
+                        starts_at:
                           - 'O profissional estará ausente no período escolhido.'
                     properties:
                       error:
@@ -6041,7 +6041,7 @@ paths:
                       details:
                         type: object
                         properties:
-                          professional_id:
+                          starts_at:
                             type: array
                             example:
                               - 'O profissional estará ausente no período escolhido.'

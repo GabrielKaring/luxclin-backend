@@ -31,7 +31,7 @@ function occupancyAt(string $time): Carbon
 
 function occupancySlot(string $time): string
 {
-    return Carbon::parse(OCCUPANCY_DATE." {$time}", OCCUPANCY_TIMEZONE)->toIso8601String();
+    return Carbon::parse(OCCUPANCY_DATE." {$time}", OCCUPANCY_TIMEZONE)->toISOString();
 }
 
 /** @return list<string> */
@@ -40,7 +40,7 @@ function occupancyFullDay(): array
     $slots = [];
 
     for ($cursor = Carbon::parse(OCCUPANCY_DATE.' 08:00', OCCUPANCY_TIMEZONE); $cursor->lte(Carbon::parse(OCCUPANCY_DATE.' 17:00', OCCUPANCY_TIMEZONE)); $cursor->addMinutes(30)) {
-        $slots[] = $cursor->toIso8601String();
+        $slots[] = $cursor->toISOString();
     }
 
     return $slots;

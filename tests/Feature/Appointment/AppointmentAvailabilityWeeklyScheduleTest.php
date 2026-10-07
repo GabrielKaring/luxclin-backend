@@ -127,8 +127,8 @@ it('devolve grade vazia no dia não atendido sem afetar os demais dias', functio
     // A segunda seguinte continua com a grade inteira do dia atendido.
     $monday = availabilityGridSlots('2026-08-10');
 
-    expect($monday[0])->toBe('2026-08-10T08:00:00-03:00')
-        ->and(end($monday))->toBe('2026-08-10T17:00:00-03:00');
+    expect($monday[0])->toBe('2026-08-10T11:00:00.000000Z')
+        ->and(end($monday))->toBe('2026-08-10T20:00:00.000000Z');
 });
 
 // ─── Janela própria de cada dia ──────────────────────────────────────────────
@@ -142,17 +142,17 @@ it('encerra a grade no último início que cabe na janela do dia consultado', fu
     $saturday = availabilityGridSlots('2026-08-08');
 
     // Procedimento de 60 min: o último início termina exatamente no fechamento.
-    expect($saturday[0])->toBe('2026-08-08T08:00:00-03:00')
-        ->and(end($saturday))->toBe('2026-08-08T11:00:00-03:00')
+    expect($saturday[0])->toBe('2026-08-08T11:00:00.000000Z')
+        ->and(end($saturday))->toBe('2026-08-08T14:00:00.000000Z')
         ->and($saturday)->toHaveCount(7)
-        ->and($saturday)->not->toContain('2026-08-08T11:30:00-03:00')
-        ->and($saturday)->not->toContain('2026-08-08T12:00:00-03:00');
+        ->and($saturday)->not->toContain('2026-08-08T14:30:00.000000Z')
+        ->and($saturday)->not->toContain('2026-08-08T15:00:00.000000Z');
 
     // Reduzir o sábado não encurta a segunda: cada dia tem a sua janela.
     $monday = availabilityGridSlots('2026-08-10');
 
-    expect($monday[0])->toBe('2026-08-10T08:00:00-03:00')
-        ->and(end($monday))->toBe('2026-08-10T17:00:00-03:00')
+    expect($monday[0])->toBe('2026-08-10T11:00:00.000000Z')
+        ->and(end($monday))->toBe('2026-08-10T20:00:00.000000Z')
         ->and($monday)->toHaveCount(19);
 });
 
@@ -174,7 +174,9 @@ it('aceita a criação em todos os slots oferecidos e recusa o horário seguinte
     $lastCreated = null;
 
     foreach ($slots as $slot) {
-        $lastCreated = postGridAppointmentAt($slot)->assertCreated();
+        $lastCreated = postGridAppointmentAt($slot)
+            ->assertCreated()
+            ->assertJsonPath('data.starts_at', $slot);
 
         releaseGridAgenda();
     }
@@ -209,10 +211,10 @@ it('oferece como último slot o que ainda termina até o fechamento quando a dur
 
     $slots = availabilityGridSlots('2026-08-08');
 
-    expect($slots[0])->toBe('2026-08-08T08:00:00-03:00')
-        ->and(end($slots))->toBe("2026-08-08T{$lastStart}:00-03:00")
+    expect($slots[0])->toBe('2026-08-08T11:00:00.000000Z')
+        ->and(end($slots))->toBe(Carbon::parse("2026-08-08T{$lastStart}:00-03:00")->toISOString())
         ->and($slots)->toHaveCount($slotCount)
-        ->and($slots)->not->toContain("2026-08-08T{$beyond}:00-03:00");
+        ->and($slots)->not->toContain(Carbon::parse("2026-08-08T{$beyond}:00-03:00")->toISOString());
 
     // O passo seguinte ao último slot estouraria o fechamento — recusado pela
     // criação antes de qualquer reserva ocupar a agenda.
@@ -248,8 +250,8 @@ it('recorta a grade pela antecedência mínima sem sair da janela daquele dia', 
 
     // Do piso da antecedência até o fechamento sobram exatamente dois inícios.
     expect(availabilityGridSlots('2026-08-08'))->toBe([
-        '2026-08-08T10:30:00-03:00',
-        '2026-08-08T11:00:00-03:00',
+        '2026-08-08T13:30:00.000000Z',
+        '2026-08-08T14:00:00.000000Z',
     ]);
 
     // O primeiro slot oferecido é aceito; meia hora antes dele, ainda dentro da
@@ -265,7 +267,7 @@ it('recorta a grade pela antecedência mínima sem sair da janela daquele dia', 
     // A antecedência recorta só o dia em curso: a segunda seguinte sai inteira.
     $monday = availabilityGridSlots('2026-08-10');
 
-    expect($monday[0])->toBe('2026-08-10T08:00:00-03:00')
+    expect($monday[0])->toBe('2026-08-10T11:00:00.000000Z')
         ->and($monday)->toHaveCount(19);
 });
 
@@ -281,20 +283,21 @@ it('resolve o dia consultado no fuso da clínica mesmo quando a janela atravessa
 
     $friday = availabilityGridSlots('2026-08-07');
 
-    expect($friday[0])->toBe('2026-08-07T18:00:00-03:00')
-        ->and(end($friday))->toBe('2026-08-07T22:30:00-03:00')
+    expect($friday[0])->toBe('2026-08-07T21:00:00.000000Z')
+        ->and($friday)->toContain('2026-08-08T00:00:00.000000Z')
+        ->and(end($friday))->toBe('2026-08-08T01:30:00.000000Z')
         ->and($friday)->toHaveCount(10);
 
     // Nada da janela do sábado vaza para a consulta da sexta.
     foreach ($friday as $slot) {
-        expect($slot)->toStartWith('2026-08-07T');
+        expect(Carbon::parse($slot)->setTimezone('America/Sao_Paulo')->toDateString())->toBe('2026-08-07');
     }
 
     // E consultar o sábado devolve a janela do sábado, não a da sexta.
     $saturday = availabilityGridSlots('2026-08-08');
 
-    expect($saturday[0])->toBe('2026-08-08T08:00:00-03:00')
-        ->and(end($saturday))->toBe('2026-08-08T11:00:00-03:00');
+    expect($saturday[0])->toBe('2026-08-08T11:00:00.000000Z')
+        ->and(end($saturday))->toBe('2026-08-08T14:00:00.000000Z');
 });
 
 it('devolve a janela do dia local para o mesmo instante escrito em hora local ou em UTC', function (): void {
@@ -339,14 +342,14 @@ it('monta a grade do dia no fuso da clínica quando ele não é o de São Paulo'
 
     $saturday = availabilityGridSlots('2026-08-08');
 
-    expect($saturday[0])->toBe('2026-08-08T08:00:00-04:00')
-        ->and(end($saturday))->toBe('2026-08-08T11:00:00-04:00')
+    expect($saturday[0])->toBe('2026-08-08T12:00:00.000000Z')
+        ->and(end($saturday))->toBe('2026-08-08T15:00:00.000000Z')
         ->and($saturday)->toHaveCount(7);
 
-    // Nenhum slot sai no offset de São Paulo, e a janela é a do relógio local —
+    // Todo slot sai em UTC com Z, e a janela é a do relógio local —
     // 11:00 em Manaus (12:00 em SP) ainda é o último início, não o primeiro fora.
     foreach ($saturday as $slot) {
-        expect($slot)->toEndWith('-04:00');
+        expect($slot)->toEndWith('.000000Z');
     }
 
     // O último slot oferecido é aceito e termina exatamente no fechamento local.
@@ -412,7 +415,7 @@ it('sugere no conflito apenas horários dentro da janela do dia do agendamento',
         ->assertStatus(409)
         ->assertJsonPath('conflict', 'professional');
 
-    expect($saturday->json('suggestions'))->toBe(['2026-08-08T11:00:00-03:00']);
+    expect($saturday->json('suggestions'))->toBe(['2026-08-08T14:00:00.000000Z']);
 
     // Mesmo conflito na segunda, que fecha 18:00: as três alternativas seguintes.
     $monday = postGridAppointmentAt('2026-08-10T10:30:00-03:00')
@@ -420,9 +423,9 @@ it('sugere no conflito apenas horários dentro da janela do dia do agendamento',
         ->assertJsonPath('conflict', 'professional');
 
     expect($monday->json('suggestions'))->toBe([
-        '2026-08-10T11:00:00-03:00',
-        '2026-08-10T11:30:00-03:00',
-        '2026-08-10T12:00:00-03:00',
+        '2026-08-10T14:00:00.000000Z',
+        '2026-08-10T14:30:00.000000Z',
+        '2026-08-10T15:00:00.000000Z',
     ]);
 });
 
@@ -470,7 +473,7 @@ it('sugere no reagendamento o horário que o próprio agendamento ocupa, sem pas
         ->assertStatus(409)
         ->assertJsonPath('conflict', 'professional');
 
-    expect($updated->json('suggestions'))->toBe(['2026-08-08T11:00:00-03:00']);
+    expect($updated->json('suggestions'))->toBe(['2026-08-08T14:00:00.000000Z']);
 
     // O reagendamento recusado não moveu nada.
     expect($rescheduled->refresh()->starts_at->format('Y-m-d H:i'))->toBe('2026-08-08 14:00');

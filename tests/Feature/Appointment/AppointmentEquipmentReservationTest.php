@@ -63,7 +63,7 @@ function reservationProcedure(Equipment ...$equipment): Procedure
 
 function reservationLocal(string $time): string
 {
-    return Carbon::parse(RESERVATION_DATE.' '.$time, RESERVATION_TIMEZONE)->toIso8601String();
+    return Carbon::parse(RESERVATION_DATE.' '.$time, RESERVATION_TIMEZONE)->toISOString();
 }
 
 function reservationBook(Procedure $procedure, int $seat, string $time): TestResponse

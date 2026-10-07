@@ -56,12 +56,12 @@ function utcAt(int $hour, int $minute = 0, string $date = '2026-09-10'): Carbon
 }
 
 /**
- * Horário local da clínica em ISO 8601 com offset — formato em que as sugestões
- * do 409 são devolvidas.
+ * Horário local da clínica convertido para UTC em ISO 8601 com Z — formato em que
+ * as sugestões do 409 são devolvidas.
  */
 function clinicIso(int $hour, int $minute = 0, string $date = '2026-09-10'): string
 {
-    return Carbon::parse($date.' 00:00:00', 'America/Sao_Paulo')->setTime($hour, $minute)->toIso8601String();
+    return Carbon::parse($date.' 00:00:00', 'America/Sao_Paulo')->setTime($hour, $minute)->toISOString();
 }
 
 /**

@@ -509,7 +509,7 @@ class AppointmentSchedulingService
      * @param  array{0: Carbon, 1: Carbon}  $window
      * @param  list<string>  $equipmentIds
      * @param  list<string>  $roomIds
-     * @return list<string> horários de início em ISO 8601
+     * @return list<string> horários de início em ISO 8601, em UTC
      */
     private function scanFreeSlots(array $window, DayOccupancy $occupancy, Carbon $minStart, string $professionalId, Procedure $procedure, array $equipmentIds, array $roomIds): array
     {
@@ -526,7 +526,7 @@ class AppointmentSchedulingService
             if ($slotStart->gte($minStart)
                 && $this->slotIsFree($occupancy, $roomIds, $professionalId, $equipmentIds, $slotStart, $slotEnd)
             ) {
-                $slots[] = $slotStart->toIso8601String();
+                $slots[] = $slotStart->toISOString();
             }
 
             $cursor->addMinutes(self::SLOT_STEP_MINUTES);

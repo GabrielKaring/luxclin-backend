@@ -80,17 +80,17 @@ it('gera a grade de 08:00 a 18:00 no horário LOCAL da clínica default (-03:00)
 
     $slots = availabilitySlots('2026-09-10');
 
-    // Primeiro slot começa às 08:00 LOCAL (offset -03:00), não às 08:00 UTC.
-    expect($slots[0])->toBe('2026-09-10T08:00:00-03:00');
+    // Primeiro slot começa às 08:00 LOCAL (11:00 UTC), não às 08:00 UTC.
+    expect($slots[0])->toBe('2026-09-10T11:00:00.000000Z');
 
     // Último início cabe antes das 18:00 local (procedimento de 60 min → 17:00).
-    expect(end($slots))->toBe('2026-09-10T17:00:00-03:00');
+    expect(end($slots))->toBe('2026-09-10T20:00:00.000000Z');
 
-    // Toda a grade carrega o offset local; nenhum slot em UTC ingênuo (bug antigo).
+    // Toda a grade sai em UTC com Z, no formato dos Resources; nenhum slot às 08:00 UTC (bug antigo).
     foreach ($slots as $slot) {
-        expect($slot)->toEndWith('-03:00');
+        expect($slot)->toEndWith('.000000Z');
     }
-    expect($slots)->not->toContain('2026-09-10T08:00:00+00:00');
+    expect($slots)->not->toContain('2026-09-10T08:00:00.000000Z');
 
     // 08:00→17:00 local, passo de 30 min = 19 slots.
     expect($slots)->toHaveCount(19);
@@ -105,14 +105,14 @@ it('reflete a janela no fuso da clínica quando o timezone é America/Manaus (-0
 
     $slots = availabilitySlots('2026-09-10');
 
-    expect($slots[0])->toBe('2026-09-10T08:00:00-04:00')
-        ->and(end($slots))->toBe('2026-09-10T17:00:00-04:00');
+    expect($slots[0])->toBe('2026-09-10T12:00:00.000000Z')
+        ->and(end($slots))->toBe('2026-09-10T21:00:00.000000Z');
 
     foreach ($slots as $slot) {
-        expect($slot)->toEndWith('-04:00');
+        expect($slot)->toEndWith('.000000Z');
     }
-    // Não pode sair no offset de São Paulo.
-    expect($slots)->not->toContain('2026-09-10T08:00:00-03:00');
+    // Não pode sair na janela de São Paulo.
+    expect($slots)->not->toContain('2026-09-10T11:00:00.000000Z');
 });
 
 it('respeita opening_time e closing_time customizados da clínica (07:00–12:00)', function (): void {
@@ -123,11 +123,11 @@ it('respeita opening_time e closing_time customizados da clínica (07:00–12:00
     $slots = availabilitySlots('2026-09-10');
 
     // Abre 07:00 e o último início é 11:00 (fecha 12:00, procedimento de 60 min).
-    expect($slots[0])->toBe('2026-09-10T07:00:00-03:00')
-        ->and(end($slots))->toBe('2026-09-10T11:00:00-03:00');
+    expect($slots[0])->toBe('2026-09-10T10:00:00.000000Z')
+        ->and(end($slots))->toBe('2026-09-10T14:00:00.000000Z');
 
     // Janela lida da clínica, não os 08:00–18:00 antigos hardcoded.
-    expect($slots)->not->toContain('2026-09-10T12:00:00-03:00');
+    expect($slots)->not->toContain('2026-09-10T15:00:00.000000Z');
 
     // 07:00→11:00 local, passo de 30 min = 9 slots.
     expect($slots)->toHaveCount(9);
@@ -144,13 +144,13 @@ it('a antecedência de 1h recorta os slots no fuso local da clínica', function 
     $slots = availabilitySlots('2026-09-10');
 
     // Nada antes de 11:00 local; o primeiro disponível é exatamente 11:00 local.
-    expect($slots[0])->toBe('2026-09-10T11:00:00-03:00');
+    expect($slots[0])->toBe('2026-09-10T14:00:00.000000Z');
 
-    foreach (['08:00', '09:00', '10:00', '10:30'] as $past) {
-        expect($slots)->not->toContain("2026-09-10T{$past}:00-03:00");
+    foreach (['11:00', '12:00', '13:00', '13:30'] as $pastUtc) {
+        expect($slots)->not->toContain("2026-09-10T{$pastUtc}:00.000000Z");
     }
     foreach ($slots as $slot) {
-        expect($slot)->toEndWith('-03:00');
+        expect($slot)->toEndWith('.000000Z');
     }
 });
 
@@ -189,12 +189,12 @@ it('as sugestões do 409 caem na janela local da clínica', function (): void {
 
     $suggestions = $response->json('suggestions');
 
-    // Primeiro horário livre após o conflito: 11:00 local, no offset da clínica.
-    expect($suggestions[0])->toBe('2026-09-10T11:00:00-03:00');
+    // Primeiro horário livre após o conflito: 11:00 local, devolvido em UTC.
+    expect($suggestions[0])->toBe('2026-09-10T14:00:00.000000Z');
 
-    // Toda sugestão carrega o offset local e cai dentro da janela 08:00–17:00.
+    // Toda sugestão sai em UTC com Z e cai dentro da janela local 08:00–17:00.
     foreach ($suggestions as $suggestion) {
-        expect($suggestion)->toEndWith('-03:00');
+        expect($suggestion)->toEndWith('.000000Z');
 
         $localHour = (int) Carbon::parse($suggestion)->setTimezone('America/Sao_Paulo')->format('H');
         expect($localHour)->toBeGreaterThanOrEqual(8)->toBeLessThanOrEqual(17);

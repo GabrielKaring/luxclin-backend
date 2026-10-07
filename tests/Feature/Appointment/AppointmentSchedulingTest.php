@@ -83,17 +83,17 @@ function bookExisting(array $overrides = []): Appointment
 }
 
 /**
- * Horário de início de um slot expresso no fuso local da clínica
- * (America/Sao_Paulo), que é o formato em que o endpoint de disponibilidade e
- * as sugestões do 409 devolvem os horários. `$this->slotStart` é UTC 13:00, ou
- * seja 10:00 local, então `localSlot(8)` resulta em `...T08:00:00-03:00`.
+ * Horário de início de um slot dado no relógio local da clínica
+ * (America/Sao_Paulo) e devolvido em UTC com Z, que é o formato em que o endpoint
+ * de disponibilidade e as sugestões do 409 devolvem os horários. `$this->slotStart`
+ * é UTC 13:00, ou seja 10:00 local, então `localSlot(8)` resulta em `...T11:00:00.000000Z`.
  */
 function localSlot(int $hour, int $minute = 0): string
 {
     return test()->slotStart->copy()
         ->setTimezone('America/Sao_Paulo')
         ->setTime($hour, $minute)
-        ->toIso8601String();
+        ->toISOString();
 }
 
 // ─── GET /api/v1/appointments ────────────────────────────────────────────────
