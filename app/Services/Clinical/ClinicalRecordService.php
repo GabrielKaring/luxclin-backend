@@ -14,6 +14,7 @@ use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordAddendum;
 use App\Models\ClinicalRecordPhoto;
 use App\Models\User;
+use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use App\Services\Financial\CommissionService;
 use DomainException;
@@ -32,6 +33,7 @@ class ClinicalRecordService
 
     public function __construct(
         private readonly ClinicalRecordRepositoryInterface $records,
+        private readonly AppointmentRepositoryInterface $appointments,
         private readonly PhotoStorageService $photos,
         private readonly CommissionService $commissions,
     ) {}
@@ -137,7 +139,7 @@ class ClinicalRecordService
         $this->ensureNotFinalized($record);
 
         return DB::transaction(function () use ($record): ClinicalRecord {
-            $record->update([
+            $this->records->update($record, [
                 'status' => ClinicalRecordStatus::Finalized,
                 'finalized_at' => now(),
             ]);
@@ -145,7 +147,7 @@ class ClinicalRecordService
             $appointment = $record->appointment;
 
             if ($appointment) {
-                $appointment->update(['status' => AppointmentStatus::Completed]);
+                $appointment = $this->appointments->update($appointment, ['status' => AppointmentStatus::Completed]);
 
                 $clinic = $appointment->clinic ?? throw new DomainException(
                     "Clínica do agendamento {$appointment->id} não encontrada."
