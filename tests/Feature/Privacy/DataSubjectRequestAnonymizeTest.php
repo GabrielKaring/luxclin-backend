@@ -79,6 +79,7 @@ beforeEach(function (): void {
         'notes' => 'observações do titular',
         'guardian_name' => 'Responsável Legal',
         'guardian_cpf' => '555.666.777-88',
+        'pending_email' => 'titular.novo@exemplo.com',
     ]);
     $this->client->assignRole('client');
 
@@ -167,6 +168,7 @@ it('POST anonymize apaga a PII do titular e marca anonymized_at', function (): v
 
     expect($fresh->name)->toBe('Titular anonimizado')
         ->and($fresh->email)->toBe("anon-{$this->client->id}@anonimizado.invalid")
+        ->and($fresh->pending_email)->toBeNull()
         ->and($fresh->cpf)->toBeNull()
         ->and($fresh->phone)->toBeNull()
         ->and($fresh->birth_date)->toBeNull()

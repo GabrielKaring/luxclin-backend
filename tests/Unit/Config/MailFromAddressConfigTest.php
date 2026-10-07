@@ -31,6 +31,7 @@ function shippedMailAddresses(?string $fromAddress, ?string $supportAddress): ar
 
         return [
             'from' => (string) $config['from']['address'],
+            'reply_to' => (string) $config['reply_to']['address'],
             'support' => (string) $config['brand']['support_address'],
         ];
     } finally {
@@ -53,10 +54,18 @@ function shippedMailAddresses(?string $fromAddress, ?string $supportAddress): ar
     }
 }
 
-it('usa por padrão a mesma caixa de suporte como remetente, e não um endereço no-reply', function (): void {
-    $addresses = shippedMailAddresses(null, null);
+it('envia por padrão do noreply do domínio e responde para a caixa de suporte', function (): void {
+    expect(shippedMailAddresses(null, null))->toBe([
+        'from' => 'noreply@luxclin.app.br',
+        'reply_to' => 'luxclin.app@gmail.com',
+        'support' => 'luxclin.app@gmail.com',
+    ]);
+});
 
-    expect($addresses['from'])->toBe($addresses['support'])
-        ->and($addresses['from'])->not->toContain('no-reply')
-        ->and($addresses['from'])->not->toContain('noreply');
+it('faz o Reply-To e o suporte do rodapé seguirem a mesma variável, independente do remetente', function (): void {
+    expect(shippedMailAddresses('envio@clinica.example', 'atendimento@clinica.example'))->toBe([
+        'from' => 'envio@clinica.example',
+        'reply_to' => 'atendimento@clinica.example',
+        'support' => 'atendimento@clinica.example',
+    ]);
 });

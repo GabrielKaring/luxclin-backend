@@ -28,7 +28,7 @@ it('classifica como PII ou não-PII todo atributo que o :dataset grava no activi
             .'se for PII, ele também precisa entrar no expurgo do PrivacyAuditRepository, senão sobrevive à anonimização no activity_log.',
         );
 })->with([
-    'User' => [User::class, ['name', 'email', 'cpf', 'phone', 'birth_date', 'gender', 'guardian_name', 'guardian_cpf'], ['clinic_id', 'is_active', 'is_vip', 'anonymized_at', 'login_locked_at']],
+    'User' => [User::class, ['name', 'email', 'pending_email', 'cpf', 'phone', 'birth_date', 'gender', 'guardian_name', 'guardian_cpf'], ['clinic_id', 'is_active', 'is_vip', 'anonymized_at', 'login_locked_at']],
     'ClientDocument' => [ClientDocument::class, ['name'], ['client_id', 'category']],
     'ClinicalRecordPhoto' => [ClinicalRecordPhoto::class, ['original_name'], ['clinical_record_id', 'type']],
     'ClientNote' => [ClientNote::class, ['content'], ['clinic_id', 'client_id', 'author_id']],

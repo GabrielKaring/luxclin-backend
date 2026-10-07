@@ -1,5 +1,7 @@
 <?php
 
+$supportAddress = env('MAIL_SUPPORT_ADDRESS', 'luxclin.app@gmail.com');
+
 return [
 
     /*
@@ -101,16 +103,22 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Global "From" Address
+    | Global "From" and "Reply-To" Addresses
     |--------------------------------------------------------------------------
     |
-    | O remetente vale para todos os e-mails e é a mesma caixa do subcopy: o
-    | corpo convida a responder, e responder precisa chegar em alguém.
+    | Todo e-mail sai do noreply do domínio verificado e responde para a caixa
+    | de suporte do subcopy: o corpo convida a responder, e responder precisa
+    | chegar em alguém.
     |
     */
 
     'from' => [
-        'address' => env('MAIL_FROM_ADDRESS', 'suporte@luxclin.app.br'),
+        'address' => env('MAIL_FROM_ADDRESS', 'noreply@luxclin.app.br'),
+        'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),
+    ],
+
+    'reply_to' => [
+        'address' => $supportAddress,
         'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),
     ],
 
@@ -143,7 +151,7 @@ return [
     */
 
     'brand' => [
-        'support_address' => env('MAIL_SUPPORT_ADDRESS', 'suporte@luxclin.app.br'),
+        'support_address' => $supportAddress,
         'legal_line' => env('MAIL_LEGAL_LINE'),
     ],
 

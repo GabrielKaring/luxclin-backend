@@ -39,9 +39,9 @@ class InvitationTokenRepository implements InvitationTokenRepositoryInterface
             ->delete();
     }
 
-    public function findPendingUserId(string $token, InvitationContext $context): ?string
+    public function findPendingUserId(string $token, InvitationContext $context, InvitationContext ...$others): ?string
     {
-        return $this->pending($token, $context)->value('user_id');
+        return $this->pending($token, $context, ...$others)->value('user_id');
     }
 
     public function consume(string $token, InvitationContext $context, InvitationContext ...$others): ?string
@@ -60,6 +60,15 @@ class InvitationTokenRepository implements InvitationTokenRepositoryInterface
         ]);
 
         return $marked === 0 ? null : $userId;
+    }
+
+    public function wasConsumed(string $token, InvitationContext $context): bool
+    {
+        return DB::table(self::TABLE)
+            ->where('token_hash', self::hash($token))
+            ->where('context', $context->value)
+            ->whereNotNull('used_at')
+            ->exists();
     }
 
     public function lastIssuedAt(string $userId, InvitationContext $context): ?CarbonInterface

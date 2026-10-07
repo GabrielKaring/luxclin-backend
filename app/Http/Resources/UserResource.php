@@ -15,6 +15,7 @@ class UserResource extends JsonResource
             'id' => $this->id,
             'name' => $this->name,
             'email' => $this->email,
+            'pending_email' => $this->pending_email,
             'clinic_id' => $this->clinic_id,
             'clinic' => $this->whenLoaded('clinic', fn () => [
                 'id' => $this->clinic->id,
