@@ -48,11 +48,30 @@ it('cai no frontend local quando a variável não traz origem útil', function (
     'vazia' => [''],
     'curinga' => ['*'],
     'curinga com espaços e vírgula' => [' * , '],
+    'curinga no host' => ['https://*'],
+    'curinga de subdomínio sem esquema' => ['*.example.com'],
+    'curinga de subdomínio com esquema' => ['https://*.luxclin.app.br'],
 ]);
 
 it('descarta o curinga e os espaços, mantendo as demais origens da lista', function (): void {
     expect(shippedCorsAllowedOrigins(' https://a.example , *,https://b.example ,'))
         ->toBe(['https://a.example', 'https://b.example']);
+});
+
+it('descarta a origem com curinga embutido, mantendo as demais da lista', function (): void {
+    expect(shippedCorsAllowedOrigins('https://a.example,https://*.x.com'))
+        ->toBe(['https://a.example']);
+});
+
+it('não devolve a origem de um subdomínio estranho quando a variável traz curinga de subdomínio', function (): void {
+    config()->set('cors.allowed_origins', shippedCorsAllowedOrigins('https://*.luxclin.app.br'));
+
+    $allowedOrigin = $this->call('OPTIONS', '/api/v1/auth/login', server: [
+        'HTTP_ORIGIN' => 'https://evil.luxclin.app.br',
+        'HTTP_ACCESS_CONTROL_REQUEST_METHOD' => 'POST',
+    ])->headers->get('Access-Control-Allow-Origin');
+
+    expect($allowedOrigin)->not->toBe('https://evil.luxclin.app.br');
 });
 
 it('documenta a variável no .env.example', function (): void {
