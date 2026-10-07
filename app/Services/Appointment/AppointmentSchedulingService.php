@@ -731,7 +731,7 @@ class AppointmentSchedulingService
      * Recusa profissional e sala que o procedimento não aceita. O agendamento
      * só admite a combinação que os lookups do formulário oferecem: o
      * profissional precisa estar habilitado ao procedimento e a sala precisa
-     * abrigar todo equipamento fixo que ele exige.
+     * abrigar cada equipamento fixo que ele exige.
      *
      * @throws ValidationException
      */
