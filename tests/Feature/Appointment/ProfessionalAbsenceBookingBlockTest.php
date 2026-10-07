@@ -147,8 +147,8 @@ describe('criação sobre ausência do profissional', function (): void {
         'cruzando o fim' => '14:30:00',
     ]);
 
-    it('recusa no portal o horário sobre a ausência, sem gravar', function (): void {
-        absenceBlockAssertRefused(absenceBlockPortalPost('14:30:00'));
+    it('recusa no portal em starts_at o horário sobre a ausência do único profissional que realiza o procedimento, sem gravar', function (): void {
+        absenceBlockAssertRefused(absenceBlockPortalPost('14:30:00'), 'starts_at');
 
         $this->assertDatabaseCount('appointments', 0);
     });
@@ -273,7 +273,7 @@ describe('precedência da recusa por ausência', function (): void {
         'portal, ausência vence o horário já ocupado' => [
             fn ($test) => absenceBlockAppointment($test->professional, '13:30:00'),
             fn () => absenceBlockPortalPost('13:30:00'),
-            'professional_id', ABSENCE_BLOCK_MESSAGE,
+            'starts_at', ABSENCE_BLOCK_MESSAGE,
         ],
     ]);
 });

@@ -357,10 +357,16 @@ class AppointmentSchedulingService
         // O dia consultado é interpretado no fuso da clínica (a janela é local).
         $day = Carbon::parse($date, $clinic->timezone)->startOfDay();
 
+        $equipmentIds = $this->procedures->equipmentIds($procedure);
+
+        if ($this->reservation->inactiveEquipment($clinicId, $equipmentIds) !== null) {
+            return [];
+        }
+
         // Disponibilidade da grade: livre se qualquer sala compatível com o procedimento comporta o slot.
         $roomIds = $this->roomCompatibility->compatibleRooms($clinicId, $procedure)->modelKeys();
 
-        return $this->freeSlotsForDay($clinic, $professionalId, $procedure, $this->procedures->equipmentIds($procedure), $day, $roomIds);
+        return $this->freeSlotsForDay($clinic, $professionalId, $procedure, $equipmentIds, $day, $roomIds);
     }
 
     /**
@@ -385,8 +391,13 @@ class AppointmentSchedulingService
             return [];
         }
 
-        $roomIds = $this->roomCompatibility->compatibleRooms($clinicId, $procedure)->modelKeys();
         $equipmentIds = $this->procedures->equipmentIds($procedure);
+
+        if ($this->reservation->inactiveEquipment($clinicId, $equipmentIds) !== null) {
+            return [];
+        }
+
+        $roomIds = $this->roomCompatibility->compatibleRooms($clinicId, $procedure)->modelKeys();
         $occupancy = $this->occupancyOn($clinic, $day);
         $minStart = $this->timeRules->minimumStart();
 

@@ -4,15 +4,18 @@ declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
+use App\Models\Clinic;
 use App\Models\Equipment;
 use App\Models\MaintenanceWindow;
 use App\Models\Procedure;
+use App\Models\ProfessionalAbsence;
 use App\Models\Room;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
+use Spatie\Permission\PermissionRegistrar;
 use Tests\Support\EquipmentReservations;
 use Tests\Support\PortalFixtures;
 use Tests\TestCase;
@@ -154,6 +157,24 @@ function portalReservationEquipment(?Room $room = null): Equipment
     return Equipment::factory()->create(['clinic_id' => $test->clinic->id, 'room_id' => $room?->id]);
 }
 
+function portalReservationAbsent(User $professional, string $time): void
+{
+    ProfessionalAbsence::factory()->create([
+        'user_id' => $professional->id,
+        'clinic_id' => $professional->clinic_id,
+        'starts_at' => portalReservationAt($time)->utc(),
+        'ends_at' => portalReservationAt($time)->utc()->addHour(),
+    ]);
+}
+
+function portalReservationExtraRoom(): Room
+{
+    /** @var TestCase $test */
+    $test = test();
+
+    return Room::factory()->create(['clinic_id' => $test->clinic->id]);
+}
+
 it('recusa o segundo agendamento do portal no horário da única sala e tira o horário das duas grades', function (): void {
     $created = portalReservationBook($this->professional, '09:00')->assertCreated();
 
@@ -276,4 +297,155 @@ it('conta o agendamento sem sala como uma sala ocupada na grade', function (): v
     expect(portalReservationPortalGrid())
         ->not->toContain(portalReservationInstant('10:00'))
         ->toContain(portalReservationInstant('11:00'));
+});
+
+describe('profissional enviado que deixou de atender no horário', function (): void {
+    it('realoca para o colega habilitado e livre, com a sala e os equipamentos do procedimento', function (Closure $makeUnavailable): void {
+        $laser = portalReservationEquipment();
+        EquipmentReservations::require($this->procedure, $laser);
+        $makeUnavailable->call($this);
+
+        $response = portalReservationBook($this->professional, '09:00')
+            ->assertCreated()
+            ->assertJsonPath('data.professional.id', $this->colleague->id);
+
+        $appointment = Appointment::findOrFail($response->json('data.id'));
+
+        expect($appointment->professional_id)->toBe($this->colleague->id)
+            ->and($appointment->room_id)->toBe($this->room->id)
+            ->and($appointment->equipment()->allRelatedIds()->all())->toBe([$laser->id]);
+    })->with([
+        'ocupado por outro agendamento' => [function (): void {
+            portalReservationOccupy(portalReservationExtraRoom(), '09:00', $this->professional);
+        }],
+        'ausente' => [function (): void {
+            portalReservationAbsent($this->professional, '09:00');
+        }],
+    ]);
+
+    it('mantém o profissional enviado quando ele está livre, mesmo vindo depois de outro na ordem da grade', function (): void {
+        $this->professional->forceFill(['name' => 'Zuleica'])->save();
+        $this->colleague->forceFill(['name' => 'Amanda'])->save();
+
+        portalReservationBook($this->professional, '09:00')
+            ->assertCreated()
+            ->assertJsonPath('data.professional.id', $this->professional->id);
+    });
+
+    it('recusa em starts_at com o motivo do profissional enviado quando nenhum habilitado atende', function (Closure $senderUnavailable, Closure $colleagueUnavailable, string $message): void {
+        $senderUnavailable->call($this);
+        $colleagueUnavailable->call($this);
+        $before = Appointment::count();
+
+        $response = portalReservationBook($this->professional, '09:00')
+            ->assertUnprocessable()
+            ->assertJsonPath('details.starts_at', [$message]);
+
+        expect(array_keys($response->json('details')))->toBe(['starts_at'])
+            ->and(Appointment::count())->toBe($before);
+    })->with([
+        'enviado ocupado, colega ocupado' => [
+            fn () => portalReservationOccupy(portalReservationExtraRoom(), '09:00', $this->professional),
+            fn () => portalReservationOccupy(portalReservationExtraRoom(), '09:00', $this->colleague),
+            'O profissional já possui um agendamento nesse horário.',
+        ],
+        'enviado ausente, colega ocupado' => [
+            fn () => portalReservationAbsent($this->professional, '09:00'),
+            fn () => portalReservationOccupy(portalReservationExtraRoom(), '09:00', $this->colleague),
+            'O profissional estará ausente no período escolhido.',
+        ],
+        'enviado ocupado, colega ausente' => [
+            fn () => portalReservationOccupy(portalReservationExtraRoom(), '09:00', $this->professional),
+            fn () => portalReservationAbsent($this->colleague, '09:00'),
+            'O profissional já possui um agendamento nesse horário.',
+        ],
+    ]);
+
+    it('recusa sem realocar o enviado que não pode ser escolhido para o procedimento', function (Closure $disqualify, string $message): void {
+        $disqualify->call($this);
+
+        portalReservationBook($this->professional, '09:00')
+            ->assertUnprocessable()
+            ->assertJsonPath('details.professional_id', [$message]);
+
+        expect(Appointment::count())->toBe(0);
+    })->with([
+        'inativo' => [function (): void {
+            $this->professional->forceFill(['is_active' => false])->save();
+        }, 'O profissional está inativo.'],
+        'não realiza o procedimento' => [function (): void {
+            $this->procedure->professionals()->detach($this->professional->id);
+        }, 'O profissional selecionado não realiza este procedimento.'],
+    ]);
+
+    it('não realoca para profissional inativo, não habilitado ou de outra clínica', function (): void {
+        portalReservationOccupy(portalReservationExtraRoom(), '09:00', $this->professional);
+        $this->colleague->forceFill(['is_active' => false])->save();
+
+        tap(User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]))
+            ->assignRole('professional');
+
+        $otherClinic = Clinic::factory()->create(['timezone' => PORTAL_RESERVATION_TIMEZONE]);
+        app(PermissionRegistrar::class)->setPermissionsTeamId($otherClinic->id);
+        $foreign = tap(User::factory()->create(['clinic_id' => $otherClinic->id, 'is_active' => true]))
+            ->assignRole('professional');
+        PortalFixtures::enableProfessional($this->procedure, $foreign);
+
+        portalReservationBook($this->professional, '09:00')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('starts_at', 'details');
+
+        expect(Appointment::count())->toBe(1);
+    });
+});
+
+describe('equipamento do procedimento desativado', function (): void {
+    beforeEach(function (): void {
+        $this->laser = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'Laser Alexandrite']);
+        EquipmentReservations::require($this->procedure, $this->laser);
+    });
+
+    it('tira o procedimento das grades da recepção e do portal', function (): void {
+        expect(portalReservationPortalGrid())->toContain(portalReservationInstant('09:00'))
+            ->and(portalReservationReceptionGrid($this->professional))->toContain(portalReservationInstant('09:00'));
+
+        $this->laser->forceFill(['is_active' => false])->save();
+
+        expect(portalReservationPortalGrid())->toBe([])
+            ->and(portalReservationReceptionGrid($this->professional))->toBe([]);
+    });
+
+    it('recusa a criação nomeando o equipamento inativo, em procedure_id na recepção e em starts_at no portal', function (Closure $book, string $field): void {
+        $this->laser->forceFill(['is_active' => false])->save();
+
+        $book->call($this)
+            ->assertUnprocessable()
+            ->assertJsonPath("details.{$field}", ['O equipamento Laser Alexandrite está inativo.']);
+
+        expect(Appointment::count())->toBe(0);
+    })->with([
+        'recepção' => [fn () => portalReservationReceptionBook($this->professional, $this->room, '09:00', $this->procedure), 'procedure_id'],
+        'portal' => [fn () => portalReservationBook($this->professional, '09:00'), 'starts_at'],
+    ]);
+
+    it('recusa na recepção a edição do agendamento existente sem mudar o horário depois que o equipamento é desativado', function (): void {
+        $id = portalReservationReceptionBook($this->professional, $this->room, '09:00', $this->procedure)
+            ->assertCreated()
+            ->json('data.id');
+
+        $this->laser->forceFill(['is_active' => false])->save();
+
+        Passport::actingAs($this->receptionist);
+
+        $this->putJson("/api/v1/appointments/{$id}", [
+            'professional_id' => $this->professional->id,
+            'procedure_id' => $this->procedure->id,
+            'room_id' => $this->room->id,
+            'starts_at' => portalReservationAt('09:00')->toIso8601String(),
+            'notes' => 'Cliente pediu toalha extra.',
+        ])->assertUnprocessable()
+            ->assertJsonPath('details.procedure_id', ['O equipamento Laser Alexandrite está inativo.']);
+
+        expect(Appointment::findOrFail($id)->notes)->toBeNull();
+    });
 });

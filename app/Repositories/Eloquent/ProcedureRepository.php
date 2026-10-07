@@ -11,7 +11,9 @@ use App\Repositories\Concerns\FindsActiveForClinic;
 use App\Repositories\Concerns\FindsInactiveWithUpcomingAppointments;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Str;
 
@@ -114,15 +116,14 @@ class ProcedureRepository implements ProcedureRepositoryInterface
             ->where('clinic_id', $clinicId)
             ->where('is_active', true)
             ->where('available_online', true)
+            ->whereHas('professionals', fn (Builder $query) => $this->activeInClinic($query, $clinicId))
             ->orderBy('name')
             ->get();
     }
 
     public function activeProfessionals(Procedure $procedure): Collection
     {
-        return $procedure->professionals()
-            ->where('users.clinic_id', $procedure->clinic_id)
-            ->where('is_active', true)
+        return $this->activeInClinic($procedure->professionals(), $procedure->clinic_id)
             ->orderBy('name')
             ->orderBy('users.id')
             ->get();
@@ -145,6 +146,13 @@ class ProcedureRepository implements ProcedureRepositoryInterface
             ->where('users.clinic_id', $procedure->clinic_id)
             ->whereKey($professionalId)
             ->exists();
+    }
+
+    private function activeInClinic(Builder|BelongsToMany $query, string $clinicId): Builder|BelongsToMany
+    {
+        return $query
+            ->where('users.clinic_id', $clinicId)
+            ->where('users.is_active', true);
     }
 
     public function inactiveWithUpcomingAppointments(string $clinicId, CarbonInterface $moment): Collection

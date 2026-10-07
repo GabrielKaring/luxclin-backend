@@ -50,6 +50,19 @@ class AppointmentResourceReservation
     }
 
     /**
+     * @param  list<string>  $equipmentIds
+     */
+    public function inactiveEquipment(string $clinicId, array $equipmentIds): ?Equipment
+    {
+        if ($equipmentIds === []) {
+            return null;
+        }
+
+        return $this->equipment->findManyForClinic($clinicId, $equipmentIds)
+            ->first(fn (Equipment $equipment): bool => ! $equipment->is_active);
+    }
+
+    /**
      * @param  list<string>  $roomIds  candidatas, em ordem de preferência
      * @param  string|null  $ignoreId  agendamento editado, que não conflita consigo mesmo
      * @param  callable(string): Appointment  $persist  recebe a sala escolhida
@@ -65,6 +78,8 @@ class AppointmentResourceReservation
         callable $persist,
     ): Appointment {
         $clinicId = $plan->clinic->id;
+
+        $this->assertEquipmentActive($clinicId, $plan);
 
         $roomIds = $this->roomsOutOfMaintenance($clinicId, $roomIds, $plan);
 
@@ -108,6 +123,20 @@ class AppointmentResourceReservation
         }
 
         return $available;
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function assertEquipmentActive(string $clinicId, AppointmentPlan $plan): void
+    {
+        $inactive = $this->inactiveEquipment($clinicId, $plan->equipmentIds);
+
+        if ($inactive !== null) {
+            throw ValidationException::withMessages([
+                'procedure_id' => ["O equipamento {$inactive->name} está inativo."],
+            ]);
+        }
     }
 
     /**
