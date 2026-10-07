@@ -55,10 +55,10 @@ function bootPortalAvailability(array $clinicAttrs = [], int $durationMinutes = 
 
     PortalFixtures::boot($test, $clinicAttrs, $durationMinutes);
 
-    $test->rooms = collect(range(1, $roomCount))
-        ->map(fn (): Room => Room::factory()->create(['clinic_id' => $test->clinic->id]))
-        ->values()
-        ->all();
+    $test->rooms = [
+        $test->room,
+        ...Room::factory()->count($roomCount - 1)->create(['clinic_id' => $test->clinic->id])->all(),
+    ];
 }
 
 /** GET da disponibilidade do portal com a query informada. */
@@ -188,6 +188,8 @@ it('limita o item da grade a horário e profissional, sem outros dados do usuár
 });
 
 it('ordena os horários cronologicamente mesmo com profissionais diferentes atendendo', function (): void {
+    bootPortalAvailability(roomCount: 2);
+
     $outro = portalAvailabilityProfessional(['name' => 'Zoraide Souza']);
 
     // O primeiro da ordem fica ocupado no meio do dia; o horário passa ao outro.

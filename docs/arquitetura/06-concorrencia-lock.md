@@ -55,10 +55,10 @@ lê o que ela gravou.
 
 | quem | o que trava, nesta ordem |
 |---|---|
-| agendamento pela recepção, criação e edição (`AppointmentSchedulingService::reserve`) | profissional → salas (a escolhida e, na edição, a de onde o agendamento sai), por id → equipamento do procedimento → na edição, o próprio agendamento → agendamentos (`hasOverlap`) |
+| agendamento pela recepção, criação e edição (`AppointmentSchedulingService::reserve`, via `AppointmentResourceReservation`) | profissional → salas (a escolhida e, na edição, a de onde o agendamento sai), por id → equipamentos do procedimento, por id → na edição, o próprio agendamento → agendamentos (`hasOverlap`) |
 | mudança de status pela recepção (`AppointmentSchedulingService::cancel`, `confirm`, `markNoShow`, `checkIn`) | o agendamento |
 | cancelamento pelo portal (`AppointmentService::cancelForClient`) | o agendamento |
-| agendamento pelo portal (`AppointmentService::create`) | profissional. O `hasOverlap` do portal lê sem trava: a do profissional já serializa quem agenda com ele. O agendamento do portal não tem sala nem equipamento |
+| agendamento pelo portal (`AppointmentService::create`, via `AppointmentResourceReservation`) | profissional → todas as salas compatíveis com o procedimento, por id, antes de escolher a primeira livre → equipamentos do procedimento, por id → agendamentos (`hasOverlap`) |
 | ausência do profissional (`ProfessionalAbsenceService`) | profissional |
 | manutenção criada ou reagendada (`MaintenanceService::schedule`, `reschedule`) | a sala **ou** o equipamento da janela → agendamentos da sala marcados para revisão, por id |
 | horário da clínica salvo (`AppointmentReviewFlagging::flagOutsideSchedule`) | profissionais dos agendamentos que saem da grade, por id (`FOR NO KEY UPDATE`) → esses agendamentos, por id |
