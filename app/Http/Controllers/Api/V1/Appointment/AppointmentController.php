@@ -123,8 +123,9 @@ class AppointmentController extends Controller
         return response()->json(['data' => new AppointmentResource($appointment)]);
     }
 
-    #[Endpoint('Iniciar atendimento', 'Move o agendamento para in_progress (check-in)')]
+    #[Endpoint('Iniciar atendimento', 'Move o agendamento para in_progress (check-in). Sem appointments.view-all, só o profissional do agendamento faz o check-in')]
     #[Response(['data' => []], status: 200)]
+    #[Response(['error' => true, 'code' => 'NOT_FOUND', 'message' => 'Recurso não encontrado.'], status: 404, description: 'Agendamento inexistente, de outra clínica, ou de outro profissional quando o ator não tem appointments.view-all.')]
     public function checkIn(Request $request, string $id): JsonResponse
     {
         $appointment = $this->scheduling->checkIn($request->user(), $id);

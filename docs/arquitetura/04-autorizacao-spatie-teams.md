@@ -93,6 +93,14 @@ do código pergunta `$user->can('<nome>')` — é o caso de quem vê CPF sem má
 (`medical-records.full-access`). Assim a matriz editável alcança tanto o acesso à rota quanto a
 regra do Service.
 
+O check-in é o caso em que as duas camadas se somam. A rota exige `appointments.check-in`, que o
+`professional` tem por padrão, e o `AppointmentSchedulingService` restringe o alcance: sem
+`appointments.view-all`, o ator só faz check-in no agendamento em que ele é o profissional, e o de
+outro profissional responde 404, como agendamento inexistente, sem mudar o status. Quem tem
+`appointments.view-all` (recepção, admin e owner, por padrão) faz check-in em qualquer agendamento
+da clínica. A checagem roda sobre a linha já travada, antes da validação do status, para que o 422
+de status não revele que o agendamento existe.
+
 Só dois gates continuam por papel, porque neles a pergunta é **quem é**, não **o que pode**:
 
 - `role:client` no portal e nos pedidos de privacidade do titular;

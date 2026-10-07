@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Appointment;
 
 use App\Enums\AppointmentStatus;
+use App\Enums\PermissionName;
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Clinic;
@@ -606,14 +607,17 @@ class AppointmentSchedulingService
 
     /**
      * Inicia o atendimento, movendo o agendamento para 'in_progress' (habilita
-     * o acesso ao prontuário).
+     * o acesso ao prontuário). Sem acesso à agenda da clínica, só o profissional
+     * do próprio agendamento inicia o atendimento.
      *
      * @throws ModelNotFoundException
      * @throws ValidationException
      */
     public function checkIn(User $actor, string $id): Appointment
     {
-        return $this->changeStatus($actor, $id, function (Appointment $appointment): Appointment {
+        return $this->changeStatus($actor, $id, function (Appointment $appointment) use ($actor): Appointment {
+            $this->ensureCanCheckIn($actor, $appointment);
+
             if (! $appointment->isCheckInable()) {
                 throw ValidationException::withMessages([
                     'status' => ['Apenas agendamentos pendentes ou confirmados podem iniciar atendimento.'],
@@ -643,6 +647,23 @@ class AppointmentSchedulingService
 
             return $change($appointment);
         });
+    }
+
+    /**
+     * O agendamento alheio responde como inexistente para não revelar a agenda
+     * de outro profissional.
+     *
+     * @throws ModelNotFoundException
+     */
+    private function ensureCanCheckIn(User $actor, Appointment $appointment): void
+    {
+        if ($actor->can(PermissionName::AppointmentsViewAll->value)) {
+            return;
+        }
+
+        if ($appointment->professional_id !== $actor->id) {
+            throw new ModelNotFoundException;
+        }
     }
 
     /**

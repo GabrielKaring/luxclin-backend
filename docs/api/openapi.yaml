@@ -680,7 +680,7 @@ paths:
     patch:
       summary: 'Iniciar atendimento'
       operationId: iniciarAtendimento
-      description: 'Move o agendamento para in_progress (check-in)'
+      description: 'Move o agendamento para in_progress (check-in). Sem appointments.view-all, só o profissional do agendamento faz o check-in'
       parameters: []
       responses:
         200:
@@ -695,6 +695,26 @@ paths:
                   data:
                     type: array
                     example: []
+        404:
+          description: 'Agendamento inexistente, de outra clínica, ou de outro profissional quando o ator não tem appointments.view-all.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
       tags:
         - Agendamentos
     parameters:
