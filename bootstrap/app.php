@@ -8,6 +8,7 @@ use App\Exceptions\ResourceConflictException;
 use App\Http\Middleware\EnsureFeatureStoreToken;
 use App\Http\Middleware\EnsureOnboardingCompleted;
 use App\Http\Middleware\ForceJsonResponse;
+use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\SetPermissionTeamId;
 use App\Services\Observability\RateLimitReporter;
 use Illuminate\Auth\AuthenticationException;
@@ -39,6 +40,10 @@ return Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Global para alcançar também o 404/405 de rota inexistente e o 503 de manutenção;
+        // o próprio middleware filtra api/*.
+        $middleware->prepend(SecurityHeaders::class);
+
         // Força JSON em todas as respostas da API
         $middleware->api(prepend: [
             ForceJsonResponse::class,
