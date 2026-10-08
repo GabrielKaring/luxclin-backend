@@ -952,7 +952,7 @@ O que sustenta a afirmação "está finalizado".
 
 | Módulo | Backend (Pest) | Frontend (Playwright) |
 |---|---|---|
-| Auth · convite · set-password | `Auth/AuthTest`, `Auth/SetPasswordTest`, `Services/Auth/AuthServiceTest` | `auth.spec`, `set-password.spec` |
+| Auth · convite · set-password | `Auth/AuthTest`, `Auth/SetPasswordTest`, `Services/Auth/LoginAttemptCountingTest` | `auth.spec`, `set-password.spec` |
 | Usuários da equipe | `User/UserTest`, `User/UserRoleInClinicTest` | — |
 | Clientes/pacientes | `Client/ClientTest`, `Client/ClientEmailUniquenessTest` | `patients.spec` |
 | Recursos físicos | `Resource/RoomTest`, `EquipmentTest`, `ProcedureTest`, `ProcedureProfessionalTest`, `ResourceNameUniquenessTest`, `ExistsInClinicTest` | `rooms.spec`, `equipment.spec`, `procedures.spec` |

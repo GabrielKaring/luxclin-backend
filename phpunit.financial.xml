@@ -17,7 +17,6 @@
             <directory>tests/Unit/Http/Requests/Financial</directory>
             <file>tests/Unit/Rules/ValidPeriodTest.php</file>
             <file>tests/Unit/Enums/CommissionTypeTest.php</file>
-            <file>tests/Unit/Enums/CommissionStatusTest.php</file>
             <file>tests/Feature/Clinical/ClinicalRecordFinalizeCommissionTest.php</file>
         </testsuite>
     </testsuites>
