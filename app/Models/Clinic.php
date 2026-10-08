@@ -59,6 +59,8 @@ class Clinic extends Model
             'access_status' => ClinicAccessStatus::class,
             'trial_ends_at' => 'datetime',
             'trial_deletion_warned_at' => 'datetime',
+            'clinic_settings_confirmed_at' => 'datetime',
+            'setup_guide_completed_at' => 'datetime',
         ];
     }
 

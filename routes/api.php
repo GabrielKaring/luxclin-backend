@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Auth\EmailChangeController;
 use App\Http\Controllers\Api\V1\Auth\MeController;
+use App\Http\Controllers\Api\V1\Auth\SetupTourController;
 use App\Http\Controllers\Api\V1\Client\ClientDocumentFileController;
 use App\Http\Controllers\Api\V1\Clinical\ClinicalPhotoController;
 use App\Http\Controllers\Api\V1\HealthController;
@@ -55,6 +56,7 @@ Route::prefix('v1')->group(function () {
     // cada rota, para que rota nova nasça coberta.
     Route::middleware(['auth:api', 'throttle:authenticated'])->group(function () {
         Route::get('/me', [MeController::class, 'show']);
+        Route::post('/me/setup-tour/complete', [SetupTourController::class, 'complete']);
         Route::middleware('throttle:email-change')->group(function (): void {
             Route::post('/me/email-change', [EmailChangeController::class, 'store']);
             Route::post('/me/email-change/resend', [EmailChangeController::class, 'resend']);

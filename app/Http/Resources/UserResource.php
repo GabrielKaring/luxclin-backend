@@ -43,6 +43,7 @@ class UserResource extends JsonResource
             'pending_activation' => is_null($this->email_verified_at),
             'email_verified_at' => $this->email_verified_at,
             'created_at' => $this->created_at,
+            'setup_tour_completed_at' => $this->setup_tour_completed_at?->toISOString(),
         ];
     }
 }

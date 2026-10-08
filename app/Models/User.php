@@ -74,6 +74,7 @@ class User extends Authenticatable
             'gender' => Gender::class,
             'anonymized_at' => 'datetime',
             'login_locked_at' => 'datetime',
+            'setup_tour_completed_at' => 'datetime',
         ];
     }
 
