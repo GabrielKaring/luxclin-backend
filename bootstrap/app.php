@@ -6,6 +6,7 @@ use App\Exceptions\EmailChangeException;
 use App\Exceptions\MailConfigurationException;
 use App\Exceptions\MlServiceUnavailableException;
 use App\Exceptions\ResourceConflictException;
+use App\Http\Middleware\EnsureClinicWritable;
 use App\Http\Middleware\EnsureFeatureStoreToken;
 use App\Http\Middleware\EnsureOnboardingCompleted;
 use App\Http\Middleware\ForceJsonResponse;
@@ -41,42 +42,32 @@ return Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // Global para alcançar também o 404/405 de rota inexistente e o 503 de manutenção;
-        // o próprio middleware filtra api/*.
         $middleware->prepend(SecurityHeaders::class);
 
-        // Força JSON em todas as respostas da API
         $middleware->api(prepend: [
             ForceJsonResponse::class,
         ]);
 
-        // Seta o team ID do Spatie Permission com base no clinic_id do usuário autenticado
         $middleware->api(append: [
             SetPermissionTeamId::class,
         ]);
 
-        // Pilha das rotas internas: só o que serve a um chamador que é processo,
-        // e não sessão de usuário. Sem Passport e sem team do Spatie.
         $middleware->group('internal', [
             ForceJsonResponse::class,
         ]);
 
-        // Aliases de middleware do Spatie Permission
         $middleware->alias([
             'feature-store.token' => EnsureFeatureStoreToken::class,
             'onboarding.completed' => EnsureOnboardingCompleted::class,
+            'clinic.writable' => EnsureClinicWritable::class,
             'role' => RoleMiddleware::class,
             'permission' => PermissionMiddleware::class,
             'role_or_permission' => RoleOrPermissionMiddleware::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        // Reporta ao Sentry o que o Laravel já considera reportável. Sem DSN é no-op.
         Integration::handles($exceptions);
 
-        // Conflito de agenda e link de troca de e-mail recusado são fluxo normal de uso e saem
-        // como 4xx, não como falha: os 4xx restantes daqui para baixo já são ignorados pelo
-        // próprio Laravel.
         $exceptions->dontReport([
             ResourceConflictException::class,
             EmailChangeException::class,
@@ -84,10 +75,6 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $isApi = static fn (Request $r): bool => $r->is('api/*') || $r->expectsJson();
 
-        // Duas exceções distintas levam ao mesmo 403: a AuthorizationException do
-        // Laravel, que chega aqui já convertida em AccessDeniedHttpException, e a
-        // UnauthorizedException do Spatie (lançada pelos middlewares
-        // role:/permission:), que não estende a primeira.
         $forbidden = static fn (): JsonResponse => response()->json([
             'error' => true,
             'code' => 'FORBIDDEN',

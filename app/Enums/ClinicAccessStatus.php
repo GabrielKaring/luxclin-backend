@@ -19,4 +19,12 @@ enum ClinicAccessStatus: string
             self::Active => false,
         };
     }
+
+    public function allowsWrites(): bool
+    {
+        return match ($this) {
+            self::Trial, self::Active => true,
+            self::TrialExpired => false,
+        };
+    }
 }

@@ -6,8 +6,9 @@ namespace App\Console\Commands;
 
 use App\DTOs\Clinic\ProvisionedClinicData;
 use App\Exceptions\ClinicProvisioningException;
-use App\Models\Clinic;
+use App\Services\Clinic\ClinicAccess;
 use App\Services\Clinic\ClinicProvisioningService;
+use App\Services\Clinic\ClinicTrialService;
 use App\Support\Cnpj;
 use Illuminate\Console\Command;
 
@@ -23,8 +24,14 @@ class ProvisionClinicCommand extends Command
 
     protected $description = 'Provisiona uma clínica cliente e convida o dono a concluir o cadastro';
 
-    public function handle(ClinicProvisioningService $provisioning): int
+    public function handle(ClinicProvisioningService $provisioning, ClinicTrialService $trial): int
     {
+        if ($this->option('resend') !== null && $this->option('trial')) {
+            $this->components->error('A opção --trial não vale com --resend: o reenvio do convite não muda o acesso da clínica.');
+
+            return self::FAILURE;
+        }
+
         try {
             $result = $this->option('resend') !== null
                 ? $provisioning->resendInvitation($this->option('resend'))
@@ -35,7 +42,7 @@ class ProvisionClinicCommand extends Command
             return self::FAILURE;
         }
 
-        return $result === null ? self::FAILURE : $this->report($result);
+        return $result === null ? self::FAILURE : $this->report($result, $trial->accessOf($result->clinic));
     }
 
     private function provision(ClinicProvisioningService $provisioning): ?ProvisionedClinicData
@@ -62,13 +69,13 @@ class ProvisionClinicCommand extends Command
      * A URL do convite é impressa de propósito: a notificação é enfileirada, então sem worker o
      * e-mail não sai — e este é o único caminho de recuperação sem mexer no banco.
      */
-    private function report(ProvisionedClinicData $result): int
+    private function report(ProvisionedClinicData $result, ClinicAccess $access): int
     {
         $this->newLine();
         $this->components->twoColumnDetail('<fg=green>Clínica</>', $result->clinic->name);
         $this->components->twoColumnDetail('Id', $result->clinic->id);
         $this->components->twoColumnDetail('CNPJ', Cnpj::format($result->clinic->document));
-        $this->components->twoColumnDetail('Acesso', $this->accessLabel($result->clinic));
+        $this->components->twoColumnDetail('Acesso', $this->accessLabel($access));
         $this->components->twoColumnDetail('Dono', "{$result->owner->name} <{$result->owner->email}>");
         $this->components->twoColumnDetail('Convite', $result->invitationUrl);
         $this->newLine();
@@ -77,10 +84,10 @@ class ProvisionClinicCommand extends Command
         return self::SUCCESS;
     }
 
-    private function accessLabel(Clinic $clinic): string
+    private function accessLabel(ClinicAccess $access): string
     {
-        return $clinic->trial_ends_at === null
-            ? $clinic->access_status->value
-            : "{$clinic->access_status->value} até {$clinic->trial_ends_at->toISOString()}";
+        return $access->trialEndsAt === null
+            ? $access->status->value
+            : "{$access->status->value} até {$access->trialEndsAt->toISOString()}";
     }
 }

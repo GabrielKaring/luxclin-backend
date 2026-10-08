@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 use App\Enums\ClinicAccessStatus;
 use App\Models\Clinic;
+use App\Notifications\ClinicOnboardingNotification;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Notification;
 use Spatie\Activitylog\Models\Activity;
 
@@ -111,4 +113,29 @@ describe('conversão', function (): void {
         'CNPJ sem clínica' => ['11.555.888/0001-07', 'Nenhuma clínica cadastrada'],
         'entrada que não é CNPJ' => ['abc', 'Nenhuma clínica cadastrada'],
     ]);
+});
+
+describe('reenvio do convite', function (): void {
+    it('recusa pedir teste gratuito junto com o reenvio, sem reenviar nem mudar o acesso', function (): void {
+        provisionTrialClinic();
+
+        $this->artisan('clinic:provision', ['--resend' => TRIAL_CNPJ, '--trial' => true])
+            ->expectsOutputToContain('não vale com --resend')
+            ->assertFailed();
+
+        $clinic = Clinic::query()->where('document', TRIAL_CNPJ)->firstOrFail();
+        expect($clinic->access_status)->toBe(ClinicAccessStatus::Active)
+            ->and($clinic->trial_ends_at)->toBeNull();
+        Notification::assertSentTimes(ClinicOnboardingNotification::class, 1);
+    });
+
+    it('mostra a clínica convertida como ativa, sem a data de fim do teste antigo', function (): void {
+        provisionTrialClinic(['--trial' => true]);
+        $this->artisan('clinic:convert-trial', ['document' => TRIAL_CNPJ])->assertSuccessful();
+
+        $exitCode = $this->withoutMockingConsoleOutput()->artisan('clinic:provision', ['--resend' => TRIAL_CNPJ]);
+
+        expect($exitCode)->toBe(0)
+            ->and(Artisan::output())->toMatch('/^\s*Acesso \.+ active\s*$/m');
+    });
 });

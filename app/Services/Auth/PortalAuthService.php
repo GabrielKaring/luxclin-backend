@@ -8,6 +8,7 @@ use App\Enums\PasswordChangeOrigin;
 use App\Models\User;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Services\Clinic\ClinicTrialService;
 use App\Support\Cpf;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -20,10 +21,11 @@ class PortalAuthService
         private readonly UserRepositoryInterface $users,
         private readonly ClinicRepositoryInterface $clinics,
         private readonly PasswordAuditLog $audit,
+        private readonly ClinicTrialService $trial,
     ) {}
 
     /**
-     * @throws ValidationException quando a clínica ainda não concluiu o cadastro
+     * @throws ValidationException quando a clínica ainda não concluiu o cadastro ou está com o teste gratuito vencido
      */
     public function register(array $data): array
     {
@@ -32,6 +34,12 @@ class PortalAuthService
         if ($clinic !== null && ! $clinic->onboarding_step->isCompleted()) {
             throw ValidationException::withMessages([
                 'clinic_id' => ['Esta clínica ainda não está atendendo pelo portal.'],
+            ]);
+        }
+
+        if ($clinic !== null && ! $this->trial->allowsWrites($clinic)) {
+            throw ValidationException::withMessages([
+                'clinic_id' => ['Esta clínica não está aceitando novos cadastros pelo portal.'],
             ]);
         }
 

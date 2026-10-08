@@ -65,6 +65,11 @@ class ClinicTrialService
         };
     }
 
+    public function allowsWrites(Clinic $clinic): bool
+    {
+        return $this->effectiveStatus($clinic)->allowsWrites();
+    }
+
     public function effectiveStatus(Clinic $clinic): ClinicAccessStatus
     {
         return match ($clinic->access_status) {
