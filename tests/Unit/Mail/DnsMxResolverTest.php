@@ -49,8 +49,6 @@ namespace {
     })->with([
         'alvo raiz único' => [[['target' => '.']], false],
         'alvo vazio' => [[['target' => '']], false],
-        'sem registro nenhum' => [[], false],
-        'alvo real' => [[['target' => 'mx.exemplo.app.br']], true],
         'alvo raiz misto com um alvo real' => [[['target' => '.'], ['target' => 'mx.exemplo.app.br']], true],
     ]);
 

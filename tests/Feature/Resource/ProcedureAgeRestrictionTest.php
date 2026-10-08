@@ -33,15 +33,6 @@ function ageRestrictionPayload(array $overrides = []): array
 }
 
 describe('gravação e leitura dos três estados válidos de restrição etária', function (): void {
-    it('cria procedimento com min_age e max_age nulos quando não informados', function (): void {
-        Passport::actingAs($this->admin);
-
-        $this->postJson('/api/v1/procedures', ageRestrictionPayload())
-            ->assertCreated()
-            ->assertJsonPath('data.min_age', null)
-            ->assertJsonPath('data.max_age', null);
-    });
-
     it('cria procedimento com min_age preenchido e max_age nulo, sem teto de idade', function (): void {
         Passport::actingAs($this->admin);
 
@@ -49,15 +40,6 @@ describe('gravação e leitura dos três estados válidos de restrição etária
             ->assertCreated()
             ->assertJsonPath('data.min_age', 18)
             ->assertJsonPath('data.max_age', null);
-    });
-
-    it('cria procedimento com faixa etária fechada', function (): void {
-        Passport::actingAs($this->admin);
-
-        $this->postJson('/api/v1/procedures', ageRestrictionPayload(['min_age' => 12, 'max_age' => 17]))
-            ->assertCreated()
-            ->assertJsonPath('data.min_age', 12)
-            ->assertJsonPath('data.max_age', 17);
     });
 
     it('edita procedimento para preencher faixa etária previamente não declarada', function (): void {

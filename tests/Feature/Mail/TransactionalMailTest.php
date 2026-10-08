@@ -20,12 +20,9 @@ uses(RefreshDatabase::class);
 
 // ─── Isolamento do transporte de e-mail na suíte ──────────────────────────────
 
-it('resolve um transporte em memória, para que nenhum teste envie e-mail de verdade', function (): void {
-    expect(Mail::mailer()->getSymfonyTransport())->toBeInstanceOf(ArrayTransport::class);
-});
-
-it('não deixa o provedor de e-mail real virar o mailer padrão da suíte', function (): void {
-    expect(config('mail.default'))->toBe('array');
+it('resolve um transporte em memória como mailer padrão, para que nenhum teste envie e-mail de verdade', function (): void {
+    expect(config('mail.default'))->toBe('array')
+        ->and(Mail::mailer()->getSymfonyTransport())->toBeInstanceOf(ArrayTransport::class);
 });
 
 // ─── Envio transacional não bloqueia a resposta HTTP ──────────────────────────

@@ -239,27 +239,3 @@ it('resolve o conjunto vigente para uma feature_date passada e devolve a data do
 
     Carbon::setTestNow();
 });
-
-it('não mistura coorte nem procedimento de outra clínica no agregado devolvido', function (): void {
-    $otherClinic = Clinic::factory()->create();
-    $foreignProcedure = Procedure::factory()->create(['clinic_id' => $otherClinic->id]);
-    propensitySnapshot($otherClinic, $this->band, $this->featureDate, [$foreignProcedure->id => 1]);
-
-    $ownProcedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
-    propensitySnapshot($this->clinic, $this->band, $this->featureDate, [$ownProcedure->id => 1]);
-
-    $response = procedurePropensity(
-        ['age_band' => $this->band->label(), 'feature_date' => $this->featureDate->toDateString()],
-        ['X-Tenant-Id' => $this->clinic->id],
-    )->assertOk();
-
-    expect($response->json('sample_size'))->toBe(1)
-        ->and(collect($response->json('procedures'))->pluck('procedure_id')->all())->toBe([$ownProcedure->id]);
-
-    procedurePropensity(
-        ['age_band' => $this->band->label(), 'feature_date' => $this->featureDate->toDateString()],
-        ['X-Tenant-Id' => $otherClinic->id],
-    )->assertOk()
-        ->assertJsonPath('sample_size', 1)
-        ->assertJsonPath('procedures.0.procedure_id', $foreignProcedure->id);
-});

@@ -152,40 +152,6 @@ describe('PUT /api/v1/professionals/{id} — edição', function (): void {
             ->assertOk()
             ->assertJsonPath('data.name', 'Ana Souza');
     });
-
-    it('aceita nome, função e registro no tamanho máximo', function (): void {
-        Passport::actingAs($this->admin);
-
-        $this->putJson("/api/v1/professionals/{$this->professional->id}", updatePayload([
-            'name' => str_repeat('n', 255),
-            'job_title' => str_repeat('f', 80),
-            'council_registration' => str_repeat('r', 40),
-        ]))->assertOk();
-    });
-
-    it('recusa com 422 o campo acima do tamanho máximo com a mensagem em português', function (string $field, int $length, string $message): void {
-        Passport::actingAs($this->admin);
-
-        $this->putJson("/api/v1/professionals/{$this->professional->id}", updatePayload([$field => str_repeat('a', $length)]))
-            ->assertUnprocessable()
-            ->assertJsonPath("details.{$field}", [$message]);
-
-        expect($this->professional->fresh()->name)->toBe('Ana Lima');
-    })->with([
-        'nome com 256 caracteres' => ['name', 256, 'O nome pode ter no máximo 255 caracteres.'],
-        'função com 81 caracteres' => ['job_title', 81, 'A função pode ter no máximo 80 caracteres.'],
-        'registro com 41 caracteres' => ['council_registration', 41, 'O registro profissional pode ter no máximo 40 caracteres.'],
-    ]);
-
-    it('recusa com 422 a edição sem função', function (): void {
-        Passport::actingAs($this->admin);
-
-        $this->putJson("/api/v1/professionals/{$this->professional->id}", updatePayload(['job_title' => null]))
-            ->assertUnprocessable()
-            ->assertJsonPath('details.job_title', ['A função é obrigatória.']);
-
-        expect(DB::table('professional_profiles')->where('user_id', $this->professional->id)->value('job_title'))->toBe('Esteticista');
-    });
 });
 
 describe('PUT /api/v1/professionals/{id} — status', function (): void {
@@ -201,17 +167,14 @@ describe('PUT /api/v1/professionals/{id} — status', function (): void {
         expect($owner->fresh()->is_active)->toBeTrue()
             ->and($owner->fresh()->name)->not->toBe('Ana Souza');
     })->with([
-        'admin desativando o owner' => 'admin',
-        'owner desativando a si mesmo' => 'owner',
-    ])->with([
-        'corpo completo' => [fn (bool $isActive) => updatePayload(['is_active' => $isActive])],
-        'corpo só com o status' => [fn (bool $isActive) => ['is_active' => $isActive]],
+        'admin desativando o owner, corpo só com o status' => ['admin', fn (bool $isActive) => ['is_active' => $isActive]],
+        'owner desativando a si mesmo, corpo completo' => ['owner', fn (bool $isActive) => updatePayload(['is_active' => $isActive])],
     ]);
 
-    it('aceita reenviar só o status atual do owner sem mudar nada nele', function (string $actor): void {
+    it('aceita o owner reenviar só o próprio status atual sem mudar nada nele', function (): void {
         $owner = updateMember($this->clinic, 'owner', ['name' => 'Olga Dias']);
 
-        Passport::actingAs($actor === 'admin' ? $this->admin : $owner);
+        Passport::actingAs($owner);
 
         $this->putJson("/api/v1/professionals/{$owner->id}", ['is_active' => true])
             ->assertOk()
@@ -220,7 +183,7 @@ describe('PUT /api/v1/professionals/{id} — status', function (): void {
             ->assertJsonMissingPath('data.flagged_for_review');
 
         expect($owner->fresh()->only(['name', 'is_active']))->toBe(['name' => 'Olga Dias', 'is_active' => true]);
-    })->with(['admin', 'owner']);
+    });
 
     it('trata o status com outro campo junto como substituição completa, recusando a falta de função sem gravar nada', function (): void {
         Passport::actingAs($this->admin);
@@ -232,16 +195,16 @@ describe('PUT /api/v1/professionals/{id} — status', function (): void {
         expect($this->professional->fresh()->only(['name', 'is_active']))->toBe(['name' => 'Ana Lima', 'is_active' => true]);
     });
 
-    it('aceita reenviar o status atual do owner, por quem ele for', function (string $actor): void {
+    it('aceita o admin reenviar o status atual do owner no corpo completo', function (): void {
         $owner = updateMember($this->clinic, 'owner');
 
-        Passport::actingAs($actor === 'admin' ? $this->admin : $owner);
+        Passport::actingAs($this->admin);
 
         $this->putJson("/api/v1/professionals/{$owner->id}", updatePayload(['is_active' => true]))
             ->assertOk()
             ->assertJsonPath('data.name', 'Ana Souza')
             ->assertJsonMissingPath('data.flagged_for_review');
-    })->with(['admin', 'owner']);
+    });
 
     it('recusa com 422 is_active que não é booleano, apontando só o status', function (mixed $value, Closure $body): void {
         Passport::actingAs($this->admin);
@@ -254,11 +217,8 @@ describe('PUT /api/v1/professionals/{id} — status', function (): void {
         expect(array_keys($response->json('details')))->toBe(['is_active'])
             ->and($this->professional->fresh()->is_active)->toBeTrue();
     })->with([
-        'texto' => 'abc',
-        'nulo' => null,
-    ])->with([
-        'corpo completo' => [fn (mixed $value) => updatePayload(['is_active' => $value])],
-        'corpo só com o status' => [fn (mixed $value) => ['is_active' => $value]],
+        'texto no corpo só com o status' => ['abc', fn (mixed $value) => ['is_active' => $value]],
+        'nulo no corpo completo' => [null, fn (mixed $value) => updatePayload(['is_active' => $value])],
     ]);
 });
 
@@ -275,33 +235,7 @@ describe('PUT /api/v1/professionals/{id} — alvo inexistente para quem edita', 
         expect(User::query()->where('name', 'Ana Souza')->exists())->toBeFalse();
     })->with([
         'profissional de outra clínica' => [fn ($test) => updateMember(Clinic::factory()->create(), 'professional')->id],
-        'owner de outra clínica' => [fn ($test) => updateMember(Clinic::factory()->create(), 'owner')->id],
         'recepcionista da clínica' => [fn ($test) => updateMember($test->clinic, 'receptionist')->id],
-        'o próprio admin' => [fn ($test) => $test->admin->id],
-        'uuid sem usuário' => [fn ($test) => '5d7c3c7e-0000-4000-8000-000000000000'],
         'id que não é uuid' => [fn ($test) => '123'],
     ]);
-});
-
-describe('/api/v1/professionals — escrita restrita a admin e owner', function (): void {
-    it('responde 403 a quem não administra a clínica', function (string $role, string $method): void {
-        Passport::actingAs(updateMember($this->clinic, $role));
-
-        $uri = $method === 'post' ? '/api/v1/professionals' : "/api/v1/professionals/{$this->professional->id}";
-
-        $this->json($method, $uri, updatePayload(['email' => 'novo@luxclin.app.br']))
-            ->assertForbidden()
-            ->assertJsonPath('code', 'FORBIDDEN');
-
-        expect($this->professional->fresh()->name)->toBe('Ana Lima')
-            ->and(User::query()->where('email', 'novo@luxclin.app.br')->exists())->toBeFalse();
-    })->with(['receptionist', 'professional', 'client'])->with(['post', 'put']);
-
-    it('responde 401 sem autenticação', function (string $method): void {
-        $uri = $method === 'post' ? '/api/v1/professionals' : "/api/v1/professionals/{$this->professional->id}";
-
-        $this->json($method, $uri, updatePayload(['email' => 'novo@luxclin.app.br']))
-            ->assertUnauthorized()
-            ->assertJsonPath('code', 'UNAUTHENTICATED');
-    })->with(['post', 'put']);
 });

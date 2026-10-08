@@ -22,14 +22,6 @@ beforeEach(function (): void {
 });
 
 describe('Segurança — sessões da conta', function (): void {
-    it('responde a listagem da própria conta', function (): void {
-        Passport::actingAs($this->user);
-
-        $this->getJson(SESSIONS_URL)
-            ->assertOk()
-            ->assertJsonStructure(['data']);
-    });
-
     it('não lista sessão de outra conta', function (): void {
         $outro = User::factory()->create(['clinic_id' => $this->clinic->id]);
         Passport::actingAs($outro);

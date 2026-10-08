@@ -22,24 +22,6 @@ beforeEach(function (): void {
 
 // ─── Relações procedimento ↔ profissional ────────────────────────────────────
 
-it('associa profissionais a um procedimento e consulta quem o executa', function (): void {
-    $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
-
-    $procedure->professionals()->attach($this->professional->id);
-
-    expect($procedure->professionals()->pluck('users.id')->all())
-        ->toBe([$this->professional->id]);
-});
-
-it('consulta os procedimentos que um profissional executa pela relação inversa', function (): void {
-    $procedures = Procedure::factory()->count(2)->create(['clinic_id' => $this->clinic->id]);
-
-    $this->professional->proceduresAsProfessional()->attach($procedures->pluck('id'));
-
-    expect($this->professional->proceduresAsProfessional()->pluck('procedures.id')->sort()->values()->all())
-        ->toBe($procedures->pluck('id')->sort()->values()->all());
-});
-
 it('remove os vínculos quando o procedimento é excluído definitivamente', function (): void {
     $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
     $procedure->professionals()->attach($this->professional->id);

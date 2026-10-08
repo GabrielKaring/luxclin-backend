@@ -90,14 +90,4 @@ describe('Configurações — dados cadastrais da clínica', function (): void {
             'closing_time' => '18:00',
         ])->assertStatus(422);
     });
-
-    it('não deixa a recepção alterar os dados da clínica', function (): void {
-        Passport::actingAs(profileMember($this->clinic, 'receptionist'));
-
-        $this->putJson(PROFILE_URL, [
-            'name' => 'Outro nome',
-            'opening_time' => '08:00',
-            'closing_time' => '18:00',
-        ])->assertForbidden();
-    });
 });

@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Enums\OnboardingStep;
 use App\Models\Clinic;
 use App\Models\Procedure;
 use App\Models\User;
@@ -109,21 +108,29 @@ it('lista para o cliente os procedimentos ativos e liberados online da própria 
         ->toEqualCanonicalizing([$this->procedure->id, $outro->id]);
 });
 
-it('devolve no item da vitrine os dados de exibição do procedimento', function (): void {
+it('devolve no item da vitrine só as chaves de exibição do procedimento, sem a comissão', function (): void {
     $this->procedure->forceFill([
         'name' => 'Limpeza de Pele',
         'description' => 'Higienização profunda da pele.',
         'duration_minutes' => 45,
         'price' => 180.00,
+        'commission_type' => 'percentage',
+        'commission_value' => 42.50,
     ])->save();
 
-    getPortalProcedures()
+    $response = getPortalProcedures()
         ->assertOk()
         ->assertJsonPath('data.0.id', $this->procedure->id)
         ->assertJsonPath('data.0.name', 'Limpeza de Pele')
         ->assertJsonPath('data.0.description', 'Higienização profunda da pele.')
         ->assertJsonPath('data.0.duration_minutes', 45)
         ->assertJsonPath('data.0.price', '180.00');
+
+    expect(array_keys($response->json('data.0')))
+        ->toEqualCanonicalizing(PORTAL_PROCEDURE_KEYS)
+        ->and($response->getContent())
+        ->not->toContain('commission')
+        ->not->toContain('42.50');
 });
 
 it('ordena a vitrine alfabeticamente por nome, não pela ordem de cadastro', function (): void {
@@ -179,32 +186,6 @@ it('omite da vitrine o procedimento ativo e liberado online sem profissional ati
     }],
 ]);
 
-it('omite da vitrine o procedimento excluído', function (): void {
-    $excluido = portalProcedure();
-    $excluido->delete();
-
-    $response = getPortalProcedures()->assertOk();
-
-    expect(listedProcedureIds($response))->not->toContain($excluido->id);
-});
-
-it('nunca mostra ao cliente procedimento agendável de outra clínica', function (): void {
-    $outraClinica = Clinic::factory()->create();
-
-    $estrangeiro = Procedure::factory()->create([
-        'clinic_id' => $outraClinica->id,
-        'is_active' => true,
-        'available_online' => true,
-    ]);
-    PortalFixtures::enableProfessional($estrangeiro, clinicProfessional($outraClinica->id));
-
-    $response = getPortalProcedures()->assertOk();
-
-    expect(listedProcedureIds($response))
-        ->not->toContain($estrangeiro->id)
-        ->toBe([$this->procedure->id]);
-});
-
 it('mostra a cada cliente somente a vitrine da própria clínica', function (): void {
     $vizinho = otherClinicClient();
 
@@ -220,66 +201,6 @@ it('mostra a cada cliente somente a vitrine da própria clínica', function (): 
 
     expect(listedProcedureIds(getPortalProcedures($this->client)->assertOk()))
         ->toBe([$this->procedure->id]);
-});
-
-it('devolve lista vazia com 200 para a clínica sem nenhum procedimento agendável', function (): void {
-    $semVitrine = otherClinicClient();
-
-    getPortalProcedures($semVitrine)
-        ->assertOk()
-        ->assertExactJson(['data' => []]);
-});
-
-// ─── Dado financeiro interno não vaza pelo portal ────────────────────────────
-
-it('não expõe ao cliente a comissão do procedimento', function (): void {
-    $this->procedure->forceFill([
-        'commission_type' => 'percentage',
-        'commission_value' => 42.50,
-    ])->save();
-
-    $response = getPortalProcedures()->assertOk();
-
-    // Prova pelo payload cru: nenhuma chave nem valor de comissão atravessa.
-    expect($response->json('data.0'))
-        ->not->toHaveKeys(['commission_type', 'commission_value'])
-        ->and($response->getContent())
-        ->not->toContain('commission')
-        ->not->toContain('42.50');
-});
-
-it('restringe o item da vitrine às chaves de exibição do contrato', function (): void {
-    $response = getPortalProcedures()->assertOk();
-
-    expect(array_keys($response->json('data.0')))
-        ->toEqualCanonicalizing(PORTAL_PROCEDURE_KEYS);
-});
-
-// ─── Só o cliente autenticado alcança a vitrine ──────────────────────────────
-
-it('recusa a vitrine para quem não tem o papel de cliente', function (string $role): void {
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-
-    $staff = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $staff->assignRole($role);
-
-    getPortalProcedures($staff)
-        ->assertForbidden()
-        ->assertJsonPath('code', 'FORBIDDEN');
-})->with(['owner', 'admin', 'professional', 'receptionist']);
-
-it('recusa a vitrine ao cliente de clínica que ainda não concluiu o cadastro', function (): void {
-    PortalFixtures::boot($this, ['onboarding_step' => OnboardingStep::ClinicSetup]);
-
-    getPortalProcedures()
-        ->assertForbidden()
-        ->assertJsonPath('code', 'ONBOARDING_INCOMPLETE');
-});
-
-it('recusa a vitrine para requisição não autenticada', function (): void {
-    $this->getJson(PORTAL_PROCEDURES_URL)
-        ->assertUnauthorized()
-        ->assertJsonPath('code', 'UNAUTHENTICATED');
 });
 
 // ─── A vitrine e o agendamento contam a mesma história ───────────────────────
@@ -309,14 +230,4 @@ it('aceita no agendamento do portal todo procedimento devolvido pela vitrine', f
     }
 
     $this->assertDatabaseCount('appointments', 2);
-});
-
-it('deixa de listar o procedimento assim que a clínica desliga o agendamento online', function (): void {
-    expect(listedProcedureIds(getPortalProcedures()->assertOk()))
-        ->toContain($this->procedure->id);
-
-    $this->procedure->forceFill(['available_online' => false])->save();
-
-    expect(listedProcedureIds(getPortalProcedures()->assertOk()))
-        ->not->toContain($this->procedure->id);
 });

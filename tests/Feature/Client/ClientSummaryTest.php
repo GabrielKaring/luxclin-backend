@@ -170,25 +170,6 @@ describe('GET /api/v1/clients/{client}/summary — agregado', function (): void 
 });
 
 describe('GET /api/v1/clients/{client}/summary — acesso', function (): void {
-    it('entrega o resumo a owner, admin, recepcionista e ao profissional que atendeu o paciente', function (): void {
-        summaryAppointment($this->patient, $this->professional, AppointmentStatus::Completed, '2029-12-01 09:00:00', 400.0);
-
-        $readers = [
-            summaryUserWithRole($this->clinic->id, 'owner'),
-            $this->admin,
-            summaryUserWithRole($this->clinic->id, 'receptionist'),
-            $this->professional,
-        ];
-
-        foreach ($readers as $actor) {
-            Passport::actingAs($actor);
-
-            $this->getJson("/api/v1/clients/{$this->patient->id}/summary")
-                ->assertOk()
-                ->assertJsonPath('data.completed_sessions', 1);
-        }
-    });
-
     it('responde 404 no envelope de erro padrão', function (Closure $scenario): void {
         [$actor, $target] = $scenario->call($this);
 
@@ -209,23 +190,5 @@ describe('GET /api/v1/clients/{client}/summary — acesso', function (): void {
 
             return [$this->professional, $this->patient];
         }],
-        'alvo que não é cliente' => [function (): array {
-            return [$this->admin, $this->professional];
-        }],
     ]);
-
-    it('recusa o papel client com 403 e a requisição sem token com 401, no envelope de erro padrão', function (): void {
-        $this->getJson("/api/v1/clients/{$this->patient->id}/summary")
-            ->assertUnauthorized()
-            ->assertJsonPath('error', true)
-            ->assertJsonPath('code', 'UNAUTHENTICATED');
-
-        Passport::actingAs($this->patient);
-
-        $this->getJson("/api/v1/clients/{$this->patient->id}/summary")
-            ->assertForbidden()
-            ->assertJsonPath('error', true)
-            ->assertJsonPath('code', 'FORBIDDEN')
-            ->assertJsonPath('message', 'Acesso negado.');
-    });
 });

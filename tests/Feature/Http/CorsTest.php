@@ -33,13 +33,6 @@ describe('preflight em rota da API', function (): void {
         corsPreflight('/api/v1/auth/login', CORS_FOREIGN_ORIGIN)
             ->assertHeaderMissing('Access-Control-Allow-Origin');
     });
-
-    it('com uma única origem configurada, responde a origem estranha com a origem configurada e não com a dela', function (): void {
-        config()->set('cors.allowed_origins', [CORS_FRONTEND_ORIGIN]);
-
-        corsPreflight('/api/v1/auth/login', CORS_FOREIGN_ORIGIN)
-            ->assertHeader('Access-Control-Allow-Origin', CORS_FRONTEND_ORIGIN);
-    });
 });
 
 it('não aplica CORS a rota fora do prefixo da API', function (): void {

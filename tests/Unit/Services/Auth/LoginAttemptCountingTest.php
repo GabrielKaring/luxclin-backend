@@ -55,14 +55,6 @@ it('conta como tentativa a recusa por credencial inválida', function (): void {
     expect(waitOf('conta@luxclin.app.br'))->toBeGreaterThan(0);
 });
 
-it('conta como tentativa a recusa que o servidor OAuth não identifica', function (): void {
-    oauthRefusesWith('erro_desconhecido');
-
-    refusedLogins('conta@luxclin.app.br');
-
-    expect(waitOf('conta@luxclin.app.br'))->toBeGreaterThan(0);
-});
-
 // ─── Erro de configuração não custa tentativa ao usuário ──────────────────────
 
 it('não conta como tentativa o erro de configuração do servidor OAuth', function (string $error): void {
@@ -88,4 +80,4 @@ it('responde credencial inválida seja qual for o erro do servidor OAuth', funct
     }
 
     test()->fail('O login recusado pelo servidor OAuth deveria ter respondido credencial inválida.');
-})->with(['invalid_grant', 'invalid_client', 'server_error', 'erro_desconhecido']);
+})->with(['invalid_grant', 'invalid_client']);

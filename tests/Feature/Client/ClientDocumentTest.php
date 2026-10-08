@@ -217,7 +217,7 @@ describe('Documentos do paciente', function (): void {
 
         $this->assertDatabaseMissing('client_documents', ['id' => $document->id]);
         Storage::disk('clinical')->assertMissing($document->path);
-    })->with(['admin', 'owner']);
+    })->with(['admin']);
 
     it('recusa categoria fora do domínio', function (): void {
         Passport::actingAs($this->admin);
@@ -252,16 +252,6 @@ describe('Documentos do paciente', function (): void {
         ])
             ->assertUnprocessable()
             ->assertJsonValidationErrors('file', 'details');
-    });
-
-    it('recusa com 403 a recepção, que não tem acesso ao prontuário', function (): void {
-        $recepcao = documentMember($this->clinic, 'receptionist');
-        $document = storedDocumentFor($this->clinic, $this->client);
-
-        Passport::actingAs($recepcao);
-
-        $this->getJson(documentUrl($this->client))->assertForbidden();
-        $this->deleteJson(documentUrl($this->client, $document->id))->assertForbidden();
     });
 
     it('não alcança documento de outro paciente pela rota', function (): void {

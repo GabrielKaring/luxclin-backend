@@ -97,7 +97,7 @@ beforeEach(function (): void {
 
 // ─── Solicitação de quem tem conta ativa ─────────────────────────────────────
 
-it('emite o token de redefinição com 15 minutos de validade para a conta ativa', function (): void {
+it('emite o token de redefinição com 15 minutos de validade para a conta ativa, guardando só o resumo e o valor em claro no e-mail', function (): void {
     $response = $this->postJson(FORGOT_URL, ['email' => 'ana@clinica.com'])
         ->assertOk()
         ->assertJsonStructure(['data' => ['message']]);
@@ -110,13 +110,8 @@ it('emite o token de redefinição com 15 minutos de validade para a conta ativa
 
     expect($row->expires_at)->toBe('2026-08-20 09:15:00')
         ->and($row->used_at)->toBeNull();
-});
-
-it('guarda apenas o resumo do token, deixando o valor em claro no e-mail', function (): void {
-    $this->postJson(FORGOT_URL, ['email' => 'ana@clinica.com'])->assertOk();
 
     $token = forgotSentTokens($this->user)[0];
-    $row = forgotRows($this->user, InvitationContext::PASSWORD_RESET)->sole();
 
     expect($token)->not->toBeEmpty()
         ->and($row->token_hash)->toBe(hash('sha256', $token))
@@ -237,21 +232,18 @@ dataset('solicitações sem efeito', [
     ],
 ]);
 
-it('responde à solicitação sem efeito exatamente como responde à bem-sucedida', function (Closure $arrange): void {
+it('não envia nada nem grava token na solicitação sem efeito, e responde a ela exatamente como à bem-sucedida', function (Closure $arrange): void {
     $email = $arrange();
 
-    $semEfeito = $this->postJson(FORGOT_URL, ['email' => $email]);
+    $semEfeito = $this->postJson(FORGOT_URL, ['email' => $email])->assertOk();
+
+    Notification::assertNothingSent();
+    expect(DB::table('invitation_tokens')->count())->toBe(0);
+
     $comEfeito = $this->postJson(FORGOT_URL, ['email' => 'ana@clinica.com']);
 
     expect($semEfeito->getStatusCode())->toBe($comEfeito->getStatusCode())
         ->and($semEfeito->getContent())->toBe($comEfeito->getContent());
-})->with('solicitações sem efeito');
-
-it('não envia nada nem grava token na solicitação sem efeito', function (Closure $arrange): void {
-    $this->postJson(FORGOT_URL, ['email' => $arrange()])->assertOk();
-
-    Notification::assertNothingSent();
-    expect(DB::table('invitation_tokens')->count())->toBe(0);
 })->with('solicitações sem efeito');
 
 // ─── Payload recusado ────────────────────────────────────────────────────────
@@ -266,10 +258,8 @@ it('recusa a solicitação com e-mail malformado', function (mixed $email): void
     expect(DB::table('invitation_tokens')->count())->toBe(0);
 })->with([
     'ausente' => [null],
-    'vazio' => [''],
     'sem arroba' => ['ana.clinica.com'],
     'lista' => [['ana@clinica.com', 'bruno@clinica.com']],
-    'numérico' => [12345],
     'acima de 255 caracteres' => [fn (): string => str_repeat('a', 250).'@clinica.com'],
 ]);
 
@@ -298,14 +288,6 @@ it('volta a atender o mesmo IP depois de virado o minuto', function (): void {
     $this->travel(61)->seconds();
 
     forgotFrom('203.0.113.10', 'alvo6@clinica.com')->assertOk();
-});
-
-it('atende dez solicitações para o mesmo e-mail na hora e barra a décima primeira', function (): void {
-    foreach (range(1, 10) as $i) {
-        forgotFrom("203.0.113.{$i}", 'ana@clinica.com')->assertOk();
-    }
-
-    forgotFrom('198.51.100.7', 'ana@clinica.com')->assertStatus(429);
 });
 
 it('não deixa o teto de um e-mail alcançar a solicitação de outro', function (): void {

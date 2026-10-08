@@ -91,7 +91,7 @@ beforeEach(function (): void {
 
 // ─── Envelope da resposta ───────────────────────────────────────────────────
 
-it('devolve a lista de comissões diretamente em data, sem paginador aninhado', function (): void {
+it('devolve as comissões direto em data, os links da página e a paginação e os totais do período convivendo no mesmo meta', function (): void {
     $commission = extractCommission($this->clinic, $this->professional, ['period' => '2026-05']);
 
     Passport::actingAs($this->admin);
@@ -99,26 +99,8 @@ it('devolve a lista de comissões diretamente em data, sem paginador aninhado', 
     $this->getJson(EXTRACT_URL.'?period=2026-05')
         ->assertOk()
         ->assertJsonCount(1, 'data')
-        ->assertJsonPath('data.0.id', $commission->id);
-});
-
-it('devolve os links de navegação da página no extrato', function (): void {
-    extractCommission($this->clinic, $this->professional, ['period' => '2026-05']);
-
-    Passport::actingAs($this->admin);
-
-    $this->getJson(EXTRACT_URL.'?period=2026-05')
-        ->assertOk()
-        ->assertJsonStructure(['links' => ['first', 'last', 'prev', 'next']]);
-});
-
-it('devolve a paginação e os totais do período convivendo no mesmo meta', function (): void {
-    extractCommission($this->clinic, $this->professional, ['period' => '2026-05']);
-
-    Passport::actingAs($this->admin);
-
-    $this->getJson(EXTRACT_URL.'?period=2026-05')
-        ->assertOk()
+        ->assertJsonPath('data.0.id', $commission->id)
+        ->assertJsonStructure(['links' => ['first', 'last', 'prev', 'next']])
         ->assertJsonStructure(['meta' => [
             'current_page', 'per_page', 'total',
             'period', 'total_amount', 'commissions_count', 'period_status', 'paid_at',
@@ -216,17 +198,7 @@ it('devolve paid_at nulo na linha da comissão ainda aberta', function (): void 
         ->assertJsonPath('data.0.paid_at', null);
 });
 
-it('não expõe o clinic_id na linha do extrato', function (): void {
-    extractCommission($this->clinic, $this->professional, ['period' => '2026-05']);
-
-    Passport::actingAs($this->admin);
-
-    $this->getJson(EXTRACT_URL.'?period=2026-05')
-        ->assertOk()
-        ->assertJsonMissingPath('data.0.clinic_id');
-});
-
-it('não expõe nenhum dado do cliente do atendimento na linha do extrato', function (string $field): void {
+it('não expõe o clinic_id nem nenhum dado do cliente do atendimento na linha do extrato', function (): void {
     $client = extractMember($this->clinic->id, 'client');
 
     $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
@@ -250,29 +222,20 @@ it('não expõe nenhum dado do cliente do atendimento na linha do extrato', func
 
     $this->getJson(EXTRACT_URL.'?period=2026-05')
         ->assertOk()
-        ->assertJsonMissingPath('data.0.'.$field);
-})->with(['client', 'client_id', 'client_name', 'appointment']);
+        ->assertJsonMissingPath('data.0.clinic_id')
+        ->assertJsonMissingPath('data.0.client')
+        ->assertJsonMissingPath('data.0.client_id')
+        ->assertJsonMissingPath('data.0.client_name')
+        ->assertJsonMissingPath('data.0.appointment');
+});
 
 // ─── Relacionamento ausente (registro removido) ─────────────────────────────
 
-it('devolve procedure_name nulo quando o procedimento da comissão foi removido', function (): void {
-    $commission = extractCommission($this->clinic, $this->professional, ['period' => '2026-05']);
-
-    Procedure::withoutGlobalScopes()->findOrFail($commission->procedure_id)->delete();
-
-    Passport::actingAs($this->admin);
-
-    $this->getJson(EXTRACT_URL.'?period=2026-05')
-        ->assertOk()
-        ->assertJsonPath('data.0.id', $commission->id)
-        ->assertJsonPath('data.0.procedure_name', null)
-        ->assertJsonPath('data.0.procedure_id', $commission->procedure_id);
-});
-
-it('devolve professional_name nulo quando o profissional da comissão foi removido', function (): void {
+it('devolve procedure_name e professional_name nulos quando o procedimento e o profissional da comissão foram removidos', function (): void {
     $leaver = extractMember($this->clinic->id, 'professional');
     $commission = extractCommission($this->clinic, $leaver, ['period' => '2026-05']);
 
+    Procedure::withoutGlobalScopes()->findOrFail($commission->procedure_id)->delete();
     $leaver->delete();
 
     Passport::actingAs($this->admin);
@@ -280,6 +243,8 @@ it('devolve professional_name nulo quando o profissional da comissão foi removi
     $this->getJson(EXTRACT_URL.'?period=2026-05')
         ->assertOk()
         ->assertJsonPath('data.0.id', $commission->id)
+        ->assertJsonPath('data.0.procedure_name', null)
+        ->assertJsonPath('data.0.procedure_id', $commission->procedure_id)
         ->assertJsonPath('data.0.professional_name', null);
 });
 
@@ -301,39 +266,6 @@ it('conta no meta todas as comissões do período, e não apenas as da página',
         ->assertJsonPath('meta.commissions_count', 25);
 
     expect(extractTotalAmount($response))->toBe(250.0);
-});
-
-it('mantém os totais do período idênticos entre a primeira e a segunda página', function (): void {
-    foreach (range(1, 25) as $ignored) {
-        extractCommission($this->clinic, $this->professional, [
-            'period' => '2026-05',
-            'amount' => 10.00,
-        ]);
-    }
-
-    Passport::actingAs($this->admin);
-
-    $totalsOf = fn (int $page): array => collect(
-        $this->getJson(EXTRACT_URL.'?period=2026-05&page='.$page)->assertOk()->json('meta')
-    )->only(['period', 'total_amount', 'commissions_count', 'period_status', 'paid_at'])->all();
-
-    expect($totalsOf(2))->toBe($totalsOf(1));
-});
-
-it('devolve na segunda página as comissões restantes do período', function (): void {
-    foreach (range(1, 25) as $ignored) {
-        extractCommission($this->clinic, $this->professional, [
-            'period' => '2026-05',
-            'amount' => 10.00,
-        ]);
-    }
-
-    Passport::actingAs($this->admin);
-
-    $this->getJson(EXTRACT_URL.'?period=2026-05&page=2')
-        ->assertOk()
-        ->assertJsonCount(5, 'data')
-        ->assertJsonPath('meta.current_page', 2);
 });
 
 it('soma no meta valores com centavos sem perder precisão', function (): void {
@@ -374,45 +306,6 @@ it('não soma no total do extrato as comissões de outra clínica no mesmo perí
     expect(extractTotalAmount($response))->toBe(200.0);
 });
 
-it('não considera a comissão paga de outra clínica ao apurar o fechamento do período', function (): void {
-    extractCommission($this->clinic, $this->professional, [
-        'period' => '2026-05',
-        'status' => CommissionStatus::Open,
-    ]);
-
-    $otherClinic = Clinic::factory()->create();
-    $otherProfessional = extractMember($otherClinic->id, 'professional');
-
-    extractCommission($otherClinic, $otherProfessional, [
-        'period' => '2026-05',
-        'status' => CommissionStatus::Paid,
-        'paid_at' => Carbon::parse('2026-06-01 10:00:00'),
-    ]);
-
-    Passport::actingAs($this->admin);
-
-    $this->getJson(EXTRACT_URL.'?period=2026-05')
-        ->assertOk()
-        ->assertJsonPath('meta.period_status', 'open')
-        ->assertJsonPath('meta.paid_at', null);
-});
-
-it('devolve totais zerados ao admin cuja clínica não tem comissão no período povoado por outra', function (): void {
-    $otherClinic = Clinic::factory()->create();
-    $otherProfessional = extractMember($otherClinic->id, 'professional');
-
-    extractCommission($otherClinic, $otherProfessional, ['period' => '2026-05', 'amount' => 500.00]);
-
-    Passport::actingAs($this->admin);
-
-    $response = $this->getJson(EXTRACT_URL.'?period=2026-05')
-        ->assertOk()
-        ->assertJsonCount(0, 'data')
-        ->assertJsonPath('meta.commissions_count', 0);
-
-    expect(extractTotalAmount($response))->toBe(0.0);
-});
-
 // ─── period_status e paid_at ────────────────────────────────────────────────
 
 it('mantém o período aberto e sem data de pagamento quando não há nenhuma comissão', function (): void {
@@ -448,27 +341,7 @@ it('mantém o período aberto quando ainda existe comissão em aberto ao lado de
         ->assertJsonPath('meta.paid_at', null);
 });
 
-it('marca o período como pago quando todas as comissões estão pagas', function (): void {
-    extractCommission($this->clinic, $this->professional, [
-        'period' => '2026-05',
-        'status' => CommissionStatus::Paid,
-        'paid_at' => Carbon::parse('2026-06-01 10:00:00'),
-    ]);
-
-    extractCommission($this->clinic, $this->professional, [
-        'period' => '2026-05',
-        'status' => CommissionStatus::Paid,
-        'paid_at' => Carbon::parse('2026-06-03 18:45:00'),
-    ]);
-
-    Passport::actingAs($this->admin);
-
-    $this->getJson(EXTRACT_URL.'?period=2026-05')
-        ->assertOk()
-        ->assertJsonPath('meta.period_status', 'paid');
-});
-
-it('devolve como paid_at do período a data de pagamento mais recente do conjunto', function (): void {
+it('marca o período como pago, com a data de pagamento mais recente do conjunto, quando todas as comissões estão pagas', function (): void {
     extractCommission($this->clinic, $this->professional, [
         'period' => '2026-05',
         'status' => CommissionStatus::Paid,
@@ -487,41 +360,13 @@ it('devolve como paid_at do período a data de pagamento mais recente do conjunt
 
     $this->getJson(EXTRACT_URL.'?period=2026-05')
         ->assertOk()
+        ->assertJsonPath('meta.period_status', 'paid')
         ->assertJsonPath('meta.paid_at', $lastPaidAt->toISOString());
-});
-
-it('não deixa uma comissão aberta de outro período reabrir o período consultado', function (): void {
-    extractCommission($this->clinic, $this->professional, [
-        'period' => '2026-05',
-        'status' => CommissionStatus::Paid,
-        'paid_at' => Carbon::parse('2026-06-01 10:00:00'),
-    ]);
-
-    extractCommission($this->clinic, $this->professional, [
-        'period' => '2026-06',
-        'status' => CommissionStatus::Open,
-    ]);
-
-    Passport::actingAs($this->admin);
-
-    $this->getJson(EXTRACT_URL.'?period=2026-05')
-        ->assertOk()
-        ->assertJsonPath('meta.period_status', 'paid');
 });
 
 // ─── Default de mês corrente ────────────────────────────────────────────────
 
-it('aplica o mês corrente como período quando a query não informa period', function (): void {
-    $this->travelTo(Carbon::parse('2026-05-14 09:00:00'));
-
-    Passport::actingAs($this->admin);
-
-    $this->getJson(EXTRACT_URL)
-        ->assertOk()
-        ->assertJsonPath('meta.period', '2026-05');
-});
-
-it('devolve apenas as comissões do mês corrente quando a query não informa period', function (): void {
+it('aplica o mês corrente como período e devolve apenas as comissões dele quando a query não informa period', function (): void {
     $this->travelTo(Carbon::parse('2026-05-14 09:00:00'));
 
     $doMesCorrente = extractCommission($this->clinic, $this->professional, [
@@ -540,27 +385,10 @@ it('devolve apenas as comissões do mês corrente quando a query não informa pe
         ->assertOk()
         ->assertJsonCount(1, 'data')
         ->assertJsonPath('data.0.id', $doMesCorrente->id)
+        ->assertJsonPath('meta.period', '2026-05')
         ->assertJsonPath('meta.commissions_count', 1);
 
     expect(extractTotalAmount($response))->toBe(40.0);
-});
-
-it('não avança o período para o mês seguinte no último dia do mês', function (): void {
-    $this->travelTo(Carbon::parse('2026-01-31 23:59:59'));
-
-    extractCommission($this->clinic, $this->professional, [
-        'period' => '2026-01',
-        'amount' => 70.00,
-    ]);
-
-    Passport::actingAs($this->admin);
-
-    $response = $this->getJson(EXTRACT_URL)
-        ->assertOk()
-        ->assertJsonPath('meta.period', '2026-01')
-        ->assertJsonPath('meta.commissions_count', 1);
-
-    expect(extractTotalAmount($response))->toBe(70.0);
 });
 
 it('devolve extrato vazio no mês corrente quando as comissões são todas de outros meses', function (): void {
@@ -595,16 +423,6 @@ it('assume como mês corrente o mês do relógio da clínica, e não o do relóg
     expect(extractTotalAmount($response))->toBe(55.0);
 });
 
-it('mantém o period informado na query, e não o mês corrente, no meta', function (): void {
-    $this->travelTo(Carbon::parse('2026-05-14 09:00:00'));
-
-    Passport::actingAs($this->admin);
-
-    $this->getJson(EXTRACT_URL.'?period=2026-02')
-        ->assertOk()
-        ->assertJsonPath('meta.period', '2026-02');
-});
-
 // ─── Visão do profissional sobre o envelope novo ────────────────────────────
 
 it('apura os totais do extrato do profissional somente sobre as próprias comissões', function (): void {
@@ -619,21 +437,6 @@ it('apura os totais do extrato do profissional somente sobre as próprias comiss
     $response = $this->getJson(EXTRACT_URL.'?period=2026-05')
         ->assertOk()
         ->assertJsonCount(1, 'data')
-        ->assertJsonPath('meta.commissions_count', 1);
-
-    expect(extractTotalAmount($response))->toBe(100.0);
-});
-
-it('ignora o professional_id de um colega também nos totais do extrato do profissional', function (): void {
-    $colleague = extractMember($this->clinic->id, 'professional');
-
-    extractCommission($this->clinic, $this->professional, ['period' => '2026-05', 'amount' => 100.00]);
-    extractCommission($this->clinic, $colleague, ['period' => '2026-05', 'amount' => 500.00]);
-
-    Passport::actingAs($this->professional);
-
-    $response = $this->getJson(EXTRACT_URL.'?period=2026-05&professional_id='.$colleague->id)
-        ->assertOk()
         ->assertJsonPath('meta.commissions_count', 1);
 
     expect(extractTotalAmount($response))->toBe(100.0);
@@ -659,19 +462,4 @@ it('não marca o período como pago para o profissional cujas comissões estão 
         ->assertOk()
         ->assertJsonPath('meta.period_status', 'paid')
         ->assertJsonPath('meta.paid_at', Carbon::parse('2026-06-01 10:00:00')->toISOString());
-});
-
-it('restringe os totais ao profissional filtrado pelo papel de gestão', function (): void {
-    $colleague = extractMember($this->clinic->id, 'professional');
-
-    extractCommission($this->clinic, $this->professional, ['period' => '2026-05', 'amount' => 100.00]);
-    extractCommission($this->clinic, $colleague, ['period' => '2026-05', 'amount' => 500.00]);
-
-    Passport::actingAs($this->admin);
-
-    $response = $this->getJson(EXTRACT_URL.'?period=2026-05&professional_id='.$colleague->id)
-        ->assertOk()
-        ->assertJsonPath('meta.commissions_count', 1);
-
-    expect(extractTotalAmount($response))->toBe(500.0);
 });

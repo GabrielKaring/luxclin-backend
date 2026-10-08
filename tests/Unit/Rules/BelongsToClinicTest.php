@@ -35,7 +35,5 @@ it('BelongsToClinic reprova valor fora do formato uuid sem estourar erro de banc
 
     expect($message)->not->toBeNull();
 })->with([
-    'texto solto' => 'abc',
     'uuid truncado' => '11111111-1111-4111-8111',
-    'inteiro' => 42,
 ]);

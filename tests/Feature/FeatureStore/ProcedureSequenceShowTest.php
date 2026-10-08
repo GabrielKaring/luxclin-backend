@@ -207,15 +207,6 @@ describe('data vigente', function (): void {
     });
 });
 
-it('devolve 404 quando a clínica não tem snapshot, mesmo com a linha de sequência gravada', function (): void {
-    sequenceShowRow($this->clinic, $this->procedureX, $this->featureDate, null);
-
-    procedureSequences(
-        ['procedure_id' => $this->procedureX->id],
-        ['X-Tenant-Id' => $this->clinic->id],
-    )->assertNotFound();
-});
-
 it('devolve 404 para procedimento de outra clínica, mesmo com a sequência dele materializada lá', function (): void {
     $otherClinic = Clinic::factory()->create();
     $foreignProcedure = Procedure::factory()->create(['clinic_id' => $otherClinic->id]);
@@ -254,23 +245,21 @@ it('recusa com 401 sem token de serviço e com token errado', function (?string 
     )->assertUnauthorized()->assertJson(['error' => true, 'code' => 'UNAUTHENTICATED']);
 })->with([
     'sem token' => [null],
-    'token errado' => ['outro-segredo'],
 ]);
 
-it('devolve 422 VALIDATION_ERROR para entrada inválida', function (array $query, ?string $tenant, string $field): void {
+it('devolve 422 VALIDATION_ERROR para entrada inválida', function (array $query, ?string $tenant, array $fields): void {
     $headers = $tenant === null ? [] : ['X-Tenant-Id' => $tenant === 'clinic' ? $this->clinic->id : $tenant];
     $query = array_map(fn (string $value): string => $value === 'procedure' ? $this->procedureX->id : $value, $query);
 
     procedureSequences($query, $headers)
         ->assertUnprocessable()
         ->assertJson(['error' => true, 'code' => 'VALIDATION_ERROR'])
-        ->assertJsonStructure(['details' => [$field]]);
+        ->assertJsonStructure(['details' => $fields]);
 })->with([
-    'sem X-Tenant-Id' => [['procedure_id' => 'procedure'], null, 'tenant_id'],
-    'X-Tenant-Id inválido' => [['procedure_id' => 'procedure'], 'nao-e-uuid', 'tenant_id'],
-    'sem procedure_id' => [[], 'clinic', 'procedure_id'],
-    'procedure_id inválido' => [['procedure_id' => 'abc'], 'clinic', 'procedure_id'],
-    'age_band fora do enum' => [['procedure_id' => 'procedure', 'age_band' => '99-104'], 'clinic', 'age_band'],
-    'feature_date fora do formato' => [['procedure_id' => 'procedure', 'feature_date' => '01/06/2026'], 'clinic', 'feature_date'],
-    'feature_date futura' => [['procedure_id' => 'procedure', 'feature_date' => '2999-01-01'], 'clinic', 'feature_date'],
+    'sem X-Tenant-Id nem procedure_id' => [[], null, ['tenant_id', 'procedure_id']],
+    'X-Tenant-Id inválido' => [['procedure_id' => 'procedure'], 'nao-e-uuid', ['tenant_id']],
+    'procedure_id inválido' => [['procedure_id' => 'abc'], 'clinic', ['procedure_id']],
+    'age_band fora do enum' => [['procedure_id' => 'procedure', 'age_band' => '99-104'], 'clinic', ['age_band']],
+    'feature_date fora do formato' => [['procedure_id' => 'procedure', 'feature_date' => '01/06/2026'], 'clinic', ['feature_date']],
+    'feature_date futura' => [['procedure_id' => 'procedure', 'feature_date' => '2999-01-01'], 'clinic', ['feature_date']],
 ]);

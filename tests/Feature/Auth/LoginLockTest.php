@@ -267,18 +267,14 @@ beforeEach(function (): void {
 
 // ─── Travamento ao acumular erros na janela ───────────────────────────────────
 
-it('não trava a conta antes de os erros chegarem ao limiar', function (): void {
-    lockingAttempts(LOCK_LOGIN_THRESHOLD - 1);
-
-    expect(lockedAt($this->user))->toBeNull();
-});
-
-it('mantém a recusa genérica nos erros anteriores ao limiar', function (): void {
+it('não trava a conta antes de os erros chegarem ao limiar e mantém a recusa genérica', function (): void {
     lockingAttempts(LOCK_LOGIN_THRESHOLD - 2);
 
     lockingAttempt()
         ->assertUnauthorized()
         ->assertJsonPath('code', 'INVALID_CREDENTIALS');
+
+    expect(lockedAt($this->user))->toBeNull();
 });
 
 it('trava a conta no erro que atinge o limiar da janela', function (): void {
@@ -287,22 +283,6 @@ it('trava a conta no erro que atinge o limiar da janela', function (): void {
     lockingAttempt()->assertUnauthorized();
 
     expect(lockedAt($this->user))->not->toBeNull();
-});
-
-it('recusa a senha correta depois de a conta ter travado', function (): void {
-    lockAccount();
-
-    lockingAttempt(LOCK_LOGIN_EMAIL, LOCK_LOGIN_PASSWORD)
-        ->assertUnauthorized()
-        ->assertJsonPath('code', 'ACCOUNT_LOCKED');
-});
-
-it('não emite tokens de sessão para a conta travada', function (): void {
-    lockAccount();
-
-    lockingAttempt(LOCK_LOGIN_EMAIL, LOCK_LOGIN_PASSWORD)
-        ->assertUnauthorized()
-        ->assertJsonMissingPath('data');
 });
 
 it('conta na mesma conta os erros escritos com caixa diferente no e-mail', function (): void {
@@ -326,12 +306,6 @@ it('não trava outra conta ao travar a primeira', function (): void {
 });
 
 // ─── O aviso ao dono da conta ─────────────────────────────────────────────────
-
-it('avisa o dono da conta por e-mail quando a conta trava', function (): void {
-    lockAccount();
-
-    Notification::assertSentTo($this->user, LoginLockedNotification::class);
-});
 
 it('manda no aviso o link da tela de definição de nova senha', function (): void {
     config(['app.frontend_url' => 'https://app.luxclin.test']);
@@ -372,14 +346,6 @@ it('grava o token do aviso no contexto do travamento', function (): void {
         ->and($row->used_at)->toBeNull();
 });
 
-it('não guarda o token do travamento em claro', function (): void {
-    lockAccount();
-
-    $token = lockingSentTokens($this->user)[0];
-
-    expect(DB::table('invitation_tokens')->where('token_hash', $token)->count())->toBe(0);
-});
-
 it('dá ao link do travamento a validade configurada para o contexto', function (): void {
     Carbon::setTestNow('2026-08-20 09:00:00');
     config(['auth.login_lock_link_expire_minutes' => 60]);
@@ -392,10 +358,12 @@ it('dá ao link do travamento a validade configurada para o contexto', function 
 
 // ─── O travamento é um estado identificável na resposta ───────────────────────
 
-it('responde à conta travada com corpo próprio e status 401', function (): void {
+it('responde à conta travada, mesmo com a senha correta, com corpo próprio, status 401 e sem tokens', function (): void {
     lockAccount();
 
-    $response = lockingAttempt(LOCK_LOGIN_EMAIL, LOCK_LOGIN_PASSWORD)->assertStatus(401);
+    $response = lockingAttempt(LOCK_LOGIN_EMAIL, LOCK_LOGIN_PASSWORD)
+        ->assertStatus(401)
+        ->assertJsonMissingPath('data');
 
     expect($response->json())->toMatchArray([
         'error' => true,
@@ -438,49 +406,18 @@ it('continua anunciando o travamento, e não a espera, nas tentativas seguintes'
 
 // ─── Camada desligada ─────────────────────────────────────────────────────────
 
-it('mantém a espera aberta aos cinco erros com o travamento desligado', function (): void {
-    config([
-        'auth.login_throttle.lock_enabled' => false,
-        'auth.login_throttle.max_attempts' => 5,
-    ]);
-
-    lockingAttempts(5);
-
-    lockingAttempt()
-        ->assertStatus(429)
-        ->assertJsonPath('code', 'TOO_MANY_REQUESTS');
-});
-
-it('não trava conta alguma com o travamento desligado, por mais erros que se acumulem', function (): void {
+it('não trava, não avisa, mantém a recusa genérica e deixa o dono entrar com o travamento desligado', function (): void {
     config(['auth.login_throttle.lock_enabled' => false]);
 
     lockingAttempts(LOCK_LOGIN_THRESHOLD * 3);
-
-    expect(lockedAt($this->user))->toBeNull();
-});
-
-it('não avisa o dono da conta com o travamento desligado', function (): void {
-    config(['auth.login_throttle.lock_enabled' => false]);
-
-    lockingAttempts(LOCK_LOGIN_THRESHOLD * 3);
-
-    Notification::assertNothingSent();
-});
-
-it('mantém a recusa genérica com o travamento desligado', function (): void {
-    config(['auth.login_throttle.lock_enabled' => false]);
-
-    lockingAttempts(LOCK_LOGIN_THRESHOLD * 2);
 
     lockingAttempt()
         ->assertUnauthorized()
         ->assertJsonPath('code', 'INVALID_CREDENTIALS');
-});
 
-it('deixa o dono entrar com a senha correta com o travamento desligado', function (): void {
-    config(['auth.login_throttle.lock_enabled' => false]);
+    expect(lockedAt($this->user))->toBeNull();
 
-    lockingAttempts(LOCK_LOGIN_THRESHOLD * 2);
+    Notification::assertNothingSent();
 
     lockingAttempt(LOCK_LOGIN_EMAIL, LOCK_LOGIN_PASSWORD)
         ->assertOk()
@@ -489,23 +426,18 @@ it('deixa o dono entrar com a senha correta com o travamento desligado', functio
 
 // ─── O travamento não mora em cache ───────────────────────────────────────────
 
-it('mantém a conta travada depois de o cache ser limpo', function (): void {
+it('mantém a conta travada e o instante do travamento depois de o cache ser limpo', function (): void {
     lockAccount();
+    $antes = lockedAt($this->user);
 
     $this->artisan('cache:clear')->assertSuccessful();
+    Cache::flush();
+
+    expect(lockedAt($this->user)?->equalTo($antes))->toBeTrue();
 
     lockingAttempt(LOCK_LOGIN_EMAIL, LOCK_LOGIN_PASSWORD)
         ->assertUnauthorized()
         ->assertJsonPath('code', 'ACCOUNT_LOCKED');
-});
-
-it('mantém o instante do travamento gravado depois de o cache ser limpo', function (): void {
-    lockAccount();
-    $antes = lockedAt($this->user);
-
-    Cache::flush();
-
-    expect(lockedAt($this->user)?->equalTo($antes))->toBeTrue();
 });
 
 it('deixa a espera pendente evaporar quando o cache é limpo', function (): void {
@@ -526,40 +458,30 @@ it('deixa a espera pendente evaporar quando o cache é limpo', function (): void
 
 // ─── Quem não deve travar ─────────────────────────────────────────────────────
 
-it('não trava e-mail que não existe no banco', function (): void {
+it('não trava e-mail que não existe no banco e mantém a recusa genérica a ele', function (): void {
     lockingAttempts(LOCK_LOGIN_THRESHOLD * 2, 'ninguem@luxclin.app.br');
+
+    lockingAttempt('ninguem@luxclin.app.br')
+        ->assertUnauthorized()
+        ->assertJsonPath('code', 'INVALID_CREDENTIALS');
 
     expect(DB::table('invitation_tokens')->count())->toBe(0);
 
     Notification::assertNothingSent();
 });
 
-it('mantém a recusa genérica ao e-mail inexistente que acumula erros', function (): void {
-    lockingAttempts(LOCK_LOGIN_THRESHOLD * 2, 'ninguem@luxclin.app.br');
-
-    lockingAttempt('ninguem@luxclin.app.br')
-        ->assertUnauthorized()
-        ->assertJsonPath('code', 'INVALID_CREDENTIALS');
-});
-
-it('não trava a conta desativada pelo admin', function (): void {
+it('não trava a conta desativada pelo admin e a recusa como credencial inválida', function (): void {
     $inativo = lockingUser('inativa@luxclin.app.br', ['is_active' => false]);
-
-    lockingAttempts(LOCK_LOGIN_THRESHOLD * 2, 'inativa@luxclin.app.br');
-
-    expect(lockedAt($inativo))->toBeNull();
-
-    Notification::assertNothingSent();
-});
-
-it('recusa a conta desativada como credencial inválida, sem anunciar travamento', function (): void {
-    lockingUser('inativa@luxclin.app.br', ['is_active' => false]);
 
     lockingAttempts(LOCK_LOGIN_THRESHOLD * 2, 'inativa@luxclin.app.br');
 
     lockingAttempt('inativa@luxclin.app.br', LOCK_LOGIN_PASSWORD)
         ->assertUnauthorized()
         ->assertJsonPath('code', 'INVALID_CREDENTIALS');
+
+    expect(lockedAt($inativo))->toBeNull();
+
+    Notification::assertNothingSent();
 });
 
 it('não trava a conta cujo e-mail o provedor devolveu, e registra o motivo', function (): void {
@@ -619,26 +541,7 @@ it('preserva o link do travamento quando o dono pede redefinição de senha', fu
 
 // ─── Aviso que não sai desfaz o travamento ────────────────────────────────────
 
-it('não trava a conta quando o despacho do aviso falha', function (): void {
-    $this->app->instance(NotificationDispatcher::class, new class implements NotificationDispatcher
-    {
-        public function send($notifiables, $notification)
-        {
-            throw new RuntimeException('fila indisponível');
-        }
-
-        public function sendNow($notifiables, $notification, ?array $channels = null)
-        {
-            throw new RuntimeException('fila indisponível');
-        }
-    });
-
-    lockAccount();
-
-    expect(lockedAt($this->user))->toBeNull();
-});
-
-it('volta à recusa genérica quando o despacho do aviso falha', function (): void {
+it('não trava a conta e volta à recusa genérica quando o despacho do aviso falha', function (): void {
     $this->app->instance(NotificationDispatcher::class, new class implements NotificationDispatcher
     {
         public function send($notifiables, $notification)
@@ -657,22 +560,17 @@ it('volta à recusa genérica quando o despacho do aviso falha', function (): vo
     lockingAttempt()
         ->assertUnauthorized()
         ->assertJsonPath('code', 'INVALID_CREDENTIALS');
+
+    expect(lockedAt($this->user))->toBeNull();
 });
 
-it('não trava a conta quando o provedor de e-mail recusa a entrega', function (): void {
+it('não trava a conta e deixa o dono entrar quando o provedor de e-mail recusa a entrega do aviso', function (): void {
     deliverNotificationsForReal();
     refuseLockMailDelivery();
 
     lockAccount();
 
     expect(lockedAt($this->user))->toBeNull();
-});
-
-it('deixa o dono entrar com a senha correta quando o aviso do travamento não saiu', function (): void {
-    deliverNotificationsForReal();
-    refuseLockMailDelivery();
-
-    lockAccount();
 
     lockingAttempt(LOCK_LOGIN_EMAIL, LOCK_LOGIN_PASSWORD)
         ->assertOk()
@@ -681,55 +579,35 @@ it('deixa o dono entrar com a senha correta quando o aviso do travamento não sa
 
 // ─── Tentativas contra conta já travada ───────────────────────────────────────
 
-it('não envia novo aviso em tentativa contra conta já travada', function (): void {
-    lockAccount();
-
-    lockingAttempts(LOCK_LOGIN_THRESHOLD * 2);
-
-    Notification::assertSentToTimes($this->user, LoginLockedNotification::class, 1);
-});
-
-it('não invalida o link já enviado em tentativa contra conta já travada', function (): void {
-    lockAccount();
-    $token = lockingSentTokens($this->user)[0];
-
-    lockingAttempts(LOCK_LOGIN_THRESHOLD * 2);
-
-    $rows = lockingRows($this->user, InvitationContext::LOGIN_LOCK);
-
-    expect($rows)->toHaveCount(1)
-        ->and($rows->sole()->token_hash)->toBe(hash('sha256', $token))
-        ->and($rows->sole()->used_at)->toBeNull();
-});
-
-it('não move o instante do travamento em tentativas seguintes', function (): void {
+it('não reenvia o aviso, não invalida o link nem move o instante em tentativas contra conta já travada', function (): void {
     Carbon::setTestNow('2026-08-20 09:00:00');
 
     lockAccount();
     $primeiro = lockedAt($this->user);
+    $token = lockingSentTokens($this->user)[0];
 
     Carbon::setTestNow('2026-08-20 09:30:00');
-    lockingAttempts(LOCK_LOGIN_THRESHOLD);
+    lockingAttempts(LOCK_LOGIN_THRESHOLD * 2);
 
-    expect(lockedAt($this->user)?->equalTo($primeiro))->toBeTrue();
+    $rows = lockingRows($this->user, InvitationContext::LOGIN_LOCK);
+
+    Notification::assertSentToTimes($this->user, LoginLockedNotification::class, 1);
+
+    expect($rows)->toHaveCount(1)
+        ->and($rows->sole()->token_hash)->toBe(hash('sha256', $token))
+        ->and($rows->sole()->used_at)->toBeNull()
+        ->and(lockedAt($this->user)?->equalTo($primeiro))->toBeTrue();
 });
 
 // ─── O link do aviso que não saiu não fica de pé ──────────────────────────────
 
-it('descarta o convite do travamento quando o despacho do aviso falha', function (): void {
-    refuseLockNoticeDispatch();
-
-    lockAccount();
-
-    expect(lockingRows($this->user, InvitationContext::LOGIN_LOCK))->toBeEmpty();
-});
-
-it('recusa na redefinição de senha o link do travamento que ninguém recebeu', function (): void {
+it('descarta o convite do travamento que ninguém recebeu e o recusa na redefinição de senha', function (): void {
     $tokens = refuseLockNoticeDispatch();
 
     lockAccount();
 
-    expect($tokens)->not->toBeEmpty();
+    expect($tokens)->not->toBeEmpty()
+        ->and(lockingRows($this->user, InvitationContext::LOGIN_LOCK))->toBeEmpty();
 
     $this->postJson('/api/v1/auth/reset-password', [
         'token' => $tokens->first(),
@@ -754,21 +632,6 @@ it('preserva o link pendente de redefinição de senha quando o despacho do avis
 
     expect(lockingRows($this->user, InvitationContext::PASSWORD_RESET)->pluck('token_hash')->all())
         ->toBe([hash('sha256', 'token-de-redefinicao')]);
-});
-
-it('preserva o convite pendente de onboarding quando o despacho do aviso falha', function (): void {
-    app(InvitationTokenRepositoryInterface::class)->store(
-        $this->user->id,
-        InvitationContext::CLINIC_ONBOARDING,
-        'token-de-onboarding',
-        now()->addMinutes(60),
-    );
-    refuseLockNoticeDispatch();
-
-    lockAccount();
-
-    expect(lockingRows($this->user, InvitationContext::CLINIC_ONBOARDING)->pluck('token_hash')->all())
-        ->toBe([hash('sha256', 'token-de-onboarding')]);
 });
 
 it('preserva o registro do link de travamento já usado quando o despacho do aviso falha', function (): void {

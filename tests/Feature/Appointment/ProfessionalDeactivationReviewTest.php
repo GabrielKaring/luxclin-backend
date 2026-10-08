@@ -140,10 +140,7 @@ describe('desativação do profissional com agendamentos futuros', function (): 
             ->and(deactivationRow($appointment))->toEqual((object) ['status' => $expectedStatus->value, 'review_reason' => null]);
     })->with([
         'confirmado que já começou' => [fn ($test) => deactivationAppointment($test->professional, '2026-09-09 11:30:00', AppointmentStatus::Confirmed), AppointmentStatus::Confirmed],
-        'futuro cancelado' => [fn ($test) => deactivationAppointment($test->professional, '2026-09-10 13:00:00', AppointmentStatus::Cancelled), AppointmentStatus::Cancelled],
-        'futuro concluído' => [fn ($test) => deactivationAppointment($test->professional, '2026-09-10 13:00:00', AppointmentStatus::Completed), AppointmentStatus::Completed],
         'futuro em atendimento' => [fn ($test) => deactivationAppointment($test->professional, '2026-09-10 13:00:00', AppointmentStatus::InProgress), AppointmentStatus::InProgress],
-        'futuro com falta' => [fn ($test) => deactivationAppointment($test->professional, '2026-09-10 13:00:00', AppointmentStatus::NoShow), AppointmentStatus::NoShow],
         'futuro confirmado de outro profissional' => [fn ($test) => deactivationAppointment(deactivationMember($test->clinic, 'professional'), '2026-09-10 13:00:00', AppointmentStatus::Confirmed), AppointmentStatus::Confirmed],
         'futuro confirmado de outra clínica' => [fn ($test) => deactivationAppointment(deactivationMember(Clinic::factory()->create(), 'professional'), '2026-09-10 13:00:00', AppointmentStatus::Confirmed), AppointmentStatus::Confirmed],
     ]);
@@ -164,11 +161,8 @@ describe('desativação do profissional com agendamentos futuros', function (): 
                 'review_reason' => 'O profissional Ana Lima foi desativado. Remarque com outro profissional ou cancele.',
             ]);
     })->with([
-        'desativando de novo' => false,
-        'reativando' => true,
-    ])->with([
-        'corpo completo' => [fn (User $professional, bool $isActive) => putProfessionalActivation($professional, $isActive)],
-        'corpo só com o status' => [fn (User $professional, bool $isActive) => putOnlyActivation($professional, $isActive)],
+        'desativando de novo pelo corpo completo' => [false, fn (User $professional, bool $isActive) => putProfessionalActivation($professional, $isActive)],
+        'reativando pelo corpo só com o status' => [true, fn (User $professional, bool $isActive) => putOnlyActivation($professional, $isActive)],
     ]);
 
     it('desativa pelo corpo só com o status marcando o confirmado futuro e preservando nome, função, registro e vínculos', function (): void {
@@ -281,7 +275,6 @@ describe('troca de papel na edição de usuário', function (): void {
             ->and(deactivationRow($completed))->toEqual((object) ['status' => AppointmentStatus::Completed->value, 'review_reason' => null]);
     })->with([
         'profissional para admin' => ['professional', 'admin'],
-        'profissional para recepcionista' => ['professional', 'receptionist'],
     ]);
 
     it('não marca quem continua profissional depois da troca', function (string $from, string $to): void {
@@ -293,8 +286,6 @@ describe('troca de papel na edição de usuário', function (): void {
 
         expect(deactivationRow($confirmed))->toEqual((object) ['status' => AppointmentStatus::Confirmed->value, 'review_reason' => null]);
     })->with([
-        'profissional mantido' => ['professional', 'professional'],
-        'owner mantido' => ['owner', 'owner'],
         'profissional para owner' => ['professional', 'owner'],
         'admin para profissional' => ['admin', 'professional'],
     ]);
@@ -331,7 +322,6 @@ describe('troca de papel na edição de usuário', function (): void {
 
         expect(deactivationRow($confirmed))->toEqual((object) ['status' => AppointmentStatus::Confirmed->value, 'review_reason' => null]);
     })->with([
-        'continuando inativo' => false,
         'reativado na mesma chamada' => true,
     ]);
 

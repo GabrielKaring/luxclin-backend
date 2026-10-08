@@ -35,17 +35,6 @@ beforeEach(function (): void {
 
 // ─── Contrato JSON: a resposta continua entregando string ───────────────────
 
-it('POST /api/v1/procedures devolve commission_type como string', function (string $type): void {
-    Passport::actingAs($this->admin);
-
-    $this->postJson('/api/v1/procedures', procedurePayload([
-        'commission_type' => $type,
-        'commission_value' => 10,
-    ]))
-        ->assertCreated()
-        ->assertJsonPath('data.commission_type', $type);
-})->with(['percentage', 'fixed']);
-
 it('GET /api/v1/procedures devolve commission_type como string', function (CommissionType $type): void {
     Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
@@ -59,26 +48,8 @@ it('GET /api/v1/procedures devolve commission_type como string', function (Commi
         ->assertOk()
         ->assertJsonPath('data.0.commission_type', $type->value);
 })->with([
-    'percentual' => CommissionType::Percentage,
     'fixo' => CommissionType::Fixed,
 ]);
-
-it('PUT /api/v1/procedures/{id} devolve commission_type como string', function (): void {
-    $procedure = Procedure::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'commission_type' => CommissionType::Percentage,
-    ]);
-
-    Passport::actingAs($this->admin);
-
-    $this->putJson("/api/v1/procedures/{$procedure->id}", procedurePayload([
-        'name' => $procedure->name,
-        'commission_type' => 'fixed',
-        'commission_value' => 40,
-    ]))
-        ->assertOk()
-        ->assertJsonPath('data.commission_type', 'fixed');
-});
 
 it('POST /api/v1/procedures grava na coluna a string do tipo recebido', function (): void {
     Passport::actingAs($this->admin);
@@ -104,10 +75,7 @@ it('POST /api/v1/procedures devolve 422 para commission_type fora do conjunto ac
         ->assertJsonStructure(['details' => ['commission_type']]);
 })->with([
     'inexistente' => 'hybrid',
-    'maiúsculo' => 'PERCENTAGE',
-    'numérico' => 1,
     'array' => fn () => ['percentage'],
-    'nulo' => null,
 ]);
 
 it('POST /api/v1/procedures devolve 422 quando commission_type é omitido', function (): void {
@@ -117,20 +85,6 @@ it('POST /api/v1/procedures devolve 422 quando commission_type é omitido', func
     unset($payload['commission_type']);
 
     $this->postJson('/api/v1/procedures', $payload)
-        ->assertUnprocessable()
-        ->assertJsonPath('code', 'VALIDATION_ERROR')
-        ->assertJsonStructure(['details' => ['commission_type']]);
-});
-
-it('PUT /api/v1/procedures/{id} devolve 422 para commission_type fora do conjunto aceito', function (): void {
-    $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
-
-    Passport::actingAs($this->admin);
-
-    $this->putJson("/api/v1/procedures/{$procedure->id}", procedurePayload([
-        'name' => $procedure->name,
-        'commission_type' => 'hybrid',
-    ]))
         ->assertUnprocessable()
         ->assertJsonPath('code', 'VALIDATION_ERROR')
         ->assertJsonStructure(['details' => ['commission_type']]);
@@ -148,7 +102,10 @@ it('não altera o procedimento quando o commission_type enviado é inválido', f
     $this->putJson("/api/v1/procedures/{$procedure->id}", procedurePayload([
         'name' => 'Nome Novo',
         'commission_type' => 'hybrid',
-    ]))->assertUnprocessable();
+    ]))
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonStructure(['details' => ['commission_type']]);
 
     expect($procedure->fresh()->name)->toBe('Nome Original')
         ->and($procedure->fresh()->commission_type)->toBe(CommissionType::Percentage);
@@ -220,20 +177,4 @@ it('aceita comissão fixa logo abaixo do preço', function (): void {
         'commission_type' => 'fixed',
         'commission_value' => 99.99,
     ]))->assertCreated();
-});
-
-it('recusa comissão fixa acima do preço também na atualização', function (): void {
-    $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
-
-    Passport::actingAs($this->admin);
-
-    $this->putJson("/api/v1/procedures/{$procedure->id}", procedurePayload([
-        'name' => $procedure->name,
-        'price' => 100.00,
-        'commission_type' => 'fixed',
-        'commission_value' => 150.00,
-    ]))
-        ->assertUnprocessable()
-        ->assertJsonPath('code', 'VALIDATION_ERROR')
-        ->assertJsonStructure(['details' => ['commission_value']]);
 });

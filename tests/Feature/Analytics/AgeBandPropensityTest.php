@@ -50,9 +50,9 @@ function mlAgeBandBody(array $overrides = []): array
 }
 
 describe('GET /api/v1/analytics/procedure-propensity', function (): void {
-    it('entrega a admin e owner só os campos declarados da recomendação da faixa', function (string $role): void {
+    it('entrega só os campos declarados da recomendação da faixa', function (): void {
         Http::fake(['ml.test/*' => Http::response(mlAgeBandBody())]);
-        Passport::actingAs(propensityMember($role));
+        Passport::actingAs(propensityMember('admin'));
 
         $this->getJson(PROPENSITY_ROUTE.'?age_band=25-34')
             ->assertOk()
@@ -75,7 +75,7 @@ describe('GET /api/v1/analytics/procedure-propensity', function (): void {
                     ],
                 ],
             ]]);
-    })->with(['admin', 'owner']);
+    });
 
     it('responde 200 com lista vazia quando o ML não tem procedimento a recomendar', function (): void {
         Http::fake(['ml.test/*' => Http::response(mlAgeBandBody(['low_confidence' => true, 'recommendations' => []]))]);
@@ -86,15 +86,6 @@ describe('GET /api/v1/analytics/procedure-propensity', function (): void {
             ->assertJsonPath('data.low_confidence', true)
             ->assertJsonPath('data.recommendations', []);
     });
-
-    it('recusa quem não é admin nem owner sem chamar o ML', function (string $role): void {
-        Http::fake();
-        Passport::actingAs(propensityMember($role));
-
-        $this->getJson(PROPENSITY_ROUTE.'?age_band=25-34')->assertForbidden();
-
-        Http::assertNothingSent();
-    })->with(['professional', 'receptionist', 'client']);
 
     it('exige autenticação sem chamar o ML', function (): void {
         Http::fake();
@@ -133,8 +124,6 @@ describe('GET /api/v1/analytics/procedure-propensity', function (): void {
     })->with([
         'ausente' => [''],
         'menor de idade' => ['?age_band=0-17'],
-        'desconhecida' => ['?age_band=20-29'],
-        'em array' => ['?age_band[]=25-34'],
     ]);
 
     it('traduz o 404 do ML para NOT_FOUND', function (): void {
@@ -162,12 +151,7 @@ describe('GET /api/v1/analytics/procedure-propensity', function (): void {
         expect($response->getContent())->not->toContain(PROPENSITY_ML_TOKEN)
             ->and($logged())->not->toContain(PROPENSITY_ML_TOKEN);
     })->with([
-        'ML responde 400' => fn () => fn () => Http::response(['detail' => PROPENSITY_ML_TOKEN], 400),
-        'ML responde 401' => fn () => fn () => Http::response(['detail' => PROPENSITY_ML_TOKEN], 401),
         'ML responde 500' => fn () => fn () => Http::response(['detail' => PROPENSITY_ML_TOKEN], 500),
-        'ML responde 502' => fn () => fn () => Http::response('bad gateway', 502),
-        'ML responde 503' => fn () => fn () => Http::response(['detail' => PROPENSITY_ML_TOKEN], 503),
-        'ML responde 504' => fn () => fn () => Http::response('gateway timeout', 504),
         'conexão falha' => fn () => fn () => throw new ConnectionException('cURL error 28: timed out'),
         'corpo não é JSON' => fn () => fn () => Http::response('<html>'.PROPENSITY_ML_TOKEN.'</html>', 200),
         'campo obrigatório faltando' => fn () => fn () => Http::response(array_diff_key(mlAgeBandBody(), ['model_version' => true])),

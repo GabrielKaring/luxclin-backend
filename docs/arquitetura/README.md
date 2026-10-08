@@ -24,7 +24,7 @@ ela funciona por dentro, sempre apontando para os arquivos reais do código.
 | 14 | [Documentação da API: a spec versionada](14-documentacao-da-api.md) | Por que o repositório versiona o `openapi.yaml` e não a página, e o que mantém a spec igual em toda máquina |
 | 15 | [Observabilidade: APM, log estruturado e o que fica para o painel](15-observabilidade.md) | Por que Sentry, onde o log JSON vai parar com retenção e o que impede dado pessoal de sair da aplicação |
 | 16 | [Feature store de ML: materialização, rotas internas e dicionário](16-feature-store-ml.md) | Como a API calcula e serve as features e os agregados que o serviço de ML consome, e o que o snapshot de uma data realmente descreve. Também mostra como a API consulta a recomendação de volta |
-| 17 | [Estágio de testes do CI: fatias, recortes e testes afetados](17-ci-testes.md) | Por que o `Tests + Coverage` virou agregador de fatias e recortes paralelos, os tempos antes e depois e o que pesa em cada teste |
+| 17 | [CI do backend: lint, fatias de teste e pisos de cobertura](17-ci-testes.md) | Por que o CI roda cada teste uma vez, em fatias paralelas, com os três pisos medidos no clover juntado e a spec dentro do lint, os tempos de cada desenho e o que pesa em cada teste |
 
 Os documentos citam caminhos reais (ex.: `app/Models/Concerns/HasTenantScope.php`) — em caso de
 divergência entre a documentação e o código, o código na `develop` é a fonte da verdade e a

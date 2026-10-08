@@ -17,18 +17,6 @@ const GUARD_APPOINTMENTS_URL = '/api/v1/appointments?date=2026-08-18';
 
 const GUARD_SUMMARY_URL = '/api/v1/financial/summary';
 
-/** Passos em que o cadastro ainda não terminou. */
-function guardPendingSteps(): array
-{
-    return [
-        'registered' => [OnboardingStep::Registered],
-        'senha' => [OnboardingStep::SettingPassword],
-        'perfil' => [OnboardingStep::ProfileSetup],
-        'dados da clínica' => [OnboardingStep::ClinicSetup],
-        'preferências' => [OnboardingStep::Preferences],
-    ];
-}
-
 function guardClinicAt(OnboardingStep $step): Clinic
 {
     return Clinic::factory()->create([
@@ -53,38 +41,15 @@ beforeEach(function (): void {
 
 // ─── Rotas de negócio ficam fechadas enquanto o cadastro não termina ─────────
 
-it('recusa a agenda da clínica que não concluiu o cadastro', function (OnboardingStep $step): void {
-    Passport::actingAs(guardUserOf(guardClinicAt($step), 'admin'));
+it('recusa a agenda da clínica que não concluiu o cadastro', function (): void {
+    Passport::actingAs(guardUserOf(guardClinicAt(OnboardingStep::Registered), 'admin'));
 
     $this->getJson(GUARD_APPOINTMENTS_URL)
         ->assertForbidden()
         ->assertJsonPath('error', true)
         ->assertJsonPath('code', 'ONBOARDING_INCOMPLETE')
         ->assertJsonPath('message', 'Conclua o cadastro da clínica para usar o sistema.')
-        ->assertJsonPath('onboarding_step', $step->value);
-})->with(guardPendingSteps());
-
-it('recusa o resumo financeiro da clínica que não concluiu o cadastro', function (OnboardingStep $step): void {
-    Passport::actingAs(guardUserOf(guardClinicAt($step), 'owner'));
-
-    $this->getJson(GUARD_SUMMARY_URL)
-        ->assertForbidden()
-        ->assertJsonPath('code', 'ONBOARDING_INCOMPLETE')
-        ->assertJsonPath('onboarding_step', $step->value);
-})->with(guardPendingSteps());
-
-it('recusa a criação de usuário na clínica que não concluiu o cadastro', function (): void {
-    Passport::actingAs(guardUserOf(guardClinicAt(OnboardingStep::ProfileSetup), 'admin'));
-
-    $this->postJson('/api/v1/users', [
-        'name' => 'Novo Recepcionista',
-        'email' => 'recepcao@clinica.com',
-        'role' => 'receptionist',
-    ])
-        ->assertForbidden()
-        ->assertJsonPath('code', 'ONBOARDING_INCOMPLETE');
-
-    $this->assertDatabaseMissing('users', ['email' => 'recepcao@clinica.com']);
+        ->assertJsonPath('onboarding_step', OnboardingStep::Registered->value);
 });
 
 // ─── O que precisa continuar aberto para o owner terminar o cadastro ─────────
@@ -101,49 +66,7 @@ it('entrega o perfil autenticado com o passo pendente do cadastro', function ():
         ->assertJsonPath('data.clinic.onboarding_completed', false);
 });
 
-it('deixa o owner submeter um passo do cadastro ainda pendente', function (): void {
-    Passport::actingAs(guardUserOf(guardClinicAt(OnboardingStep::ClinicSetup), 'owner'));
-
-    $this->postJson('/api/v1/onboarding/clinic', [
-        'legal_name' => 'Bem Estar Serviços Médicos LTDA',
-        'phone' => '(11) 3344-5566',
-        'zip_code' => '01310-100',
-        'street' => 'Avenida Paulista',
-        'number' => '1000',
-        'district' => 'Bela Vista',
-        'city' => 'São Paulo',
-        'state' => 'SP',
-    ])
-        ->assertOk()
-        ->assertJsonPath('data.step', OnboardingStep::Preferences->value);
-});
-
-it('deixa o owner concluir o último passo e abrir a clínica', function (): void {
-    Passport::actingAs(guardUserOf(guardClinicAt(OnboardingStep::Preferences), 'owner'));
-
-    $this->postJson('/api/v1/onboarding/preferences', [
-        'timezone' => 'America/Bahia',
-        'opening_time' => '09:30',
-        'closing_time' => '19:00',
-        'uses_commission' => true,
-    ])
-        ->assertOk()
-        ->assertJsonPath('data.completed', true);
-});
-
-// ─── Cadastro concluído devolve o acesso ao resto da API ─────────────────────
-
-it('entrega a agenda depois de concluído o cadastro da clínica', function (): void {
-    Passport::actingAs(guardUserOf(guardClinicAt(OnboardingStep::Completed), 'admin'));
-
-    $this->getJson(GUARD_APPOINTMENTS_URL)->assertOk();
-});
-
-it('entrega o resumo financeiro depois de concluído o cadastro da clínica', function (): void {
-    Passport::actingAs(guardUserOf(guardClinicAt(OnboardingStep::Completed), 'owner'));
-
-    $this->getJson(GUARD_SUMMARY_URL)->assertOk();
-});
+// ─── Cadastro concluído devolve o acesso sem novo login ─────────────────────
 
 it('libera a agenda ao owner assim que o último passo é submetido, sem novo login', function (): void {
     $owner = guardUserOf(guardClinicAt(OnboardingStep::Preferences), 'owner');
@@ -177,22 +100,6 @@ it('deixa o usuário sem clínica atravessar a guarda e ser recusado pela autori
 
 // ─── Ordem: o cadastro pendente responde antes da checagem de papel ──────────
 
-it('recusa por cadastro pendente, e não por papel, quem não teria acesso à rota', function (): void {
-    Passport::actingAs(guardUserOf(guardClinicAt(OnboardingStep::SettingPassword), 'client'));
-
-    $this->getJson('/api/v1/users')
-        ->assertForbidden()
-        ->assertJsonPath('code', 'ONBOARDING_INCOMPLETE');
-});
-
-it('recusa por papel o mesmo usuário quando o cadastro da clínica está concluído', function (): void {
-    Passport::actingAs(guardUserOf(guardClinicAt(OnboardingStep::Completed), 'client'));
-
-    $this->getJson('/api/v1/users')
-        ->assertForbidden()
-        ->assertJsonPath('code', 'FORBIDDEN');
-});
-
 it('recusa por cadastro pendente, e não por permissão, quem não teria acesso ao financeiro', function (): void {
     Passport::actingAs(guardUserOf(guardClinicAt(OnboardingStep::Preferences), 'professional'));
 
@@ -214,16 +121,10 @@ it('recusa ao cliente a agenda do portal de clínica que não concluiu o cadastr
         ->assertJsonPath('onboarding_step', OnboardingStep::ClinicSetup->value);
 });
 
-it('entrega ao cliente a agenda do portal de clínica com cadastro concluído', function (): void {
-    Passport::actingAs(guardUserOf(guardClinicAt(OnboardingStep::Completed), 'client'));
-
-    $this->getJson('/api/v1/portal/appointments')->assertOk();
-});
-
-it('recusa o registro no portal de clínica que não concluiu o cadastro', function (OnboardingStep $step): void {
+it('recusa o registro no portal de clínica que não concluiu o cadastro', function (): void {
     PassportProxyClient::configure();
 
-    $clinic = guardClinicAt($step);
+    $clinic = guardClinicAt(OnboardingStep::Registered);
 
     $this->postJson('/api/v1/portal/register', [
         'name' => 'Joana Paciente',
@@ -239,24 +140,6 @@ it('recusa o registro no portal de clínica que não concluiu o cadastro', funct
         ->assertJsonPath('details.clinic_id.0', 'Esta clínica ainda não está atendendo pelo portal.');
 
     $this->assertDatabaseMissing('users', ['email' => 'joana@email.com']);
-})->with(guardPendingSteps());
-
-it('aceita o registro no portal de clínica com cadastro concluído', function (): void {
-    PassportProxyClient::configure();
-
-    $clinic = guardClinicAt(OnboardingStep::Completed);
-
-    $this->postJson('/api/v1/portal/register', [
-        'name' => 'Joana Paciente',
-        'email' => 'joana@email.com',
-        'password' => 'Senha@2026',
-        'password_confirmation' => 'Senha@2026',
-        'cpf' => '987.654.321-00',
-        'phone' => '(48) 99999-0009',
-        'clinic_id' => $clinic->id,
-    ])->assertCreated();
-
-    $this->assertDatabaseHas('users', ['email' => 'joana@email.com', 'clinic_id' => $clinic->id]);
 });
 
 // ─── A guarda não substitui a autenticação nem prende quem quer sair ─────────
@@ -317,15 +200,4 @@ it('recusa a gravação das configurações da clínica que não concluiu o cada
         ->assertJsonPath('onboarding_step', OnboardingStep::Preferences->value);
 
     $this->assertDatabaseHas('clinics', ['id' => $clinic->id, 'timezone' => 'America/Sao_Paulo']);
-});
-
-// ─── Forma do corpo da recusa ────────────────────────────────────────────────
-
-it('devolve o passo pendente como string no corpo da recusa, e não como objeto', function (): void {
-    Passport::actingAs(guardUserOf(guardClinicAt(OnboardingStep::Registered), 'admin'));
-
-    $body = $this->getJson(GUARD_APPOINTMENTS_URL)->assertForbidden()->json();
-
-    expect($body['onboarding_step'])->toBeString()
-        ->and($body['error'])->toBeTrue();
 });

@@ -7,6 +7,7 @@ use Ci\Console\OutputFile;
 use Ci\Sharding\ShardConfigWriter;
 use Ci\Sharding\ShardPlan;
 use Ci\Sharding\ShardPlanner;
+use Ci\Sharding\ShardRunCheck;
 use Ci\Sharding\TestCountEstimator;
 use Ci\Sharding\TestFileLocator;
 use Ci\Sharding\TestWeights;
@@ -18,6 +19,7 @@ Uso:
   php scripts/ci/shard.php plan --shards=<n> --output=<plano.json> [--weights=<pesos.json>] [--configuration=phpunit.xml]
   php scripts/ci/shard.php config --plan=<plano.json> --shard=<n> --output=<phpunit.shard.xml> [--configuration=phpunit.xml]
   php scripts/ci/shard.php weights --output=<pesos.json> <log-teamcity>...
+  php scripts/ci/shard.php verify [--configuration=phpunit.xml] <log-teamcity>...
 
 TXT;
 
@@ -67,6 +69,35 @@ try {
             OutputFile::write($output, TestWeights::fromTeamCityLogs($arguments->positionals)->toJson());
 
             fwrite(STDOUT, sprintf("Pesos de %d logs TeamCity em %s.\n", count($arguments->positionals), $output));
+            break;
+
+        case 'verify':
+            if ($arguments->positionals === []) {
+                throw new InvalidArgumentException('Informe ao menos um log TeamCity.');
+            }
+
+            $files = (new TestFileLocator($configuration))->locate();
+            $check = ShardRunCheck::of($files, $arguments->positionals);
+
+            if (! $check->passes()) {
+                if ($check->missing !== []) {
+                    fwrite(STDERR, sprintf("::error::%d arquivos de teste não rodaram em nenhuma fatia:\n", count($check->missing)));
+                    foreach ($check->missing as $file) {
+                        fwrite(STDERR, "  {$file}\n");
+                    }
+                }
+
+                if ($check->duplicated !== []) {
+                    fwrite(STDERR, sprintf("::error::%d arquivos de teste rodaram em mais de uma fatia:\n", count($check->duplicated)));
+                    foreach ($check->duplicated as $file => $logs) {
+                        fwrite(STDERR, sprintf("  %s (%s)\n", $file, implode(', ', $logs)));
+                    }
+                }
+
+                exit(1);
+            }
+
+            fwrite(STDOUT, sprintf("%d arquivos de teste, cada um em exatamente um dos %d logs TeamCity.\n", count($files), count($arguments->positionals)));
             break;
 
         default:

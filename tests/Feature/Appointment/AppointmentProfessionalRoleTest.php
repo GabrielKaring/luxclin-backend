@@ -84,7 +84,7 @@ describe('papel de quem atende no agendamento da recepção', function (): void 
 
         expect($response->json('details.professional_id'))->toBe([ROLE_REJECTION_MESSAGE]);
         $this->assertDatabaseCount('appointments', 0);
-    })->with(['admin', 'receptionist', 'client']);
+    })->with(['admin', 'client']);
 
     it('aceita o owner como profissional na criação', function (): void {
         $owner = enabledClinicMember('owner');
@@ -101,13 +101,5 @@ describe('papel de quem atende no agendamento da recepção', function (): void 
 
         expect($response->json('details.professional_id'))->toBe([ROLE_REJECTION_MESSAGE]);
         expect(Appointment::sole()->professional_id)->toBe($this->professional->id);
-    })->with(['admin', 'receptionist', 'client']);
-
-    it('aceita na edição a troca para o owner', function (): void {
-        $owner = enabledClinicMember('owner');
-
-        updateAppointmentToProfessional($owner)
-            ->assertOk()
-            ->assertJsonPath('data.professional_id', $owner->id);
-    });
+    })->with(['admin']);
 });

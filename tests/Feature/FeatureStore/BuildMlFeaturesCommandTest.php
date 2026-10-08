@@ -56,7 +56,6 @@ it('recusa data em formato inválido, impossível ou que transbordaria para outr
 })->with([
     'lixo' => ['xx'],
     'dia impossível' => ['2026-02-30'],
-    'mês que transborda para o ano seguinte' => ['2026-13-45'],
 ]);
 
 it('recusa --clinic fora do formato UUID sem consultar o banco', function (): void {

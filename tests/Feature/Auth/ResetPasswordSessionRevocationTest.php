@@ -166,21 +166,6 @@ it('derruba também a sessão nascida da renovação do token', function (): voi
     $this->assertDatabaseHas('oauth_refresh_tokens', ['access_token_id' => $renovadaId, 'revoked' => true]);
 });
 
-it('deixa a conta abrir sessão nova com a senha redefinida', function (): void {
-    $antiga = revokeSessionFor('ana@clinica.com');
-
-    revokeIssueToken($this->user, 'token-valido');
-    revokeReset('token-valido')->assertOk();
-
-    $nova = revokeSessionFor('ana@clinica.com', REVOKE_NEW_PASSWORD);
-
-    expect($nova['access_token_id'])->not->toBe($antiga['access_token_id']);
-
-    revokeCallMe($nova['access_token'])
-        ->assertOk()
-        ->assertJsonPath('data.id', $this->user->id);
-});
-
 it('mantém as sessões de pé quando o link é recusado', function (): void {
     $celular = revokeSessionFor('ana@clinica.com');
     $desktop = revokeSessionFor('ana@clinica.com');

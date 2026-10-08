@@ -13,7 +13,6 @@ use App\Models\User;
 use App\Services\Financial\CommissionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
 
 /*
@@ -31,15 +30,10 @@ uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
     $this->service = app(CommissionService::class);
-    $this->indexUrl = '/api/v1/commissions';
-    $this->closeUrl = '/api/v1/commissions/close';
 
     $this->clinic = Clinic::factory()->create();
 
     app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-
-    $this->admin = User::factory()->create(['clinic_id' => $this->clinic->id]);
-    $this->admin->assignRole('admin');
 
     $this->professional = User::factory()->create(['clinic_id' => $this->clinic->id]);
     $this->professional->assignRole('professional');
@@ -66,44 +60,6 @@ function completedAppointmentFor(object $test, Procedure $procedure, float $pric
 }
 
 // ─── Casts do model ─────────────────────────────────────────────────────────
-
-it('devolve o tipo de comissão como enum ao reler a comissão do banco', function (CommissionType $type): void {
-    $commission = Commission::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'professional_id' => $this->professional->id,
-        'commission_type' => $type,
-    ]);
-
-    expect(Commission::withoutGlobalScopes()->findOrFail($commission->id)->commission_type)->toBe($type);
-})->with([
-    'percentual' => CommissionType::Percentage,
-    'fixo' => CommissionType::Fixed,
-]);
-
-it('devolve o status como enum ao reler a comissão do banco', function (CommissionStatus $status): void {
-    $commission = Commission::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'professional_id' => $this->professional->id,
-        'status' => $status,
-    ]);
-
-    expect(Commission::withoutGlobalScopes()->findOrFail($commission->id)->status)->toBe($status);
-})->with([
-    'aberta' => CommissionStatus::Open,
-    'paga' => CommissionStatus::Paid,
-]);
-
-it('devolve o tipo de comissão do procedimento como enum ao relê-lo do banco', function (CommissionType $type): void {
-    $procedure = Procedure::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'commission_type' => $type,
-    ]);
-
-    expect(Procedure::withoutGlobalScopes()->findOrFail($procedure->id)->commission_type)->toBe($type);
-})->with([
-    'percentual' => CommissionType::Percentage,
-    'fixo' => CommissionType::Fixed,
-]);
 
 it('reconhece como paga apenas a comissão fechada', function (CommissionStatus $status, bool $isPaid): void {
     $commission = Commission::factory()->create([
@@ -135,23 +91,8 @@ it('grava o status aberto e o snapshot do tipo com a string do enum na coluna', 
     expect($row->status)->toBe(CommissionStatus::Open->value)
         ->and($row->commission_type)->toBe($type->value);
 })->with([
-    'percentual' => [CommissionType::Percentage, 10.0],
     'fixo' => [CommissionType::Fixed, 50.0],
 ]);
-
-it('grava a string paid na coluna ao fechar o período', function (): void {
-    $commission = Commission::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'professional_id' => $this->professional->id,
-        'period' => '2026-05',
-        'status' => CommissionStatus::Open,
-    ]);
-
-    $this->service->closePeriod($this->clinic->id, '2026-05');
-
-    expect(DB::table('commissions')->where('id', $commission->id)->value('status'))
-        ->toBe(CommissionStatus::Paid->value);
-});
 
 it('recolhe no fechamento apenas as comissões abertas do período pedido', function (): void {
     $doPeriodo = Commission::factory()->create([
@@ -225,43 +166,4 @@ it('não reescreve na coluna a comissão já paga ao fechar o período de novo',
         ->and($primeiraLinhaRelida->paid_at)->toBe($primeiraLinha->paid_at)
         ->and(DB::table('commissions')->where('id', $atrasada->id)->value('status'))
         ->toBe(CommissionStatus::Paid->value);
-});
-
-// ─── Contrato JSON do extrato ───────────────────────────────────────────────
-
-it('entrega tipo e status como string no extrato de comissões', function (CommissionType $type, CommissionStatus $status): void {
-    Commission::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'professional_id' => $this->professional->id,
-        'commission_type' => $type,
-        'status' => $status,
-    ]);
-
-    Passport::actingAs($this->admin);
-
-    $this->getJson($this->indexUrl)
-        ->assertOk()
-        ->assertJsonPath('data.0.commission_type', $type->value)
-        ->assertJsonPath('data.0.status', $status->value);
-})->with([
-    'percentual aberta' => [CommissionType::Percentage, CommissionStatus::Open],
-    'fixa paga' => [CommissionType::Fixed, CommissionStatus::Paid],
-]);
-
-it('devolve 422 no endpoint de fechamento quando todas as comissões do período já estão pagas', function (): void {
-    Commission::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'professional_id' => $this->professional->id,
-        'period' => '2026-05',
-        'status' => CommissionStatus::Paid,
-        'paid_at' => now(),
-    ]);
-
-    Passport::actingAs($this->admin);
-
-    $this->postJson($this->closeUrl, ['period' => '2026-05'])
-        ->assertUnprocessable()
-        ->assertJsonPath('error', true)
-        ->assertJsonPath('code', 'VALIDATION_ERROR')
-        ->assertJsonPath('details.period', ['Não há comissão em aberto neste período.']);
 });

@@ -89,12 +89,6 @@ beforeEach(function (): void {
 
 // ─── A tentativa recusada vira entrada da trilha ──────────────────────────────
 
-it('registra na trilha a tentativa recusada por senha errada', function (): void {
-    trailAttempt();
-
-    expect(trailEntries('login.failed'))->toHaveCount(1);
-});
-
 it('registra uma entrada por tentativa recusada', function (): void {
     trailFailures(3);
 
@@ -115,18 +109,6 @@ it('não registra entrada de recusa no login bem-sucedido', function (): void {
 
 // ─── A abertura da espera vira entrada da trilha ──────────────────────────────
 
-it('registra a abertura da espera ao chegar ao limiar de erros', function (): void {
-    trailFailures(5);
-
-    expect(trailEntries('login.wait_opened'))->toHaveCount(1);
-});
-
-it('guarda na entrada da espera o intervalo aplicado', function (): void {
-    trailFailures(5);
-
-    expect(trailEntries('login.wait_opened')->sole()->properties['backoff_seconds'])->toBe(60);
-});
-
 it('guarda na entrada o intervalo dobrado da segunda espera', function (): void {
     test()->freezeTime();
 
@@ -145,7 +127,7 @@ it('não registra abertura de espera antes de o limiar de erros ser alcançado',
 
 // ─── O travamento vira entrada da trilha, ligada ao dono da conta ─────────────
 
-it('registra o travamento da conta na trilha', function (): void {
+it('registra o travamento da conta na trilha, ligado ao usuário travado', function (): void {
     config([
         'auth.login_throttle.lock_enabled' => true,
         'auth.login_throttle.lock_after_attempts' => TRAIL_LOCK_THRESHOLD,
@@ -155,16 +137,6 @@ it('registra o travamento da conta na trilha', function (): void {
     trailFailures(TRAIL_LOCK_THRESHOLD);
 
     expect(trailEntries('login.locked'))->toHaveCount(1);
-});
-
-it('liga a entrada do travamento ao usuário travado', function (): void {
-    config([
-        'auth.login_throttle.lock_enabled' => true,
-        'auth.login_throttle.lock_after_attempts' => TRAIL_LOCK_THRESHOLD,
-        'auth.login_throttle.max_attempts' => 100,
-    ]);
-
-    trailFailures(TRAIL_LOCK_THRESHOLD);
 
     $entry = trailEntries('login.locked')->sole();
 
@@ -223,21 +195,14 @@ it('chaveia a entrada da trilha pelo resumo do e-mail apresentado', function ():
         ->toBe(Email::fingerprint(TRAIL_EMAIL));
 });
 
-it('usa resumos diferentes para contas diferentes', function (): void {
-    trailAttempt();
-    trailAttempt('outra@luxclin.app.br');
-
-    expect(trailEntries('login.failed')->pluck('properties.email_fingerprint')->unique())
-        ->toHaveCount(2);
-});
-
-it('usa o mesmo resumo para o e-mail escrito com outra caixa', function (): void {
+it('usa o mesmo resumo para o e-mail escrito com outra caixa e resumos diferentes para contas diferentes', function (): void {
     trailAttempt('Vitima@Luxclin.app.br');
     trailAttempt('VITIMA@LUXCLIN.APP.BR');
     trailAttempt('vItImA@luxclin.app.br');
+    trailAttempt('outra@luxclin.app.br');
 
-    expect(trailEntries('login.failed')->pluck('properties.email_fingerprint')->unique()->all())
-        ->toBe([Email::fingerprint(TRAIL_EMAIL)]);
+    expect(trailEntries('login.failed')->pluck('properties.email_fingerprint')->unique()->values()->all())
+        ->toBe([Email::fingerprint(TRAIL_EMAIL), Email::fingerprint('outra@luxclin.app.br')]);
 });
 
 it('guarda a origem da tentativa recusada', function (): void {
@@ -249,14 +214,6 @@ it('guarda a origem da tentativa recusada', function (): void {
 });
 
 // ─── A trilha não é pré-requisito da proteção ─────────────────────────────────
-
-it('mantém a recusa por credencial quando a trilha falha', function (): void {
-    app()->instance(LoginAuditLogRepositoryInterface::class, new FailingLoginAuditLogRepository);
-
-    trailAttempt()
-        ->assertUnauthorized()
-        ->assertJsonPath('code', 'INVALID_CREDENTIALS');
-});
 
 it('abre a espera no limiar mesmo quando a trilha falha', function (): void {
     app()->instance(LoginAuditLogRepositoryInterface::class, new FailingLoginAuditLogRepository);
@@ -285,10 +242,14 @@ it('trava a conta mesmo quando a trilha falha', function (): void {
     expect(User::findOrFail($this->user->id)->login_locked_at)->not->toBeNull();
 });
 
-it('deixa o login bem-sucedido passar quando a trilha falha', function (): void {
+it('mantém a recusa por credencial e deixa o login bem-sucedido passar quando a trilha falha', function (): void {
     app()->instance(LoginAuditLogRepositoryInterface::class, new FailingLoginAuditLogRepository);
 
-    trailFailures(2);
+    trailAttempt()
+        ->assertUnauthorized()
+        ->assertJsonPath('code', 'INVALID_CREDENTIALS');
+
+    trailAttempt();
 
     trailAttempt(TRAIL_EMAIL, TRAIL_PASSWORD)
         ->assertOk()

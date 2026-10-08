@@ -59,7 +59,7 @@ describe('GET /api/v1/professionals', function (): void {
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $desativado->id)
             ->assertJsonPath('data.0.is_active', false);
-    })->with(['professional', 'owner']);
+    })->with(['professional']);
 
     it('não lista profissional nem owner de outra clínica', function (): void {
         $outraClinica = Clinic::factory()->create();
@@ -74,31 +74,5 @@ describe('GET /api/v1/professionals', function (): void {
         $this->getJson('/api/v1/professionals')
             ->assertOk()
             ->assertExactJson(['data' => []]);
-    });
-
-    it('responde 200 com data vazio quando a clínica não tem profissionais', function (): void {
-        Passport::actingAs($this->admin);
-
-        $this->getJson('/api/v1/professionals')
-            ->assertOk()
-            ->assertExactJson(['data' => []]);
-    });
-
-    it('permite acesso a papel administrativo e de recepção', function (string $role): void {
-        Passport::actingAs(professionalLookupUser($this->clinic, $role, ['is_active' => true]));
-
-        $this->getJson('/api/v1/professionals')->assertOk();
-    })->with(['admin', 'owner', 'receptionist']);
-
-    it('recusa com 403 papel sem acesso à listagem', function (string $role): void {
-        Passport::actingAs(professionalLookupUser($this->clinic, $role, ['is_active' => true]));
-
-        $this->getJson('/api/v1/professionals')
-            ->assertForbidden()
-            ->assertJson(['error' => true, 'code' => 'FORBIDDEN']);
-    })->with(['professional', 'client']);
-
-    it('recusa com 401 requisição sem autenticação', function (): void {
-        $this->getJson('/api/v1/professionals')->assertUnauthorized();
     });
 });

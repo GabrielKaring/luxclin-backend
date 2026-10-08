@@ -8,8 +8,8 @@ use DOMDocument;
 use InvalidArgumentException;
 use RuntimeException;
 
-// O paratest aceita um caminho só: a fatia e a seleção de testes afetados rodam com uma cópia da configuração
-// base listando os arquivos delas, gravada ao lado da base para os caminhos relativos continuarem valendo.
+// O paratest aceita um caminho só: a fatia roda com uma cópia da configuração base listando os arquivos
+// dela, gravada ao lado da base para os caminhos relativos continuarem valendo.
 final class ShardConfigWriter
 {
     /**

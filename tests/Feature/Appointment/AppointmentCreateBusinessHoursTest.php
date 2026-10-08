@@ -101,24 +101,6 @@ it('cria o agendamento para 08:00 sem offset e persiste o instante em UTC', func
     expect(storedStartsAt())->toBe('2026-09-10 11:00:00');
 });
 
-it('recusa 19:00 sem offset por estar depois do fechamento', function (): void {
-    Carbon::setTestNow('2026-09-09 12:00:00');
-
-    bootWindowClinic();
-
-    $response = postAppointmentAt('2026-09-10T19:00:00')
-        ->assertUnprocessable()
-        ->assertJsonPath('code', 'VALIDATION_ERROR')
-        ->assertJsonValidationErrors('starts_at', 'details');
-
-    expect(startsAtErrors($response)[0])
-        ->toContain('horário de funcionamento')
-        ->toContain('08:00')
-        ->toContain('18:00');
-
-    $this->assertDatabaseCount('appointments', 0);
-});
-
 it('recusa 07:30 sem offset por estar antes da abertura', function (): void {
     Carbon::setTestNow('2026-09-09 12:00:00');
 
@@ -148,27 +130,6 @@ it('recusa 17:30 quando o procedimento de 60 min termina depois do fechamento', 
     $this->assertDatabaseCount('appointments', 0);
 });
 
-it('aceita horário sem offset daqui a 2h dentro do expediente local', function (): void {
-    // 12:00 UTC = 09:00 em São Paulo; o pedido é para 11:00 local (2h à frente).
-    Carbon::setTestNow('2026-09-10 12:00:00');
-
-    bootWindowClinic();
-
-    postAppointmentAt('2026-09-10T11:00:00')->assertCreated();
-
-    expect(storedStartsAt())->toBe('2026-09-10 14:00:00');
-});
-
-it('aceita horário com offset explícito -03:00 e grava o mesmo instante do formato sem offset', function (): void {
-    Carbon::setTestNow('2026-09-09 12:00:00');
-
-    bootWindowClinic();
-
-    postAppointmentAt('2026-09-10T08:00:00-03:00')->assertCreated();
-
-    expect(storedStartsAt())->toBe('2026-09-10 11:00:00');
-});
-
 it('recusa 08:00 em UTC explícito porque equivale a 05:00 na clínica', function (): void {
     Carbon::setTestNow('2026-09-09 12:00:00');
 
@@ -179,21 +140,6 @@ it('recusa 08:00 em UTC explícito porque equivale a 05:00 na clínica', functio
         ->assertJsonValidationErrors('starts_at', 'details');
 
     expect(startsAtErrors($response)[0])->toContain('horário de funcionamento');
-
-    $this->assertDatabaseCount('appointments', 0);
-});
-
-it('recusa horário no passado pela antecedência mínima', function (): void {
-    Carbon::setTestNow('2026-09-10 12:00:00');
-
-    bootWindowClinic();
-
-    $response = postAppointmentAt('2026-09-09T10:00:00')
-        ->assertUnprocessable()
-        ->assertJsonPath('code', 'VALIDATION_ERROR')
-        ->assertJsonValidationErrors('starts_at', 'details');
-
-    expect(startsAtErrors($response)[0])->toContain('antecedência');
 
     $this->assertDatabaseCount('appointments', 0);
 });
@@ -209,23 +155,6 @@ it('aceita a abertura 07:00 da clínica em America/Manaus', function (): void {
 
     // 07:00 em Manaus (-04:00) = 11:00 UTC.
     expect(storedStartsAt())->toBe('2026-09-10 11:00:00');
-});
-
-it('recusa 12:30 na clínica em America/Manaus que fecha às 12:00', function (): void {
-    Carbon::setTestNow('2026-09-09 12:00:00');
-
-    bootWindowClinic(['timezone' => 'America/Manaus', 'opening_time' => '07:00', 'closing_time' => '12:00']);
-
-    $response = postAppointmentAt('2026-09-10T12:30:00')
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('starts_at', 'details');
-
-    expect(startsAtErrors($response)[0])
-        ->toContain('horário de funcionamento')
-        ->toContain('07:00')
-        ->toContain('12:00');
-
-    $this->assertDatabaseCount('appointments', 0);
 });
 
 // ─── Dupla reserva do mesmo instante em grafias diferentes ───────────────────

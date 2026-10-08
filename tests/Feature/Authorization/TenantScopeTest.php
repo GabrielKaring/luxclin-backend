@@ -36,21 +36,11 @@ it('não entrega registro algum a usuário autenticado sem clínica', function (
     expect(Room::query()->count())->toBe(0);
 });
 
-it('recusa a criação de registro por usuário autenticado sem clínica', function (): void {
+it('recusa a criação de registro por usuário autenticado sem clínica, sem deixar a linha órfã', function (): void {
     Passport::actingAs(User::factory()->create(['clinic_id' => null]));
 
     expect(fn () => Room::factory()->create(['clinic_id' => null]))
         ->toThrow(AuthorizationException::class);
-});
-
-it('não deixa órfã a linha que o usuário sem clínica tentou criar', function (): void {
-    Passport::actingAs(User::factory()->create(['clinic_id' => null]));
-
-    try {
-        Room::factory()->create(['clinic_id' => null]);
-    } catch (AuthorizationException) {
-        // A recusa é o comportamento sob teste; o que importa é o que sobrou no banco.
-    }
 
     expect(Room::withoutGlobalScopes()->whereNull('clinic_id')->count())->toBe(0);
 });

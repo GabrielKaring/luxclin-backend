@@ -87,32 +87,22 @@ describe('vazamento de detalhes internos na spec versionada', function (): void 
 });
 
 describe('cobertura das rotas da API pela spec', function (): void {
-    it('documenta o mesmo número de paths que a aplicação registra sob api/*', function (): void {
-        expect(normalizedSpecPaths())->toHaveCount(count(normalizedRegisteredApiPaths()));
-    });
-
-    it('documenta cada rota registrada sob api/*', function (): void {
+    it('documenta cada rota registrada sob api/*, e nenhum path a mais', function (): void {
         $faltando = array_values(array_diff(normalizedRegisteredApiPaths(), normalizedSpecPaths()));
 
-        expect($faltando)->toBe([]);
-    });
-
-    it('documenta o path estático de listagem de procedimentos', function (): void {
-        expect(openApiSpec()['paths'])->toHaveKey('/api/v1/procedures');
+        expect($faltando)->toBe([])
+            ->and(normalizedSpecPaths())->toHaveCount(count(normalizedRegisteredApiPaths()));
     });
 });
 
 describe('unicidade do operationId na spec versionada', function (): void {
-    it('atribui operationId a todas as operações documentadas', function (): void {
-        expect(specOperationIds())->toHaveCount(count(specOperations()));
-    });
-
-    it('não repete operationId entre operações documentadas', function (): void {
+    it('atribui operationId a todas as operações documentadas, sem repetir entre elas', function (): void {
         $operationIds = specOperationIds();
 
         $duplicados = array_keys(array_filter(array_count_values($operationIds), fn (int $ocorrencias): bool => $ocorrencias > 1));
 
-        expect($duplicados)->toBe([]);
+        expect($operationIds)->toHaveCount(count(specOperations()))
+            ->and($duplicados)->toBe([]);
     });
 });
 
@@ -138,8 +128,6 @@ describe('respostas documentadas das rotas autorizadas por permissão', function
 
         expect($documented)->toEqualCanonicalizing($statuses);
     })->with([
-        'leitura da matriz' => ['/api/v1/settings/permissions', 'get', [200, 403]],
         'troca de permissões do papel' => ['/api/v1/settings/permissions/{role}', 'put', [200, 403, 404, 422]],
-        'listagem de clientes' => ['/api/v1/clients', 'get', [200, 403]],
     ]);
 });

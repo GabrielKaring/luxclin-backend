@@ -27,34 +27,7 @@ jobs:
           php-version: '8.4'
           tools: composer:v2
 
-      - name: Cache Composer
-        uses: actions/cache@v4
-        with:
-          path: vendor
-          key: ${{ runner.os }}-composer-${{ hashFiles('composer.lock') }}
-          restore-keys: ${{ runner.os }}-composer-
-
-      - name: Install dependencies
-        run: composer install --no-interaction --prefer-dist --optimize-autoloader
-
-      - name: Run Pint (lint)
-        run: ./vendor/bin/pint --test
-
-  docs:
-    name: Documentação da API (deriva + lint)
-    if: github.event.pull_request.draft != true
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup PHP
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.4'
-          tools: composer:v2
-
-      # O Node é fixado junto com a versão do linter: sem isso, um bump da imagem
+      # O Node é fixado junto com a versão do linter da spec: sem isso, um bump da imagem
       # do runner mudaria o comportamento do gate sem ninguém tocar no repositório.
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -69,15 +42,30 @@ jobs:
           restore-keys: ${{ runner.os }}-composer-
 
       - name: Install dependencies
+        id: install
         run: composer install --no-interaction --prefer-dist --optimize-autoloader
 
+      - name: Cache Pint
+        uses: actions/cache@v4
+        with:
+          path: .pint.cache
+          key: pint-${{ hashFiles('composer.lock') }}-${{ github.sha }}
+          restore-keys: pint-${{ hashFiles('composer.lock') }}-
+
+      - name: Run Pint (lint)
+        run: ./vendor/bin/pint --test --parallel --cache-file=.pint.cache
+
       - name: Copy .env
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: cp .env.example .env
 
       - name: Generate app key
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: php artisan key:generate
 
       - name: Regenerate the spec
+        id: scribe
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: php artisan scribe:generate
         env:
           APP_LOCALE: pt_BR
@@ -87,6 +75,7 @@ jobs:
           SESSION_DRIVER: array
 
       - name: Fail on spec drift
+        if: ${{ !cancelled() && steps.scribe.outcome == 'success' }}
         run: |
           if ! git diff --quiet -- docs/api/openapi.yaml; then
             echo "::error::A spec versionada não corresponde às rotas atuais. Regenere com SCRIBE_BASE_URL vazio e banco sem dados, e commite o docs/api/openapi.yaml. Banco de desenvolvimento semeado: sail bash -c 'DB_CONNECTION=sqlite DB_DATABASE=:memory: php artisan scribe:generate'"
@@ -102,6 +91,7 @@ jobs:
       # de hoje são 81, dos quais 67 são operação sem resposta de erro declarada. Um
       # dos 81 decorre do base_url fixo em localhost, que é decisão desta task.
       - name: Lint the spec
+        if: ${{ !cancelled() && steps.scribe.outcome == 'success' }}
         run: npx --yes @redocly/cli@2.51.2 lint docs/api/openapi.yaml
 
       - name: Upload API docs page
@@ -113,58 +103,13 @@ jobs:
             docs/api/
             !docs/api/openapi.yaml
 
-  # O plano de fatias sai de um job só, para que as quatro fatias da rodada recebam a mesma repartição.
-  # Os pesos vêm da última rodada da develop guardada em cache; sem cache, da contagem de testes.
-  test-plan:
-    name: 'Tests: plan'
-    if: github.event.pull_request.draft != true
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup PHP
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.4'
-          tools: composer:v2
-          coverage: none
-
-      - name: Cache Composer
-        uses: actions/cache@v4
-        with:
-          path: vendor
-          key: ${{ runner.os }}-composer-${{ hashFiles('composer.lock') }}
-          restore-keys: ${{ runner.os }}-composer-
-
-      - name: Install dependencies
-        run: composer install --no-interaction --prefer-dist --optimize-autoloader
-
-      - name: Restore test weights
-        uses: actions/cache/restore@v4
-        with:
-          path: coverage/test-weights.json
-          key: test-weights-${{ github.sha }}
-          restore-keys: test-weights-
-
-      # O número de fatias aqui e a lista da matriz do test-shard andam juntos.
-      - name: Plan shards
-        run: php scripts/ci/shard.php plan --shards=4 --weights=coverage/test-weights.json --output=coverage/shard-plan.json
-
-      - name: Upload shard plan
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-plan
-          path: coverage/shard-plan.json
-          if-no-files-found: error
-          retention-days: 1
-
   # O paratest aceita um caminho só, então cada fatia roda com uma cópia do phpunit.xml que lista os
   # arquivos dela. O log TeamCity substitui o JUnit porque o merge de JUnit do paratest quebra com nome
   # de dataset cortado no meio de um caractere acentuado.
+  # Cada fatia calcula o plano inteiro com os pesos da última rodada da develop guardada em cache (sem
+  # cache, pela contagem de testes) e roda a sua parte; o agregador confere que as partes fecham a suíte.
   test-shard:
     name: 'Tests: shard ${{ matrix.shard }}/4'
-    needs: test-plan
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
 
@@ -202,14 +147,18 @@ jobs:
       - name: Setup backend
         uses: ./.github/actions/setup-backend
 
-      - name: Download shard plan
-        uses: actions/download-artifact@v4
+      - name: Restore test weights
+        uses: actions/cache/restore@v4
         with:
-          name: test-plan
-          path: coverage
+          path: coverage/test-weights.json
+          key: test-weights-${{ github.sha }}
+          restore-keys: test-weights-
 
+      # O número de fatias aqui e a lista da matriz andam juntos.
       - name: Configure shard
-        run: php scripts/ci/shard.php config --plan=coverage/shard-plan.json --shard=${{ matrix.shard }} --output=phpunit.shard.xml
+        run: |
+          php scripts/ci/shard.php plan --shards=4 --weights=coverage/test-weights.json --output=coverage/shard-plan.json
+          php scripts/ci/shard.php config --plan=coverage/shard-plan.json --shard=${{ matrix.shard }} --output=phpunit.shard.xml
 
       - name: Run shard tests with coverage
         run: |
@@ -232,7 +181,7 @@ jobs:
 
   test:
     name: Tests + Coverage
-    needs: [test-shard, coverage-appointment, coverage-financial]
+    needs: [test-shard]
     if: always() && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
 
@@ -273,11 +222,23 @@ jobs:
           path: coverage
           merge-multiple: true
 
+      # As fatias leem o cache de pesos cada uma no seu momento: um push na develop no meio da rodada pode
+      # dar planos diferentes, e um arquivo de teste deixaria de rodar ou rodaria duas vezes.
+      - name: Verify every test file ran in exactly one shard
+        run: php scripts/ci/shard.php verify --configuration=phpunit.xml coverage/shard-*.teamcity
+
       - name: Merge coverage
         run: php -d memory_limit=-1 ./vendor/bin/phpcov merge --clover coverage.xml coverage
 
+      # Agendamento e financeiro têm piso mais alto, medido só nos arquivos do <source> de cada recorte:
+      # um bug no agendamento gera overbooking real. Os três rodam mesmo que o primeiro reprove.
       - name: Enforce minimum coverage
-        run: php scripts/ci/coverage.php check coverage.xml --min=75
+        run: |
+          status=0
+          php scripts/ci/coverage.php check coverage.xml --min=80 || status=1
+          php scripts/ci/coverage.php check coverage.xml --min=90 --source=phpunit.appointment.xml || status=1
+          php scripts/ci/coverage.php check coverage.xml --min=90 --source=phpunit.financial.xml || status=1
+          exit $status
 
       - name: Upload coverage artifact
         uses: actions/upload-artifact@v4
@@ -295,181 +256,6 @@ jobs:
         with:
           path: coverage/test-weights.json
           key: test-weights-${{ github.sha }}
-
-      # Os .cov guardam, por linha de app/, os testes que a executaram: viram o mapa do job de testes afetados.
-      - name: Build affected test map
-        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
-        run: php -d memory_limit=-1 scripts/ci/affected.php map --output=coverage/affected-map.json coverage/shard-*.cov
-
-      - name: Save affected test map
-        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
-        uses: actions/cache/save@v4
-        with:
-          path: coverage/affected-map.json
-          key: affected-map-${{ github.sha }}
-
-  # Retorno rápido no PR: roda só os testes ligados aos arquivos alterados, pelo mapa da última develop.
-  # Não é check obrigatório nem substitui nada: a suíte em fatias e os recortes seguem com todos os gates.
-  # Sem mapa, PR que mexe em configuração ou infraestrutura de teste, ou seleção vazia: sai verde com aviso.
-  affected-tests:
-    name: Affected tests
-    if: github.event_name == 'pull_request' && github.event.pull_request.draft != true
-    runs-on: ubuntu-latest
-
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_DB: luxclin_testing
-          POSTGRES_USER: sail
-          POSTGRES_PASSWORD: secret
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
-    env:
-      DB_CONNECTION: pgsql
-      DB_HOST: 127.0.0.1
-      DB_PORT: 5432
-      DB_DATABASE: luxclin_testing
-      DB_USERNAME: sail
-      DB_PASSWORD: secret
-
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Setup backend
-        uses: ./.github/actions/setup-backend
-
-      - name: Restore affected test map
-        uses: actions/cache/restore@v4
-        with:
-          path: coverage/affected-map.json
-          key: affected-map-${{ github.sha }}
-          restore-keys: affected-map-
-
-      # O HEAD do PR é o merge commit, e o HEAD^1 é a base com que ele foi montado. O --no-renames lista
-      # o caminho antigo do arquivo renomeado, que é o que o mapa conhece.
-      - name: List changed files
-        run: |
-          mkdir -p coverage
-          git diff --name-only --no-renames HEAD^1 HEAD > coverage/changed-files.txt
-          cat coverage/changed-files.txt
-
-      - name: Select affected tests
-        run: php scripts/ci/affected.php select --map=coverage/affected-map.json --changed=coverage/changed-files.txt --output=phpunit.affected.xml
-
-      - name: Run affected tests
-        if: hashFiles('phpunit.affected.xml') != ''
-        run: ./vendor/bin/pest --parallel --configuration=phpunit.affected.xml
-        env:
-          PASSPORT_PROXY_CLIENT_ID: ${{ secrets.PASSPORT_PROXY_CLIENT_ID }}
-          PASSPORT_PROXY_CLIENT_SECRET: ${{ secrets.PASSPORT_PROXY_CLIENT_SECRET }}
-
-  # O módulo de agendamento é medido à parte e com piso mais alto: um bug
-  # aqui gera overbooking real. O binário do Pest é chamado direto porque o
-  # `artisan test` descarta o --coverage quando recebe uma configuração.
-  coverage-appointment:
-    name: 'Coverage: Appointment ≥90%'
-    if: github.event.pull_request.draft != true
-    runs-on: ubuntu-latest
-
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_DB: luxclin_testing
-          POSTGRES_USER: sail
-          POSTGRES_PASSWORD: secret
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
-    env:
-      DB_CONNECTION: pgsql
-      DB_HOST: 127.0.0.1
-      DB_PORT: 5432
-      DB_DATABASE: luxclin_testing
-      DB_USERNAME: sail
-      DB_PASSWORD: secret
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup backend
-        uses: ./.github/actions/setup-backend
-
-      - name: Run appointment module tests with coverage
-        run: |
-          ./vendor/bin/pest --configuration=phpunit.appointment.xml \
-            --coverage --coverage-clover=coverage-appointment.xml --min=90
-        env:
-          PASSPORT_PROXY_CLIENT_ID: ${{ secrets.PASSPORT_PROXY_CLIENT_ID }}
-          PASSPORT_PROXY_CLIENT_SECRET: ${{ secrets.PASSPORT_PROXY_CLIENT_SECRET }}
-
-      - name: Upload appointment coverage artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage-report-appointment
-          path: coverage-appointment.xml
-
-  coverage-financial:
-    name: 'Coverage: Financial ≥90%'
-    if: github.event.pull_request.draft != true
-    runs-on: ubuntu-latest
-
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_DB: luxclin_testing
-          POSTGRES_USER: sail
-          POSTGRES_PASSWORD: secret
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
-    env:
-      DB_CONNECTION: pgsql
-      DB_HOST: 127.0.0.1
-      DB_PORT: 5432
-      DB_DATABASE: luxclin_testing
-      DB_USERNAME: sail
-      DB_PASSWORD: secret
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup backend
-        uses: ./.github/actions/setup-backend
-
-      - name: Run financial module tests with coverage
-        run: |
-          ./vendor/bin/pest --configuration=phpunit.financial.xml \
-            --coverage --coverage-clover=coverage-financial.xml --min=90
-        env:
-          PASSPORT_PROXY_CLIENT_ID: ${{ secrets.PASSPORT_PROXY_CLIENT_ID }}
-          PASSPORT_PROXY_CLIENT_SECRET: ${{ secrets.PASSPORT_PROXY_CLIENT_SECRET }}
-
-      - name: Upload financial coverage artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage-report-financial
-          path: coverage-financial.xml
 
   sonarcloud:
     name: SonarCloud Analysis
