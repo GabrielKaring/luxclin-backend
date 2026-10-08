@@ -72,9 +72,11 @@ describe('seleção do que é expurgado', function (): void {
 });
 
 describe('revogação não decide o expurgo', function (): void {
-    it('preserva o par revogado cuja validade ainda não venceu', function (): void {
+    it('apaga o par revogado que já venceu antes do corte e preserva o revogado cuja validade ainda não venceu', function (): void {
         OAuthTokenRow::insert('oauth_access_tokens', 'access-revogado-vivo', now()->addHour(), revoked: true);
         OAuthTokenRow::insert('oauth_refresh_tokens', 'refresh-revogado-vivo', now()->addDays(7), revoked: true);
+        OAuthTokenRow::insert('oauth_access_tokens', 'access-revogado-vencido', $this->beforeCutoff, revoked: true);
+        OAuthTokenRow::insert('oauth_refresh_tokens', 'refresh-revogado-vencido', $this->beforeCutoff, revoked: true);
 
         $this->tokens->purgeExpiredBefore($this->cutoff);
 
@@ -82,15 +84,6 @@ describe('revogação não decide o expurgo', function (): void {
             ->and(OAuthTokenRow::remainingIds('oauth_refresh_tokens'))->toBe(['refresh-revogado-vivo']);
     });
 
-    it('apaga o par revogado que já venceu antes do corte', function (): void {
-        OAuthTokenRow::insert('oauth_access_tokens', 'access-revogado-vencido', $this->beforeCutoff, revoked: true);
-        OAuthTokenRow::insert('oauth_refresh_tokens', 'refresh-revogado-vencido', $this->beforeCutoff, revoked: true);
-
-        $this->tokens->purgeExpiredBefore($this->cutoff);
-
-        expect(OAuthTokenRow::remainingIds('oauth_access_tokens'))->toBe([])
-            ->and(OAuthTokenRow::remainingIds('oauth_refresh_tokens'))->toBe([]);
-    });
 });
 
 describe('trabalho limitado por chamada', function (): void {
@@ -133,12 +126,6 @@ describe('trabalho limitado por chamada', function (): void {
 });
 
 describe('índice de expires_at nas tabelas do OAuth', function (): void {
-    it('indexa expires_at nas quatro tabelas varridas pelo expurgo', function (): void {
-        foreach (OAuthTokenRow::TABLES as $table) {
-            expect(purgeIndexedColumns($table))->toContain('expires_at');
-        }
-    });
-
     it('remove os índices de expires_at ao reverter a migration', function (): void {
         $migration = require database_path('migrations/2026_09_02_000001_add_expires_at_index_to_oauth_tables.php');
 

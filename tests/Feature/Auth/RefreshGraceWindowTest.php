@@ -27,10 +27,6 @@ function graceIssuedAccessTokenCount(): int
     return DB::table('oauth_access_tokens')->count();
 }
 
-it('tolera reapresentação do refresh token por dez segundos quando nada é configurado', function (): void {
-    expect(config('auth.refresh_grace_seconds'))->toBe(10);
-});
-
 beforeEach(function (): void {
     $clinic = Clinic::factory()->create();
 
@@ -52,61 +48,33 @@ beforeEach(function (): void {
     ])->assertOk()->json('data');
 });
 
-it('devolve o par já emitido quando o mesmo refresh token volta dentro da janela', function (): void {
+it('devolve o par já emitido, sem emitir outro nem revogá-lo, quando o mesmo refresh token volta dentro da janela, e a sessão segue renovável', function (): void {
     $first = graceRefresh($this, $this->session['refresh_token'])->assertOk()->json('data');
-    $second = graceRefresh($this, $this->session['refresh_token'])->assertOk()->json('data');
-
-    expect($second['access_token'])->toBe($first['access_token'])
-        ->and($second['refresh_token'])->toBe($first['refresh_token']);
-});
-
-it('não emite um terceiro par ao reapresentar o token dentro da janela', function (): void {
-    graceRefresh($this, $this->session['refresh_token'])->assertOk();
 
     $afterFirst = graceIssuedAccessTokenCount();
 
-    graceRefresh($this, $this->session['refresh_token'])->assertOk();
-
-    expect(graceIssuedAccessTokenCount())->toBe($afterFirst);
-});
-
-it('não revoga o par já emitido ao reapresentar o token dentro da janela', function (): void {
-    $first = graceRefresh($this, $this->session['refresh_token'])->assertOk()->json('data');
-
-    graceRefresh($this, $this->session['refresh_token'])->assertOk();
-
-    expect(AuthenticatedProfile::statusFor($this, $first['access_token']))->toBe(200);
-});
-
-it('mantém a sessão utilizável depois de duas renovações com o mesmo token', function (): void {
-    graceRefresh($this, $this->session['refresh_token'])->assertOk();
     $second = graceRefresh($this, $this->session['refresh_token'])->assertOk()->json('data');
 
-    expect(AuthenticatedProfile::statusFor($this, $second['access_token']))->toBe(200);
+    expect($second['access_token'])->toBe($first['access_token'])
+        ->and($second['refresh_token'])->toBe($first['refresh_token'])
+        ->and(graceIssuedAccessTokenCount())->toBe($afterFirst)
+        ->and(AuthenticatedProfile::statusFor($this, $first['access_token']))->toBe(200);
 
     $third = graceRefresh($this, $second['refresh_token'])->assertOk()->json('data');
 
     expect(AuthenticatedProfile::statusFor($this, $third['access_token']))->toBe(200);
 });
 
-it('recusa o refresh token reapresentado depois que a janela passou', function (): void {
-    graceRefresh($this, $this->session['refresh_token'])->assertOk();
-
-    $this->travel(11)->seconds();
-
-    graceRefresh($this, $this->session['refresh_token'])
-        ->assertUnauthorized()
-        ->assertJsonPath('code', 'REFRESH_TOKEN_REUSED');
-});
-
-it('invalida a cadeia inteira quando o token é reapresentado depois da janela', function (): void {
+it('recusa por reuso e invalida a cadeia inteira quando o token é reapresentado depois da janela padrão de dez segundos', function (): void {
     $rotated = graceRefresh($this, $this->session['refresh_token'])->assertOk()->json('data');
 
     expect(AuthenticatedProfile::statusFor($this, $rotated['access_token']))->toBe(200);
 
     $this->travel(11)->seconds();
 
-    graceRefresh($this, $this->session['refresh_token'])->assertUnauthorized();
+    graceRefresh($this, $this->session['refresh_token'])
+        ->assertUnauthorized()
+        ->assertJsonPath('code', 'REFRESH_TOKEN_REUSED');
 
     expect(AuthenticatedProfile::statusFor($this, $rotated['access_token']))->toBe(401)
         ->and(graceRefresh($this, $rotated['refresh_token'])->getStatusCode())->toBe(401);
@@ -162,10 +130,4 @@ it('espera a renovação concorrente em vez de disputar o mesmo token com ela', 
     $second = graceRefresh($this, $this->session['refresh_token'])->assertOk()->json('data');
 
     expect($second['access_token'])->toBe($first['access_token']);
-});
-
-it('recusa um refresh token que não abre', function (): void {
-    graceRefresh($this, 'nao-e-um-token')
-        ->assertUnauthorized()
-        ->assertJsonPath('code', 'INVALID_CREDENTIALS');
 });

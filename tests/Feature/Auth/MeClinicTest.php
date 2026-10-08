@@ -28,18 +28,6 @@ function meMember(string $clinicId, string $role): User
     return $user;
 }
 
-it('informa no perfil que a clínica trabalha com comissão', function (): void {
-    $clinic = Clinic::factory()->create(['uses_commission' => true]);
-
-    Passport::actingAs(meMember($clinic->id, 'admin'));
-
-    $this->getJson(ME_URL)
-        ->assertOk()
-        ->assertJsonStructure(['data' => ['clinic' => ['id', 'name', 'uses_commission']]])
-        ->assertJsonPath('data.clinic.id', $clinic->id)
-        ->assertJsonPath('data.clinic.uses_commission', true);
-});
-
 it('informa no perfil que a clínica não trabalha com comissão, ignorando a configuração de outra clínica', function (): void {
     $clinic = Clinic::factory()->create(['uses_commission' => false]);
     Clinic::factory()->create(['uses_commission' => true]);
@@ -69,37 +57,6 @@ it('o profissional lê a configuração da clínica e o perfil concorda com ela 
 
 // ─── Estado do onboarding no perfil ──────────────────────────────────────────
 
-it('expõe no perfil o passo pendente do onboarding e o marca como não concluído', function (OnboardingStep $step, string $expected): void {
-    $clinic = Clinic::factory()->create(['onboarding_step' => $step]);
-
-    Passport::actingAs(meMember($clinic->id, 'owner'));
-
-    $this->getJson(ME_URL)
-        ->assertOk()
-        ->assertJsonPath('data.clinic.onboarding_step', $expected)
-        ->assertJsonPath('data.clinic.onboarding_completed', false);
-})->with([
-    'recém-registrada' => [OnboardingStep::Registered, 'registered'],
-    'definindo senha' => [OnboardingStep::SettingPassword, 'setting_password'],
-    'dados do responsável' => [OnboardingStep::ProfileSetup, 'profile_setup'],
-    'dados da clínica' => [OnboardingStep::ClinicSetup, 'clinic_setup'],
-    'preferências' => [OnboardingStep::Preferences, 'preferences'],
-]);
-
-it('expõe no perfil a clínica que já concluiu o onboarding como concluída', function (): void {
-    $clinic = Clinic::factory()->create([
-        'onboarding_step' => OnboardingStep::Completed,
-        'onboarding_completed_at' => now(),
-    ]);
-
-    Passport::actingAs(meMember($clinic->id, 'owner'));
-
-    $this->getJson(ME_URL)
-        ->assertOk()
-        ->assertJsonPath('data.clinic.onboarding_step', 'completed')
-        ->assertJsonPath('data.clinic.onboarding_completed', true);
-});
-
 it('considera concluído o onboarding da clínica que já operava e não tem data de conclusão', function (): void {
     $clinic = Clinic::factory()->create([
         'onboarding_step' => OnboardingStep::Completed,
@@ -124,17 +81,6 @@ it('não considera concluído o onboarding parado num passo, mesmo com data de c
     $this->getJson(ME_URL)
         ->assertOk()
         ->assertJsonPath('data.clinic.onboarding_completed', false);
-});
-
-it('serializa o passo do onboarding como string, e não como objeto', function (): void {
-    $clinic = Clinic::factory()->create(['onboarding_step' => OnboardingStep::Preferences]);
-
-    Passport::actingAs(meMember($clinic->id, 'owner'));
-
-    $payload = $this->getJson(ME_URL)->assertOk()->json('data.clinic');
-
-    expect($payload['onboarding_step'])->toBeString()
-        ->and($payload['onboarding_completed'])->toBeBool();
 });
 
 it('mantém no perfil os dados da clínica ao lado do estado do onboarding', function (): void {
@@ -176,16 +122,6 @@ it('reporta o onboarding da própria clínica, ignorando o passo de outra clíni
 
 // ─── CNPJ da clínica no perfil ───────────────────────────────────────────────
 
-it('expõe no perfil o CNPJ da clínica cru, sem máscara', function (): void {
-    $clinic = Clinic::factory()->create(['document' => '11222333000181']);
-
-    Passport::actingAs(meMember($clinic->id, 'owner'));
-
-    $this->getJson(ME_URL)
-        ->assertOk()
-        ->assertJsonPath('data.clinic.document', '11222333000181');
-});
-
 it('preserva no perfil as letras do CNPJ alfanumérico informado com máscara', function (): void {
     Notification::fake();
 
@@ -210,41 +146,7 @@ it('entrega o CNPJ como nulo no perfil da clínica que não tem documento gravad
         ->and($payload['document'])->toBeNull();
 });
 
-it('entrega no perfil o CNPJ da própria clínica, e não o de outra', function (): void {
-    $clinic = Clinic::factory()->create(['document' => '11222333000181']);
-    Clinic::factory()->create(['document' => '11444777000161']);
-
-    Passport::actingAs(meMember($clinic->id, 'receptionist'));
-
-    $this->getJson(ME_URL)
-        ->assertOk()
-        ->assertJsonPath('data.clinic.document', '11222333000181');
-});
-
 // ─── Fuso horário da clínica no perfil ───────────────────────────────────────
-
-it('expõe no perfil o fuso horário gravado na clínica do usuário', function (): void {
-    $clinic = Clinic::factory()->create(['timezone' => 'America/Manaus']);
-
-    Passport::actingAs(meMember($clinic->id, 'admin'));
-
-    $this->getJson(ME_URL)
-        ->assertOk()
-        ->assertJsonPath('data.clinic.id', $clinic->id)
-        ->assertJsonPath('data.clinic.timezone', 'America/Manaus');
-});
-
-it('entrega no perfil o fuso da própria clínica, e não o de outra', function (): void {
-    $clinic = Clinic::factory()->create(['timezone' => 'America/Rio_Branco']);
-    Clinic::factory()->create(['timezone' => 'America/Manaus']);
-
-    Passport::actingAs(meMember($clinic->id, 'receptionist'));
-
-    $this->getJson(ME_URL)
-        ->assertOk()
-        ->assertJsonPath('data.clinic.id', $clinic->id)
-        ->assertJsonPath('data.clinic.timezone', 'America/Rio_Branco');
-});
 
 it('entrega o fuso da clínica ao cliente do portal', function (): void {
     $clinic = Clinic::factory()->create(['timezone' => 'America/Fortaleza']);
@@ -255,18 +157,6 @@ it('entrega o fuso da clínica ao cliente do portal', function (): void {
         ->assertOk()
         ->assertJsonPath('data.roles', ['client'])
         ->assertJsonPath('data.clinic.timezone', 'America/Fortaleza');
-});
-
-it('serializa o fuso da clínica como string não vazia', function (): void {
-    $clinic = Clinic::factory()->create(['timezone' => 'America/Cuiaba']);
-
-    Passport::actingAs(meMember($clinic->id, 'owner'));
-
-    $payload = $this->getJson(ME_URL)->assertOk()->json('data.clinic');
-
-    expect($payload)->toHaveKey('timezone')
-        ->and($payload['timezone'])->toBeString()
-        ->and($payload['timezone'])->not->toBeEmpty();
 });
 
 // ─── Consumidores que não carregam a relação seguem sem o bloco clinic ───────

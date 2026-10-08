@@ -52,50 +52,33 @@ beforeEach(function (): void {
 
 // ─── Abertura da espera depois dos erros seguidos ─────────────────────────────
 
-it('ainda responde 401 no quinto erro seguido da mesma conta', function (): void {
+it('ainda responde 401 no quinto erro seguido da mesma conta, sem revelar quantas tentativas restam', function (): void {
     exhaustAttempts('vitima@luxclin.app.br', 4);
 
-    attemptLogin('vitima@luxclin.app.br')
-        ->assertUnauthorized()
-        ->assertJsonPath('code', 'INVALID_CREDENTIALS');
+    $quinta = attemptLogin('vitima@luxclin.app.br', LOGIN_WAIT_WRONG_PASSWORD.'x')->assertUnauthorized();
+
+    expect($quinta->json())->toBe([
+        'error' => true,
+        'code' => 'INVALID_CREDENTIALS',
+        'message' => 'As credenciais fornecidas estão incorretas.',
+    ]);
 });
 
-it('recusa a tentativa seguinte ao quinto erro com 429', function (): void {
+it('recusa com 429, Retry-After de 60 segundos e sem tokens a tentativa seguinte ao quinto erro, mesmo com a senha correta', function (): void {
     exhaustAttempts('vitima@luxclin.app.br');
 
-    attemptLogin('vitima@luxclin.app.br')
+    $response = attemptLogin('vitima@luxclin.app.br', LOGIN_WAIT_PASSWORD)
         ->assertStatus(429)
         ->assertJsonPath('error', true)
-        ->assertJsonPath('code', 'TOO_MANY_REQUESTS');
-});
-
-it('informa no Retry-After os 60 segundos da primeira espera', function (): void {
-    exhaustAttempts('vitima@luxclin.app.br');
-
-    $response = attemptLogin('vitima@luxclin.app.br')->assertStatus(429);
+        ->assertJsonPath('code', 'TOO_MANY_REQUESTS')
+        ->assertJsonMissingPath('data');
 
     expect((int) $response->headers->get('Retry-After'))->toBe(60);
 });
 
-it('recusa também a senha correta enquanto a espera da conta durar', function (): void {
-    exhaustAttempts('vitima@luxclin.app.br');
-
-    attemptLogin('vitima@luxclin.app.br', LOGIN_WAIT_PASSWORD)
-        ->assertStatus(429)
-        ->assertJsonPath('code', 'TOO_MANY_REQUESTS');
-});
-
-it('não emite tokens na resposta de espera', function (): void {
-    exhaustAttempts('vitima@luxclin.app.br');
-
-    attemptLogin('vitima@luxclin.app.br', LOGIN_WAIT_PASSWORD)
-        ->assertStatus(429)
-        ->assertJsonMissingPath('data');
-});
-
 // ─── Fim da espera ────────────────────────────────────────────────────────────
 
-it('deixa o usuário legítimo entrar com a senha correta depois de cumprida a espera', function (): void {
+it('volta a responder 401 ao erro e deixa o usuário legítimo entrar depois de cumprida a espera', function (): void {
     test()->freezeTime();
 
     exhaustAttempts('vitima@luxclin.app.br');
@@ -103,21 +86,13 @@ it('deixa o usuário legítimo entrar com a senha correta depois de cumprida a e
 
     test()->travel(60)->seconds();
 
-    attemptLogin('vitima@luxclin.app.br', LOGIN_WAIT_PASSWORD)
-        ->assertOk()
-        ->assertJsonStructure(['data' => ['access_token', 'refresh_token']]);
-});
-
-it('volta a responder 401 ao erro seguinte depois de cumprida a espera', function (): void {
-    test()->freezeTime();
-
-    exhaustAttempts('vitima@luxclin.app.br');
-
-    test()->travel(60)->seconds();
-
     attemptLogin('vitima@luxclin.app.br')
         ->assertUnauthorized()
         ->assertJsonPath('code', 'INVALID_CREDENTIALS');
+
+    attemptLogin('vitima@luxclin.app.br', LOGIN_WAIT_PASSWORD)
+        ->assertOk()
+        ->assertJsonStructure(['data' => ['access_token', 'refresh_token']]);
 });
 
 // ─── Login bem-sucedido zera a contagem ───────────────────────────────────────
@@ -142,18 +117,6 @@ it('responde a e-mail inexistente exatamente como responde a senha errada', func
 
     expect($emailInexistente->status())->toBe($senhaErrada->status())
         ->and($emailInexistente->json())->toBe($senhaErrada->json());
-});
-
-it('não revela na recusa quantas tentativas ainda restam', function (): void {
-    exhaustAttempts('vitima@luxclin.app.br', 4);
-
-    $primeira = attemptLogin('vitima@luxclin.app.br', LOGIN_WAIT_WRONG_PASSWORD.'x');
-
-    expect($primeira->json())->toBe([
-        'error' => true,
-        'code' => 'INVALID_CREDENTIALS',
-        'message' => 'As credenciais fornecidas estão incorretas.',
-    ]);
 });
 
 it('impõe a espera também a e-mail que não existe no banco', function (): void {

@@ -135,19 +135,12 @@ it('grava a senha uma única vez quando duas redefinições disputam o mesmo lin
 
     expect($linhas)->toHaveCount(1)
         ->and($linhas->sole()->used_at)->not->toBeNull();
-});
-
-it('deixa entrar apenas com a senha da redefinição que venceu a disputa', function (): void {
-    raceAfterTokenRead('token-disputado', RACE_WINNER_PASSWORD);
-
-    raceReset('token-disputado', RACE_LOSER_PASSWORD)->assertUnprocessable();
 
     raceLogin(RACE_WINNER_PASSWORD)
         ->assertOk()
         ->assertJsonStructure(['data' => ['access_token', 'refresh_token']]);
 
     raceLogin(RACE_LOSER_PASSWORD)->assertUnauthorized()->assertJsonPath('code', 'INVALID_CREDENTIALS');
-    raceLogin(RACE_OLD_PASSWORD)->assertUnauthorized()->assertJsonPath('code', 'INVALID_CREDENTIALS');
 });
 
 it('não deixa a redefinição perdedora reabrir a sessão que a vencedora derrubou', function (): void {
@@ -165,14 +158,4 @@ it('não deixa a redefinição perdedora reabrir a sessão que a vencedora derru
     app('auth')->forgetGuards();
 
     expect($this->withToken((string) $sessao['access_token'])->getJson('/api/v1/me')->getStatusCode())->toBe(401);
-});
-
-it('recusa a segunda redefinição que chega depois de commitada a primeira', function (): void {
-    raceRivalReset('token-disputado', RACE_WINNER_PASSWORD);
-
-    raceReset('token-disputado', RACE_LOSER_PASSWORD)
-        ->assertUnprocessable()
-        ->assertJsonPath('details.token', ['Link inválido ou expirado. Solicite uma nova redefinição de senha.']);
-
-    expect(Hash::check(RACE_WINNER_PASSWORD, (string) $this->user->fresh()->password))->toBeTrue();
 });

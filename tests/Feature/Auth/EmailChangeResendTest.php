@@ -121,7 +121,7 @@ beforeEach(function (): void {
 });
 
 describe('reenvio com troca pendente', function (): void {
-    it('responde 202, deixa um único link pendente, e só o link reenviado confirma a troca', function (): void {
+    it('responde 202, manda de novo só o link ao endereço novo, deixa um único link pendente, e só o link reenviado confirma a troca', function (): void {
         resendRequestChange($this->user)->assertStatus(202);
 
         resendPost($this->user)
@@ -130,8 +130,11 @@ describe('reenvio com troca pendente', function (): void {
 
         [$oldToken, $newToken] = resendTokensSentTo(RESEND_NEW_EMAIL);
 
-        expect($newToken)->not->toBe($oldToken)
+        expect(resendTokensSentTo(RESEND_NEW_EMAIL))->toHaveCount(2)
+            ->and($newToken)->not->toBe($oldToken)
             ->and(resendPendingTokenCount($this->user))->toBe(1);
+
+        Notification::assertSentToTimes($this->user, EmailChangeRequestedNotification::class, 1);
 
         resendConfirm($oldToken)
             ->assertUnprocessable()
@@ -142,13 +145,6 @@ describe('reenvio com troca pendente', function (): void {
             ->assertExactJson(['data' => ['email' => RESEND_NEW_EMAIL]]);
     });
 
-    it('manda de novo só o link ao endereço novo, sem repetir o aviso ao endereço atual', function (): void {
-        resendRequestChange($this->user)->assertStatus(202);
-        resendPost($this->user)->assertStatus(202);
-
-        expect(resendTokensSentTo(RESEND_NEW_EMAIL))->toHaveCount(2);
-        Notification::assertSentToTimes($this->user, EmailChangeRequestedNotification::class, 1);
-    });
 });
 
 describe('reenvio recusado', function (): void {
