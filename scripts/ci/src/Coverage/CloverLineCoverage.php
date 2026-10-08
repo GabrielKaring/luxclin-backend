@@ -10,12 +10,61 @@ use SimpleXMLElement;
 // As métricas de projeto do Clover são as linhas executáveis e executadas que o --min do Pest compara.
 final readonly class CloverLineCoverage
 {
+    /**
+     * @param  list<string>  $sourceEntriesMissing
+     */
     private function __construct(
         public int $executableLines,
         public int $executedLines,
+        public array $sourceEntriesMissing = [],
     ) {}
 
     public static function fromFile(string $path): self
+    {
+        $metrics = self::load($path)->xpath('/coverage/project/metrics')[0] ?? null;
+
+        if (! self::hasLineMetrics($metrics)) {
+            throw new RuntimeException("Relatório Clover sem as métricas do projeto: {$path}.");
+        }
+
+        return new self((int) $metrics['statements'], (int) $metrics['coveredstatements']);
+    }
+
+    // Soma as métricas de cada arquivo do relatório que o <source> do phpunit xml inclui.
+    public static function fromFileWithin(string $path, CoverageSource $source): self
+    {
+        $executable = 0;
+        $executed = 0;
+        $matchedFiles = 0;
+        $reportedPaths = [];
+
+        foreach (self::load($path)->xpath('//file') as $file) {
+            $name = (string) $file['name'];
+            $reportedPaths[] = $name;
+
+            if (! $source->includes($name)) {
+                continue;
+            }
+
+            $metrics = $file->xpath('metrics')[0] ?? null;
+
+            if (! self::hasLineMetrics($metrics)) {
+                throw new RuntimeException("Relatório Clover sem as métricas do arquivo {$name}: {$path}.");
+            }
+
+            $executable += (int) $metrics['statements'];
+            $executed += (int) $metrics['coveredstatements'];
+            $matchedFiles++;
+        }
+
+        if ($matchedFiles === 0) {
+            throw new RuntimeException("Nenhum arquivo do relatório Clover {$path} está no <source> de {$source->configuration}.");
+        }
+
+        return new self($executable, $executed, $source->entriesMissingFrom($reportedPaths));
+    }
+
+    private static function load(string $path): SimpleXMLElement
     {
         $report = @simplexml_load_file($path);
 
@@ -23,13 +72,12 @@ final readonly class CloverLineCoverage
             throw new RuntimeException("Relatório Clover ilegível: {$path}.");
         }
 
-        $metrics = $report->xpath('/coverage/project/metrics')[0] ?? null;
+        return $report;
+    }
 
-        if ($metrics === null || ! isset($metrics['statements'], $metrics['coveredstatements'])) {
-            throw new RuntimeException("Relatório Clover sem as métricas do projeto: {$path}.");
-        }
-
-        return new self((int) $metrics['statements'], (int) $metrics['coveredstatements']);
+    private static function hasLineMetrics(?SimpleXMLElement $metrics): bool
+    {
+        return $metrics !== null && isset($metrics['statements'], $metrics['coveredstatements']);
     }
 
     public function percentage(): float

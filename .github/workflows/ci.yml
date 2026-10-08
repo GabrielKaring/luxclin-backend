@@ -232,7 +232,7 @@ jobs:
 
   test:
     name: Tests + Coverage
-    needs: [test-shard, coverage-appointment, coverage-financial]
+    needs: [test-shard]
     if: always() && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
 
@@ -276,8 +276,15 @@ jobs:
       - name: Merge coverage
         run: php -d memory_limit=-1 ./vendor/bin/phpcov merge --clover coverage.xml coverage
 
+      # Agendamento e financeiro têm piso mais alto, medido só nos arquivos do <source> de cada recorte:
+      # um bug no agendamento gera overbooking real. Os três rodam mesmo que o primeiro reprove.
       - name: Enforce minimum coverage
-        run: php scripts/ci/coverage.php check coverage.xml --min=75
+        run: |
+          status=0
+          php scripts/ci/coverage.php check coverage.xml --min=75 || status=1
+          php scripts/ci/coverage.php check coverage.xml --min=90 --source=phpunit.appointment.xml || status=1
+          php scripts/ci/coverage.php check coverage.xml --min=90 --source=phpunit.financial.xml || status=1
+          exit $status
 
       - name: Upload coverage artifact
         uses: actions/upload-artifact@v4
@@ -371,105 +378,6 @@ jobs:
         env:
           PASSPORT_PROXY_CLIENT_ID: ${{ secrets.PASSPORT_PROXY_CLIENT_ID }}
           PASSPORT_PROXY_CLIENT_SECRET: ${{ secrets.PASSPORT_PROXY_CLIENT_SECRET }}
-
-  # O módulo de agendamento é medido à parte e com piso mais alto: um bug
-  # aqui gera overbooking real. O binário do Pest é chamado direto porque o
-  # `artisan test` descarta o --coverage quando recebe uma configuração.
-  coverage-appointment:
-    name: 'Coverage: Appointment ≥90%'
-    if: github.event.pull_request.draft != true
-    runs-on: ubuntu-latest
-
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_DB: luxclin_testing
-          POSTGRES_USER: sail
-          POSTGRES_PASSWORD: secret
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
-    env:
-      DB_CONNECTION: pgsql
-      DB_HOST: 127.0.0.1
-      DB_PORT: 5432
-      DB_DATABASE: luxclin_testing
-      DB_USERNAME: sail
-      DB_PASSWORD: secret
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup backend
-        uses: ./.github/actions/setup-backend
-
-      - name: Run appointment module tests with coverage
-        run: |
-          ./vendor/bin/pest --configuration=phpunit.appointment.xml \
-            --coverage --coverage-clover=coverage-appointment.xml --min=90
-        env:
-          PASSPORT_PROXY_CLIENT_ID: ${{ secrets.PASSPORT_PROXY_CLIENT_ID }}
-          PASSPORT_PROXY_CLIENT_SECRET: ${{ secrets.PASSPORT_PROXY_CLIENT_SECRET }}
-
-      - name: Upload appointment coverage artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage-report-appointment
-          path: coverage-appointment.xml
-
-  coverage-financial:
-    name: 'Coverage: Financial ≥90%'
-    if: github.event.pull_request.draft != true
-    runs-on: ubuntu-latest
-
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_DB: luxclin_testing
-          POSTGRES_USER: sail
-          POSTGRES_PASSWORD: secret
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
-    env:
-      DB_CONNECTION: pgsql
-      DB_HOST: 127.0.0.1
-      DB_PORT: 5432
-      DB_DATABASE: luxclin_testing
-      DB_USERNAME: sail
-      DB_PASSWORD: secret
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup backend
-        uses: ./.github/actions/setup-backend
-
-      - name: Run financial module tests with coverage
-        run: |
-          ./vendor/bin/pest --configuration=phpunit.financial.xml \
-            --coverage --coverage-clover=coverage-financial.xml --min=90
-        env:
-          PASSPORT_PROXY_CLIENT_ID: ${{ secrets.PASSPORT_PROXY_CLIENT_ID }}
-          PASSPORT_PROXY_CLIENT_SECRET: ${{ secrets.PASSPORT_PROXY_CLIENT_SECRET }}
-
-      - name: Upload financial coverage artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage-report-financial
-          path: coverage-financial.xml
 
   sonarcloud:
     name: SonarCloud Analysis

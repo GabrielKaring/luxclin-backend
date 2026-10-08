@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Support\Facades\Process;
 use Symfony\Component\Yaml\Yaml;
 
 function ciWorkflow(): array
@@ -30,11 +31,6 @@ function ciJobRunning(string $command): array
     return [array_key_first($jobs), reset($jobs)];
 }
 
-function ciJobRunningConfiguration(string $configuration): array
-{
-    return ciJobRunning("--configuration={$configuration}");
-}
-
 function ciJobScript(array $job): string
 {
     return implode("\n", array_column($job['steps'] ?? [], 'run'));
@@ -57,32 +53,68 @@ function ciJobNeeds(array $job): array
 
 const CI_DRAFT_GUARD = 'github.event.pull_request.draft != true';
 
-test('o check obrigatório Tests + Coverage junta a cobertura das fatias, aplica o piso de 75% e publica o clover do Sonar', function () {
+test('o check obrigatório Tests + Coverage junta a cobertura das fatias e publica o clover do Sonar', function () {
     [, $job] = ciJobByName('Tests + Coverage');
 
-    expect(ciJobScript($job))
-        ->toContain('phpcov merge --clover coverage.xml coverage')
-        ->toContain('php scripts/ci/coverage.php check coverage.xml --min=75')
+    expect(ciJobScript($job))->toContain('phpcov merge --clover coverage.xml coverage')
         ->and(ciJobArtifacts($job, 'actions/upload-artifact'))->toContain('coverage-report');
 });
 
-test('o Tests + Coverage espera as fatias e os dois recortes, roda sempre e reprova se algum deles não passou', function () {
+test('o Tests + Coverage aplica os três pisos sobre o clover juntado e reprova sem parar no primeiro: :dataset', function (string $failing, int $exitCode) {
+    [, $job] = ciJobByName('Tests + Coverage');
+
+    $steps = array_values(array_filter($job['steps'], fn (array $step): bool => str_contains($step['run'] ?? '', 'coverage.php check')));
+    $bin = sys_get_temp_dir().'/ci-fake-php-'.bin2hex(random_bytes(6));
+    $log = "{$bin}/calls.log";
+    mkdir($bin);
+    file_put_contents("{$bin}/php", "#!/bin/sh\necho \"\$*\" >> \"\$CALLS\"\ncase \"\$*\" in *\"\$FAILING\"*) [ -n \"\$FAILING\" ] && exit 1;; esac\nexit 0\n");
+    chmod("{$bin}/php", 0755);
+
+    $result = Process::env(['PATH' => $bin.':'.getenv('PATH'), 'CALLS' => $log, 'FAILING' => $failing])
+        ->run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', $steps[0]['run']]);
+    $calls = file($log, FILE_IGNORE_NEW_LINES);
+
+    array_map('unlink', glob("{$bin}/*"));
+    rmdir($bin);
+
+    expect($steps)->toHaveCount(1)
+        ->and($result->exitCode())->toBe($exitCode)
+        ->and($calls)->toBe([
+            'scripts/ci/coverage.php check coverage.xml --min=75',
+            'scripts/ci/coverage.php check coverage.xml --min=90 --source=phpunit.appointment.xml',
+            'scripts/ci/coverage.php check coverage.xml --min=90 --source=phpunit.financial.xml',
+        ]);
+})->with([
+    'todos acima do piso' => ['', 0],
+    'global abaixo de 75%' => ['--min=75', 1],
+    'agendamento abaixo de 90%' => ['phpunit.appointment.xml', 1],
+    'financeiro abaixo de 90%' => ['phpunit.financial.xml', 1],
+]);
+
+test('o Tests + Coverage espera só as fatias, roda sempre e reprova se alguma não passou', function () {
     [, $job] = ciJobByName('Tests + Coverage');
     [$shardKey] = ciJobRunning('shard.php config');
-    [$appointmentKey] = ciJobRunningConfiguration('phpunit.appointment.xml');
-    [$financialKey] = ciJobRunningConfiguration('phpunit.financial.xml');
 
     $gate = array_values(array_filter(
         $job['steps'],
         fn (array $step): bool => ($step['env']['NEEDS'] ?? null) === '${{ toJSON(needs) }}',
     ));
 
-    expect(ciJobNeeds($job))->toEqualCanonicalizing([$shardKey, $appointmentKey, $financialKey])
+    expect(ciJobNeeds($job))->toBe([$shardKey])
         ->and($job['if'])->toStartWith('always() && ')->toContain(CI_DRAFT_GUARD)
         ->and($gate)->toHaveCount(1)
         ->and($gate[0])->not->toHaveKey('if')
         ->and($gate[0]['run'])->toContain('.result != "success"')->toContain('exit 1');
 });
+
+test('nenhum job roda a suíte de um recorte à parte: os pisos dos recortes saem do clover juntado', function (string $configuration) {
+    $running = array_keys(array_filter(
+        ciWorkflow()['jobs'],
+        fn (array $job): bool => str_contains(ciJobScript($job), "--configuration={$configuration}"),
+    ));
+
+    expect($running)->toBe([]);
+})->with(['phpunit.appointment.xml', 'phpunit.financial.xml']);
 
 test('as quatro fatias da matriz consomem o plano único gerado pelo job de plano', function () {
     [$planKey, $plan] = ciJobRunning('shard.php plan');
@@ -150,22 +182,10 @@ test('nenhum job depende do Affected tests, que não é gate do check obrigatór
     }
 });
 
-test('o recorte de :dataset roda com a própria configuração, piso de 90% e publica o artifact', function (string $configuration, string $artifact) {
-    [, $job] = ciJobRunningConfiguration($configuration);
-
-    expect(ciJobScript($job))->toContain('--coverage')->toContain('--min=90')
-        ->and(ciJobArtifacts($job, 'actions/upload-artifact'))->toBe([$artifact]);
-})->with([
-    'agendamento' => ['phpunit.appointment.xml', 'coverage-report-appointment'],
-    'financeiro' => ['phpunit.financial.xml', 'coverage-report-financial'],
-]);
-
-test('plano, fatias e recortes não dependem entre si, exceto as fatias no plano, e pulam PR em rascunho', function () {
+test('plano e fatias pulam PR em rascunho, e só as fatias dependem do plano', function () {
     $jobs = [
         ciJobRunning('shard.php plan'),
         ciJobRunning('shard.php config'),
-        ciJobRunningConfiguration('phpunit.appointment.xml'),
-        ciJobRunningConfiguration('phpunit.financial.xml'),
     ];
     $keys = array_column($jobs, 0);
     $allowed = [$keys[1] => [$keys[0]]];
