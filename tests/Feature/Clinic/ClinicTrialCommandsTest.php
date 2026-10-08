@@ -1,0 +1,114 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\ClinicAccessStatus;
+use App\Models\Clinic;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Notification;
+use Spatie\Activitylog\Models\Activity;
+
+uses(RefreshDatabase::class);
+
+const TRIAL_CNPJ = '11222333000181';
+const TRIAL_FROZEN_NOW = '2026-01-20 10:00:00';
+
+beforeEach(function (): void {
+    Notification::fake();
+    $this->travelTo(Carbon::parse(TRIAL_FROZEN_NOW, 'UTC'));
+});
+
+function provisionTrialClinic(array $options = []): void
+{
+    test()->artisan('clinic:provision', array_merge([
+        'name' => 'Clínica Bem Estar',
+        'document' => TRIAL_CNPJ,
+        'owner-name' => 'Ana Dona',
+        'owner-email' => 'ana@clinica.com',
+    ], $options))->assertSuccessful();
+}
+
+function trialLog(): Collection
+{
+    return Activity::query()->where('log_name', 'trial')->orderBy('id')->get();
+}
+
+describe('provisionamento', function (): void {
+    it('provisiona em teste gratuito de 14 dias e registra o início na trilha sem dados pessoais', function (): void {
+        provisionTrialClinic(['--trial' => true]);
+
+        $clinic = Clinic::query()->where('document', TRIAL_CNPJ)->firstOrFail();
+
+        expect($clinic->access_status)->toBe(ClinicAccessStatus::Trial)
+            ->and($clinic->trial_ends_at->equalTo(Carbon::parse('2026-02-03 10:00:00', 'UTC')))->toBeTrue();
+
+        $log = trialLog();
+        expect($log)->toHaveCount(1)
+            ->and($log[0]->description)->toBe('started')
+            ->and($log[0]->subject_id)->toBe($clinic->id)
+            ->and($log[0]->properties['old'])->toBe('active')
+            ->and($log[0]->properties['new'])->toBe('trial');
+
+        $properties = json_encode($log[0]->properties, JSON_UNESCAPED_UNICODE);
+        foreach (['Clínica Bem Estar', TRIAL_CNPJ, 'Ana Dona', 'ana@clinica.com'] as $personalData) {
+            expect($properties)->not->toContain($personalData);
+        }
+    });
+
+    it('provisiona como ativa, sem data de fim de teste, quando não pede teste gratuito', function (): void {
+        provisionTrialClinic();
+
+        $clinic = Clinic::query()->where('document', TRIAL_CNPJ)->firstOrFail();
+
+        expect($clinic->access_status)->toBe(ClinicAccessStatus::Active)
+            ->and($clinic->trial_ends_at)->toBeNull()
+            ->and(trialLog())->toBeEmpty();
+    });
+});
+
+describe('conversão', function (): void {
+    it('converte a clínica para ativa, limpa o aviso de eliminação e registra a conversão', function (string $state, string $document): void {
+        $clinic = Clinic::factory()->{$state}()->create([
+            'document' => TRIAL_CNPJ,
+            'trial_deletion_warned_at' => now()->subDay(),
+        ]);
+
+        $this->artisan('clinic:convert-trial', ['document' => $document])->assertSuccessful();
+
+        $clinic->refresh();
+        expect($clinic->access_status)->toBe(ClinicAccessStatus::Active)
+            ->and($clinic->trial_deletion_warned_at)->toBeNull();
+
+        $log = trialLog();
+        expect($log)->toHaveCount(1)
+            ->and($log[0]->description)->toBe('converted')
+            ->and($log[0]->subject_id)->toBe($clinic->id)
+            ->and($log[0]->properties['new'])->toBe('active');
+    })->with([
+        'em teste, CNPJ sem máscara' => ['trial', TRIAL_CNPJ],
+        'teste vencido, CNPJ com máscara' => ['trialExpired', '11.222.333/0001-81'],
+    ]);
+
+    it('recusa a conversão com mensagem em português sem alterar nada', function (string $document, string $message): void {
+        $active = Clinic::factory()->create(['document' => TRIAL_CNPJ]);
+        $trial = Clinic::factory()->trial()->create([
+            'document' => '11444777000161',
+            'trial_deletion_warned_at' => now()->subDay(),
+        ]);
+        $trialBefore = $trial->fresh()->only(['access_status', 'trial_ends_at', 'trial_deletion_warned_at']);
+
+        $this->artisan('clinic:convert-trial', ['document' => $document])
+            ->expectsOutputToContain($message)
+            ->assertFailed();
+
+        expect($active->fresh()->access_status)->toBe(ClinicAccessStatus::Active)
+            ->and($trial->fresh()->only(['access_status', 'trial_ends_at', 'trial_deletion_warned_at']))->toEqual($trialBefore)
+            ->and(trialLog())->toBeEmpty();
+    })->with([
+        'clínica já ativa' => [TRIAL_CNPJ, 'já está ativa'],
+        'CNPJ sem clínica' => ['11.555.888/0001-07', 'Nenhuma clínica cadastrada'],
+        'entrada que não é CNPJ' => ['abc', 'Nenhuma clínica cadastrada'],
+    ]);
+});

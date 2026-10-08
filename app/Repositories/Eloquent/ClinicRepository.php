@@ -33,6 +33,11 @@ class ClinicRepository implements ClinicRepositoryInterface
         return Clinic::query()->where('document', $document)->first();
     }
 
+    public function findByDocumentForUpdate(string $document): ?Clinic
+    {
+        return Clinic::query()->where('document', $document)->lockForUpdate()->first();
+    }
+
     public function create(array $data): Clinic
     {
         return Clinic::create($data);

@@ -18,6 +18,8 @@ interface ClinicRepositoryInterface
 
     public function findByDocument(string $document): ?Clinic;
 
+    public function findByDocumentForUpdate(string $document): ?Clinic;
+
     /**
      * @return list<string>
      */

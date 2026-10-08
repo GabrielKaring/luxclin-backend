@@ -4,11 +4,21 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Services\Clinic\ClinicAccess;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 class UserResource extends JsonResource
 {
+    private ?ClinicAccess $clinicAccess = null;
+
+    public function withClinicAccess(?ClinicAccess $access): static
+    {
+        $this->clinicAccess = $access;
+
+        return $this;
+    }
+
     public function toArray(Request $request): array
     {
         return [
@@ -25,6 +35,7 @@ class UserResource extends JsonResource
                 'uses_commission' => $this->clinic->uses_commission,
                 'onboarding_step' => $this->clinic->onboarding_step,
                 'onboarding_completed' => $this->clinic->onboarding_step->isCompleted(),
+                'access' => $this->when($this->clinicAccess !== null, fn (): ClinicAccessResource => new ClinicAccessResource($this->clinicAccess)),
             ]),
             'roles' => $this->getRoleNames(),
             'permissions' => $this->getAllPermissions()->pluck('name'),
