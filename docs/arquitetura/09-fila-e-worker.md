@@ -358,9 +358,10 @@ o deploy pelo status o derrubaria pela latência.
 
 Alternativa avaliada e **descartada como mecanismo principal**: `php artisan queue:monitor`. Ele
 mede o tamanho da fila e dispara `QueueBusy`, o que responde "a fila está atrasada", não "o worker
-morreu". Fila pequena com worker parado passa pelo monitor sem alarme, e ele exige um runner
-periódico (`schedule:work`), ou seja um processo a mais para observar um consumidor só. Fica
-registrado como complemento útil quando houver volume real de jobs, não como a detecção.
+morreu". Fila pequena com worker parado passa pelo monitor sem alarme. Quando este documento foi
+escrito ele também exigia um runner periódico que o projeto não tinha; hoje o scheduler roda pelo
+cron do host (decisão 7), e ligá-lo custaria uma entrada no `routes/console.php`, não um processo.
+Fica registrado como complemento útil quando houver volume real de jobs, não como a detecção.
 
 **Recuperação.** O Compose v2 não reinicia container marcado como `unhealthy` por si próprio (isso
 é comportamento de Swarm). Portanto o `healthcheck`, uma vez ligado, apenas **detecta**, e a
@@ -424,7 +425,7 @@ medição):
 |---|---|
 | 1 GB | insuficiente. A soma dos limites já passa do total, e não sobra margem para picos nem para o `migrate` da publicação |
 | 2 GB | suficiente para o conjunto atual, com folga de cerca de 30 por cento sobre os limites |
-| 4 GB | confortável, com espaço para um segundo worker ou para o scheduler entrar depois |
+| 4 GB | confortável, com espaço para um segundo worker ou para um container de scheduler, se um dia ele sair do cron do host (decisão 7) |
 
 ### Medição executada (LUX-194, 2026-09-03)
 
@@ -548,6 +549,41 @@ Gatilhos que fazem revisar o número:
 - atraso persistente medido por `queue:monitor` com o volume real de clínicas;
 - plano da VPS acima de 4 GB, onde o custo de um segundo processo deixa de importar.
 
+## Decisão 7: o scheduler roda pelo cron do host
+
+O `routes/console.php` agenda duas rotinas diárias, `ml:build-features` e `clinic:process-trials`,
+e até a LUX-256 nenhum processo chamava o scheduler: no Compose, o único serviço PHP com `command`
+próprio é o worker, que roda `queue:work`, e o `ml:build-features` só rodava à mão. A rotina do teste gratuito não pode depender de alguém
+lembrar de rodá-la, então o scheduler passou a ter caminho de produção.
+
+**O cron do host chama `schedule:run` a cada minuto dentro do container da aplicação**, com
+`docker compose exec -T`. A linha está versionada em `docker/scheduler/luxclin.cron`, com o
+diretório do deploy e o nome do serviço como placeholders, porque o Compose de produção é da
+LUX-99. A instalação e a conferência estão em [`docs/deploy.md`](../deploy.md), seção "Scheduler".
+
+A alternativa descartada é um container dedicado com `schedule:work`, no molde do worker. O motivo
+é memória, e é a tabela de faixas da decisão 4 que decide: a VPS contratada é de 2 GB, faixa que
+comporta o conjunto atual com folga de cerca de 30 por cento, e é a de 4 GB que tem espaço para um
+processo PHP persistente a mais. Um container de scheduler seria esse processo, ocioso quase o
+dia inteiro e com teto próprio a reservar. O `schedule:run` do cron é um processo que nasce,
+confere o relógio e sai, dentro do teto de 512 MB que a aplicação já tem.
+
+O que essa escolha custa:
+
+- **As rotinas rodam no teto da aplicação.** O pico do `ml:build-features` é de 90 MB numa clínica
+  de 20 mil clientes ([documento 16](16-feature-store-ml.md)), e ele divide os 512 MB com o php-fpm
+  na madrugada, quando o tráfego é mínimo.
+- **O cron é estado da VPS, fora do Compose.** Recriar a máquina sem reinstalar a linha desliga as
+  duas rotinas sem erro nenhum, porque o `schedule:list` continua listando o que está agendado.
+  Por isso a linha é versionada e a instalação está no checklist do `deploy.md`.
+- **A trava é do cache.** `withoutOverlapping()` e `onOneServer()` usam a trava do cache
+  `database`, na tabela `cache_locks`. Hoje há um container de aplicação só; o `onOneServer()` é o
+  que mantém a rotina única no dia em que houver dois, desde que o cache continue compartilhado.
+
+O gatilho para rever: VPS de 4 GB ou mais, ou rotina agendada que precise rodar em intervalo menor
+que um minuto ou com supervisão própria. Nesse dia o container com `schedule:work` entra no molde
+do worker da decisão 1, com teto de memória próprio.
+
 ## Pré-requisitos que a LUX-194 precisa cobrir
 
 Levantados na verificação do código durante este estudo. O estado descrito em cada um é o de
@@ -597,3 +633,6 @@ Levantados na verificação do código durante este estudo. O estado descrito em
    adotar o autoheal, porque o Compose não reinicia container `unhealthy` por si próprio, e sem
    consumidor o `healthcheck` só gasta um bootstrap de Laravel por minuto dentro do cap do worker.
    Ver a decisão 3.
+7. Instalar a linha de `docker/scheduler/luxclin.cron` no crontab do usuário do deploy, com o
+   diretório e o nome do serviço da aplicação definidos aqui, e conferir com `schedule:list`. Ver a
+   decisão 7 e o `deploy.md`, seção "Scheduler".

@@ -16,7 +16,7 @@ ela funciona por dentro, sempre apontando para os arquivos reais do código.
 | 6 | [Concorrência e lock pessimista](06-concorrencia-lock.md) | Transações, race conditions e a base da LUX-108 |
 | 7 | [Privacidade e LGPD: anonimização do titular](07-lgpd-privacidade.md) | Por que anonimizar em vez de apagar o prontuário |
 | 8 | [Provisionamento de clínica e convite](08-provisionamento-clinica.md) | Como um tenant nasce e como o dono recebe acesso |
-| 9 | [Fila e worker na VPS](09-fila-e-worker.md) | Como o consumidor da fila roda e quem garante que continua rodando |
+| 9 | [Fila e worker na VPS](09-fila-e-worker.md) | Como o consumidor da fila roda e quem garante que continua rodando, e por que o scheduler roda pelo cron do host |
 | 10 | [C4 nível 1 — Contexto](10-c4-contexto.md) | Quem usa o sistema e com que sistemas externos ele conversa |
 | 11 | [C4 nível 2 — Container](11-c4-container.md) | As unidades executáveis, suas tecnologias e como se falam |
 | 12 | [E-mail transacional e entregabilidade](12-email-transacional.md) | Como o e-mail se parece e o que impede o sistema de insistir com caixa devolvida |
@@ -25,6 +25,7 @@ ela funciona por dentro, sempre apontando para os arquivos reais do código.
 | 15 | [Observabilidade: APM, log estruturado e o que fica para o painel](15-observabilidade.md) | Por que Sentry, onde o log JSON vai parar com retenção e o que impede dado pessoal de sair da aplicação |
 | 16 | [Feature store de ML: materialização, rotas internas e dicionário](16-feature-store-ml.md) | Como a API calcula e serve as features e os agregados que o serviço de ML consome, e o que o snapshot de uma data realmente descreve. Também mostra como a API consulta a recomendação de volta |
 | 17 | [Estágio de testes do CI: fatias, recortes e testes afetados](17-ci-testes.md) | Por que o `Tests + Coverage` virou agregador de fatias e recortes paralelos, os tempos antes e depois e o que pesa em cada teste |
+| 18 | [Teste gratuito: ciclo de vida da clínica em teste](18-teste-gratuito-ciclo-de-vida.md) | Estados de acesso, o bloqueio de escrita `TRIAL_EXPIRED`, a rotina que vence, avisa e elimina, e o que a eliminação apaga e deixa para trás |
 
 Os documentos citam caminhos reais (ex.: `app/Models/Concerns/HasTenantScope.php`) — em caso de
 divergência entre a documentação e o código, o código na `develop` é a fonte da verdade e a
@@ -37,6 +38,6 @@ documentação deve ser atualizada.
 - Respostas de sucesso: `{"data": ...}`. Erros padronizados (handlers em `bootstrap/app.php`):
   `{"error": true, "code": "...", "message": "...", "details": {...}}` com os códigos
   `VALIDATION_ERROR` (422), `RESOURCE_CONFLICT` (409), `NOT_FOUND` (404), `UNAUTHENTICATED` (401),
-  `FORBIDDEN` (403), `ONBOARDING_INCOMPLETE` (403), `TOO_MANY_REQUESTS` (429),
+  `FORBIDDEN` (403), `ONBOARDING_INCOMPLETE` (403), `TRIAL_EXPIRED` (403), `TOO_MANY_REQUESTS` (429),
   `MAIL_CONFIGURATION_ERROR` (500) e `SERVICE_UNAVAILABLE` (503).
 - Ambiente via Laravel Sail (Docker): `sail up -d` antes de qualquer comando.

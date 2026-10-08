@@ -142,8 +142,8 @@ distinção, todo logout viraria falso positivo de comprometimento.
 
 As linhas sobrevivem de propósito à revogação dos tokens que descrevem — é justamente isso que
 permite reconhecer o reuso. Elas são descartadas por **idade**, na renovação, usando como corte a
-validade configurada do refresh token. Não há scheduler no projeto, e apagá-las no uso
-destruiria a detecção.
+validade configurada do refresh token. Apagá-las no uso destruiria a detecção, e o descarte
+nasceu na renovação porque o projeto ainda não tinha scheduler (ver "Por que não há scheduler").
 
 Dentro da janela mas **sem o par guardado** (um `cache:clear` no meio, por exemplo) não há prova de
 nada: a chamada é recusada com `INVALID_CREDENTIALS`, mas a sessão continua de pé.
@@ -212,8 +212,10 @@ Linha com `expires_at` nulo nunca é candidata: ela não expira por definição.
 
 ### Por que não há scheduler
 
-O projeto não roda scheduler, e criar um exigiria container novo no Compose e mudança nas
-instruções de deploy. O expurgo pega carona na renovação, ao lado do descarte das linhas de
+Quando o expurgo foi desenhado o projeto não rodava scheduler, e criar um parecia exigir container
+novo no Compose e mudança nas instruções de deploy. Hoje o scheduler roda pelo cron do host
+([documento 9](09-fila-e-worker.md), decisão 7), mas o expurgo não foi movido para ele e segue como
+descrito aqui. O expurgo pega carona na renovação, ao lado do descarte das linhas de
 `oauth_refresh_token_rotations` descrito na seção anterior. **As duas rodam sob a mesma trava e com
 o mesmo teto de lotes** (LUX-194): a poda tinha nascido sem nenhum dos dois, rodando um
 `delete ... where rotated_at < ?` sem limite em toda renovação. Enquanto o volume era pequeno isso

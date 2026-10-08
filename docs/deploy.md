@@ -203,7 +203,101 @@ Em produção o worker precisa de supervisor — a [LUX-194](https://gabhenkar.a
 
 ---
 
-## 10. Verificação de saúde
+## 10. Scheduler
+
+Duas rotinas diárias estão agendadas em `routes/console.php`, as duas com `withoutOverlapping()`, `onOneServer()` e `Log::error` na falha. O horário é o do fuso da aplicação, que é UTC:
+
+| Comando | UTC | Brasília | O que faz |
+|---|---|---|---|
+| `ml:build-features` | 03:10 | 00:10 | Materializa a feature store do dia anterior ([documento 16](arquitetura/16-feature-store-ml.md)) |
+| `clinic:process-trials` | 04:00 | 01:00 | Vence o teste gratuito, avisa o owner e elimina a clínica não convertida ([documento 18](arquitetura/18-teste-gratuito-ciclo-de-vida.md)) |
+
+Quem dispara é o **cron do host**, que chama `schedule:run` a cada minuto dentro do container da aplicação. Não há container de scheduler, por causa da memória da VPS (a decisão está em [`09-fila-e-worker.md`](arquitetura/09-fila-e-worker.md), "Decisão 7"). A linha versionada é [`docker/scheduler/luxclin.cron`](../docker/scheduler/luxclin.cron).
+
+**Sem o cron, nenhuma das duas roda.** A falha é silenciosa: o `schedule:list` lista as rotinas do mesmo jeito, e nada avisa que ninguém as chama.
+
+### Instalar
+
+1. Troque os dois placeholders da linha de `docker/scheduler/luxclin.cron`: `<DIR_DO_DEPLOY>` é o diretório do `docker-compose.yml` de produção e `<SERVICO_APP>` é o serviço da aplicação nesse Compose, não o `worker`. Os dois são definidos pela [LUX-99](https://gabhenkar.atlassian.net/browse/LUX-99).
+2. Instale a linha no crontab do usuário que faz o deploy, o mesmo que roda `docker compose` na VPS:
+
+   ```bash
+   crontab -e      # cole a linha já com os valores
+   crontab -l      # confere
+   ```
+
+3. Rode a linha uma vez à mão, sem o redirecionamento, para provar o diretório e o nome do serviço:
+
+   ```bash
+   cd <DIR_DO_DEPLOY> && docker compose exec -T <SERVICO_APP> php artisan schedule:run
+   ```
+
+   Fora do horário das rotinas a saída esperada é `No scheduled commands are ready to run.`. Erro de serviço inexistente ou de diretório aqui é o mesmo erro que o cron vai ter em silêncio, porque a linha manda a saída para `/dev/null`.
+
+4. Confira o que está agendado:
+
+   ```bash
+   docker compose exec <SERVICO_APP> php artisan schedule:list
+   ```
+
+   ```
+     10 3 * * *  php artisan ml:build-features ............ Next Due: ...
+     0  4 * * *  php artisan clinic:process-trials ........ Next Due: ...
+   ```
+
+### As travas moram no cache `database`
+
+O `onOneServer()` e o `withoutOverlapping()` precisam de um cache com trava atômica. O cache do projeto é `database` (`CACHE_STORE` no `.env.example`, `config/cache.php`), e a trava fica na tabela `cache_locks`, criada pela migration `0001_01_01_000001_create_cache_table`. Trocar o `CACHE_STORE` por um driver sem trava compartilhada entre os containers (`array`, ou `file` com mais de um container) desliga as duas garantias sem erro nenhum.
+
+A trava do `withoutOverlapping()` vale 24 horas. Se o container cair no meio de uma rotina, a próxima execução pode ser pulada até ela vencer. Para soltar antes:
+
+```bash
+docker compose exec <SERVICO_APP> php artisan schedule:clear-cache
+```
+
+### Efeito colateral: o `ml:build-features` passa a rodar
+
+O `ml:build-features` está agendado desde a feature store, mas nenhum processo chamava o scheduler, então até aqui ele só rodava à mão. Com o cron instalado ele passa a varrer todas as clínicas toda madrugada, dentro do container da aplicação e portanto no teto de memória dela (512 MB, [documento 9](arquitetura/09-fila-e-worker.md), decisão 4). O pico medido é de 90 MB numa clínica de 20 mil clientes ([documento 16](arquitetura/16-feature-store-ml.md), "Volume e memória").
+
+### Runbook da rotina do teste gratuito
+
+Provisionar uma clínica em teste (14 dias de uso pleno, padrão de `config/trial.php`):
+
+```bash
+docker compose exec <SERVICO_APP> php artisan clinic:provision "Nome" <cnpj> "Dono" dono@clinica.com.br --trial
+```
+
+Sem `--trial` a clínica nasce `active`. O `--trial` não vale com `--resend`: o comando recusa os dois juntos.
+
+Converter, enquanto não existe a assinatura pelo produto ([LUX-200](https://gabhenkar.atlassian.net/browse/LUX-200)):
+
+```bash
+docker compose exec <SERVICO_APP> php artisan clinic:convert-trial <cnpj>
+```
+
+Vale para clínica em `trial` ou `trial_expired`, inclusive depois do aviso de eliminação, e devolve a escrita na hora sem perda de dado. Clínica já `active` ou CNPJ inexistente terminam com erro em português e código de saída 1.
+
+O `clinic:process-trials` imprime **uma linha por clínica tocada**, com o id e o que aconteceu, e no fim o total:
+
+| Linha | Significa |
+|---|---|
+| `teste vencido` | O fim do teste chegou e o estado foi gravado como `trial_expired` |
+| `owner avisado da eliminação` | O e-mail de aviso foi enfileirado para o owner |
+| `sem owner, aviso não enviado` | A clínica não tem owner. Não é avisada nem eliminada |
+| `aviso não entregue, e-mail do owner bloqueado` | O endereço do owner está em `undeliverable_addresses`. Não é avisada nem eliminada |
+| `eliminada` | Banco e arquivos da clínica apagados |
+| `estado mudou antes do processamento, nada feito` | Uma conversão ou outra execução chegou antes, entre a seleção e o lock |
+| `falhou, ver log` | Exceção nessa clínica. As outras seguem, e o comando termina com código 1 |
+
+As linhas de owner ausente e de e-mail bloqueado **se repetem a cada dia**, junto de um `warning` no log com o `clinic_id`, e a clínica fica em `trial_expired` indefinidamente, sem eliminação, porque a eliminação exige o aviso despachado. Para resolver:
+
+- **Converter**, se a clínica assinou;
+- **E-mail bloqueado:** o bloqueio transitório vence sozinho em 72 horas e a rotina tenta de novo no dia seguinte. O permanente não tem desbloqueio ([documento 12](arquitetura/12-email-transacional.md), "Pendências conhecidas"): o caminho é o owner trocar o e-mail pelo `/me/email-change`, que continua aberto com o teste vencido;
+- **Sem owner:** não há comando que atribua owner a uma clínica existente, então é intervenção manual no banco.
+
+---
+
+## 11. Verificação de saúde
 
 ```bash
 curl -i http://localhost/api/health
@@ -242,10 +336,11 @@ Deve retornar `{"data": {...}}` com `access_token` e `refresh_token`. Erro aqui,
 - [ ] Mailpit acessível em `http://localhost:8025` (dev)
 - [ ] serviço `redis` de pé e serviço `worker` consumindo — sem isso nenhum convite ou e-mail de senha é entregue
 - [ ] `queue:heartbeat-check` responde que o worker está vivo
+- [ ] linha do scheduler no crontab do usuário do deploy e `schedule:list` mostrando `ml:build-features` e `clinic:process-trials` (seção 10) — sem isso as rotinas diárias não rodam
 
 ---
 
-## 11. Comandos de manutenção
+## 12. Comandos de manutenção
 
 ```bash
 sail up -d                          # sobe os containers
@@ -267,11 +362,11 @@ chmod -R 775 storage bootstrap/cache
 
 ---
 
-## 12. Deploy em cloud
+## 13. Deploy em cloud
 
 **Não existe ainda.** O sistema não está em produção; o deploy em nuvem com CI/CD é a [LUX-99](https://gabhenkar.atlassian.net/browse/LUX-99), pendente. Este guia cobre o ambiente reproduzível via Sail, que é o que existe hoje.
 
-Quando a LUX-99 for executada, este arquivo precisa ganhar: build da imagem de produção (sem Xdebug nem pcov), `php artisan config:cache route:cache view:cache`, provisionamento do bucket R2, `APP_DEBUG=false`, backup do PostgreSQL, rotação de segredos, e o nginx e o `TRUSTED_PROXIES` (ver a subseção abaixo). Nada disso está escrito aqui porque nada disso foi decidido ou testado. O worker de fila supervisionado saiu desta lista: a [LUX-194](https://gabhenkar.atlassian.net/browse/LUX-194) já o entregou, e o procedimento está em [`docs/arquitetura/09-fila-e-worker.md`](arquitetura/09-fila-e-worker.md).
+Quando a LUX-99 for executada, este arquivo precisa ganhar: build da imagem de produção (sem Xdebug nem pcov), `php artisan config:cache route:cache view:cache`, provisionamento do bucket R2, `APP_DEBUG=false`, backup do PostgreSQL, rotação de segredos, e o nginx e o `TRUSTED_PROXIES` (ver a subseção abaixo). O nome do serviço da aplicação e o diretório do deploy que ela definir são os placeholders da linha do scheduler (seção 10). Nada disso está escrito aqui porque nada disso foi decidido ou testado. O worker de fila supervisionado saiu desta lista: a [LUX-194](https://gabhenkar.atlassian.net/browse/LUX-194) já o entregou, e o procedimento está em [`docs/arquitetura/09-fila-e-worker.md`](arquitetura/09-fila-e-worker.md).
 
 ### IP do cliente: pré-requisito de topologia
 
