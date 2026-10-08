@@ -34,6 +34,7 @@ use App\Repositories\Contracts\ProfessionalProfileRepositoryInterface;
 use App\Repositories\Contracts\RefreshTokenRotationRepositoryInterface;
 use App\Repositories\Contracts\RoleRepositoryInterface;
 use App\Repositories\Contracts\RoomRepositoryInterface;
+use App\Repositories\Contracts\SetupGuideRepositoryInterface;
 use App\Repositories\Contracts\TokenRepositoryInterface;
 use App\Repositories\Contracts\TrialAuditRepositoryInterface;
 use App\Repositories\Contracts\UndeliverableAddressRepositoryInterface;
@@ -66,6 +67,7 @@ use App\Repositories\Eloquent\ProfessionalProfileRepository;
 use App\Repositories\Eloquent\RefreshTokenRotationRepository;
 use App\Repositories\Eloquent\RoleRepository;
 use App\Repositories\Eloquent\RoomRepository;
+use App\Repositories\Eloquent\SetupGuideRepository;
 use App\Repositories\Eloquent\TokenRepository;
 use App\Repositories\Eloquent\TrialAuditRepository;
 use App\Repositories\Eloquent\UndeliverableAddressRepository;
@@ -128,6 +130,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(FeatureSnapshotRepositoryInterface::class, FeatureSnapshotRepository::class);
         $this->app->bind(FeatureSourceRepositoryInterface::class, FeatureSourceRepository::class);
         $this->app->bind(ProcedureSequenceRepositoryInterface::class, ProcedureSequenceRepository::class);
+        $this->app->bind(SetupGuideRepositoryInterface::class, SetupGuideRepository::class);
 
         $this->app->bind(MxResolverInterface::class, DnsMxResolver::class);
         $this->app->bind(PdfRendererInterface::class, DompdfRenderer::class);

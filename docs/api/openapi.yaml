@@ -3436,6 +3436,106 @@ paths:
                     required:
                       - weekday
                       - is_open
+  /api/v1/clinic/setup-guide:
+    get:
+      summary: 'Guia de configuração'
+      operationId: guiaDeConfigurao
+      description: 'Estado dos seis passos de configuração da clínica, sempre na ordem clinic, team, rooms, procedures, patients, appointments. Disponível para a equipe (owner, admin, professional, receptionist).'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    completed_at: null
+                    steps:
+                      -
+                        key: clinic
+                        completed: true
+                      -
+                        key: team
+                        completed: true
+                      -
+                        key: rooms
+                        completed: false
+                      -
+                        key: procedures
+                        completed: false
+                      -
+                        key: patients
+                        completed: false
+                      -
+                        key: appointments
+                        completed: false
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      completed_at:
+                        type: string
+                        example: null
+                        description: 'Quando os seis passos ficaram concluídos pela primeira vez, ISO 8601 UTC; null enquanto não ficaram'
+                        nullable: true
+                      steps:
+                        type: array
+                        example:
+                          -
+                            key: clinic
+                            completed: true
+                          -
+                            key: team
+                            completed: true
+                          -
+                            key: rooms
+                            completed: false
+                          -
+                            key: procedures
+                            completed: false
+                          -
+                            key: patients
+                            completed: false
+                          -
+                            key: appointments
+                            completed: false
+                        description: 'Os seis passos, cada um com key (clinic, team, rooms, procedures, patients ou appointments) e completed. Um passo concluído pode voltar a ficar pendente'
+                        items:
+                          type: object
+                          properties:
+                            key:
+                              type: string
+                              example: clinic
+                            completed:
+                              type: boolean
+                              example: true
+                    required:
+                      - completed_at
+                      - steps
+        403:
+          description: 'papel fora da equipe da clínica'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+      tags:
+        - 'Configurações da Clínica'
   '/api/v1/clinical/documents/{document_id}':
     get:
       summary: 'Servir documento do paciente'

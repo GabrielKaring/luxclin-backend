@@ -81,6 +81,14 @@ class ClinicRepository implements ClinicRepositoryInterface
         return $clinic->fresh();
     }
 
+    public function markSettingsConfirmed(string $id, CarbonInterface $at): void
+    {
+        Clinic::query()
+            ->whereKey($id)
+            ->whereNull('clinic_settings_confirmed_at')
+            ->update(['clinic_settings_confirmed_at' => $at]);
+    }
+
     /**
      * @param  Builder<Clinic>  $query
      * @return list<string>

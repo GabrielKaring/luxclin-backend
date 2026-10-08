@@ -47,6 +47,8 @@ class Clinic extends Model
         'access_status',
         'trial_ends_at',
         'trial_deletion_warned_at',
+        'clinic_settings_confirmed_at',
+        'setup_guide_completed_at',
     ];
 
     protected function casts(): array
@@ -59,6 +61,8 @@ class Clinic extends Model
             'access_status' => ClinicAccessStatus::class,
             'trial_ends_at' => 'datetime',
             'trial_deletion_warned_at' => 'datetime',
+            'clinic_settings_confirmed_at' => 'datetime',
+            'setup_guide_completed_at' => 'datetime',
         ];
     }
 

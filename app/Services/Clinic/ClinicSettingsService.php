@@ -33,20 +33,6 @@ class ClinicSettingsService
     }
 
     /**
-     * Atualiza a configuração da própria clínica do ator. O escopo pelo
-     * `clinic_id` do ator garante que nenhuma outra clínica é alcançável.
-     *
-     * A grade semanal e a janela padrão entram pelo mesmo `PUT`, mas por
-     * caminhos diferentes: com a grade no corpo, ela manda; sem ela, a janela
-     * editada na tela antiga é propagada para os dias atendidos, para que
-     * salvar ali continue mudando o funcionamento de verdade.
-     *
-     * Mudar o funcionamento deixa agendamentos órfãos na agenda — o dia que
-     * fechou, mas também a janela que encurtou —, então a marcação deles
-     * acontece na mesma transação da gravação: grade nova sem os agendamentos
-     * marcados, ou o contrário, seria uma agenda que ninguém sabe que ficou
-     * inválida.
-     *
      * @param  array<string, mixed>  $data
      *
      * @throws ModelNotFoundException
@@ -79,6 +65,8 @@ class ClinicSettingsService
             $flagged = $before === $after
                 ? []
                 : $this->reviewFlagging->flagOutsideSchedule($clinic, $before, $after);
+
+            $this->clinics->markSettingsConfirmed($clinic->id, now());
 
             return new ClinicSettingsUpdate(
                 $this->withSchedule($this->clinics->update($clinic, $data)),
