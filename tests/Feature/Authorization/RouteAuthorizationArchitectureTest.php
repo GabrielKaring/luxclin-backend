@@ -8,6 +8,7 @@ const ROUTE_ARCHITECTURE_ALLOWED_ROLE_GATES = ['role:client', 'role:owner'];
 
 const ROUTE_ARCHITECTURE_ACCOUNT_AND_ROLE_ROUTES = [
     'GET api/v1/me',
+    'POST api/v1/me/setup-tour/complete',
     'POST api/v1/me/email-change',
     'POST api/v1/me/email-change/resend',
     'POST api/v1/auth/logout',

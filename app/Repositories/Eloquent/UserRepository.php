@@ -158,6 +158,16 @@ class UserRepository implements UserRepositoryInterface
         $user->forceFill(['login_locked_at' => $lockedAt])->save();
     }
 
+    public function markSetupTourCompleted(string $id, CarbonInterface $at): ?CarbonInterface
+    {
+        User::query()
+            ->whereKey($id)
+            ->whereNull('setup_tour_completed_at')
+            ->update(['setup_tour_completed_at' => $at]);
+
+        return User::query()->find($id, ['id', 'setup_tour_completed_at'])?->setup_tour_completed_at;
+    }
+
     public function countActiveAdmins(string $clinicId): int
     {
         return User::where('clinic_id', $clinicId)

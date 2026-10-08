@@ -59,6 +59,11 @@ interface UserRepositoryInterface extends ScopedByClinic
 
     public function setLoginLock(User $user, ?CarbonInterface $lockedAt): void;
 
+    /**
+     * Grava só a primeira conclusão e devolve o valor que ficou persistido.
+     */
+    public function markSetupTourCompleted(string $id, CarbonInterface $at): ?CarbonInterface;
+
     public function countActiveAdmins(string $clinicId): int;
 
     /**

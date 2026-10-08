@@ -2120,6 +2120,7 @@ paths:
                     pending_activation: false
                     email_verified_at: '2026-10-01T12:00:00.000000Z'
                     created_at: '2026-10-01T12:00:00.000000Z'
+                    setup_tour_completed_at: null
                 properties:
                   data:
                     type: object
@@ -2212,8 +2213,42 @@ paths:
                       created_at:
                         type: string
                         example: '2026-10-01T12:00:00.000000Z'
+                      setup_tour_completed_at:
+                        type: string
+                        example: null
+                        description: 'Quando o usuário concluiu o tour de configuração, ISO 8601 UTC; null enquanto não concluiu'
+                        nullable: true
                     required:
                       - clinic
+                      - setup_tour_completed_at
+      tags:
+        - Autenticação
+  /api/v1/me/setup-tour/complete:
+    post:
+      summary: 'Concluir o tour de configuração'
+      operationId: concluirOTourDeConfigurao
+      description: 'Marca o tour de configuração como concluído pelo usuário autenticado. Só a primeira chamada grava; as seguintes devolvem a mesma data. Responde também com o teste gratuito vencido ou o primeiro acesso incompleto.'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    setup_tour_completed_at: '2026-10-08T14:05:00.000000Z'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      setup_tour_completed_at:
+                        type: string
+                        example: '2026-10-08T14:05:00.000000Z'
+                        description: 'Quando o usuário concluiu o tour pela primeira vez, ISO 8601 UTC'
+                    required:
+                      - setup_tour_completed_at
       tags:
         - Autenticação
   /api/v1/me/email-change:
@@ -3440,7 +3475,7 @@ paths:
     get:
       summary: 'Guia de configuração'
       operationId: guiaDeConfigurao
-      description: 'Estado dos seis passos de configuração da clínica, sempre na ordem clinic, team, rooms, procedures, patients, appointments. Disponível para a equipe (owner, admin, professional, receptionist).'
+      description: 'Estado dos seis passos de configuração da clínica, sempre na ordem clinic, team, rooms, procedures, patients, appointments. Exige a permissão settings.view-clinic.'
       parameters: []
       responses:
         200:
@@ -3515,7 +3550,7 @@ paths:
                       - completed_at
                       - steps
         403:
-          description: 'papel fora da equipe da clínica'
+          description: 'sem a permissão settings.view-clinic'
           content:
             application/json:
               schema:

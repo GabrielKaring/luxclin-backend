@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
 use App\Enums\OnboardingStep;
+use App\Enums\PermissionName;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Equipment;
@@ -11,9 +12,11 @@ use App\Models\Procedure;
 use App\Models\Room;
 use App\Models\User;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
+use App\Repositories\Contracts\RoleRepositoryInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Laravel\Passport\Passport;
+use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 
 uses(RefreshDatabase::class);
@@ -263,7 +266,7 @@ describe('GET /api/v1/clinic/setup-guide — acesso', function (): void {
             ->assertJsonPath('message', 'Não autenticado.');
     });
 
-    it('recusa com 403 FORBIDDEN quem não é da equipe', function (?string $role): void {
+    it('recusa com 403 FORBIDDEN o papel sem settings.view-clinic', function (?string $role): void {
         Passport::actingAs(setupGuideMember($this->clinic, $role));
 
         $this->getJson(SETUP_GUIDE_URL)
@@ -271,6 +274,22 @@ describe('GET /api/v1/clinic/setup-guide — acesso', function (): void {
             ->assertJsonPath('code', 'FORBIDDEN')
             ->assertJsonPath('message', 'Acesso negado.');
     })->with(['paciente' => ['client'], 'sem papel' => [null]]);
+
+    it('recusa com 403 FORBIDDEN o papel de equipe cuja clínica revogou settings.view-clinic', function (): void {
+        $receptionist = setupGuideMember($this->clinic, 'receptionist');
+        app(RoleRepositoryInterface::class)->syncPermissions(
+            Role::query()->where('clinic_id', $this->clinic->id)->where('name', 'receptionist')->sole(),
+            [PermissionName::AppointmentsViewAll],
+        );
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        Passport::actingAs($receptionist->fresh());
+
+        $this->getJson(SETUP_GUIDE_URL)
+            ->assertForbidden()
+            ->assertJsonPath('code', 'FORBIDDEN')
+            ->assertJsonPath('message', 'Acesso negado.');
+    });
 
     it('responde 200 a todo papel da equipe', function (string $role): void {
         Passport::actingAs(setupGuideMember($this->clinic, $role));

@@ -42,6 +42,7 @@ class MeController extends Controller
         'pending_activation' => false,
         'email_verified_at' => '2026-10-01T12:00:00.000000Z',
         'created_at' => '2026-10-01T12:00:00.000000Z',
+        'setup_tour_completed_at' => null,
     ];
 
     public function __construct(
@@ -54,6 +55,7 @@ class MeController extends Controller
     #[ResponseField('data.clinic.access.status', 'string', 'Acesso efetivo da clínica: trial, trial_expired ou active. O teste cuja data de fim chegou já aparece como trial_expired')]
     #[ResponseField('data.clinic.access.trial_ends_at', 'string', 'Fim do teste gratuito, ISO 8601 UTC; null quando o status é active', nullable: true)]
     #[ResponseField('data.clinic.access.deletion_at', 'string', 'Data da eliminação definitiva, ISO 8601 UTC; preenchida só quando o status é trial_expired', nullable: true)]
+    #[ResponseField('data.setup_tour_completed_at', 'string', 'Quando o usuário concluiu o tour de configuração, ISO 8601 UTC; null enquanto não concluiu', nullable: true)]
     public function show(Request $request): UserResource
     {
         $user = $request->user()->load('clinic');

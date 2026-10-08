@@ -21,7 +21,7 @@ class ClinicSetupGuideController extends Controller
         private readonly ClinicSetupGuideService $service,
     ) {}
 
-    #[Endpoint('Guia de configuração', 'Estado dos seis passos de configuração da clínica, sempre na ordem clinic, team, rooms, procedures, patients, appointments. Disponível para a equipe (owner, admin, professional, receptionist).')]
+    #[Endpoint('Guia de configuração', 'Estado dos seis passos de configuração da clínica, sempre na ordem clinic, team, rooms, procedures, patients, appointments. Exige a permissão settings.view-clinic.')]
     #[Response(['data' => [
         'completed_at' => null,
         'steps' => [
@@ -33,7 +33,7 @@ class ClinicSetupGuideController extends Controller
             ['key' => 'appointments', 'completed' => false],
         ],
     ]], status: 200)]
-    #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403, description: 'papel fora da equipe da clínica')]
+    #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403, description: 'sem a permissão settings.view-clinic')]
     #[ResponseField('data.completed_at', 'string', 'Quando os seis passos ficaram concluídos pela primeira vez, ISO 8601 UTC; null enquanto não ficaram', nullable: true)]
     #[ResponseField('data.steps', 'object[]', 'Os seis passos, cada um com key (clinic, team, rooms, procedures, patients ou appointments) e completed. Um passo concluído pode voltar a ficar pendente')]
     public function show(Request $request): JsonResponse
