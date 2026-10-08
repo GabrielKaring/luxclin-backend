@@ -45,7 +45,7 @@ try {
     }
 
     foreach ($coverage->sourceEntriesMissing as $entry) {
-        fwrite(STDERR, "Aviso: {$entry} está no <source> de {$source}, mas não aparece no relatório Clover.\n");
+        fwrite(STDERR, "::warning::{$entry} está no <source> de {$source}, mas não aparece no relatório Clover.\n");
     }
 
     $summary = sprintf(

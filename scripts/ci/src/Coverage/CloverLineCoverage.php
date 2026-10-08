@@ -7,7 +7,8 @@ namespace Ci\Coverage;
 use RuntimeException;
 use SimpleXMLElement;
 
-// As métricas de projeto do Clover são as linhas executáveis e executadas que o --min do Pest compara.
+// Linhas executáveis e executadas, as mesmas que o --min do Pest compara: do projeto inteiro, pelas métricas
+// de projeto do Clover, ou só dos arquivos de um <source>, pela soma das métricas de cada arquivo.
 final readonly class CloverLineCoverage
 {
     /**

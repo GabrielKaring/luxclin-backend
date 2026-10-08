@@ -123,13 +123,13 @@ describe('com --source', function () {
             ->and($result->errorOutput())->toContain($this->source)->toContain('75.00%')->toContain('piso 90%');
     });
 
-    test('item do recorte ausente do clover gera aviso no stderr sem mudar o resultado', function () {
+    test('item do recorte ausente do clover gera aviso ::warning:: no stderr sem mudar o resultado', function () {
         writeSliceClover($this->clover, sliceCloverFile($this->root, 'app/Services/Appointment/BookingService.php', 10, 10));
 
         $result = runSliceCheck($this->clover, $this->source);
 
         expect($result->exitCode())->toBe(0, $result->errorOutput())
-            ->and($result->errorOutput())->toContain('app/Models/Appointment.php')->toContain('app/Http/Controllers/')
+            ->and($result->errorOutput())->toMatch('#^::warning::app/Models/Appointment\.php #m')->toMatch('#^::warning::app/Http/Controllers/? #m')
             ->not->toContain('app/Services/Appointment/');
     });
 

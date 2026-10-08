@@ -116,23 +116,44 @@ test('nenhum job roda a suíte de um recorte à parte: os pisos dos recortes sae
     expect($running)->toBe([]);
 })->with(['phpunit.appointment.xml', 'phpunit.financial.xml']);
 
-test('as quatro fatias da matriz consomem o plano único gerado pelo job de plano', function () {
-    [$planKey, $plan] = ciJobRunning('shard.php plan');
-    [, $shard] = ciJobRunning('shard.php config');
+test('cada uma das quatro fatias monta o próprio plano com os pesos restaurados do cache, sem depender de outro job nem rodar em rascunho', function () {
+    [$planKey, $shard] = ciJobRunning('shard.php plan');
+    [$configKey] = ciJobRunning('shard.php config');
 
-    expect(ciJobScript($plan))->toContain('--shards=4')
-        ->and(ciJobArtifacts($plan, 'actions/upload-artifact'))->toBe(['test-plan'])
-        ->and(ciJobNeeds($shard))->toBe([$planKey])
+    $steps = array_values($shard['steps']);
+    $restoreAt = array_key_first(array_filter($steps, fn (array $step): bool => str_starts_with($step['uses'] ?? '', 'actions/cache/restore')));
+    $planAt = array_key_first(array_filter($steps, fn (array $step): bool => str_contains($step['run'] ?? '', 'shard.php plan')));
+
+    expect($planKey)->toBe($configKey)
+        ->and(ciJobNeeds($shard))->toBe([])
+        ->and($shard['if'] ?? '')->toContain(CI_DRAFT_GUARD)
         ->and($shard['strategy']['matrix']['shard'])->toBe([1, 2, 3, 4])
-        ->and(ciJobArtifacts($shard, 'actions/download-artifact'))->toBe(['test-plan'])
-        ->and(ciJobScript($shard))->toContain('--shard=${{ matrix.shard }}');
+        ->and(ciJobScript($shard))->toContain('--shards=4')->toContain('--shard=${{ matrix.shard }}')
+        ->and($restoreAt)->not->toBeNull()->toBeLessThan($planAt)
+        ->and($steps[$restoreAt]['with']['restore-keys'])->toBe('test-weights-')
+        ->and($steps[$planAt]['run'])->toContain('--weights='.$steps[$restoreAt]['with']['path'])
+        ->and(ciJobArtifacts($shard, 'actions/download-artifact'))->toBe([]);
 });
 
-test('pesos e mapa de testes afetados só são gerados no push da develop e vão para o cache, nunca para artifact, e o XML de cobertura não é gerado', function () {
+test('o Tests + Coverage verifica nos logs baixados das fatias que cada arquivo rodou uma vez, antes de juntar a cobertura', function () {
+    [, $job] = ciJobByName('Tests + Coverage');
+
+    $steps = array_values($job['steps']);
+    $downloadAt = array_key_first(array_filter($steps, fn (array $step): bool => str_starts_with($step['uses'] ?? '', 'actions/download-artifact')));
+    $verify = array_filter($steps, fn (array $step): bool => str_contains($step['run'] ?? '', 'shard.php verify'));
+    $mergeAt = array_key_first(array_filter($steps, fn (array $step): bool => str_contains($step['run'] ?? '', 'phpcov merge')));
+
+    expect($verify)->toHaveCount(1)
+        ->and(reset($verify)['run'])->toContain('--configuration=phpunit.xml')->toContain('coverage/shard-*.teamcity')
+        ->and(reset($verify))->not->toHaveKey('if')->not->toHaveKey('continue-on-error')
+        ->and($downloadAt)->toBeLessThan(array_key_first($verify))
+        ->and(array_key_first($verify))->toBeLessThan($mergeAt);
+});
+
+test('pesos só são gerados no push da develop e vão para o cache, nunca para artifact, e o XML de cobertura não é gerado', function () {
     [, $job] = ciJobByName('Tests + Coverage');
 
     $developOnly = array_values(array_filter($job['steps'], fn (array $step): bool => str_contains($step['run'] ?? '', 'shard.php weights')
-        || str_contains($step['run'] ?? '', 'affected.php map')
         || str_starts_with($step['uses'] ?? '', 'actions/cache/save')));
     $cacheKeys = array_values(array_filter(array_map(fn (array $step): ?string => $step['with']['key'] ?? null, $developOnly)));
     $uploadedPaths = implode("\n", array_map(
@@ -140,60 +161,21 @@ test('pesos e mapa de testes afetados só são gerados no push da develop e vão
         array_filter($job['steps'], fn (array $step): bool => str_starts_with($step['uses'] ?? '', 'actions/upload-artifact')),
     ));
 
-    expect($developOnly)->toHaveCount(4)
+    expect($developOnly)->toHaveCount(2)
         ->and(array_map(fn (array $step): ?string => $step['if'] ?? null, $developOnly))
         ->each->toBe("github.event_name == 'push' && github.ref == 'refs/heads/develop'")
-        ->and($cacheKeys)->toEqualCanonicalizing(['test-weights-${{ github.sha }}', 'affected-map-${{ github.sha }}'])
-        ->and($uploadedPaths)->not->toContain('affected-map')->not->toContain('test-weights')
+        ->and($cacheKeys)->toBe(['test-weights-${{ github.sha }}'])
+        ->and($uploadedPaths)->not->toContain('test-weights')
         ->and(ciJobScript($job))->not->toContain('--xml')
         ->and(ciJobArtifacts($job, 'actions/upload-artifact'))->not->toContain('coverage-xml');
 });
 
-test('o Affected tests roda só em PR fora de rascunho, com o mapa restaurado do cache, e executa a seleção com pest sem cobertura', function () {
-    [, $job] = ciJobByName('Affected tests');
+test('não há job de testes afetados nem de plano separado das fatias', function () {
+    $names = array_column(ciWorkflow()['jobs'], 'name');
+    $scripts = implode("\n", array_map('ciJobScript', ciWorkflow()['jobs']));
 
-    $restored = array_values(array_filter($job['steps'], fn (array $step): bool => str_starts_with($step['uses'] ?? '', 'actions/cache/restore')));
-    $pest = array_values(array_filter(array_column($job['steps'], 'run'), fn (string $run): bool => str_contains($run, 'pest')));
-
-    expect($job['if'])->toContain("github.event_name == 'pull_request'")->toContain(CI_DRAFT_GUARD)
-        ->and(ciJobNeeds($job))->toBe([])
-        ->and($restored)->toHaveCount(1)
-        ->and($restored[0]['with']['restore-keys'])->toBe('affected-map-')
-        ->and(ciJobScript($job))->toContain('affected.php select --map='.$restored[0]['with']['path'])
-        ->and($pest)->toHaveCount(1)
-        ->and($pest[0])->toContain('--configuration=phpunit.affected.xml')->not->toContain('--coverage');
-});
-
-test('o Affected tests lista os alterados pelo diff do merge commit do PR contra o primeiro pai, sem renomeação, e não pelo base.sha', function () {
-    [, $job] = ciJobByName('Affected tests');
-
-    $listing = array_values(array_filter($job['steps'], fn (array $step): bool => str_contains($step['run'] ?? '', 'git diff')));
-
-    expect($listing)->toHaveCount(1)
-        ->and($listing[0]['run'])->toContain('git diff --name-only --no-renames HEAD^1 HEAD > coverage/changed-files.txt')
-        ->and(json_encode($listing[0]))->not->toContain('base.sha')->not->toContain('BASE_SHA');
-});
-
-test('nenhum job depende do Affected tests, que não é gate do check obrigatório', function () {
-    [$affectedKey] = ciJobByName('Affected tests');
-
-    foreach (ciWorkflow()['jobs'] as $key => $job) {
-        expect(in_array($affectedKey, ciJobNeeds($job), true))->toBeFalse("{$key} depende do Affected tests");
-    }
-});
-
-test('plano e fatias pulam PR em rascunho, e só as fatias dependem do plano', function () {
-    $jobs = [
-        ciJobRunning('shard.php plan'),
-        ciJobRunning('shard.php config'),
-    ];
-    $keys = array_column($jobs, 0);
-    $allowed = [$keys[1] => [$keys[0]]];
-
-    foreach ($jobs as [$key, $job]) {
-        expect(array_values(array_intersect(ciJobNeeds($job), $keys)))->toBe($allowed[$key] ?? [], "{$key} depende de outro job de teste")
-            ->and($job['if'] ?? '')->toContain(CI_DRAFT_GUARD);
-    }
+    expect($names)->not->toContain('Affected tests')->not->toContain('Tests: plan')
+        ->and($scripts)->not->toContain('affected.php');
 });
 
 test('o Sonar espera o check Tests + Coverage e baixa a cobertura dele', function () {
