@@ -47,8 +47,6 @@ class Clinic extends Model
         'access_status',
         'trial_ends_at',
         'trial_deletion_warned_at',
-        'clinic_settings_confirmed_at',
-        'setup_guide_completed_at',
     ];
 
     protected function casts(): array

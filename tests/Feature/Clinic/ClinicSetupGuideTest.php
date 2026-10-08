@@ -62,7 +62,7 @@ function setupGuideAppointment(Clinic $clinic, array $attributes = []): Appointm
 
 function setupGuideCompleteEverything(Clinic $clinic): void
 {
-    $clinic->update(['clinic_settings_confirmed_at' => now()]);
+    $clinic->forceFill(['clinic_settings_confirmed_at' => now()])->save();
     setupGuideMember($clinic, 'professional');
     setupGuideMember($clinic, 'client');
     Room::factory()->create(['clinic_id' => $clinic->id]);
@@ -99,7 +99,7 @@ describe('GET /api/v1/clinic/setup-guide — passos', function (): void {
             ->assertJsonPath('data.steps', setupGuideSteps([$step]));
     })->with([
         'clinic pelo fim do primeiro acesso' => [fn (Clinic $c) => $c->update(['onboarding_completed_at' => now()]), 'clinic'],
-        'clinic pela confirmação em Configurações' => [fn (Clinic $c) => $c->update(['clinic_settings_confirmed_at' => now()]), 'clinic'],
+        'clinic pela confirmação em Configurações' => [fn (Clinic $c) => $c->forceFill(['clinic_settings_confirmed_at' => now()])->save(), 'clinic'],
         'team com profissional ativo' => [fn (Clinic $c) => setupGuideMember($c, 'professional'), 'team'],
         'team com profissional convidado que ainda não aceitou' => [fn (Clinic $c) => setupGuideMember($c, 'professional', ['email_verified_at' => null]), 'team'],
         'rooms com sala e equipamento ativos' => [function (Clinic $c): void {
@@ -159,7 +159,7 @@ describe('GET /api/v1/clinic/setup-guide — passos', function (): void {
     });
 
     it('devolve a data de conclusão gravada em ISO 8601 UTC com microssegundos', function (): void {
-        $this->clinic->update(['setup_guide_completed_at' => Carbon::parse('2026-10-01 09:15:30', 'UTC')]);
+        $this->clinic->forceFill(['setup_guide_completed_at' => Carbon::parse('2026-10-01 09:15:30', 'UTC')])->save();
 
         Passport::actingAs($this->owner);
 
@@ -248,7 +248,7 @@ describe('GET /api/v1/clinic/setup-guide — conclusão', function (): void {
     });
 
     it('devolve a data já persistida, sem sobrescrevê-la, quando outra gravação chegou antes', function (): void {
-        $this->clinic->update(['setup_guide_completed_at' => Carbon::parse('2026-10-08 09:00:00', 'UTC')]);
+        $this->clinic->forceFill(['setup_guide_completed_at' => Carbon::parse('2026-10-08 09:00:00', 'UTC')])->save();
 
         $persisted = app(ClinicRepositoryInterface::class)
             ->markSetupGuideCompleted($this->clinic->id, Carbon::parse('2026-10-08 15:00:00', 'UTC'));

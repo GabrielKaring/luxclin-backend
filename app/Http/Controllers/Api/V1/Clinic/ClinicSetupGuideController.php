@@ -14,7 +14,7 @@ use Knuckles\Scribe\Attributes\Group;
 use Knuckles\Scribe\Attributes\Response;
 use Knuckles\Scribe\Attributes\ResponseField;
 
-#[Group('Configurações da Clínica', 'Grade semanal de funcionamento, janela padrão, fuso e uso de comissão da própria clínica (leitura com settings.view-clinic, escrita com settings.manage-clinic)')]
+#[Group('Configurações da Clínica')]
 class ClinicSetupGuideController extends Controller
 {
     public function __construct(
