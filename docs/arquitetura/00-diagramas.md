@@ -888,36 +888,28 @@ gitGraph
 - Base de toda feature: `develop`. Nomenclatura `feat/lux-NNN-slug`.
 - CI dispara em `push` e `pull_request` para `main` e `develop`.
 - **No frontend**, a proteção da `develop` exige `Lint + Typecheck`, `Build` e o contexto **`E2E (Playwright)`** — por isso existe o job agregador `e2e-gate` com esse nome exato: a matrix de shards reporta `E2E shard 1/3`, `2/3`, `3/3`, e sem o agregador a PR ficaria esperando um check que ninguém reporta.
-- **No backend**, a proteção da `develop` exige `Lint (Pint)`, `Tests + Coverage`, `SonarCloud Analysis` e `Verify CI Image`, e a da `main` exige os três primeiros. O `Tests + Coverage` é o agregador das fatias e dos recortes: eles não são checks obrigatórios, e quem garante que passaram é o agregador (ver 3.3 e o [documento 17](17-ci-testes.md)).
+- **No backend**, a proteção da `develop` exige `Lint (Pint)`, `Tests + Coverage`, `SonarCloud Analysis` e `Verify CI Image`, e a da `main` exige os três primeiros. O `Tests + Coverage` é o agregador das fatias: elas não são checks obrigatórios, e quem garante que passaram é o agregador (ver 3.3 e o [documento 17](17-ci-testes.md)).
 - Commits e corpos de PR não levam rastro de IA.
 
 ## 3.3 CI — backend
 
 ```mermaid
 flowchart TD
-    A(["push ou PR em main/develop<br/>concurrency: push novo no PR cancela<br/>a rodada anterior; develop e main nunca"]) --> B["Job: Lint (Pint)<br/>pint --test"]
-    A --> P["Job: Tests: plan<br/>shard.php plan --shards=4<br/>pesos do cache ou contagem"]
-    A --> R1["Job: Coverage: Appointment ≥90%<br/>pest --configuration=phpunit.appointment.xml"]
-    A --> R2["Job: Coverage: Financial ≥90%<br/>pest --configuration=phpunit.financial.xml"]
-    A --> X{"Evento é<br/>pull_request?"}
-    X -->|Sim| AF["Job: Affected tests<br/>testes ligados aos alterados<br/>pelo mapa da develop, sem cobertura"]
+    A(["push ou PR em main/develop<br/>concurrency: push novo no PR cancela<br/>a rodada anterior; develop e main nunca"]) --> B["Job: Lint (Pint)<br/>pint --test --parallel --cache-file<br/>spec: scribe:generate, deriva e redocly lint"]
+    A --> S["Job: Tests: shard 1..4<br/>cada fatia: shard.php plan com os pesos do cache<br/>e shard.php config da sua parte<br/>pest --parallel --processes=2<br/>--coverage-php e --log-teamcity"]
 
-    P --> S["Job: Tests: shard 1..4<br/>pest --parallel --processes=2<br/>--coverage-php e --log-teamcity"]
-
-    S --> T["Job: Tests + Coverage (agregador)<br/>if: always(), exige needs.*.result == success<br/>phpcov merge → coverage.xml<br/>coverage.php check --min=75"]
-    R1 --> T
-    R2 --> T
+    S --> T["Job: Tests + Coverage (agregador)<br/>if: always(), exige needs.*.result == success<br/>shard.php verify: cada arquivo rodou uma vez<br/>phpcov merge → coverage.xml<br/>coverage.php check: 75 global,<br/>90 agendamento e 90 financeiro (--source)"]
 
     T --> D{"push na<br/>develop?"}
-    D -->|Sim| W["Pesos (TeamCity) e mapa de afetados (.cov)<br/>salvos em actions/cache"]
+    D -->|Sim| W["Pesos (TeamCity)<br/>salvos em actions/cache"]
     T --> Y{"Evento é<br/>pull_request?"}
     Y -->|Sim| F["Job: SonarCloud<br/>needs: test<br/>baixa o coverage.xml"]
     F --> G(["CI concluída"])
     W --> E(["CI concluída"])
-    AF --> G
+    B --> G
 
-    H["Recortes e fatias rodam em paralelo.<br/>Neste workflow, só o agregador, o Lint e o Sonar<br/>são checks obrigatórios; o agregador reprova se qualquer<br/>fatia ou recorte não passou ou foi pulado."] -.- T
-    I["Postgres de cada job com fsync,<br/>synchronous_commit e full_page_writes off<br/>(.github/actions/setup-backend)"] -.- S
+    H["As fatias não são checks obrigatórios;<br/>o agregador reprova se qualquer fatia<br/>não passou ou foi pulada."] -.- T
+    I["Postgres de cada fatia com fsync,<br/>synchronous_commit e full_page_writes off<br/>(.github/actions/setup-backend)"] -.- S
 
     classDef obrigatorio fill:#ede9fe,stroke:#7c3aed,color:#2e1065
     classDef ok fill:#dcfce7,stroke:#16a34a,color:#14532d
