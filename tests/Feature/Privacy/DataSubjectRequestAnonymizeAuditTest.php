@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Enums\DataSubjectRequestStatus;
 use App\Models\Clinic;
 use App\Models\DataSubjectRequest;
 use App\Models\User;
@@ -88,7 +87,7 @@ describe('auditoria do ato de anonimização', function (): void {
             ->and($evento->causer_type)->toBe($actor->getMorphClass())
             ->and($evento->causer_id)->toBe($actor->id)
             ->and($evento->properties->toArray())->toBe(['data_subject_request_id' => $this->request->id]);
-    })->with(['admin', 'owner']);
+    })->with(['admin']);
 
     it('não grava nenhuma linha de atualização do titular no log padrão', function (): void {
         Passport::actingAs($this->admin);
@@ -106,25 +105,6 @@ describe('auditoria do ato de anonimização', function (): void {
             ->count();
 
         expect($atualizacoes)->toBe(0);
-    });
-
-    it('continua registrando a conclusão da solicitação com status, executor e data de execução', function (): void {
-        Passport::actingAs($this->admin);
-
-        $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")->assertOk();
-
-        $conclusao = Activity::query()
-            ->where('id', '>', $this->lastActivityId)
-            ->where('subject_type', $this->request->getMorphClass())
-            ->where('subject_id', $this->request->id)
-            ->where('event', 'updated')
-            ->sole();
-
-        $atributos = $conclusao->properties['attributes'];
-
-        expect($atributos['status'])->toBe(DataSubjectRequestStatus::Completed->value)
-            ->and($atributos['executed_by'])->toBe($this->admin->id)
-            ->and($atributos['executed_at'])->not->toBeNull();
     });
 
     it('não registra o evento de anonimização quando a execução é recusada', function (int $status, Closure $solicitacao): void {

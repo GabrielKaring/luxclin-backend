@@ -22,20 +22,12 @@ function bindHealthHeartbeat(QueueWorkerState $state, int $workersAlive = 0, ?Ca
     );
 }
 
-it('GET /api/health retorna 200 com status ok', function (): void {
-    bindHealthHeartbeat(QueueWorkerState::Ok, 1, CarbonImmutable::now());
-
-    $this->getJson('/api/health')
-        ->assertOk()
-        ->assertJsonStructure(['status', 'timestamp', 'services' => ['database']])
-        ->assertJson(['status' => 'ok', 'services' => ['database' => 'ok']]);
-});
-
 it('expõe o heartbeat do worker no campo queue sem afetar status nem services', function (QueueWorkerState $state, int $workersAlive, ?CarbonImmutable $lastBeatAt): void {
     bindHealthHeartbeat($state, $workersAlive, $lastBeatAt);
 
     $response = $this->getJson('/api/health')
         ->assertOk()
+        ->assertJsonStructure(['status', 'timestamp', 'services' => ['database']])
         ->assertJson(['status' => 'ok', 'services' => ['database' => 'ok']])
         ->assertJsonPath('queue.worker', $state->value)
         ->assertJsonPath('queue.workers_alive', $workersAlive);

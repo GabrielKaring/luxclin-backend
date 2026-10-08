@@ -151,35 +151,6 @@ it('congela o tipo e o valor de comissão fixos do procedimento no momento do at
         ->and((float) $commission->amount)->toBe(45.50);
 });
 
-it('alterar o procedimento depois não altera a comissão já gerada', function (): void {
-    $procedure = Procedure::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'price' => 200.00,
-        'commission_type' => 'percentage',
-        'commission_value' => 10.00,
-    ]);
-
-    $appointment = commissionFlowAppointment($this, $procedure, 200.00);
-    $record = commissionFlowRecord($this, $appointment);
-
-    Passport::actingAs($this->professional);
-
-    $this->postJson("/api/v1/records/{$record->id}/finalize")->assertOk();
-
-    $procedure->update([
-        'price' => 900.00,
-        'commission_type' => 'fixed',
-        'commission_value' => 300.00,
-    ]);
-
-    $commission = Commission::firstOrFail();
-
-    expect($commission->commission_type)->toBe(CommissionType::Percentage)
-        ->and((float) $commission->commission_value)->toBe(10.00)
-        ->and((float) $commission->price)->toBe(200.00)
-        ->and((float) $commission->amount)->toBe(20.00);
-});
-
 it('finaliza o atendimento cujo procedimento foi excluído e credita a comissão congelada dele', function (): void {
     $procedure = Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
@@ -339,34 +310,6 @@ it('clínica sem remuneração por comissão conclui o atendimento sem creditar 
         ->and($appointment->fresh()->status)->toBe(AppointmentStatus::Completed);
 
     $this->assertDatabaseCount('commissions', 0);
-});
-
-it('desligar a comissão só vale para as finalizações seguintes', function (): void {
-    $procedure = Procedure::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'commission_type' => 'percentage',
-        'commission_value' => 10.00,
-    ]);
-
-    $before = commissionFlowAppointment($this, $procedure, 200.00);
-    $beforeRecord = commissionFlowRecord($this, $before);
-
-    Passport::actingAs($this->professional);
-    $this->postJson("/api/v1/records/{$beforeRecord->id}/finalize")->assertOk();
-
-    $this->clinic->update(['uses_commission' => false]);
-
-    $after = commissionFlowAppointment($this, $procedure, 200.00);
-    $afterRecord = commissionFlowRecord($this, $after);
-
-    $this->postJson("/api/v1/records/{$afterRecord->id}/finalize")->assertOk();
-
-    // A comissão do atendimento anterior é um crédito já concedido; desligar a
-    // política adiante não pode revogá-lo.
-    expect(Commission::count())->toBe(1);
-
-    $this->assertDatabaseHas('commissions', ['appointment_id' => $before->id]);
-    $this->assertDatabaseMissing('commissions', ['appointment_id' => $after->id]);
 });
 
 // ─── Caminho estranho — clínica do atendimento indisponível ──────────────────

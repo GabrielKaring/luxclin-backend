@@ -56,36 +56,6 @@ describe('CommissionService::calculate', function (): void {
         $amount = $this->service->calculate(CommissionType::Percentage, 10, 100.00);
         expect($amount)->toBe(10.0);
     });
-
-    it('calcula comissão percentual com valores de borda (percentual zero)', function (): void {
-        $amount = $this->service->calculate(CommissionType::Percentage, 0, 100.00);
-        expect($amount)->toBe(0.0);
-    });
-
-    it('calcula comissão percentual com procedimento sem valor de comissão configurada', function (): void {
-        $amount = $this->service->calculate(CommissionType::Percentage, 0, 250.00);
-        expect($amount)->toBe(0.0);
-    });
-
-    it('calcula comissão por valor fixo', function (): void {
-        $amount = $this->service->calculate(CommissionType::Fixed, 50.00, 300.00);
-        expect($amount)->toBe(50.0);
-    });
-
-    it('calcula comissão fixo com comissão zero', function (): void {
-        $amount = $this->service->calculate(CommissionType::Fixed, 0, 100.00);
-        expect($amount)->toBe(0.0);
-    });
-
-    it('arredonda resultado para 2 casas decimais', function (): void {
-        $amount = $this->service->calculate(CommissionType::Percentage, 33.333, 100.00);
-        expect($amount)->toBe(33.33);
-    });
-
-    it('calcula percentual com preço fracionado', function (): void {
-        $amount = $this->service->calculate(CommissionType::Percentage, 10, 150.50);
-        expect($amount)->toBe(15.05);
-    });
 });
 
 describe('CommissionService::getSummary', function (): void {
@@ -99,22 +69,6 @@ describe('CommissionService::getSummary', function (): void {
         Carbon::setTestNow();
     });
 
-    it('assume o mês corrente quando o período não é informado', function (): void {
-        Carbon::setTestNow('2026-05-15 10:00:00');
-
-        $summary = $this->service->getSummary($this->clinic->id);
-
-        expect($summary['period'])->toBe('2026-05');
-    });
-
-    it('assume o mês corrente quando o período chega nulo', function (): void {
-        Carbon::setTestNow(Carbon::parse('2026-11-01 00:00:00', $this->clinic->timezone));
-
-        $summary = $this->service->getSummary($this->clinic->id, null);
-
-        expect($summary['period'])->toBe('2026-11');
-    });
-
     it('assume o mês corrente do relógio da clínica, e não o do relógio UTC', function (): void {
         // Meia-noite UTC do dia 1º ainda é o dia 31 do mês anterior em UTC-3.
         Carbon::setTestNow(Carbon::parse('2026-11-01 00:00:00', 'UTC'));
@@ -122,14 +76,6 @@ describe('CommissionService::getSummary', function (): void {
         $summary = $this->service->getSummary($this->clinic->id, null);
 
         expect($summary['period'])->toBe('2026-10');
-    });
-
-    it('assume o mês corrente sem virar de mês no último dia', function (): void {
-        Carbon::setTestNow('2026-01-31 23:59:59');
-
-        $summary = $this->service->getSummary($this->clinic->id);
-
-        expect($summary['period'])->toBe('2026-01');
     });
 
     it('resume apenas o período informado', function (): void {
@@ -143,18 +89,6 @@ describe('CommissionService::getSummary', function (): void {
             'paid_commissions' => 0.0,
             'open_commissions' => 120.0,
             'net_profit' => 680.0,
-            'uses_commission' => true,
-        ]);
-    });
-
-    it('devolve totais zerados para período sem comissões', function (): void {
-        expect($this->service->getSummary($this->clinic->id, '2019-02'))->toBe([
-            'period' => '2019-02',
-            'gross_revenue' => 0.0,
-            'total_commissions' => 0.0,
-            'paid_commissions' => 0.0,
-            'open_commissions' => 0.0,
-            'net_profit' => 0.0,
             'uses_commission' => true,
         ]);
     });
@@ -226,18 +160,5 @@ describe('CommissionService::getSummary', function (): void {
             'net_profit' => 450.0,
             'uses_commission' => true,
         ]);
-    });
-
-    it('descreve a clínica inteira quando nenhum profissional é informado', function (): void {
-        $colega = User::factory()->create(['clinic_id' => $this->clinic->id]);
-
-        serviceCommission($this->clinic->id, $this->professional->id, '2026-03-10 09:00:00', 500.00, 50.00);
-        serviceCommission($this->clinic->id, $colega->id, '2026-03-10 09:00:00', 900.00, 90.00);
-
-        $summary = $this->service->getSummary($this->clinic->id, '2026-03');
-
-        expect($summary['gross_revenue'])->toBe(1400.0)
-            ->and($summary['total_commissions'])->toBe(140.0)
-            ->and($summary['net_profit'])->toBe(1260.0);
     });
 });

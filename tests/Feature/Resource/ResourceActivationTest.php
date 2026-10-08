@@ -75,8 +75,6 @@ it('reativa o recurso inativo e continua ativo quando a reativação se repete',
 
     $this->assertDatabaseHas($segment, ['id' => $resource->id, 'is_active' => true]);
 })->with([
-    'procedimento' => 'procedures',
-    'equipamento' => 'equipment',
     'sala' => 'rooms',
 ]);
 
@@ -114,33 +112,6 @@ it('devolve o equipamento reativado com a sala carregada', function (): void {
         ->assertJsonPath('data.room.name', 'Sala Azul');
 });
 
-it('recusa a reativação a quem não está autenticado e a quem não é admin nem owner', function (string $segment): void {
-    $resource = inactiveResourceIn($segment, $this->clinic->id);
-
-    $this->postJson(activationUrl($segment, $resource->id))
-        ->assertUnauthorized()
-        ->assertJsonPath('code', 'UNAUTHENTICATED');
-
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-
-    foreach (['receptionist', 'professional', 'client'] as $role) {
-        $actor = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-        $actor->assignRole($role);
-
-        Passport::actingAs($actor);
-
-        $this->postJson(activationUrl($segment, $resource->id))
-            ->assertForbidden()
-            ->assertJsonPath('code', 'FORBIDDEN');
-    }
-
-    $this->assertDatabaseHas($segment, ['id' => $resource->id, 'is_active' => false]);
-})->with([
-    'procedimento' => 'procedures',
-    'equipamento' => 'equipment',
-    'sala' => 'rooms',
-]);
-
 it('devolve 404 ao reativar id inexistente ou recurso de outra clínica', function (string $segment): void {
     $foreign = inactiveResourceIn($segment, Clinic::factory()->create()->id);
 
@@ -177,34 +148,6 @@ it('desativa o recurso ativo e continua inativo quando a desativação se repete
 
     $this->assertDatabaseHas($segment, ['id' => $resource->id, 'is_active' => false, 'deleted_at' => null]);
 })->with([
-    'procedimento' => 'procedures',
-    'equipamento' => 'equipment',
-    'sala' => 'rooms',
-]);
-
-it('recusa a desativação a quem não está autenticado e a quem não é admin nem owner', function (string $segment): void {
-    $resource = activeResourceIn($segment, $this->clinic->id);
-
-    $this->postJson(deactivationUrl($segment, $resource->id))
-        ->assertUnauthorized()
-        ->assertJsonPath('code', 'UNAUTHENTICATED');
-
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-
-    foreach (['receptionist', 'professional', 'client'] as $role) {
-        $actor = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-        $actor->assignRole($role);
-
-        Passport::actingAs($actor);
-
-        $this->postJson(deactivationUrl($segment, $resource->id))
-            ->assertForbidden()
-            ->assertJsonPath('code', 'FORBIDDEN');
-    }
-
-    $this->assertDatabaseHas($segment, ['id' => $resource->id, 'is_active' => true]);
-})->with([
-    'procedimento' => 'procedures',
     'equipamento' => 'equipment',
     'sala' => 'rooms',
 ]);

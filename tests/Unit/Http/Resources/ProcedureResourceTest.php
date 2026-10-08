@@ -9,15 +9,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
-it('omite a chave professionals quando a relação não está carregada', function (): void {
-    $procedure = new Procedure(['name' => 'Limpeza de Pele']);
-
-    $payload = (new ProcedureResource($procedure))->resolve(Request::create('/'));
-
-    expect($payload)->not->toHaveKey('professionals');
-});
-
-it('não dispara consulta ao serializar procedimento sem a relação carregada', function (): void {
+it('omite a chave professionals sem disparar consulta quando a relação não está carregada', function (): void {
     $procedure = new Procedure(['name' => 'Limpeza de Pele']);
 
     $queries = 0;
@@ -25,9 +17,10 @@ it('não dispara consulta ao serializar procedimento sem a relação carregada',
         $queries++;
     });
 
-    (new ProcedureResource($procedure))->resolve(Request::create('/'));
+    $payload = (new ProcedureResource($procedure))->resolve(Request::create('/'));
 
-    expect($queries)->toBe(0);
+    expect($payload)->not->toHaveKey('professionals')
+        ->and($queries)->toBe(0);
 });
 
 it('expõe id e nome dos profissionais quando a relação está carregada', function (): void {

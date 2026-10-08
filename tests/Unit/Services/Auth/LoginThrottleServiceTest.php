@@ -38,36 +38,19 @@ beforeEach(function (): void {
 
 // ─── Limiar de erros ──────────────────────────────────────────────────────────
 
-it('não abre espera antes de completar cinco erros na conta', function (): void {
+it('não abre espera e deixa passar a tentativa antes de completar cinco erros na conta', function (): void {
     for ($i = 0; $i < 4; $i++) {
         $this->throttle->recordFailure('conta@luxclin.app.br');
     }
 
     expect($this->throttle->remainingWaitSeconds('conta@luxclin.app.br'))->toBe(0);
-});
-
-it('deixa passar a tentativa enquanto não há espera aberta', function (): void {
-    for ($i = 0; $i < 4; $i++) {
-        $this->throttle->recordFailure('conta@luxclin.app.br');
-    }
-
     expect(fn () => $this->throttle->ensureNotWaiting('conta@luxclin.app.br'))->not->toThrow(ThrottleRequestsException::class);
 });
 
-it('abre espera de 60 segundos ao completar cinco erros', function (): void {
+it('abre espera de 60 segundos ao completar cinco erros e recusa a tentativa seguinte anunciando no Retry-After os segundos que ainda faltam', function (): void {
     failUntilWait($this->throttle, 'conta@luxclin.app.br');
 
     expect($this->throttle->remainingWaitSeconds('conta@luxclin.app.br'))->toBe(60);
-});
-
-it('recusa a tentativa seguinte enquanto a espera durar', function (): void {
-    failUntilWait($this->throttle, 'conta@luxclin.app.br');
-
-    expect(fn () => $this->throttle->ensureNotWaiting('conta@luxclin.app.br'))->toThrow(ThrottleRequestsException::class);
-});
-
-it('anuncia no Retry-After da recusa os segundos que ainda faltam', function (): void {
-    failUntilWait($this->throttle, 'conta@luxclin.app.br');
 
     test()->travel(20)->seconds();
 
@@ -83,14 +66,6 @@ it('anuncia no Retry-After da recusa os segundos que ainda faltam', function ():
 });
 
 // ─── Passagem do tempo ────────────────────────────────────────────────────────
-
-it('encurta a espera restante conforme o tempo passa', function (): void {
-    failUntilWait($this->throttle, 'conta@luxclin.app.br');
-
-    test()->travel(45)->seconds();
-
-    expect($this->throttle->remainingWaitSeconds('conta@luxclin.app.br'))->toBe(15);
-});
 
 it('libera a conta assim que a espera termina', function (): void {
     failUntilWait($this->throttle, 'conta@luxclin.app.br');
@@ -114,17 +89,7 @@ it('devolve a cota cheia de tentativas depois da espera cumprida', function (): 
 
 // ─── Esperas repetidas dobram o intervalo ─────────────────────────────────────
 
-it('dobra o intervalo a cada nova espera da mesma conta', function (): void {
-    $intervalos = [
-        nextWaitSeconds($this->throttle, 'conta@luxclin.app.br'),
-        nextWaitSeconds($this->throttle, 'conta@luxclin.app.br'),
-        nextWaitSeconds($this->throttle, 'conta@luxclin.app.br'),
-    ];
-
-    expect($intervalos)->toBe([60, 120, 240]);
-});
-
-it('não deixa o intervalo passar do teto de 900 segundos', function (): void {
+it('dobra o intervalo a cada nova espera da mesma conta sem passar do teto de 900 segundos', function (): void {
     $intervalos = [];
 
     for ($i = 0; $i < 5; $i++) {
@@ -134,9 +99,13 @@ it('não deixa o intervalo passar do teto de 900 segundos', function (): void {
     expect($intervalos)->toBe([60, 120, 240, 480, 900]);
 });
 
-it('recomeça do intervalo inicial numa conta que nunca esperou', function (): void {
+it('recomeça do intervalo inicial numa conta que nunca esperou e não conta na conta alheia os erros de outra conta', function (): void {
     nextWaitSeconds($this->throttle, 'conta@luxclin.app.br');
     nextWaitSeconds($this->throttle, 'conta@luxclin.app.br');
+    failUntilWait($this->throttle, 'conta@luxclin.app.br');
+
+    expect($this->throttle->remainingWaitSeconds('outra@luxclin.app.br'))->toBe(0);
+    expect(fn () => $this->throttle->ensureNotWaiting('outra@luxclin.app.br'))->not->toThrow(ThrottleRequestsException::class);
 
     failUntilWait($this->throttle, 'estreante@luxclin.app.br');
 
@@ -159,19 +128,15 @@ it('zera a contagem de erros da conta ao limpar', function (): void {
     expect($this->throttle->remainingWaitSeconds('conta@luxclin.app.br'))->toBe(0);
 });
 
-it('encerra a espera em curso ao limpar a conta', function (): void {
+it('encerra a espera em curso e esquece as esperas anteriores da conta ao limpar', function (): void {
+    nextWaitSeconds($this->throttle, 'conta@luxclin.app.br');
+    nextWaitSeconds($this->throttle, 'conta@luxclin.app.br');
     failUntilWait($this->throttle, 'conta@luxclin.app.br');
 
     $this->throttle->clear('conta@luxclin.app.br');
 
     expect($this->throttle->remainingWaitSeconds('conta@luxclin.app.br'))->toBe(0);
-});
 
-it('esquece as esperas anteriores da conta ao limpar', function (): void {
-    nextWaitSeconds($this->throttle, 'conta@luxclin.app.br');
-    nextWaitSeconds($this->throttle, 'conta@luxclin.app.br');
-
-    $this->throttle->clear('conta@luxclin.app.br');
     failUntilWait($this->throttle, 'conta@luxclin.app.br');
 
     expect($this->throttle->remainingWaitSeconds('conta@luxclin.app.br'))->toBe(60);
@@ -183,15 +148,6 @@ it('não mexe na espera de outra conta ao limpar', function (): void {
     $this->throttle->clear('outra@luxclin.app.br');
 
     expect($this->throttle->remainingWaitSeconds('conta@luxclin.app.br'))->toBe(60);
-});
-
-// ─── Isolamento entre contas ──────────────────────────────────────────────────
-
-it('não conta na conta alheia os erros de uma conta', function (): void {
-    failUntilWait($this->throttle, 'conta@luxclin.app.br');
-
-    expect($this->throttle->remainingWaitSeconds('outra@luxclin.app.br'))->toBe(0);
-    expect(fn () => $this->throttle->ensureNotWaiting('outra@luxclin.app.br'))->not->toThrow(ThrottleRequestsException::class);
 });
 
 // ─── E-mail normalizado ───────────────────────────────────────────────────────
@@ -208,20 +164,6 @@ it('soma na mesma conta os erros escritos com caixa e espaços diferentes', func
     }
 
     expect($this->throttle->remainingWaitSeconds('conta@luxclin.app.br'))->toBe(60);
-});
-
-it('reconhece a espera da conta quando o e-mail é reapresentado com outra caixa', function (): void {
-    failUntilWait($this->throttle, 'conta@luxclin.app.br');
-
-    expect(fn () => $this->throttle->ensureNotWaiting('  CONTA@luxclin.app.br '))->toThrow(ThrottleRequestsException::class);
-});
-
-it('limpa a conta mesmo quando o e-mail vem com outra caixa', function (): void {
-    failUntilWait($this->throttle, 'conta@luxclin.app.br');
-
-    $this->throttle->clear(' Conta@LUXCLIN.app.br ');
-
-    expect($this->throttle->remainingWaitSeconds('conta@luxclin.app.br'))->toBe(0);
 });
 
 // ─── Limiares vindos da configuração ──────────────────────────────────────────

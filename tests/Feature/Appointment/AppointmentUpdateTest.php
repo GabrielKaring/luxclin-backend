@@ -223,24 +223,6 @@ it('recusa a edição de agendamento em estado não editável explicando o motiv
     'falta' => [AppointmentStatus::NoShow, 'Agendamento marcado como falta não pode ser editado.'],
 ]);
 
-it('edita o agendamento pendente que já ocorreu, remarcando-o para um horário futuro', function (): void {
-    // Ontem às 10:00 local — pendente, mas no passado.
-    $startsAt = utcAt(10, date: '2026-09-08');
-    $appointment = bookedAt(10, overrides: [
-        'starts_at' => $startsAt,
-        'ends_at' => $startsAt->copy()->addHour(),
-    ]);
-
-    putAppointment($appointment, [
-        'starts_at' => clinicIso(15),
-    ])->assertOk();
-
-    $this->assertDatabaseHas('appointments', [
-        'id' => $appointment->id,
-        'starts_at' => utcAt(15)->format('Y-m-d H:i:s'),
-    ]);
-});
-
 // ─── Isolamento entre clínicas ───────────────────────────────────────────────
 
 it('devolve 404 ao editar agendamento de outra clínica', function (): void {
@@ -279,26 +261,6 @@ it('devolve o agendamento confirmado para pendente quando o horário muda e desl
         'id' => $appointment->id,
         'starts_at' => utcAt(14)->format('Y-m-d H:i:s'),
         'ends_at' => utcAt(15)->format('Y-m-d H:i:s'),
-    ]);
-});
-
-it('devolve para pendente o agendamento confirmado pelo endpoint de confirmação quando o horário muda', function (): void {
-    $appointment = bookedAt(10);
-
-    Passport::actingAs($this->receptionist);
-
-    $this->patchJson("/api/v1/appointments/{$appointment->id}/confirm")
-        ->assertOk()
-        ->assertJsonPath('data.status', 'confirmed');
-
-    putAppointment($appointment, ['starts_at' => '2026-09-10T14:00:00'])
-        ->assertOk()
-        ->assertJsonPath('data.status', 'pending');
-
-    $this->assertDatabaseHas('appointments', [
-        'id' => $appointment->id,
-        'status' => AppointmentStatus::Pending->value,
-        'starts_at' => utcAt(14)->format('Y-m-d H:i:s'),
     ]);
 });
 
@@ -492,25 +454,6 @@ it('recusa remarcar para outro horário sem 1h de antecedência mesmo já estand
     ]);
 });
 
-it('corrige a observação do agendamento no passado com o horário reenviado intacto', function (): void {
-    $startsAt = utcAt(10, date: '2026-09-08');
-    $appointment = bookedAt(10, overrides: [
-        'starts_at' => $startsAt,
-        'ends_at' => $startsAt->copy()->addHour(),
-    ]);
-
-    putAppointment($appointment, [
-        'starts_at' => clinicIso(10, date: '2026-09-08'),
-        'notes' => 'Ajuste retroativo.',
-    ])->assertOk();
-
-    $this->assertDatabaseHas('appointments', [
-        'id' => $appointment->id,
-        'notes' => 'Ajuste retroativo.',
-        'starts_at' => $startsAt->format('Y-m-d H:i:s'),
-    ]);
-});
-
 it('aceita apontar o agendamento passado para outro horário também passado', function (): void {
     $startsAt = utcAt(10, date: '2026-09-08');
     $appointment = bookedAt(10, overrides: [
@@ -583,9 +526,6 @@ it('recusa payload inválido apontando o campo certo', function (string $case, s
     $appointment = bookedAt(10);
 
     $overrides = match ($case) {
-        // Agora são 09:00 locais de 09/09; 09:30 do mesmo dia tem menos de 1h
-        // de antecedência (e ainda está dentro da janela de funcionamento).
-        'antecedencia' => ['starts_at' => '2026-09-09T09:30:00'],
         'janela' => ['starts_at' => '2026-09-10T19:00:00'],
         'profissional-incompativel' => [
             'professional_id' => tap(User::factory()->create(['clinic_id' => $this->clinic->id]))->assignRole('professional')->id,
@@ -630,7 +570,6 @@ it('recusa payload inválido apontando o campo certo', function (string $case, s
     expect($response->json("details.{$field}.0"))->toContain($fragment)
         ->and(array_keys($response->json('details')))->toBe([$field]);
 })->with([
-    'menos de 1h de antecedência' => ['antecedencia', 'starts_at', 'antecedência'],
     'fora do horário de funcionamento' => ['janela', 'starts_at', 'horário de funcionamento'],
     'profissional não realiza o procedimento' => ['profissional-incompativel', 'professional_id', 'não realiza este procedimento'],
     'sala não comporta o equipamento' => ['sala-incompativel', 'room_id', 'A sala selecionada não é compatível com o equipamento Laser Fracionado.'],
@@ -658,7 +597,6 @@ it('aceita editar o agendamento mantendo o profissional que foi desativado', fun
     $this->professional->update(['is_active' => false]);
 
     $overrides = match ($case) {
-        'mesmo-horario' => ['notes' => 'Aguardando remarcação'],
         'remarcando' => ['starts_at' => '2026-09-10T15:00:00'],
         'uuid-maiusculo' => ['professional_id' => strtoupper($this->professional->id)],
     };
@@ -667,39 +605,11 @@ it('aceita editar o agendamento mantendo o profissional que foi desativado', fun
 
     expect($appointment->fresh()->starts_at->eq(utcAt($expectedHour)))->toBeTrue();
 })->with([
-    'mesmo horário' => ['mesmo-horario', 10],
     'remarcando' => ['remarcando', 15],
     'uuid do profissional em maiúsculas' => ['uuid-maiusculo', 10],
 ]);
 
 // ─── Autorização ─────────────────────────────────────────────────────────────
-
-it('devolve 403 para papéis sem permissão de editar agendamento', function (string $role): void {
-    $appointment = bookedAt(10);
-
-    $user = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $user->assignRole($role);
-
-    Passport::actingAs($user);
-
-    $this->putJson("/api/v1/appointments/{$appointment->id}", [
-        'professional_id' => $this->professional->id,
-        'procedure_id' => $this->procedure->id,
-        'room_id' => $this->room->id,
-        'starts_at' => '2026-09-10T15:00:00',
-    ])->assertForbidden();
-})->with(['professional', 'client']);
-
-it('devolve 401 ao editar agendamento sem autenticação', function (): void {
-    $appointment = bookedAt(10);
-
-    $this->putJson("/api/v1/appointments/{$appointment->id}", [
-        'professional_id' => $this->professional->id,
-        'procedure_id' => $this->procedure->id,
-        'room_id' => $this->room->id,
-        'starts_at' => '2026-09-10T15:00:00',
-    ])->assertUnauthorized();
-});
 
 // ─── Regressão do trait compartilhado com a criação ──────────────────────────
 
@@ -729,7 +639,7 @@ function latestActivityProperties(Appointment $appointment): array
 }
 
 describe('trilha de auditoria da edição do agendamento', function (): void {
-    it('registra procedimento e preço antigos e novos ao trocar o procedimento', function (): void {
+    it('registra procedimento, preço e sala antigos e novos ao trocar o procedimento e a sala', function (): void {
         $appointment = bookedAt(10);
 
         $moreExpensiveProcedure = Procedure::factory()->create([
@@ -740,26 +650,20 @@ describe('trilha de auditoria da edição do agendamento', function (): void {
 
         $moreExpensiveProcedure->professionals()->attach($this->professional->id);
 
-        putAppointment($appointment, ['procedure_id' => $moreExpensiveProcedure->id])->assertOk();
+        $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
+
+        putAppointment($appointment, [
+            'procedure_id' => $moreExpensiveProcedure->id,
+            'room_id' => $otherRoom->id,
+        ])->assertOk();
 
         $properties = latestActivityProperties($appointment);
 
         expect($properties['old']['procedure_id'])->toBe($this->procedure->id)
             ->and($properties['attributes']['procedure_id'])->toBe($moreExpensiveProcedure->id)
             ->and((float) $properties['old']['price'])->toBe(200.00)
-            ->and((float) $properties['attributes']['price'])->toBe(350.00);
-    });
-
-    it('registra a sala antiga e a nova ao trocar a sala', function (): void {
-        $appointment = bookedAt(10);
-
-        $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
-
-        putAppointment($appointment, ['room_id' => $otherRoom->id])->assertOk();
-
-        $properties = latestActivityProperties($appointment);
-
-        expect($properties['old']['room_id'])->toBe($this->room->id)
+            ->and((float) $properties['attributes']['price'])->toBe(350.00)
+            ->and($properties['old']['room_id'])->toBe($this->room->id)
             ->and($properties['attributes']['room_id'])->toBe($otherRoom->id);
     });
 

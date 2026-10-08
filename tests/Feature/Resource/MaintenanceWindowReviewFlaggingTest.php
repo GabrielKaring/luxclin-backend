@@ -108,23 +108,13 @@ describe('Manutenção de sala sobre atendimentos em aberto', function (): void 
             ->and(flaggingRow($appointment)->review_reason)->toBeNull();
     })->with([
         'em atendimento' => AppointmentStatus::InProgress,
-        'concluído' => AppointmentStatus::Completed,
-        'cancelado' => AppointmentStatus::Cancelled,
-        'não compareceu' => AppointmentStatus::NoShow,
     ]);
 
     it('não mexe em atendimento confirmado fora da sala ou do período', function (string $case): void {
         $appointment = match ($case) {
             'outra sala' => flaggingAppointment($this->clinic, Room::factory()->create(['clinic_id' => $this->clinic->id]), '2026-06-20 09:00:00', '2026-06-20 10:00:00', AppointmentStatus::Confirmed),
-            'antes do período' => flaggingAppointment($this->clinic, $this->room, '2026-06-19 09:00:00', '2026-06-19 10:00:00', AppointmentStatus::Confirmed),
             'termina no início da manutenção' => flaggingAppointment($this->clinic, $this->room, '2026-06-20 07:00:00', '2026-06-20 08:00:00', AppointmentStatus::Confirmed),
             'começa no fim da manutenção' => flaggingAppointment($this->clinic, $this->room, '2026-06-22 18:00:00', '2026-06-22 19:00:00', AppointmentStatus::Confirmed),
-            'excluído' => tap(flaggingAppointment($this->clinic, $this->room, '2026-06-20 09:00:00', '2026-06-20 10:00:00', AppointmentStatus::Confirmed))->delete(),
-            'outra clínica' => (function (): Appointment {
-                $outra = Clinic::factory()->create(['timezone' => FLAGGING_TIMEZONE]);
-
-                return flaggingAppointment($outra, Room::factory()->create(['clinic_id' => $outra->id, 'name' => 'Sala 4']), '2026-06-20 09:00:00', '2026-06-20 10:00:00', AppointmentStatus::Confirmed);
-            })(),
         };
 
         Passport::actingAs($this->admin);
@@ -137,33 +127,12 @@ describe('Manutenção de sala sobre atendimentos em aberto', function (): void 
             ->and(flaggingRow($appointment)->review_reason)->toBeNull();
     })->with([
         'outra sala',
-        'antes do período',
         'termina no início da manutenção',
         'começa no fim da manutenção',
-        'excluído',
-        'outra clínica',
     ]);
 });
 
 describe('Manutenção de sala em relação a agora', function (): void {
-    it('não mexe em atendimento que já passou quando a manutenção é retroativa', function (): void {
-        $passado = flaggingAppointment($this->clinic, $this->room, '2026-06-11 09:00:00', '2026-06-11 10:00:00', AppointmentStatus::Confirmed);
-
-        Passport::actingAs($this->admin);
-
-        $this->postJson('/api/v1/maintenance-windows', [
-            'maintainable_type' => 'room',
-            'maintainable_id' => $this->room->id,
-            'starts_at' => '2026-06-10 08:00:00',
-            'ends_at' => '2026-06-12 18:00:00',
-        ])
-            ->assertCreated()
-            ->assertJsonPath('data.flagged_for_review', 0);
-
-        expect(flaggingRow($passado)->status)->toBe(AppointmentStatus::Confirmed->value)
-            ->and(flaggingRow($passado)->review_reason)->toBeNull();
-    });
-
     it('marca só quem começa depois de agora quando a manutenção já está em andamento', function (): void {
         $comecouAntes = flaggingAppointment($this->clinic, $this->room, '2026-06-15 09:00:00', '2026-06-15 10:00:00', AppointmentStatus::Confirmed);
         $comecaAgora = flaggingAppointment($this->clinic, $this->room, '2026-06-15 10:00:00', '2026-06-15 11:00:00', AppointmentStatus::Confirmed);

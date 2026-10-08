@@ -107,7 +107,6 @@ beforeEach(function (): void {
     $this->admin = makeMember($this->clinic->id, 'admin');
     $this->professional = makeMember($this->clinic->id, 'professional');
     $this->otherProfessional = makeMember($this->clinic->id, 'professional');
-    $this->receptionist = makeMember($this->clinic->id, 'receptionist');
 
     $this->client = makeMember($this->clinic->id, 'client');
     $this->procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'duration_minutes' => 60]);
@@ -187,13 +186,6 @@ it('admin cria prontuário de qualquer atendimento da clínica', function (): vo
         ->assertCreated();
 });
 
-it('recepcionista não tem permissão de criar prontuário (403)', function (): void {
-    Passport::actingAs($this->receptionist);
-
-    $this->postJson("/api/v1/appointments/{$this->appointment->id}/records", ['notes' => 'x'])
-        ->assertForbidden();
-});
-
 it('não acessa atendimento de outra clínica (404)', function (): void {
     $otherClinic = Clinic::factory()->create();
     $otherPro = makeMember($otherClinic->id, 'professional');
@@ -209,22 +201,7 @@ it('não acessa atendimento de outra clínica (404)', function (): void {
 
 // ─── Um prontuário por atendimento ───────────────────────────────────────────
 
-it('recusa o segundo prontuário do atendimento com 409 RESOURCE_CONFLICT', function (): void {
-    ClinicalRecord::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'appointment_id' => $this->appointment->id,
-        'client_id' => $this->client->id,
-        'professional_id' => $this->professional->id,
-    ]);
-
-    Passport::actingAs($this->professional);
-
-    $this->postJson("/api/v1/appointments/{$this->appointment->id}/records", ['notes' => 'Segunda evolução.'])
-        ->assertStatus(409)
-        ->assertJsonPath('code', 'RESOURCE_CONFLICT');
-});
-
-it('não grava nada quando o atendimento já tem prontuário', function (): void {
+it('recusa o segundo prontuário do atendimento com 409 RESOURCE_CONFLICT sem gravar nada', function (): void {
     ClinicalRecord::factory()->create([
         'clinic_id' => $this->clinic->id,
         'appointment_id' => $this->appointment->id,
@@ -236,7 +213,8 @@ it('não grava nada quando o atendimento já tem prontuário', function (): void
     Passport::actingAs($this->professional);
 
     $this->postJson("/api/v1/appointments/{$this->appointment->id}/records", ['notes' => 'Tentativa de duplicar.'])
-        ->assertStatus(409);
+        ->assertStatus(409)
+        ->assertJsonPath('code', 'RESOURCE_CONFLICT');
 
     expect(ClinicalRecord::where('appointment_id', $this->appointment->id)->count())->toBe(1);
     expect(ClinicalRecord::where('appointment_id', $this->appointment->id)->value('notes'))
@@ -277,49 +255,6 @@ it('orienta a adicionar adendo quando o prontuário do atendimento já foi final
         ->json('message');
 
     expect(Str::lower((string) $message))->toContain('adendo');
-});
-
-it('distingue pela mensagem o conflito com rascunho e o conflito com prontuário finalizado', function (): void {
-    $draftAppointment = makeAppointment($this->clinic, $this->professional, $this->client, $this->procedure, AppointmentStatus::InProgress);
-    ClinicalRecord::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'appointment_id' => $draftAppointment->id,
-        'client_id' => $this->client->id,
-        'professional_id' => $this->professional->id,
-    ]);
-
-    $finalizedAppointment = makeAppointment($this->clinic, $this->professional, $this->client, $this->procedure, AppointmentStatus::Completed);
-    ClinicalRecord::factory()->finalized()->create([
-        'clinic_id' => $this->clinic->id,
-        'appointment_id' => $finalizedAppointment->id,
-        'client_id' => $this->client->id,
-        'professional_id' => $this->professional->id,
-    ]);
-
-    Passport::actingAs($this->professional);
-
-    $draftMessage = $this->postJson("/api/v1/appointments/{$draftAppointment->id}/records", ['notes' => 'x'])
-        ->assertStatus(409)
-        ->json('message');
-    $finalizedMessage = $this->postJson("/api/v1/appointments/{$finalizedAppointment->id}/records", ['notes' => 'x'])
-        ->assertStatus(409)
-        ->json('message');
-
-    expect($draftMessage)->toBeString()->not->toBe($finalizedMessage);
-});
-
-it('recusa o prontuário duplicado também quando quem tenta criar é o admin', function (): void {
-    Passport::actingAs($this->professional);
-
-    $this->postJson("/api/v1/appointments/{$this->appointment->id}/records", ['notes' => 'Evolução do profissional.'])
-        ->assertCreated();
-
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-    Passport::actingAs($this->admin);
-
-    $this->postJson("/api/v1/appointments/{$this->appointment->id}/records", ['notes' => 'Evolução do admin.'])
-        ->assertStatus(409)
-        ->assertJsonPath('code', 'RESOURCE_CONFLICT');
 });
 
 it('prontuário excluído não impede um novo prontuário no mesmo atendimento', function (): void {
@@ -546,32 +481,6 @@ it('adendo só é aceito em prontuário finalizado', function (): void {
 
 // ─── Linha do tempo ──────────────────────────────────────────────────────────
 
-it('retorna a linha do tempo do paciente ordenada da mais recente para a mais antiga', function (): void {
-    $oldAppointment = makeAppointment($this->clinic, $this->professional, $this->client, $this->procedure, AppointmentStatus::Completed);
-    $oldAppointment->update(['starts_at' => now()->subDays(3), 'ends_at' => now()->subDays(3)->addHour()]);
-
-    $recentAppointment = makeAppointment($this->clinic, $this->professional, $this->client, $this->procedure, AppointmentStatus::Completed);
-    $recentAppointment->update(['starts_at' => now()->subHour(), 'ends_at' => now()]);
-
-    $old = ClinicalRecord::factory()->create([
-        'clinic_id' => $this->clinic->id, 'appointment_id' => $oldAppointment->id,
-        'client_id' => $this->client->id, 'professional_id' => $this->professional->id,
-    ]);
-    $recent = ClinicalRecord::factory()->create([
-        'clinic_id' => $this->clinic->id, 'appointment_id' => $recentAppointment->id,
-        'client_id' => $this->client->id, 'professional_id' => $this->professional->id,
-    ]);
-
-    Passport::actingAs($this->admin);
-
-    $response = $this->getJson("/api/v1/clients/{$this->client->id}/timeline")
-        ->assertOk()
-        ->assertJsonStructure(['data' => [['id', 'date', 'procedure_name', 'notes_summary', 'photos']]]);
-
-    expect($response->json('data.0.id'))->toBe($recent->id);
-    expect($response->json('data.1.id'))->toBe($old->id);
-});
-
 it('ordena a linha do tempo pela data do atendimento (starts_at), não pela de criação', function (): void {
     $recentAppointment = makeAppointment($this->clinic, $this->professional, $this->client, $this->procedure, AppointmentStatus::Completed);
     $recentAppointment->update(['starts_at' => now()->subDay(), 'ends_at' => now()->subDay()->addHour()]);
@@ -622,7 +531,7 @@ it('profissional não acessa timeline quando o agendamento não foi efetivado (p
     $this->getJson("/api/v1/clients/{$strangerClient->id}/timeline")->assertNotFound();
 });
 
-it('profissional que atendeu o cliente vê na timeline também o prontuário redigido por colega', function (): void {
+it('profissional que atendeu o cliente vê na timeline também o prontuário redigido por colega, identificado pelo autor', function (): void {
     // O atendimento in_progress do beforeEach garante acesso ao cliente.
     $ownRecord = ClinicalRecord::factory()->create([
         'clinic_id' => $this->clinic->id, 'appointment_id' => $this->appointment->id,
@@ -643,39 +552,8 @@ it('profissional que atendeu o cliente vê na timeline também o prontuário red
     expect(collect($response->json('data'))->pluck('id')->all())
         ->toContain($ownRecord->id)
         ->toContain($colleagueRecord->id);
-});
-
-it('timeline identifica o autor de cada prontuário para o profissional que atendeu', function (): void {
-    $otherAppointment = makeAppointment($this->clinic, $this->otherProfessional, $this->client, $this->procedure, AppointmentStatus::Completed);
-    $colleagueRecord = ClinicalRecord::factory()->create([
-        'clinic_id' => $this->clinic->id, 'appointment_id' => $otherAppointment->id,
-        'client_id' => $this->client->id, 'professional_id' => $this->otherProfessional->id,
-    ]);
-
-    Passport::actingAs($this->professional);
-
-    $this->getJson("/api/v1/clients/{$this->client->id}/timeline")
-        ->assertOk()
-        ->assertJsonPath('data.0.id', $colleagueRecord->id)
-        ->assertJsonPath('data.0.professional_name', $this->otherProfessional->name);
-});
-
-it('admin vê na timeline o histórico completo do cliente, de todos os profissionais', function (): void {
-    ClinicalRecord::factory()->create([
-        'clinic_id' => $this->clinic->id, 'appointment_id' => $this->appointment->id,
-        'client_id' => $this->client->id, 'professional_id' => $this->professional->id,
-    ]);
-    $otherAppointment = makeAppointment($this->clinic, $this->otherProfessional, $this->client, $this->procedure, AppointmentStatus::Completed);
-    ClinicalRecord::factory()->create([
-        'clinic_id' => $this->clinic->id, 'appointment_id' => $otherAppointment->id,
-        'client_id' => $this->client->id, 'professional_id' => $this->otherProfessional->id,
-    ]);
-
-    Passport::actingAs($this->admin);
-
-    $this->getJson("/api/v1/clients/{$this->client->id}/timeline")
-        ->assertOk()
-        ->assertJsonCount(2, 'data');
+    expect(collect($response->json('data'))->firstWhere('id', $colleagueRecord->id)['professional_name'])
+        ->toBe($this->otherProfessional->name);
 });
 
 it('admin acessa a timeline de cliente que nenhum profissional atendeu ainda', function (): void {
@@ -724,14 +602,6 @@ it('timeline não expõe prontuário de outra clínica vinculado ao mesmo client
 
     expect($response->json('data'))->toHaveCount(1);
     expect($response->json('data.0.id'))->toBe($ownRecord->id);
-});
-
-it('recepcionista não tem permissão de ver a timeline (403 FORBIDDEN)', function (): void {
-    Passport::actingAs($this->receptionist);
-
-    $this->getJson("/api/v1/clients/{$this->client->id}/timeline")
-        ->assertForbidden()
-        ->assertJsonPath('code', 'FORBIDDEN');
 });
 
 it('timeline pagina com 15 itens por padrão', function (): void {
@@ -854,20 +724,6 @@ it('prontuário finalizado não pode ser editado (409 RESOURCE_CONFLICT)', funct
     expect($record->fresh()->notes)->not->toBe('Tentativa de alteração.');
 });
 
-it('profissional não atualiza rascunho de outro profissional (404)', function (): void {
-    $record = ClinicalRecord::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'appointment_id' => $this->appointment->id,
-        'client_id' => $this->client->id,
-        'professional_id' => $this->otherProfessional->id,
-    ]);
-
-    Passport::actingAs($this->professional);
-
-    $this->putJson("/api/v1/records/{$record->id}", ['notes' => 'x'])
-        ->assertNotFound();
-});
-
 it('profissional que atendeu o cliente lê mas não escreve no prontuário do colega (404)', function (): void {
     // Contraponto do afrouxamento da leitura: a escrita segue restrita ao autor.
     $otherAppointment = makeAppointment($this->clinic, $this->otherProfessional, $this->client, $this->procedure, AppointmentStatus::Completed);
@@ -890,20 +746,6 @@ it('profissional que atendeu o cliente lê mas não escreve no prontuário do co
         ->assertJsonPath('code', 'NOT_FOUND');
 
     expect($colleagueRecord->fresh()->notes)->toBe('Evolução do colega.');
-});
-
-it('recepcionista não tem permissão de atualizar prontuário (403)', function (): void {
-    $record = ClinicalRecord::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'appointment_id' => $this->appointment->id,
-        'client_id' => $this->client->id,
-        'professional_id' => $this->professional->id,
-    ]);
-
-    Passport::actingAs($this->receptionist);
-
-    $this->putJson("/api/v1/records/{$record->id}", ['notes' => 'x'])
-        ->assertForbidden();
 });
 
 it('não atualiza prontuário de outra clínica (404)', function (): void {

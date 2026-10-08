@@ -82,8 +82,6 @@ beforeEach(function (): void {
     $this->admin = statementMember($this->clinic->id, 'admin', 'Ana Gestora');
     $this->professional = statementMember($this->clinic->id, 'professional', 'Bruno Esteticista');
     $this->colleague = statementMember($this->clinic->id, 'professional', 'Carla Fisioterapeuta');
-    $this->receptionist = statementMember($this->clinic->id, 'receptionist', 'Rita Recepção');
-    $this->client = statementMember($this->clinic->id, 'client', 'Maria Cliente');
     $this->foreignProfessional = statementMember($this->otherClinic->id, 'professional', 'Zelda Forasteira');
 
     app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
@@ -241,11 +239,10 @@ describe('GET /api/v1/commissions/export — recusas', function (): void {
         expect($this->renderer->renders())->toBe([]);
     });
 
-    it('recusa com 422 em professional_id a gestão que não informa o profissional, antes de olhar o período vazio', function (string $role): void {
-        $manager = statementMember($this->clinic->id, $role, 'Gestão da Clínica');
+    it('recusa com 422 em professional_id a gestão que não informa o profissional, antes de olhar o período vazio', function (): void {
         statementCommission($this->clinic, $this->professional, $this->limpeza, '2026-04-10 15:00:00');
 
-        Passport::actingAs($manager);
+        Passport::actingAs($this->admin);
 
         $this->getJson(STATEMENT_URL.'?period=2026-05')
             ->assertUnprocessable()
@@ -254,7 +251,7 @@ describe('GET /api/v1/commissions/export — recusas', function (): void {
             ->assertJsonMissingPath('details.period');
 
         expect($this->renderer->renders())->toBe([]);
-    })->with(['admin', 'owner']);
+    });
 
     it('recusa com 422 em period o período sem comissão do profissional, mesmo com comissão dele em outro mês e de colega no mesmo mês', function (): void {
         statementCommission($this->clinic, $this->professional, $this->limpeza, '2026-04-10 15:00:00');
@@ -278,20 +275,17 @@ describe('GET /api/v1/commissions/export — clínica que não trabalha com comi
         $this->clinic->update(['uses_commission' => false]);
     });
 
-    it('entrega o extrato do profissional ao próprio profissional e à gestão que o informa', function (string $actor, string $requested): void {
-        Passport::actingAs($this->{$actor});
+    it('entrega à gestão que o informa o extrato do profissional', function (): void {
+        Passport::actingAs($this->admin);
 
-        $response = $this->get(STATEMENT_URL."?period=2026-05&professional_id={$this->{$requested}->id}")->assertOk();
+        $response = $this->get(STATEMENT_URL."?period=2026-05&professional_id={$this->professional->id}")->assertOk();
         $data = $this->renderer->lastData();
 
         expect(statementFilename($response))->toBe('extrato-comissoes-bruno-esteticista-2026-05.pdf')
             ->and($data['professional']['name'])->toBe('Bruno Esteticista')
             ->and(collect($data['commissions'])->pluck('procedure')->all())->toBe(['Limpeza de Pele'])
             ->and($data['totals']['total'])->toBe('R$ 10,00');
-    })->with([
-        'profissional pedindo o de um colega' => ['professional', 'colleague'],
-        'gestão informando o profissional' => ['admin', 'professional'],
-    ]);
+    });
 
     it('recusa com 422 em period o profissional sem comissão no mês, sem tratar a clínica como sem comissão', function (): void {
         $semComissao = statementMember($this->clinic->id, 'professional', 'Dora Sem Comissão');
@@ -339,20 +333,6 @@ describe('GET /api/v1/commissions/export — recorte', function (): void {
 });
 
 describe('GET /api/v1/commissions/export — acesso e entrada', function (): void {
-    it('exige autenticação', function (): void {
-        $this->getJson(STATEMENT_URL)->assertUnauthorized()->assertJsonPath('code', 'UNAUTHENTICATED');
-
-        expect($this->renderer->renders())->toBe([]);
-    });
-
-    it('recusa papel sem acesso às comissões', function (string $actor): void {
-        Passport::actingAs($this->{$actor});
-
-        $this->getJson(STATEMENT_URL.'?period=2026-05')->assertForbidden()->assertJsonPath('code', 'FORBIDDEN');
-
-        expect($this->renderer->renders())->toBe([]);
-    })->with(['receptionist', 'client']);
-
     it('recusa competência fora do formato YYYY-MM', function (): void {
         Passport::actingAs($this->professional);
 

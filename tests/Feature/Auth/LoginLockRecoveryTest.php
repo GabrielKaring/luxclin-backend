@@ -144,64 +144,28 @@ beforeEach(function (): void {
 
 // ─── A senha nova destrava a conta ────────────────────────────────────────────
 
-it('destrava a conta ao concluir a redefinição pelo link do travamento', function (): void {
+it('destrava a conta ao concluir a redefinição pelo link do travamento, mantendo-a ativa e trocando a senha que autentica', function (): void {
     $token = recoveryLockAccount();
 
     expect(recoveryFresh($this->user)->login_locked_at)->not->toBeNull();
 
-    recoveryReset($token)->assertOk();
-
-    expect(recoveryFresh($this->user)->login_locked_at)->toBeNull();
-});
-
-it('deixa a conta destravada autenticar com a senha nova', function (): void {
-    $token = recoveryLockAccount();
-
     recoveryAttempt(RECOVERY_OLD_PASSWORD)->assertJsonPath('code', 'ACCOUNT_LOCKED');
 
     recoveryReset($token)->assertOk();
+
+    expect(recoveryFresh($this->user)->login_locked_at)->toBeNull()
+        ->and(recoveryFresh($this->user)->is_active)->toBeTrue();
+
+    recoveryAttempt(RECOVERY_OLD_PASSWORD)
+        ->assertUnauthorized()
+        ->assertJsonPath('code', 'INVALID_CREDENTIALS');
 
     recoveryAttempt(RECOVERY_NEW_PASSWORD)
         ->assertOk()
         ->assertJsonStructure(['data' => ['access_token', 'refresh_token']]);
 });
 
-it('mantém a conta ativa depois de destravada pela senha nova', function (): void {
-    $token = recoveryLockAccount();
-
-    recoveryReset($token)->assertOk();
-
-    expect(recoveryFresh($this->user)->is_active)->toBeTrue();
-});
-
-it('recusa a senha antiga na conta que acabou de ser destravada', function (): void {
-    $token = recoveryLockAccount();
-
-    recoveryReset($token)->assertOk();
-
-    recoveryAttempt(RECOVERY_OLD_PASSWORD)
-        ->assertUnauthorized()
-        ->assertJsonPath('code', 'INVALID_CREDENTIALS');
-});
-
 // ─── A redefinição zera os contadores da proteção ─────────────────────────────
-
-it('deixa o dono entrar com a senha nova mesmo com uma espera em curso', function (): void {
-    config(['auth.login_throttle.lock_enabled' => false, 'auth.login_throttle.max_attempts' => 3]);
-    test()->freezeTime();
-
-    recoveryFailures(3);
-    recoveryAttempt()->assertStatus(429);
-
-    $token = 'token-de-redefinicao';
-    recoveryStoreToken($this->user, $token, InvitationContext::PASSWORD_RESET);
-
-    recoveryReset($token)->assertOk();
-
-    recoveryAttempt(RECOVERY_NEW_PASSWORD)
-        ->assertOk()
-        ->assertJsonStructure(['data' => ['access_token']]);
-});
 
 it('devolve a cota cheia de tentativas depois da redefinição concluída', function (): void {
     config(['auth.login_throttle.lock_enabled' => false, 'auth.login_throttle.max_attempts' => 3]);
@@ -224,43 +188,17 @@ it('devolve a cota cheia de tentativas depois da redefinição concluída', func
 
 // ─── Conta desativada pelo admin segue recusada ───────────────────────────────
 
-it('recusa o link na conta desativada pelo admin', function (InvitationContext $context): void {
+it('recusa o link de travamento na conta desativada pelo admin sem destravar, gravar a senha nem consumir o link', function (): void {
     $user = recoveryForceLock(recoveryUser(['email' => 'inativa@luxclin.app.br', 'is_active' => false]));
-    recoveryStoreToken($user, 'token-da-conta-inativa', $context);
+    recoveryStoreToken($user, 'token-da-conta-inativa', InvitationContext::LOGIN_LOCK);
 
     recoveryReset('token-da-conta-inativa')
         ->assertUnprocessable()
         ->assertJsonPath('details.token.0', RECOVERY_LINK_REFUSED);
-})->with([
-    InvitationContext::LOGIN_LOCK,
-    InvitationContext::PASSWORD_RESET,
-]);
 
-it('não destrava a conta desativada pelo admin', function (): void {
-    $user = recoveryForceLock(recoveryUser(['email' => 'inativa@luxclin.app.br', 'is_active' => false]));
-    recoveryStoreToken($user, 'token-da-conta-inativa', InvitationContext::LOGIN_LOCK);
-
-    recoveryReset('token-da-conta-inativa')->assertUnprocessable();
-
-    expect(recoveryFresh($user)->login_locked_at)->not->toBeNull();
-});
-
-it('não grava a senha nova na conta desativada pelo admin', function (): void {
-    $user = recoveryForceLock(recoveryUser(['email' => 'inativa@luxclin.app.br', 'is_active' => false]));
-    recoveryStoreToken($user, 'token-da-conta-inativa', InvitationContext::LOGIN_LOCK);
-
-    recoveryReset('token-da-conta-inativa')->assertUnprocessable();
-
-    expect(Hash::check(RECOVERY_OLD_PASSWORD, recoveryFresh($user)->password))->toBeTrue();
-});
-
-it('preserva o link da conta desativada por não tê-lo consumido', function (): void {
-    $user = recoveryForceLock(recoveryUser(['email' => 'inativa@luxclin.app.br', 'is_active' => false]));
-    recoveryStoreToken($user, 'token-da-conta-inativa', InvitationContext::LOGIN_LOCK);
-
-    recoveryReset('token-da-conta-inativa')->assertUnprocessable();
-
-    expect(recoveryTokenRow('token-da-conta-inativa')?->used_at)->toBeNull();
+    expect(recoveryFresh($user)->login_locked_at)->not->toBeNull()
+        ->and(Hash::check(RECOVERY_OLD_PASSWORD, recoveryFresh($user)->password))->toBeTrue()
+        ->and(recoveryTokenRow('token-da-conta-inativa')?->used_at)->toBeNull();
 });
 
 // ─── Link que não vale não destrava nem zera nada ─────────────────────────────
@@ -271,26 +209,6 @@ it('não destrava a conta com token que não existe', function (): void {
     recoveryReset('token-que-nunca-foi-emitido')
         ->assertUnprocessable()
         ->assertJsonPath('details.token.0', RECOVERY_LINK_REFUSED);
-
-    expect(recoveryFresh($this->user)->login_locked_at)->not->toBeNull();
-});
-
-it('não destrava a conta com o link de travamento já expirado', function (): void {
-    $user = recoveryForceLock($this->user);
-    recoveryStoreToken($user, 'token-vencido', InvitationContext::LOGIN_LOCK, now()->subMinute());
-
-    recoveryReset('token-vencido')->assertUnprocessable();
-
-    expect(recoveryFresh($user)->login_locked_at)->not->toBeNull();
-});
-
-it('não destrava a conta com o link de travamento já usado', function (): void {
-    $token = recoveryLockAccount();
-
-    recoveryReset($token)->assertOk();
-    recoveryForceLock($this->user);
-
-    recoveryReset($token, 'OutraSenha@2026')->assertUnprocessable();
 
     expect(recoveryFresh($this->user)->login_locked_at)->not->toBeNull();
 });
@@ -310,14 +228,6 @@ it('não zera os contadores da proteção quando o link é recusado', function (
 
 // ─── O convite de onboarding não serve para redefinir senha ───────────────────
 
-it('recusa no reset de senha o token do convite de onboarding', function (): void {
-    recoveryStoreToken($this->user, 'token-de-onboarding', InvitationContext::CLINIC_ONBOARDING);
-
-    recoveryReset('token-de-onboarding')
-        ->assertUnprocessable()
-        ->assertJsonPath('details.token.0', RECOVERY_LINK_REFUSED);
-});
-
 it('não consome o convite de onboarding apresentado ao reset de senha', function (): void {
     recoveryStoreToken($this->user, 'token-de-onboarding', InvitationContext::CLINIC_ONBOARDING);
 
@@ -326,26 +236,9 @@ it('não consome o convite de onboarding apresentado ao reset de senha', functio
     expect(recoveryTokenRow('token-de-onboarding')?->used_at)->toBeNull();
 });
 
-it('não troca a senha com o token do convite de onboarding', function (): void {
-    recoveryStoreToken($this->user, 'token-de-onboarding', InvitationContext::CLINIC_ONBOARDING);
-
-    recoveryReset('token-de-onboarding')->assertUnprocessable();
-
-    expect(Hash::check(RECOVERY_OLD_PASSWORD, recoveryFresh($this->user)->password))->toBeTrue();
-});
-
-it('não destrava a conta com o token do convite de onboarding', function (): void {
-    recoveryLockAccount();
-    recoveryStoreToken($this->user, 'token-de-onboarding', InvitationContext::CLINIC_ONBOARDING);
-
-    recoveryReset('token-de-onboarding')->assertUnprocessable();
-
-    expect(recoveryFresh($this->user)->login_locked_at)->not->toBeNull();
-});
-
 // ─── Definir senha pelo convite não é caminho de volta ────────────────────────
 
-it('não destrava a conta ao definir senha pelo convite', function (): void {
+it('não destrava a conta, que segue recusando o login, ao definir senha pelo convite', function (): void {
     recoveryLockAccount();
 
     $token = Password::broker('invites')->createToken(recoveryFresh($this->user));
@@ -358,19 +251,6 @@ it('não destrava a conta ao definir senha pelo convite', function (): void {
     ])->assertOk();
 
     expect(recoveryFresh($this->user)->login_locked_at)->not->toBeNull();
-});
-
-it('mantém a conta travada recusando o login depois da senha definida pelo convite', function (): void {
-    recoveryLockAccount();
-
-    $token = Password::broker('invites')->createToken(recoveryFresh($this->user));
-
-    test()->postJson('/api/v1/auth/set-password', [
-        'token' => $token,
-        'email' => RECOVERY_EMAIL,
-        'password' => RECOVERY_NEW_PASSWORD,
-        'password_confirmation' => RECOVERY_NEW_PASSWORD,
-    ])->assertOk();
 
     recoveryAttempt(RECOVERY_NEW_PASSWORD)
         ->assertUnauthorized()

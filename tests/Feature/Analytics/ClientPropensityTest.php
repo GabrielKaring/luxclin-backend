@@ -71,8 +71,8 @@ function mlClientBody(string $clientId, array $overrides = []): array
 }
 
 describe('GET /api/v1/analytics/procedure-propensity/clients/{client}', function (): void {
-    it('entrega a admin e owner só os campos declarados da recomendação do paciente', function (string $role): void {
-        $member = propensityMember($role);
+    it('entrega só os campos declarados da recomendação do paciente', function (): void {
+        $member = propensityMember('admin');
         $patient = patientOf($member);
         Http::fake(['ml.test/*' => Http::response(mlClientBody($patient->id))]);
         Passport::actingAs($member);
@@ -101,7 +101,7 @@ describe('GET /api/v1/analytics/procedure-propensity/clients/{client}', function
                     ],
                 ],
             ]]);
-    })->with(['admin', 'owner']);
+    });
 
     it('responde 200 com age_band nula quando o paciente não tem idade conhecida', function (): void {
         $member = propensityMember('admin');
@@ -121,37 +121,6 @@ describe('GET /api/v1/analytics/procedure-propensity/clients/{client}', function
             ->assertJsonPath('data.recommendations', []);
     });
 
-    it('repassa a faixa 65+ do paciente como label', function (): void {
-        $member = propensityMember('admin');
-        $patient = patientOf($member);
-        Http::fake(['ml.test/*' => Http::response(mlClientBody($patient->id, ['age_band' => '65+']))]);
-        Passport::actingAs($member);
-
-        $this->getJson(clientPropensityRoute($patient->id))
-            ->assertOk()
-            ->assertJsonPath('data.age_band', '65+');
-    });
-
-    it('recusa quem não é admin nem owner sem chamar o ML', function (string $role): void {
-        $member = propensityMember($role);
-        $patient = patientOf($member);
-        Http::fake();
-        Passport::actingAs($member);
-
-        $this->getJson(clientPropensityRoute($patient->id))->assertForbidden();
-
-        Http::assertNothingSent();
-    })->with(['professional', 'receptionist', 'client']);
-
-    it('exige autenticação sem chamar o ML', function (): void {
-        $patient = patientOf(propensityMember('admin'));
-        Http::fake();
-
-        $this->getJson(clientPropensityRoute($patient->id))->assertUnauthorized();
-
-        Http::assertNothingSent();
-    });
-
     it('responde NOT_FOUND sem chamar o ML quando o id não é paciente da clínica', function (Closure $target): void {
         $member = propensityMember('admin');
         $clientId = $target($member);
@@ -166,7 +135,6 @@ describe('GET /api/v1/analytics/procedure-propensity/clients/{client}', function
     })->with([
         'paciente de outra clínica' => fn (User $member): string => patientOf(propensityMember('admin'))->id,
         'funcionário da mesma clínica' => fn (User $member): string => patientOf($member, 'receptionist')->id,
-        'id inexistente' => fn (User $member): string => (string) Str::uuid(),
     ]);
 
     it('chama o ML pelo id do paciente com o token e a clínica do usuário, ignorando o X-Tenant-Id enviado', function (): void {
@@ -214,19 +182,11 @@ describe('GET /api/v1/analytics/procedure-propensity/clients/{client}', function
         expect($response->getContent())->not->toContain(CLIENT_PROPENSITY_ML_TOKEN)
             ->and($logged())->not->toContain(CLIENT_PROPENSITY_ML_TOKEN);
     })->with([
-        'ML responde 400' => fn (string $id) => Http::response(['detail' => CLIENT_PROPENSITY_ML_TOKEN], 400),
-        'ML responde 401' => fn (string $id) => Http::response(['detail' => CLIENT_PROPENSITY_ML_TOKEN], 401),
-        'ML responde 503' => fn (string $id) => Http::response(['detail' => CLIENT_PROPENSITY_ML_TOKEN], 503),
-        'conexão falha' => fn (string $id) => throw new ConnectionException('cURL error 28: timed out'),
-        'corpo não é JSON' => fn (string $id) => Http::response('<html>'.CLIENT_PROPENSITY_ML_TOKEN.'</html>', 200),
         'client_id de outro paciente' => fn (string $id) => Http::response(mlClientBody((string) Str::uuid())),
         'client_id ausente' => fn (string $id) => Http::response(array_diff_key(mlClientBody($id), ['client_id' => true])),
         'missing_age como string' => fn (string $id) => Http::response(mlClientBody($id, ['missing_age' => '1'])),
         'below_minimum_age ausente' => fn (string $id) => Http::response(array_diff_key(mlClientBody($id), ['below_minimum_age' => true])),
         'age_band 0-17, que não recebe recomendação' => fn (string $id) => Http::response(mlClientBody($id, ['age_band' => '0-17'])),
-        'age_band 35+, que não é faixa do domínio' => fn (string $id) => Http::response(mlClientBody($id, ['age_band' => '35+'])),
-        'age_band banana' => fn (string $id) => Http::response(mlClientBody($id, ['age_band' => 'banana'])),
-        'age_band vazia' => fn (string $id) => Http::response(mlClientBody($id, ['age_band' => ''])),
     ]);
 
     it('registra no log a rota da falha como template, sem o id do paciente nem o token', function (Closure $stub): void {

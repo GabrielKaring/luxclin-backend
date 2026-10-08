@@ -658,8 +658,8 @@ válido, header da clínica B, esperando `404`; o do agregado, em
 `tests/Feature/FeatureStore/ProcedurePropensityShowTest.php`, onde nem a coorte nem o catálogo da
 outra clínica podem aparecer na resposta; e o das sequências, em
 `tests/Feature/FeatureStore/ProcedureSequenceShowTest.php`, com o procedimento e a linha de outra
-clínica respondendo `404`. `FeatureSnapshotRepositoryTest.php`, `ProcedurePropensityServiceTest.php` e
-`ProcedureSequenceQueryServiceTest.php` cobrem a mesma regra um nível abaixo.
+clínica respondendo `404`. `FeatureSnapshotRepositoryTest.php` e `ProcedurePropensityServiceTest.php`
+cobrem a mesma regra um nível abaixo.
 Ver [Multi-tenancy](02-multi-tenancy.md).
 
 ### Fuso horário

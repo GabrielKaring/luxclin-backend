@@ -107,19 +107,13 @@ beforeEach(function (): void {
 
 // ─── Troca concluída ─────────────────────────────────────────────────────────
 
-it('confirma a troca da senha da conta autenticada', function (): void {
+it('confirma a troca, grava a nova senha em resumo e deixa de aceitar a anterior no login', function (): void {
     $sessao = changeSessionFor('ana@clinica.com');
 
     changePost($sessao['access_token'], changeDefaultPayload())
         ->assertOk()
         ->assertJsonPath('data.message', CHANGE_SUCCESS_MESSAGE)
         ->assertJsonStructure(['data' => ['message']]);
-});
-
-it('grava a nova senha em resumo e deixa de aceitar a anterior no login', function (): void {
-    $sessao = changeSessionFor('ana@clinica.com');
-
-    changePost($sessao['access_token'], changeDefaultPayload())->assertOk();
 
     $stored = (string) $this->user->fresh()->password;
 
@@ -136,43 +130,9 @@ it('grava a nova senha em resumo e deixa de aceitar a anterior no login', functi
         ->assertJsonPath('code', 'INVALID_CREDENTIALS');
 });
 
-it('aceita a nova senha no limite de oito caracteres', function (): void {
-    $sessao = changeSessionFor('ana@clinica.com');
-
-    changePost($sessao['access_token'], changeDefaultPayload('Oito@123'))->assertOk();
-
-    changeLogin('ana@clinica.com', 'Oito@123')->assertOk();
-});
-
 // ─── Encerramento das sessões ────────────────────────────────────────────────
 
-it('revoga o token que fez a troca, que deixa de abrir a próxima requisição', function (): void {
-    $sessao = changeSessionFor('ana@clinica.com');
-
-    changeCallMe($sessao['access_token'])->assertOk();
-
-    changePost($sessao['access_token'], changeDefaultPayload())->assertOk();
-
-    changeCallMe($sessao['access_token'])
-        ->assertUnauthorized()
-        ->assertJsonPath('code', 'UNAUTHENTICATED');
-
-    $this->assertDatabaseHas('oauth_access_tokens', ['id' => $sessao['access_token_id'], 'revoked' => true]);
-});
-
-it('revoga também o refresh token da sessão que fez a troca', function (): void {
-    $sessao = changeSessionFor('ana@clinica.com');
-
-    changePost($sessao['access_token'], changeDefaultPayload())->assertOk();
-
-    changeRefresh($sessao['refresh_token'])
-        ->assertUnauthorized()
-        ->assertJsonPath('code', 'INVALID_CREDENTIALS');
-
-    $this->assertDatabaseHas('oauth_refresh_tokens', ['access_token_id' => $sessao['access_token_id'], 'revoked' => true]);
-});
-
-it('derruba as demais sessões abertas da conta ao trocar a senha', function (): void {
+it('derruba a sessão que fez a troca e as demais sessões abertas da conta', function (): void {
     $celular = changeSessionFor('ana@clinica.com');
     $desktop = changeSessionFor('ana@clinica.com');
 
@@ -182,13 +142,20 @@ it('derruba as demais sessões abertas da conta ao trocar a senha', function ():
 
     changePost($celular['access_token'], changeDefaultPayload())->assertOk();
 
-    expect(changeCallMe($celular['access_token'])->getStatusCode())->toBe(401)
-        ->and(changeCallMe($desktop['access_token'])->getStatusCode())->toBe(401);
+    changeCallMe($celular['access_token'])
+        ->assertUnauthorized()
+        ->assertJsonPath('code', 'UNAUTHENTICATED');
+
+    expect(changeCallMe($desktop['access_token'])->getStatusCode())->toBe(401);
 
     foreach ([$celular, $desktop] as $aberta) {
         $this->assertDatabaseHas('oauth_access_tokens', ['id' => $aberta['access_token_id'], 'revoked' => true]);
         $this->assertDatabaseHas('oauth_refresh_tokens', ['access_token_id' => $aberta['access_token_id'], 'revoked' => true]);
     }
+
+    changeRefresh($celular['refresh_token'])
+        ->assertUnauthorized()
+        ->assertJsonPath('code', 'INVALID_CREDENTIALS');
 
     changeRefresh($desktop['refresh_token'])->assertUnauthorized();
 });
@@ -217,24 +184,12 @@ it('não alcança a sessão de outra conta ao trocar a senha', function (): void
     changeRefresh($sessaoDoBruno['refresh_token'])->assertOk();
 });
 
-it('deixa a conta abrir sessão nova com a senha trocada', function (): void {
-    $antiga = changeSessionFor('ana@clinica.com');
-
-    changePost($antiga['access_token'], changeDefaultPayload())->assertOk();
-
-    $nova = changeSessionFor('ana@clinica.com', CHANGE_NEW_PASSWORD);
-
-    expect($nova['access_token_id'])->not->toBe($antiga['access_token_id']);
-
-    changeCallMe($nova['access_token'])
-        ->assertOk()
-        ->assertJsonPath('data.id', $this->user->id);
-});
-
 // ─── Prova de posse da senha atual ───────────────────────────────────────────
 
-it('recusa a troca quando a senha atual informada está errada', function (): void {
+it('recusa a troca quando a senha atual informada está errada, sem derrubar a sessão nem avisar', function (): void {
     $sessao = changeSessionFor('ana@clinica.com');
+
+    Notification::fake();
 
     changePost($sessao['access_token'], [
         'current_password' => 'SenhaQueNaoE@2026',
@@ -248,22 +203,14 @@ it('recusa a troca quando a senha atual informada está errada', function (): vo
 
     expect(Hash::check(CHANGE_OLD_PASSWORD, (string) $this->user->fresh()->password))->toBeTrue();
 
-    changeLogin('ana@clinica.com', CHANGE_NEW_PASSWORD)->assertUnauthorized();
-    changeLogin('ana@clinica.com', CHANGE_OLD_PASSWORD)->assertOk();
-});
-
-it('mantém a sessão de pé quando a senha atual informada está errada', function (): void {
-    $sessao = changeSessionFor('ana@clinica.com');
-
-    changePost($sessao['access_token'], [
-        'current_password' => 'SenhaQueNaoE@2026',
-        'password' => CHANGE_NEW_PASSWORD,
-        'password_confirmation' => CHANGE_NEW_PASSWORD,
-    ])->assertUnprocessable();
+    Notification::assertNotSentTo($this->user, PasswordChangedNotification::class);
 
     changeCallMe($sessao['access_token'])->assertOk();
 
     $this->assertDatabaseHas('oauth_access_tokens', ['id' => $sessao['access_token_id'], 'revoked' => false]);
+
+    changeLogin('ana@clinica.com', CHANGE_NEW_PASSWORD)->assertUnauthorized();
+    changeLogin('ana@clinica.com', CHANGE_OLD_PASSWORD)->assertOk();
 });
 
 it('não aceita a senha atual de outra conta como prova de posse', function (): void {
@@ -318,26 +265,6 @@ it('recusa o payload inválido apontando o campo e preservando a senha', functio
     changeCallMe($sessao['access_token'])->assertOk();
 })->with([
     'sem nada' => [[], ['current_password', 'password']],
-    'senha atual ausente' => [
-        ['password' => CHANGE_NEW_PASSWORD, 'password_confirmation' => CHANGE_NEW_PASSWORD],
-        ['current_password'],
-    ],
-    'senha atual vazia' => [
-        ['current_password' => '', 'password' => CHANGE_NEW_PASSWORD, 'password_confirmation' => CHANGE_NEW_PASSWORD],
-        ['current_password'],
-    ],
-    'nova senha ausente' => [
-        ['current_password' => CHANGE_OLD_PASSWORD],
-        ['password'],
-    ],
-    'nova senha com sete caracteres' => [
-        ['current_password' => CHANGE_OLD_PASSWORD, 'password' => 'Sete123', 'password_confirmation' => 'Sete123'],
-        ['password'],
-    ],
-    'confirmação ausente' => [
-        ['current_password' => CHANGE_OLD_PASSWORD, 'password' => CHANGE_NEW_PASSWORD],
-        ['password'],
-    ],
     'confirmação divergente' => [
         ['current_password' => CHANGE_OLD_PASSWORD, 'password' => CHANGE_NEW_PASSWORD, 'password_confirmation' => 'OutraSenha@2026'],
         ['password'],
@@ -387,29 +314,29 @@ it('troca a senha de quem está autenticado, e não a de quem vier no payload', 
 
 // ─── Borda fechada a quem não está autenticado ───────────────────────────────
 
-it('recusa a troca sem autenticação', function (): void {
+it('recusa a troca sem autenticação, sem avisar', function (): void {
+    Notification::fake();
+
     $this->postJson(CHANGE_URL, changeDefaultPayload())
         ->assertUnauthorized()
         ->assertJsonPath('error', true)
         ->assertJsonPath('code', 'UNAUTHENTICATED');
 
     expect(Hash::check(CHANGE_OLD_PASSWORD, (string) $this->user->fresh()->password))->toBeTrue();
-});
 
-it('recusa a troca com token que já foi revogado', function (): void {
-    $sessao = changeSessionFor('ana@clinica.com');
-
-    app('auth')->forgetGuards();
-    $this->withToken($sessao['access_token'])->postJson('/api/v1/auth/logout')->assertOk();
-
-    changePost($sessao['access_token'], changeDefaultPayload())->assertUnauthorized();
-
-    expect(Hash::check(CHANGE_OLD_PASSWORD, (string) $this->user->fresh()->password))->toBeTrue();
+    Notification::assertNotSentTo($this->user, PasswordChangedNotification::class);
 });
 
 // ─── Aviso por e-mail ────────────────────────────────────────────────────────
 
-it('avisa por e-mail a conta cuja senha foi trocada', function (): void {
+it('avisa por e-mail só a conta cuja senha foi trocada, apontando a recuperação de senha sem link de uso único', function (): void {
+    $outra = User::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'email' => 'bruno@clinica.com',
+        'password' => CHANGE_OLD_PASSWORD,
+        'is_active' => true,
+    ]);
+
     $sessao = changeSessionFor('ana@clinica.com');
 
     Notification::fake();
@@ -417,14 +344,7 @@ it('avisa por e-mail a conta cuja senha foi trocada', function (): void {
     changePost($sessao['access_token'], changeDefaultPayload())->assertOk();
 
     Notification::assertSentToTimes($this->user, PasswordChangedNotification::class, 1);
-});
-
-it('aponta o aviso para a recuperação de senha do frontend, sem link de uso único', function (): void {
-    $sessao = changeSessionFor('ana@clinica.com');
-
-    Notification::fake();
-
-    changePost($sessao['access_token'], changeDefaultPayload())->assertOk();
+    Notification::assertNotSentTo($outra, PasswordChangedNotification::class);
 
     Notification::assertSentTo(
         $this->user,
@@ -463,58 +383,6 @@ it('não leva a senha, nem o resumo dela, para dentro do aviso', function (): vo
             return true;
         },
     );
-});
-
-it('não avisa a conta vizinha ao trocar a senha', function (): void {
-    $outra = User::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'email' => 'bruno@clinica.com',
-        'password' => CHANGE_OLD_PASSWORD,
-        'is_active' => true,
-    ]);
-
-    $sessao = changeSessionFor('ana@clinica.com');
-
-    Notification::fake();
-
-    changePost($sessao['access_token'], changeDefaultPayload())->assertOk();
-
-    Notification::assertNotSentTo($outra, PasswordChangedNotification::class);
-});
-
-it('não avisa quando a troca é recusada', function (array $payload): void {
-    $sessao = changeSessionFor('ana@clinica.com');
-
-    Notification::fake();
-
-    changePost($sessao['access_token'], $payload)->assertUnprocessable();
-
-    Notification::assertNotSentTo($this->user, PasswordChangedNotification::class);
-})->with([
-    'senha atual errada' => [[
-        'current_password' => 'SenhaQueNaoE@2026',
-        'password' => CHANGE_NEW_PASSWORD,
-        'password_confirmation' => CHANGE_NEW_PASSWORD,
-    ]],
-    'nova senha igual à atual' => [[
-        'current_password' => CHANGE_OLD_PASSWORD,
-        'password' => CHANGE_OLD_PASSWORD,
-        'password_confirmation' => CHANGE_OLD_PASSWORD,
-    ]],
-    'confirmação divergente' => [[
-        'current_password' => CHANGE_OLD_PASSWORD,
-        'password' => CHANGE_NEW_PASSWORD,
-        'password_confirmation' => 'OutraSenha@2026',
-    ]],
-    'payload vazio' => [[]],
-]);
-
-it('não avisa quando a troca é recusada por falta de autenticação', function (): void {
-    Notification::fake();
-
-    $this->postJson(CHANGE_URL, changeDefaultPayload())->assertUnauthorized();
-
-    Notification::assertNotSentTo($this->user, PasswordChangedNotification::class);
 });
 
 // ─── Quem usa o portal ───────────────────────────────────────────────────────

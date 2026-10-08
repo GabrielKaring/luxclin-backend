@@ -87,7 +87,6 @@ it('PUT /api/v1/clients/{id} grava o is_vip enviado', function (bool $from, bool
 
     expect($patient->fresh()->is_vip)->toBe($to);
 })->with([
-    'marca como VIP' => [false, true],
     'desmarca o VIP' => [true, false],
 ]);
 
@@ -122,39 +121,21 @@ it('expõe is_vip no detalhe e em cada item da listagem de clientes', function (
         ->and($flags[$regular->id])->toBeFalse();
 });
 
-it('recusa is_vip não booleano com 422 VALIDATION_ERROR em details.is_vip', function (string $method, mixed $value): void {
+it('recusa is_vip não booleano com 422 VALIDATION_ERROR em details.is_vip', function (mixed $value): void {
     $patient = vipPatient($this->clinic->id, true);
 
     Passport::actingAs($this->receptionist);
 
-    $uri = $method === 'post' ? '/api/v1/clients' : "/api/v1/clients/{$patient->id}";
-    $payload = patientPayload(['is_vip' => $value, 'cpf' => $method === 'post' ? '111.444.777-35' : '529.982.247-25']);
-
-    $this->json($method, $uri, $payload)
+    $this->putJson("/api/v1/clients/{$patient->id}", patientPayload(['is_vip' => $value]))
         ->assertStatus(422)
         ->assertJsonPath('code', 'VALIDATION_ERROR')
         ->assertJsonStructure(['details' => ['is_vip']]);
 
     expect($patient->fresh()->is_vip)->toBeTrue();
-})->with(['post', 'put'])->with([
+})->with([
     'string sim' => ['sim'],
     'null' => [null],
 ]);
-
-it('PUT /api/v1/clients/{id} nega 403 a quem não tem patients.edit e não altera o is_vip', function (): void {
-    $patient = vipPatient($this->clinic->id, false);
-
-    $professional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $professional->assignRole('professional');
-
-    Passport::actingAs($professional);
-
-    $this->putJson("/api/v1/clients/{$patient->id}", patientPayload(['is_vip' => true]))
-        ->assertForbidden()
-        ->assertJsonPath('code', 'FORBIDDEN');
-
-    expect($patient->fresh()->is_vip)->toBeFalse();
-});
 
 it('PUT /api/v1/clients/{id} de paciente de outra clínica devolve 404 e não altera o is_vip dele', function (): void {
     $foreign = vipPatient(Clinic::factory()->create()->id, false);

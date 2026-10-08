@@ -24,7 +24,7 @@ Ela precisa estar acessível sem clonar nem rodar este projeto, e é isso que es
 | `config/scribe.php` | `type => 'static'`, saída em `docs/api`, chamada viva desligada |
 | `docs/api/openapi.yaml` | A spec, único artefato versionado |
 | `.gitignore` | Allow-list: `/docs/api/*` com exceção da spec |
-| `.github/workflows/ci.yml`, job `docs` | Dois gates: falha se a spec estiver atrasada e se for inválida |
+| `.github/workflows/ci.yml`, job `lint` (`Lint (Pint)`) | Depois do Pint, dois gates: falha se a spec estiver atrasada e se for inválida |
 | `config/app.php` | `locale` com default `pt_BR`, para a descrição não variar com o locale de quem gera |
 | `tests/Unit/Config/ScribeConfigTest.php` | Trava a config: tipo, caminho, chamada viva e o default do `base_url` |
 | `tests/Unit/Config/AppLocaleConfigTest.php` | Trava o default do locale |
@@ -90,13 +90,16 @@ status, e isso é dívida de contrato conhecida.
 
 ## Os dois gates do CI
 
-O job `docs` tem dois gates, de eixos diferentes: o primeiro cobra que a spec esteja **em dia** com
-as rotas, o segundo que ela seja **válida**. Spec atualizada pode ser spec inválida, e cliente
-gerado a partir dela quebra.
+Os gates rodam no job `Lint (Pint)`, depois do Pint, e são dois, de eixos diferentes: o primeiro
+cobra que a spec esteja **em dia** com as rotas, o segundo que ela seja **válida**. Spec atualizada
+pode ser spec inválida, e cliente gerado a partir dela quebra. Os passos da spec rodam mesmo com o
+Pint reprovado, desde que o `composer install` tenha passado, então um erro de estilo não esconde a
+deriva. Antes eles viviam num job próprio, que repetia o preparo de PHP do lint (ver o
+[documento 17](17-ci-testes.md#o-lint)).
 
 **Deriva.** Regenera a spec e falha se `git diff --quiet -- docs/api/openapi.yaml` acusar diferença,
-imprimindo o diff e a instrução de correção. Roda em paralelo com o job `lint` (Pint) e o `test`, e
-dispensa Postgres, mas não por não tocar o banco: a leitura descrita acima falha e o Scribe engole
+imprimindo o diff e a instrução de correção. Roda em paralelo com as fatias de teste e dispensa
+Postgres, mas não por não tocar o banco: a leitura descrita acima falha e o Scribe engole
 a exceção, caindo no exemplo do Faker. É isso que faz a variante de banco vazio ser a canônica.
 
 **Validade.** `redocly lint` sobre a spec, depois do gate de deriva, para o linter analisar o

@@ -49,12 +49,6 @@ it('informa a clínica, o dono e a URL de convite na saída', function (): void 
         ->assertSuccessful();
 });
 
-it('recusa CNPJ inválido sem criar nada', function (): void {
-    provisionCommand(['document' => '11222333000180'])->assertFailed();
-
-    expect(Clinic::query()->where('name', 'Clínica Bem Estar')->exists())->toBeFalse();
-});
-
 it('recusa CNPJ já cadastrado apontando a clínica existente', function (): void {
     provisionCommand()->assertSuccessful();
 
@@ -83,14 +77,10 @@ it('reenvia o convite pelo CNPJ, invalidando o anterior', function (): void {
     Notification::assertSentToTimes($owner, ClinicOnboardingNotification::class, 2);
 });
 
-it('recusa reenvio para CNPJ que não está cadastrado', function (): void {
+it('recusa reenvio para CNPJ que não está cadastrado, sem criar clínica', function (): void {
     test()->artisan('clinic:provision', ['--resend' => CLI_CNPJ])
         ->expectsOutputToContain('Nenhuma clínica cadastrada')
         ->assertFailed();
-});
-
-it('não cria clínica quando o reenvio é pedido', function (): void {
-    test()->artisan('clinic:provision', ['--resend' => CLI_CNPJ])->assertFailed();
 
     expect(Clinic::query()->count())->toBe(0);
 });

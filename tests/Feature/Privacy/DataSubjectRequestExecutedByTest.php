@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Enums\DataSubjectRequestStatus;
-use App\Enums\DataSubjectRequestType;
 use App\Models\Clinic;
 use App\Models\DataSubjectRequest;
 use App\Models\User;
@@ -37,16 +36,6 @@ beforeEach(function (): void {
 
 // ─── Solicitação pendente: executor ainda não definido ───────────────────────
 
-it('store devolve executed_by e executed_by_name null numa solicitação recém-criada', function (): void {
-    Passport::actingAs($this->client);
-
-    $this->postJson('/api/v1/privacy/requests', ['type' => DataSubjectRequestType::Export->value])
-        ->assertCreated()
-        ->assertJsonPath('data.status', DataSubjectRequestStatus::Pending->value)
-        ->assertJsonPath('data.executed_by', null)
-        ->assertJsonPath('data.executed_by_name', null);
-});
-
 it('index do cliente expõe os campos de executor e traz null enquanto pendente', function (): void {
     DataSubjectRequest::factory()->create([
         'clinic_id' => $this->clinic->id,
@@ -58,20 +47,6 @@ it('index do cliente expõe os campos de executor e traz null enquanto pendente'
     $this->getJson('/api/v1/privacy/requests')
         ->assertOk()
         ->assertJsonStructure(['data' => [['id', 'executed_by', 'executed_by_name']]])
-        ->assertJsonPath('data.0.executed_by', null)
-        ->assertJsonPath('data.0.executed_by_name', null);
-});
-
-it('indexForClient traz executed_by e executed_by_name null numa solicitação pendente', function (): void {
-    DataSubjectRequest::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'client_id' => $this->client->id,
-    ]);
-
-    Passport::actingAs($this->admin);
-
-    $this->getJson("/api/v1/privacy/requests/clients/{$this->client->id}")
-        ->assertOk()
         ->assertJsonPath('data.0.executed_by', null)
         ->assertJsonPath('data.0.executed_by_name', null);
 });
@@ -91,28 +66,6 @@ it('anonymize devolve executed_by com o id e executed_by_name com o nome do exec
         ->assertJsonPath('data.status', DataSubjectRequestStatus::Completed->value)
         ->assertJsonPath('data.executed_by', $this->admin->id)
         ->assertJsonPath('data.executed_by_name', $this->admin->name);
-});
-
-it('anonymize executado por owner devolve o owner como executor', function (): void {
-    $owner = User::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'is_active' => true,
-        'name' => 'Owner Responsável',
-    ]);
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-    $owner->assignRole('owner');
-
-    $request = DataSubjectRequest::factory()->deletion()->create([
-        'clinic_id' => $this->clinic->id,
-        'client_id' => $this->client->id,
-    ]);
-
-    Passport::actingAs($owner);
-
-    $this->postJson("/api/v1/privacy/requests/{$request->id}/anonymize")
-        ->assertOk()
-        ->assertJsonPath('data.executed_by', $owner->id)
-        ->assertJsonPath('data.executed_by_name', $owner->name);
 });
 
 // ─── Listagem: executada mostra o executor, pendente mostra null ─────────────

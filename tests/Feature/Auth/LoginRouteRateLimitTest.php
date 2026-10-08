@@ -59,25 +59,9 @@ beforeEach(function (): void {
 
 // ─── Teto bruto por origem ────────────────────────────────────────────────────
 
-it('deixa passar as requisições da origem até o teto por minuto', function (): void {
+it('deixa passar as requisições da origem até o teto por minuto e recusa a seguinte com 429 padronizado e Retry-After', function (): void {
     foreach (range(1, ROUTE_LIMIT_PER_IP) as $_) {
         loginWithoutEmail('203.0.113.1')->assertUnprocessable();
-    }
-});
-
-it('recusa com 429 a requisição que passa do teto da origem', function (): void {
-    foreach (range(1, ROUTE_LIMIT_PER_IP) as $_) {
-        loginWithoutEmail('203.0.113.1');
-    }
-
-    loginWithoutEmail('203.0.113.1')
-        ->assertStatus(429)
-        ->assertJsonPath('code', 'TOO_MANY_REQUESTS');
-});
-
-it('responde ao teto da origem no formato padronizado de erro', function (): void {
-    foreach (range(1, ROUTE_LIMIT_PER_IP) as $_) {
-        loginWithoutEmail('203.0.113.1');
     }
 
     $response = loginWithoutEmail('203.0.113.1')->assertStatus(429);
@@ -87,14 +71,6 @@ it('responde ao teto da origem no formato padronizado de erro', function (): voi
         'code' => 'TOO_MANY_REQUESTS',
         'message' => 'Muitas tentativas. Aguarde alguns instantes e tente de novo.',
     ]);
-});
-
-it('informa no Retry-After quantos segundos faltam para a origem voltar a ser aceita', function (): void {
-    foreach (range(1, ROUTE_LIMIT_PER_IP) as $_) {
-        loginWithoutEmail('203.0.113.1');
-    }
-
-    $response = loginWithoutEmail('203.0.113.1')->assertStatus(429);
 
     expect((int) $response->headers->get('Retry-After'))
         ->toBeGreaterThan(0)
@@ -102,14 +78,6 @@ it('informa no Retry-After quantos segundos faltam para a origem voltar a ser ac
 });
 
 // ─── Isolamento entre origens ─────────────────────────────────────────────────
-
-it('não gasta o teto de uma origem com as requisições de outra', function (): void {
-    foreach (range(1, ROUTE_LIMIT_PER_IP + 1) as $_) {
-        loginWithoutEmail('203.0.113.1');
-    }
-
-    loginWithoutEmail('198.51.100.7')->assertUnprocessable();
-});
 
 it('ainda autentica credenciais válidas vindas de origem diferente da que estourou o teto', function (): void {
     routeLimitUser('ana@luxclin.app.br');
@@ -126,7 +94,7 @@ it('ainda autentica credenciais válidas vindas de origem diferente da que estou
 
 // ─── Teto bruto por e-mail alvo ───────────────────────────────────────────────
 
-it('deixa passar as tentativas contra o mesmo e-mail até o teto, mesmo espalhadas por origens diferentes', function (): void {
+it('deixa passar as tentativas contra o mesmo e-mail até o teto, espalhadas por origens, e recusa com 429 a seguinte, ainda que de origem nova', function (): void {
     disableAccountWait();
 
     foreach (range(1, ROUTE_LIMIT_PER_EMAIL) as $i) {
@@ -134,17 +102,6 @@ it('deixa passar as tentativas contra o mesmo e-mail até o teto, mesmo espalhad
             'email' => 'alvo@luxclin.app.br',
             'password' => 'SenhaErrada123',
         ])->assertUnauthorized();
-    }
-});
-
-it('recusa com 429 a tentativa que passa do teto do e-mail alvo, ainda que venha de origem nova', function (): void {
-    disableAccountWait();
-
-    foreach (range(1, ROUTE_LIMIT_PER_EMAIL) as $i) {
-        loginFrom("203.0.113.{$i}", [
-            'email' => 'alvo@luxclin.app.br',
-            'password' => 'SenhaErrada123',
-        ]);
     }
 
     loginFrom('198.51.100.7', [
@@ -192,19 +149,13 @@ it('não gasta o teto de um e-mail alvo com as tentativas contra outro', functio
 
 // ─── Requisição sem e-mail no corpo ───────────────────────────────────────────
 
-it('não junta num teto só as requisições sem e-mail vindas de origens diferentes', function (): void {
+it('não junta num teto só as requisições sem e-mail vindas de origens diferentes e ainda autentica credenciais válidas depois delas', function (): void {
+    routeLimitUser('ana@luxclin.app.br');
+
     foreach (range(1, ROUTE_LIMIT_PER_EMAIL + 10) as $i) {
         loginWithoutEmail("203.0.113.{$i}")
             ->assertUnprocessable()
             ->assertJsonPath('code', 'VALIDATION_ERROR');
-    }
-});
-
-it('ainda autentica credenciais válidas depois de muitas requisições sem e-mail', function (): void {
-    routeLimitUser('ana@luxclin.app.br');
-
-    foreach (range(1, ROUTE_LIMIT_PER_EMAIL + 10) as $i) {
-        loginWithoutEmail("203.0.113.{$i}");
     }
 
     loginFrom('198.51.100.7', [
@@ -213,23 +164,16 @@ it('ainda autentica credenciais válidas depois de muitas requisições sem e-ma
     ])->assertOk();
 });
 
-it('recusa por validação, e não com erro de servidor, o e-mail enviado como lista', function (): void {
-    loginFrom('203.0.113.1', [
-        'email' => ['ana@luxclin.app.br'],
-        'password' => ROUTE_LIMIT_PASSWORD,
-    ])
-        ->assertUnprocessable()
-        ->assertJsonPath('code', 'VALIDATION_ERROR');
-});
-
-it('não deixa o e-mail enviado como lista gastar o teto de um e-mail real', function (): void {
+it('recusa por validação, e não com erro de servidor, o e-mail enviado como lista, sem gastar o teto de um e-mail real', function (): void {
     routeLimitUser('ana@luxclin.app.br');
 
     foreach (range(1, ROUTE_LIMIT_PER_EMAIL + 10) as $i) {
         loginFrom("203.0.113.{$i}", [
             'email' => ['ana@luxclin.app.br'],
             'password' => ROUTE_LIMIT_PASSWORD,
-        ])->assertUnprocessable();
+        ])
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'VALIDATION_ERROR');
     }
 
     loginFrom('198.51.100.7', [

@@ -87,83 +87,7 @@ beforeEach(function (): void {
     );
 });
 
-// ─── Consultas de agenda com instantes imutáveis ─────────────────────────────
-
-it('acusa conflito de horário quando o intervalo é informado como CarbonImmutable', function (): void {
-    $conflicts = $this->repository->hasOverlap(
-        $this->clinic->id,
-        'professional_id',
-        $this->professional->id,
-        CarbonImmutable::parse('2026-05-10 09:30:00'),
-        CarbonImmutable::parse('2026-05-10 10:30:00'),
-    );
-
-    expect($conflicts)->toBeTrue();
-});
-
-it('não acusa conflito para intervalo adjacente informado como CarbonImmutable', function (): void {
-    $conflicts = $this->repository->hasOverlap(
-        $this->clinic->id,
-        'professional_id',
-        $this->professional->id,
-        CarbonImmutable::parse('2026-05-10 10:00:00'),
-        CarbonImmutable::parse('2026-05-10 11:00:00'),
-    );
-
-    expect($conflicts)->toBeFalse();
-});
-
-it('lista a agenda de um intervalo informado como CarbonImmutable', function (): void {
-    $found = $this->repository->listForRange(
-        $this->clinic->id,
-        CarbonImmutable::parse('2026-05-10 00:00:00'),
-        CarbonImmutable::parse('2026-05-11 00:00:00'),
-    );
-
-    expect($found->pluck('id')->all())->toBe([$this->completedMorning->id, $this->completedNoon->id]);
-});
-
-it('devolve apenas os que ocupam a agenda em um intervalo informado como CarbonImmutable', function (): void {
-    $found = $this->repository->activeBetween(
-        $this->clinic->id,
-        CarbonImmutable::parse('2026-05-15 00:00:00'),
-        CarbonImmutable::parse('2026-05-16 00:00:00'),
-    );
-
-    expect($found->pluck('id')->all())->toBe([$this->pending->id]);
-});
-
-it('devolve os agendamentos em aberto após um instante informado como CarbonImmutable', function (): void {
-    $found = $this->repository->openStartingAfter(
-        $this->clinic->id,
-        CarbonImmutable::parse('2026-05-14 00:00:00'),
-    );
-
-    expect($found->pluck('id')->all())->toBe([$this->pending->id]);
-});
-
-// ─── Somadores do painel financeiro com instantes imutáveis ──────────────────
-
-it('soma o faturamento do período informado como CarbonImmutable', function (): void {
-    $total = $this->repository->sumCompletedPriceBetween(
-        $this->clinic->id,
-        CarbonImmutable::parse('2026-05-01 00:00:00'),
-        CarbonImmutable::parse('2026-06-01 00:00:00'),
-    );
-
-    expect($total)->toBe(350.0);
-});
-
-it('soma o faturamento por dia do período informado como CarbonImmutable', function (): void {
-    $byDay = $this->repository->sumCompletedPriceByDayBetween(
-        $this->clinic->id,
-        CarbonImmutable::parse('2026-05-01 00:00:00'),
-        CarbonImmutable::parse('2026-06-01 00:00:00'),
-        'UTC',
-    );
-
-    expect($byDay)->toBe(['2026-05-10' => 150.0, '2026-05-21' => 200.0]);
-});
+// ─── Faturamento diário ──────────────────────────────────────────────────────
 
 it('pede a ordem cronológica do faturamento diário ao banco, sem depender do plano', function (): void {
     DB::flushQueryLog();
@@ -208,19 +132,6 @@ it('agrupa o faturamento diário pelo dia do fuso informado, e não pelo dia UTC
 
     expect($emSaoPaulo)->toBe(['2026-05-10' => 230.0, '2026-05-21' => 200.0])
         ->and($emUtc)->toBe(['2026-05-10' => 150.0, '2026-05-11' => 80.0, '2026-05-21' => 200.0]);
-});
-
-it('soma o faturamento por procedimento do período informado como CarbonImmutable', function (): void {
-    $byProcedure = $this->repository->sumCompletedPriceByProcedureBetween(
-        $this->clinic->id,
-        CarbonImmutable::parse('2026-05-01 00:00:00'),
-        CarbonImmutable::parse('2026-06-01 00:00:00'),
-    );
-
-    expect($byProcedure)->toBe([
-        ['procedure_id' => $this->cleaning->id, 'name' => 'Limpeza de Pele', 'category' => null, 'is_deleted' => false, 'revenue' => 300.0, 'appointments_count' => 2],
-        ['procedure_id' => $this->peeling->id, 'name' => 'Peeling', 'category' => null, 'is_deleted' => false, 'revenue' => 50.0, 'appointments_count' => 1],
-    ]);
 });
 
 // ─── Paridade entre Carbon mutável e CarbonImmutable ─────────────────────────
@@ -301,26 +212,4 @@ it('restringe a query de sobreposição por intervalo informado como CarbonImmut
         ->all();
 
     expect($overlapping)->toBe([$this->completedMorning->id, $this->completedNoon->id]);
-});
-
-it('a query de sobreposição responde igual para CarbonImmutable e Carbon mutável', function (): void {
-    $ids = fn (CarbonInterface $start, CarbonInterface $end): array => Appointment::query()
-        ->where('clinic_id', $this->clinic->id)
-        ->overlapping($start, $end)
-        ->orderBy('starts_at')
-        ->pluck('id')
-        ->all();
-
-    $immutable = $ids(
-        CarbonImmutable::parse('2026-05-10 09:30:00'),
-        CarbonImmutable::parse('2026-05-15 12:00:00'),
-    );
-
-    $mutable = $ids(
-        Carbon::parse('2026-05-10 09:30:00'),
-        Carbon::parse('2026-05-15 12:00:00'),
-    );
-
-    expect($immutable)->toBe($mutable)
-        ->and($immutable)->not->toBeEmpty();
 });

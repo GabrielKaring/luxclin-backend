@@ -78,8 +78,9 @@ beforeEach(function (): void {
 
 // ─── Convite de cadastro de clínica não vale como convite de usuário interno ──
 
-it('recusa na definição de senha o token emitido para o cadastro da clínica', function (): void {
+it('recusa na definição de senha o token emitido para o cadastro da clínica sem trocar a senha, confirmar o e-mail nem gastar o convite', function (): void {
     [$owner, $token] = separationOnboardingInvite();
+    $senhaAtual = $owner->password;
 
     $this->postJson(SET_PASSWORD_URL, [
         'token' => $token,
@@ -89,62 +90,21 @@ it('recusa na definição de senha o token emitido para o cadastro da clínica',
     ])
         ->assertUnprocessable()
         ->assertJsonPath('details.token', ['Link inválido ou expirado. Solicite um novo convite.']);
-});
 
-it('não troca a senha do owner ao recusar o token de cadastro na definição de senha', function (): void {
-    [$owner, $token] = separationOnboardingInvite();
-    $senhaAtual = $owner->password;
-
-    $this->postJson(SET_PASSWORD_URL, [
-        'token' => $token,
-        'email' => $owner->email,
-        'password' => 'novaSenha@2026',
-        'password_confirmation' => 'novaSenha@2026',
-    ])->assertUnprocessable();
-
-    expect($owner->fresh()->password)->toBe($senhaAtual);
-});
-
-it('não confirma o e-mail do owner ao recusar o token de cadastro na definição de senha', function (): void {
-    [$owner, $token] = separationOnboardingInvite();
-
-    $this->postJson(SET_PASSWORD_URL, [
-        'token' => $token,
-        'email' => $owner->email,
-        'password' => 'novaSenha@2026',
-        'password_confirmation' => 'novaSenha@2026',
-    ])->assertUnprocessable();
-
-    expect($owner->fresh()->email_verified_at)->toBeNull();
-});
-
-it('mantém o convite de cadastro utilizável depois de recusado na definição de senha', function (): void {
-    [$owner, $token] = separationOnboardingInvite();
-
-    $this->postJson(SET_PASSWORD_URL, [
-        'token' => $token,
-        'email' => $owner->email,
-        'password' => 'novaSenha@2026',
-        'password_confirmation' => 'novaSenha@2026',
-    ])->assertUnprocessable();
+    expect($owner->fresh()->password)->toBe($senhaAtual)
+        ->and($owner->fresh()->email_verified_at)->toBeNull();
 
     $this->postJson(ONBOARDING_SESSION_URL, ['token' => $token])->assertOk();
 });
 
 // ─── Convite de usuário interno não abre a sessão de cadastro da clínica ──────
 
-it('recusa na sessão de cadastro o token do convite de usuário interno', function (): void {
-    [, $token] = separationInternalInvite();
+it('recusa na sessão de cadastro o token do convite de usuário interno, que segue utilizável', function (): void {
+    [$invited, $token] = separationInternalInvite();
 
     $this->postJson(ONBOARDING_SESSION_URL, ['token' => $token])
         ->assertUnprocessable()
         ->assertJsonPath('details.token', ['Link inválido ou expirado. Solicite um novo convite.']);
-});
-
-it('mantém o convite de usuário interno utilizável depois de recusado na sessão de cadastro', function (): void {
-    [$invited, $token] = separationInternalInvite();
-
-    $this->postJson(ONBOARDING_SESSION_URL, ['token' => $token])->assertUnprocessable();
 
     $this->postJson(SET_PASSWORD_URL, [
         'token' => $token,

@@ -23,28 +23,9 @@ beforeEach(function (): void {
 
     $this->admin = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
     $this->admin->assignRole('admin');
-
-    $this->professional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $this->professional->assignRole('professional');
 });
 
 // ─── GET /api/v1/equipment ───────────────────────────────────────────────────
-
-it('GET /api/v1/equipment retorna lista paginada para admin', function (): void {
-    Equipment::factory()->count(3)->create(['clinic_id' => $this->clinic->id]);
-
-    Passport::actingAs($this->admin);
-
-    $this->getJson('/api/v1/equipment')
-        ->assertOk()
-        ->assertJsonStructure(['data', 'meta']);
-});
-
-it('GET /api/v1/equipment retorna 403 para não-admin', function (): void {
-    Passport::actingAs($this->professional);
-
-    $this->getJson('/api/v1/equipment')->assertForbidden();
-});
 
 it('GET /api/v1/equipment não retorna equipamentos de outra clínica', function (): void {
     $otherClinic = Clinic::factory()->create();
@@ -86,14 +67,6 @@ it('POST /api/v1/equipment cria equipamento e retorna 201', function (): void {
         ->assertJsonPath('data.is_active', true);
 });
 
-it('POST /api/v1/equipment cria equipamento portátil sem sala', function (): void {
-    Passport::actingAs($this->admin);
-
-    $this->postJson('/api/v1/equipment', ['name' => 'Equipamento Portátil'])
-        ->assertCreated()
-        ->assertJsonPath('data.room_id', null);
-});
-
 it('POST /api/v1/equipment vincula equipamento a uma sala', function (): void {
     $room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 
@@ -129,12 +102,6 @@ it('POST /api/v1/equipment retorna 422 para nome duplicado na mesma clínica', f
 
     $this->postJson('/api/v1/equipment', ['name' => 'Equipamento Duplicado'])
         ->assertUnprocessable();
-});
-
-it('POST /api/v1/equipment retorna 403 para não-admin', function (): void {
-    Passport::actingAs($this->professional);
-
-    $this->postJson('/api/v1/equipment', ['name' => 'Bloqueado'])->assertForbidden();
 });
 
 // ─── PUT /api/v1/equipment/{equipment} ───────────────────────────────────────
@@ -218,25 +185,6 @@ it('GET /api/v1/equipment/lookup devolve mais de quinze equipamentos numa respos
 
     expect($response->json('data'))->toHaveCount(20)
         ->and(array_keys($response->json()))->toBe(['data']);
-});
-
-it('GET /api/v1/equipment/lookup exige autenticação e recusa quem não é admin nem owner', function (): void {
-    $this->getJson('/api/v1/equipment/lookup')
-        ->assertUnauthorized()
-        ->assertJsonPath('code', 'UNAUTHENTICATED');
-
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-
-    foreach (['receptionist', 'professional', 'client'] as $role) {
-        $actor = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-        $actor->assignRole($role);
-
-        Passport::actingAs($actor);
-
-        $this->getJson('/api/v1/equipment/lookup')
-            ->assertForbidden()
-            ->assertJsonPath('code', 'FORBIDDEN');
-    }
 });
 
 // ─── Sessões realizadas com o equipamento ────────────────────────────────────

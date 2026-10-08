@@ -18,7 +18,7 @@ dataset('requests do portal', [
 ]);
 
 describe('Documentação dos requests do portal', function (): void {
-    it('documenta exatamente os parâmetros que a validação aceita', function (string $requestClass): void {
+    it('documenta exatamente os parâmetros que a validação aceita e descreve e exemplifica cada um', function (string $requestClass): void {
         $request = new $requestClass;
 
         $validated = RequestDocumentation::validatedParameterNames($request);
@@ -36,10 +36,6 @@ describe('Documentação dos requests do portal', function (): void {
             implode(', ', $naoDocumentados) ?: '-',
             implode(', ', $inexistentes) ?: '-',
         ));
-    })->with('requests do portal');
-
-    it('descreve e exemplifica cada parâmetro documentado', function (string $requestClass): void {
-        $request = new $requestClass;
 
         foreach (['queryParameters', 'bodyParameters'] as $source) {
             if (! method_exists($request, $source)) {

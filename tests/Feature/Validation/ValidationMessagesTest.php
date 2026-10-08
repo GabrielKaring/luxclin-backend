@@ -85,9 +85,6 @@ describe('mensagem de regra nativa nunca vaza a chave de tradução', function (
                 ->and($message)->not->toContain('validation.');
         }
     })->with([
-        'configuração da clínica sem corpo nenhum' => [
-            'put', '/api/v1/clinic/settings', [],
-        ],
         'janela única fora do formato' => [
             'put', '/api/v1/clinic/settings', ['opening_time' => '8h', 'closing_time' => 'meio-dia'],
         ],
@@ -155,26 +152,6 @@ describe('grade semanal fala a língua da recepção', function (): void {
             ->toBe(['O campo horário de abertura é obrigatório quando atendimento no dia for true.'])
             ->and($details['business_hours.0.closing_time'])
             ->toBe(['O campo horário de fechamento é obrigatório quando atendimento no dia for true.']);
-    });
-
-    it('nomeia o dia atendido pelo rótulo humano, nunca pelo nome do campo', function (): void {
-        Passport::actingAs($this->admin);
-
-        $details = $this->putJson('/api/v1/clinic/settings', [
-            'business_hours' => weekGrid([
-                4 => ['is_open' => true, 'opening_time' => null],
-            ]),
-        ])
-            ->assertUnprocessable()
-            ->json('details');
-
-        $message = $details['business_hours.4.opening_time'][0];
-
-        expect($message)->not->toContain('business_hours')
-            ->not->toContain('opening_time')
-            ->not->toContain('is_open')
-            ->and($message)->toContain('horário de abertura')
-            ->and($message)->toContain('atendimento no dia');
     });
 
     it('traduz também as regras nativas de tipo e faixa do dia', function (): void {

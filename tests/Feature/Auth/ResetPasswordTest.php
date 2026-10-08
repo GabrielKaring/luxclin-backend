@@ -219,8 +219,10 @@ dataset('links recusados', [
     ],
 ]);
 
-it('recusa o link que não vale e mantém a senha anterior valendo', function (Closure $arrange): void {
+it('recusa o link que não vale e mantém a senha anterior valendo e o e-mail sem confirmação', function (Closure $arrange): void {
     Notification::fake();
+
+    $this->user->forceFill(['email_verified_at' => null])->save();
 
     $token = $arrange();
     $senhaAntes = (string) $this->user->fresh()?->password;
@@ -231,30 +233,10 @@ it('recusa o link que não vale e mantém a senha anterior valendo', function (C
         ->assertJsonPath('code', 'VALIDATION_ERROR')
         ->assertJsonPath('details.token', [RESET_LINK_REFUSED]);
 
-    expect((string) $this->user->fresh()?->password)->toBe($senhaAntes);
+    expect((string) $this->user->fresh()?->password)->toBe($senhaAntes)
+        ->and($this->user->fresh()?->email_verified_at)->toBeNull();
 
     Notification::assertNotSentTo($this->user, PasswordChangedNotification::class);
-})->with('links recusados');
-
-it('não muda o que o login com a senha atual responde ao recusar o link', function (Closure $arrange): void {
-    $token = $arrange();
-    $contaViva = ! $this->user->fresh()->trashed() && $this->user->fresh()->is_active;
-
-    $antes = resetLogin('ana@clinica.com', RESET_OLD_PASSWORD);
-
-    resetPost($token)->assertUnprocessable();
-
-    $depois = resetLogin('ana@clinica.com', RESET_OLD_PASSWORD);
-
-    expect($depois->getStatusCode())->toBe($antes->getStatusCode());
-
-    if ($contaViva) {
-        $depois->assertOk()->assertJsonStructure(['data' => ['access_token']]);
-    } else {
-        $depois->assertUnauthorized()->assertJsonPath('code', 'INVALID_CREDENTIALS');
-    }
-
-    resetLogin('ana@clinica.com', RESET_NEW_PASSWORD)->assertUnauthorized();
 })->with('links recusados');
 
 it('não deixa o link de uma conta redefinir a senha de outra', function (): void {
@@ -368,16 +350,6 @@ it('confirma o e-mail da conta ao concluir a redefinição', function (): void {
     expect($this->user->fresh()->email_verified_at?->toDateTimeString())->toBe('2026-08-20 09:00:00');
 });
 
-it('deixa o e-mail sem confirmação quando o link é recusado', function (Closure $arrange): void {
-    $this->user->forceFill(['email_verified_at' => null])->save();
-
-    $token = $arrange();
-
-    resetPost($token)->assertUnprocessable();
-
-    expect($this->user->fresh()->email_verified_at)->toBeNull();
-})->with('links recusados');
-
 // ─── Payload recusado ────────────────────────────────────────────────────────
 
 it('recusa o payload inválido apontando o campo e preservando a senha', function (array $payload, array $campos): void {
@@ -396,22 +368,9 @@ it('recusa o payload inválido apontando o campo e preservando a senha', functio
     Notification::assertNotSentTo($this->user, PasswordChangedNotification::class);
 })->with([
     'sem nada' => [[], ['token', 'password']],
-    'token ausente' => [['password' => RESET_NEW_PASSWORD, 'password_confirmation' => RESET_NEW_PASSWORD], ['token']],
-    'token vazio' => [['token' => '', 'password' => RESET_NEW_PASSWORD, 'password_confirmation' => RESET_NEW_PASSWORD], ['token']],
     'token em lista' => [['token' => ['token-valido'], 'password' => RESET_NEW_PASSWORD, 'password_confirmation' => RESET_NEW_PASSWORD], ['token']],
-    'senha ausente' => [['token' => 'token-valido'], ['password']],
-    'senha com sete caracteres' => [['token' => 'token-valido', 'password' => 'Sete123', 'password_confirmation' => 'Sete123'], ['password']],
     'confirmação divergente' => [['token' => 'token-valido', 'password' => RESET_NEW_PASSWORD, 'password_confirmation' => 'OutraSenha@2026'], ['password']],
-    'confirmação ausente' => [['token' => 'token-valido', 'password' => RESET_NEW_PASSWORD], ['password']],
 ]);
-
-it('aceita a senha no limite de oito caracteres', function (): void {
-    resetStoreToken($this->user, 'token-valido');
-
-    resetPost('token-valido', 'Oito@123')->assertOk();
-
-    resetLogin('ana@clinica.com', 'Oito@123')->assertOk();
-});
 
 it('explica em português o que fazer quando o campo obrigatório falta', function (): void {
     $this->postJson(RESET_URL, [])

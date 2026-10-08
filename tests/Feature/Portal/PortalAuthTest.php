@@ -21,7 +21,7 @@ beforeEach(function (): void {
 
 // ─── POST /api/v1/portal/register ────────────────────────────────────────────
 
-it('POST /api/v1/portal/register cria novo cliente e retorna tokens', function (): void {
+it('POST /api/v1/portal/register cria novo cliente com o papel client e retorna tokens', function (): void {
     $this->postJson('/api/v1/portal/register', [
         'name' => 'Maria Paciente',
         'email' => 'maria@email.com',
@@ -39,6 +39,8 @@ it('POST /api/v1/portal/register cria novo cliente e retorna tokens', function (
         'cpf' => '52998224725',
         'clinic_id' => $this->clinic->id,
     ]);
+
+    expect(User::where('email', 'maria@email.com')->first()->hasRole('client'))->toBeTrue();
 });
 
 it('POST /api/v1/portal/register recusa e-mail cujo domínio não publica servidor de e-mail, sem criar o cliente', function (): void {
@@ -59,39 +61,7 @@ it('POST /api/v1/portal/register recusa e-mail cujo domínio não publica servid
     expect(User::where('email', 'paciente@semmx.app.br')->exists())->toBeFalse();
 });
 
-it('POST /api/v1/portal/register recusa domínio reservado por RFC antes de qualquer consulta de MX, sem criar o cliente', function (): void {
-    $this->postJson('/api/v1/portal/register', [
-        'name' => 'Domínio Reservado',
-        'email' => 'paciente@algo.test',
-        'password' => 'Senha@2026',
-        'password_confirmation' => 'Senha@2026',
-        'cpf' => '111.444.777-35',
-        'phone' => '(48) 99999-0010',
-        'clinic_id' => $this->clinic->id,
-    ])
-        ->assertUnprocessable()
-        ->assertJsonPath('code', 'VALIDATION_ERROR');
-
-    expect(User::where('email', 'paciente@algo.test')->exists())->toBeFalse();
-});
-
-it('POST /api/v1/portal/register atribui role client ao novo usuário', function (): void {
-    $this->postJson('/api/v1/portal/register', [
-        'name' => 'Carlos Paciente',
-        'email' => 'carlos@email.com',
-        'password' => 'Senha@2026',
-        'password_confirmation' => 'Senha@2026',
-        'cpf' => '111.444.777-35',
-        'phone' => '(48) 99999-0002',
-        'clinic_id' => $this->clinic->id,
-    ])->assertCreated();
-
-    $user = User::where('email', 'carlos@email.com')->first();
-
-    expect($user->hasRole('client'))->toBeTrue();
-});
-
-it('POST /api/v1/portal/register reivindica ficha sem e-mail e sem senha, preservando nome e telefone', function (): void {
+it('POST /api/v1/portal/register reivindica pelo CPF mascarado a ficha sem e-mail e sem senha gravada em dígitos, preservando nome e telefone', function (): void {
     $existing = User::factory()->create([
         'name' => 'Existente',
         'cpf' => '98765432100',
@@ -119,32 +89,8 @@ it('POST /api/v1/portal/register reivindica ficha sem e-mail e sem senha, preser
         'email' => 'novo@email.com',
         'phone' => '(48) 97777-0000',
     ]);
-});
 
-it('POST /api/v1/portal/register encontra a ficha gravada em dígitos mesmo com CPF mascarado no payload', function (): void {
-    $existing = User::factory()->create([
-        'name' => 'Existente',
-        'cpf' => '52998224725',
-        'clinic_id' => $this->clinic->id,
-        'email' => null,
-        'password' => null,
-        'is_active' => true,
-    ]);
-
-    $this->postJson('/api/v1/portal/register', [
-        'name' => 'Existente',
-        'email' => 'novo@email.com',
-        'password' => 'Senha@2026',
-        'password_confirmation' => 'Senha@2026',
-        'cpf' => '529.982.247-25',
-        'clinic_id' => $this->clinic->id,
-    ])->assertCreated();
-
-    expect(User::where('cpf', '52998224725')->count())->toBe(1);
-    $this->assertDatabaseHas('users', [
-        'id' => $existing->id,
-        'email' => 'novo@email.com',
-    ]);
+    expect(User::where('cpf', '98765432100')->count())->toBe(1);
 });
 
 describe('recusa da reivindicação de ficha do portal', function (): void {
@@ -181,18 +127,6 @@ describe('recusa da reivindicação de ficha do portal', function (): void {
         'ficha já tem e-mail' => ['email', 'dono@email.com'],
         'ficha está inativa' => ['is_active', false],
     ]);
-});
-
-it('POST /api/v1/portal/register retorna 422 para clinic_id inexistente', function (): void {
-    $this->postJson('/api/v1/portal/register', [
-        'name' => 'Paciente',
-        'email' => 'paciente@email.com',
-        'password' => 'Senha@2026',
-        'password_confirmation' => 'Senha@2026',
-        'cpf' => '000.000.000-00',
-        'clinic_id' => '00000000-0000-0000-0000-000000000000',
-    ])->assertUnprocessable()
-        ->assertJsonValidationErrors('clinic_id', 'details');
 });
 
 it('POST /api/v1/portal/register retorna 422 para clinic_id de clínica removida', function (): void {

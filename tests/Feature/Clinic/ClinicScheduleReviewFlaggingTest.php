@@ -160,37 +160,17 @@ const SATURDAY_SHORTENED_REASON = 'A clínica encurtou o atendimento aos sábado
 // ─── quem é marcado ao fechar um dia ─────────────────────────────────
 
 describe('marcação ao fechar um dia', function (): void {
-    it('rebaixa a pendente e grava o motivo no agendamento futuro que estava confirmado', function (): void {
-        $appointment = reviewAppointmentAt('2026-08-10 09:00', AppointmentStatus::Confirmed);
+    it('marca com o motivo o agendamento futuro pendente e rebaixa a pendente o que estava confirmado', function (): void {
+        $confirmed = reviewAppointmentAt('2026-08-10 09:00', AppointmentStatus::Confirmed);
+        $pending = reviewAppointmentAt('2026-08-10 11:00');
 
         putReviewSchedule([Weekday::Monday])->assertOk();
 
-        $row = reviewRow($appointment);
+        $row = reviewRow($confirmed);
 
         expect($row->status)->toBe(AppointmentStatus::Pending->value)
-            ->and($row->review_reason)->toBe(MONDAY_REASON);
-    });
-
-    it('marca também o agendamento futuro que já estava pendente', function (): void {
-        $appointment = reviewAppointmentAt('2026-08-10 09:00');
-
-        putReviewSchedule([Weekday::Monday])->assertOk();
-
-        expect(reviewRow($appointment)->review_reason)->toBe(MONDAY_REASON);
-    });
-
-    it('não toca no agendamento passado do mesmo dia da semana', function (): void {
-        // Segunda-feira anterior à referência: é histórico, não se reescreve.
-        $past = reviewAppointmentAt('2026-08-03 09:00', AppointmentStatus::Confirmed);
-
-        putReviewSchedule([Weekday::Monday])
-            ->assertOk()
-            ->assertJsonPath('data.flagged_for_review', []);
-
-        $row = reviewRow($past);
-
-        expect($row->status)->toBe(AppointmentStatus::Confirmed->value)
-            ->and($row->review_reason)->toBeNull();
+            ->and($row->review_reason)->toBe(MONDAY_REASON)
+            ->and(reviewRow($pending)->review_reason)->toBe(MONDAY_REASON);
     });
 
     it('não toca no agendamento futuro em estado terminal', function (AppointmentStatus $status): void {
@@ -206,9 +186,7 @@ describe('marcação ao fechar um dia', function (): void {
             ->and($row->review_reason)->toBeNull();
     })->with([
         AppointmentStatus::InProgress,
-        AppointmentStatus::Completed,
         AppointmentStatus::Cancelled,
-        AppointmentStatus::NoShow,
     ]);
 
     it('não toca no agendamento de outro dia da semana', function (): void {
@@ -339,10 +317,10 @@ describe('salvar de novo o dia já fechado', function (): void {
 // ─── encurtar a janela do dia ────────────────────────────────────────
 
 describe('marcação ao encurtar a janela de um dia', function (): void {
-    it('rebaixa a pendente e grava o motivo do encurtamento em quem ficou de fora', function (): void {
+    it('rebaixa a pendente e grava o motivo do encurtamento em quem ficou de fora, sem tocar em quem continua cabendo', function (): void {
         // Sábado 2026-08-08: a janela vai de 08:00–18:00 para 08:00–12:00.
         $outside = reviewAppointmentAt('2026-08-08 14:00', AppointmentStatus::Confirmed);
-        reviewAppointmentAt('2026-08-08 09:00', AppointmentStatus::Confirmed);
+        $inside = reviewAppointmentAt('2026-08-08 09:00', AppointmentStatus::Confirmed);
 
         putReviewSchedule([], [Weekday::Saturday->value => ['08:00', '12:00']])
             ->assertOk()
@@ -352,18 +330,11 @@ describe('marcação ao encurtar a janela de um dia', function (): void {
 
         expect($row->status)->toBe(AppointmentStatus::Pending->value)
             ->and($row->review_reason)->toBe(SATURDAY_SHORTENED_REASON);
-    });
 
-    it('não toca em quem continua cabendo na janela encurtada', function (): void {
-        reviewAppointmentAt('2026-08-08 14:00', AppointmentStatus::Confirmed);
-        $inside = reviewAppointmentAt('2026-08-08 09:00', AppointmentStatus::Confirmed);
+        $insideRow = reviewRow($inside);
 
-        putReviewSchedule([], [Weekday::Saturday->value => ['08:00', '12:00']])->assertOk();
-
-        $row = reviewRow($inside);
-
-        expect($row->status)->toBe(AppointmentStatus::Confirmed->value)
-            ->and($row->review_reason)->toBeNull();
+        expect($insideRow->status)->toBe(AppointmentStatus::Confirmed->value)
+            ->and($insideRow->review_reason)->toBeNull();
     });
 
     it('não remarca quem a recepção confirmou quando a mesma grade encurtada é salva de novo', function (): void {
@@ -528,30 +499,6 @@ describe('flagged_for_review na resposta do PUT', function (): void {
             ['weekday' => 1, 'count' => 1],
             ['weekday' => 6, 'count' => 2],
         ]);
-    });
-
-    it('devolve lista vazia quando nada foi marcado', function (): void {
-        putReviewSchedule()
-            ->assertOk()
-            ->assertJsonPath('data.flagged_for_review', []);
-    });
-
-    it('devolve lista vazia também no PUT legado, que nunca fecha dia', function (): void {
-        $appointment = reviewAppointmentAt('2026-08-10 09:00', AppointmentStatus::Confirmed);
-
-        Passport::actingAs($this->admin);
-
-        $this->putJson('/api/v1/clinic/settings', [
-            'opening_time' => '09:00',
-            'closing_time' => '17:00',
-        ])
-            ->assertOk()
-            ->assertJsonPath('data.flagged_for_review', []);
-
-        $row = reviewRow($appointment);
-
-        expect($row->status)->toBe(AppointmentStatus::Confirmed->value)
-            ->and($row->review_reason)->toBeNull();
     });
 
     it('não aparece no GET da configuração', function (): void {

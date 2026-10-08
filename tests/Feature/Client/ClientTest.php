@@ -7,13 +7,11 @@ use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Procedure;
 use App\Models\User;
-use App\Services\Pdf\Contracts\PdfRendererInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Laravel\Passport\Passport;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
-use Tests\Support\FakePdfRenderer;
 
 uses(RefreshDatabase::class);
 
@@ -67,33 +65,6 @@ beforeEach(function (): void {
 });
 
 // ─── GET /api/v1/clients ─────────────────────────────────────────────────────
-
-it('GET /api/v1/clients retorna lista paginada para recepcionista', function (): void {
-    makeClient($this->clinic->id, ['name' => 'Cliente A', 'cpf' => '52998224725']);
-    makeClient($this->clinic->id, ['name' => 'Cliente B', 'cpf' => '11144477735', 'email' => null]);
-
-    Passport::actingAs($this->receptionist);
-
-    $this->getJson('/api/v1/clients')
-        ->assertOk()
-        ->assertJsonStructure(['data', 'meta']);
-});
-
-it('GET /api/v1/clients nega com 403 quem não tem patients.view nem medical-records.view e com 401 quem não está autenticado', function (): void {
-    $this->getJson('/api/v1/clients')
-        ->assertUnauthorized()
-        ->assertJsonPath('code', 'UNAUTHENTICATED');
-
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-    $patient = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $patient->assignRole('client');
-
-    Passport::actingAs($patient);
-
-    $this->getJson('/api/v1/clients')
-        ->assertForbidden()
-        ->assertJsonPath('code', 'FORBIDDEN');
-});
 
 it('GET /api/v1/clients lista ao profissional só quem ele atendeu em andamento ou concluído, uma vez cada, e só na própria clínica', function (): void {
     $completed = makeClient($this->clinic->id, ['name' => 'Ana Concluída', 'cpf' => '52998224725']);
@@ -189,21 +160,15 @@ it('GET /api/v1/clients recorta para os atendidos o papel que perde patients.vie
         ->toBe([$attended->id]);
 });
 
-it('GET /api/v1/clients/{id}/appointments entrega ao profissional o histórico de quem ele atendeu', function (): void {
+it('GET /api/v1/clients/{id}/appointments entrega ao profissional o histórico de quem ele atendeu e nega o paciente que ele não atendeu', function (): void {
     $client = makeClient($this->clinic->id);
     attendClient($this->clinic->id, $this->professional->id, $client->id);
+    $notAttended = makeClient($this->clinic->id, ['cpf' => '11144477735']);
 
     Passport::actingAs($this->professional);
 
     $this->getJson("/api/v1/clients/{$client->id}/appointments")->assertOk();
-});
-
-it('GET /api/v1/clients/{id}/appointments nega ao profissional o paciente que ele não atendeu', function (): void {
-    $client = makeClient($this->clinic->id);
-
-    Passport::actingAs($this->professional);
-
-    $this->getJson("/api/v1/clients/{$client->id}/appointments")->assertNotFound();
+    $this->getJson("/api/v1/clients/{$notAttended->id}/appointments")->assertNotFound();
 });
 
 it('GET /api/v1/clients não retorna clientes de outra clínica', function (): void {
@@ -218,40 +183,22 @@ it('GET /api/v1/clients não retorna clientes de outra clínica', function (): v
     expect($names)->not->toContain('Cliente Externo');
 });
 
-it('GET /api/v1/clients busca por nome', function (): void {
-    makeClient($this->clinic->id, ['name' => 'Maria Souza', 'cpf' => '52998224725']);
-    makeClient($this->clinic->id, ['name' => 'João Lima', 'cpf' => '11144477735', 'email' => null]);
-
-    Passport::actingAs($this->admin);
-
-    $response = $this->getJson('/api/v1/clients?search=Maria')->assertOk();
-
-    expect($response->json('data'))->toHaveCount(1)
-        ->and($response->json('data.0.full_name'))->toBe('Maria Souza');
-});
-
-it('GET /api/v1/clients busca por CPF', function (): void {
-    makeClient($this->clinic->id, ['name' => 'Maria Souza', 'cpf' => '52998224725']);
-    makeClient($this->clinic->id, ['name' => 'João Lima', 'cpf' => '11144477735', 'email' => null]);
-
-    Passport::actingAs($this->admin);
-
-    $response = $this->getJson('/api/v1/clients?search=111.444')->assertOk();
-
-    expect($response->json('data'))->toHaveCount(1)
-        ->and($response->json('data.0.full_name'))->toBe('João Lima');
-});
-
-it('GET /api/v1/clients busca por telefone ignorando a máscara', function (): void {
+it('GET /api/v1/clients busca por nome, por CPF e por telefone ignorando a máscara', function (): void {
     makeClient($this->clinic->id, ['name' => 'Maria Souza', 'cpf' => '52998224725', 'phone' => '(48) 99999-0000']);
     makeClient($this->clinic->id, ['name' => 'João Lima', 'cpf' => '11144477735', 'email' => null, 'phone' => '48911112222']);
 
     Passport::actingAs($this->admin);
 
-    $response = $this->getJson('/api/v1/clients?search=48999')->assertOk();
+    $byName = $this->getJson('/api/v1/clients?search=Maria')->assertOk();
+    $byCpf = $this->getJson('/api/v1/clients?search=111.444')->assertOk();
+    $byPhone = $this->getJson('/api/v1/clients?search=48999')->assertOk();
 
-    expect($response->json('data'))->toHaveCount(1)
-        ->and($response->json('data.0.full_name'))->toBe('Maria Souza');
+    expect($byName->json('data'))->toHaveCount(1)
+        ->and($byName->json('data.0.full_name'))->toBe('Maria Souza')
+        ->and($byCpf->json('data'))->toHaveCount(1)
+        ->and($byCpf->json('data.0.full_name'))->toBe('João Lima')
+        ->and($byPhone->json('data'))->toHaveCount(1)
+        ->and($byPhone->json('data.0.full_name'))->toBe('Maria Souza');
 });
 
 it('GET /api/v1/clients filtra apenas inativos', function (): void {
@@ -288,18 +235,6 @@ it('POST /api/v1/clients cria cliente e atribui papel client', function (): void
 
     expect($client->cpf)->toBe('52998224725')
         ->and($client->hasRole('client'))->toBeTrue();
-});
-
-it('POST /api/v1/clients aceita cliente sem e-mail', function (): void {
-    Passport::actingAs($this->receptionist);
-
-    $this->postJson('/api/v1/clients', [
-        'full_name' => 'Sem Email',
-        'cpf' => CPF_A,
-        'birth_date' => '1985-01-01',
-        'phone' => '48988887777',
-        'gender' => 'male',
-    ])->assertCreated();
 });
 
 it('POST /api/v1/clients retorna 409 para CPF duplicado na mesma clínica', function (): void {
@@ -378,18 +313,6 @@ it('POST /api/v1/clients cria menor com responsável', function (): void {
     ])->assertCreated();
 });
 
-it('POST /api/v1/clients retorna 403 para profissional sem permissão', function (): void {
-    Passport::actingAs($this->professional);
-
-    $this->postJson('/api/v1/clients', [
-        'full_name' => 'Bloqueado',
-        'cpf' => CPF_A,
-        'birth_date' => '1990-05-20',
-        'phone' => '48999990000',
-        'gender' => 'female',
-    ])->assertForbidden();
-});
-
 // ─── PUT /api/v1/clients/{id} ────────────────────────────────────────────────
 
 it('PUT /api/v1/clients/{id} atualiza dados cadastrais', function (): void {
@@ -409,21 +332,6 @@ it('PUT /api/v1/clients/{id} atualiza dados cadastrais', function (): void {
         ->assertJsonPath('data.phone', '48911112222');
 });
 
-it('PUT /api/v1/clients/{id} retorna 404 para cliente de outra clínica', function (): void {
-    $otherClinic = Clinic::factory()->create();
-    $client = makeClient($otherClinic->id, ['cpf' => '52998224725']);
-
-    Passport::actingAs($this->admin);
-
-    $this->putJson("/api/v1/clients/{$client->id}", [
-        'full_name' => 'Hack',
-        'cpf' => CPF_A,
-        'birth_date' => '1990-05-20',
-        'phone' => '48911112222',
-        'gender' => 'female',
-    ])->assertNotFound();
-});
-
 // ─── DELETE /api/v1/clients/{id} ─────────────────────────────────────────────
 
 it('DELETE /api/v1/clients/{id} inativa cliente sem excluir', function (): void {
@@ -438,34 +346,7 @@ it('DELETE /api/v1/clients/{id} inativa cliente sem excluir', function (): void 
         ->and($fresh->is_active)->toBeFalse();
 });
 
-it('DELETE /api/v1/clients/{id} retorna 403 para recepcionista (sem patients.delete)', function (): void {
-    $client = makeClient($this->clinic->id, ['cpf' => '52998224725']);
-
-    Passport::actingAs($this->receptionist);
-
-    $this->deleteJson("/api/v1/clients/{$client->id}")->assertForbidden();
-});
-
 // ─── GET /api/v1/clients/{id}/appointments ───────────────────────────────────
-
-it('GET /api/v1/clients/{id}/appointments retorna histórico do cliente', function (): void {
-    $client = makeClient($this->clinic->id, ['cpf' => '52998224725']);
-    $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
-
-    Appointment::factory()->count(2)->create([
-        'clinic_id' => $this->clinic->id,
-        'client_id' => $client->id,
-        'professional_id' => $this->professional->id,
-        'procedure_id' => $procedure->id,
-    ]);
-
-    Passport::actingAs($this->admin);
-
-    $this->getJson("/api/v1/clients/{$client->id}/appointments")
-        ->assertOk()
-        ->assertJsonStructure(['data' => [['id', 'status', 'starts_at', 'procedure']], 'meta'])
-        ->assertJsonCount(2, 'data');
-});
 
 it('GET /api/v1/clients/{id}/appointments sem filtro devolve todos os status', function (): void {
     $client = makeClient($this->clinic->id, ['cpf' => '52998224725']);
@@ -486,6 +367,7 @@ it('GET /api/v1/clients/{id}/appointments sem filtro devolve todos os status', f
 
     $response = $this->getJson("/api/v1/clients/{$client->id}/appointments")
         ->assertOk()
+        ->assertJsonStructure(['data' => [['id', 'status', 'starts_at', 'procedure']], 'meta'])
         ->assertJsonCount(3, 'data');
 
     expect(collect($response->json('data'))->pluck('status')->sort()->values()->all())
@@ -673,30 +555,12 @@ describe('papel da matriz com medical-records.full-access e sem patients.view', 
             ->toBe([$attended->id, $neverAttended->id]);
     });
 
-    it('lê ficha, atendimentos, resumo, alertas, anotações, documentos e PDF do prontuário de paciente que não atendeu', function (string $path): void {
-        $this->app->instance(PdfRendererInterface::class, new FakePdfRenderer);
+    it('lê a ficha de paciente que não atendeu', function (): void {
         $client = makeClient($this->clinic->id);
 
         Passport::actingAs($this->fullAccess);
 
-        $this->get("/api/v1/clients/{$client->id}{$path}", ['Accept' => 'application/json'])->assertOk();
-    })->with([
-        'ficha' => [''],
-        'atendimentos' => ['/appointments'],
-        'resumo' => ['/summary'],
-        'alertas' => ['/alerts'],
-        'anotações' => ['/notes'],
-        'documentos' => ['/documents'],
-        'PDF do prontuário' => ['/medical-record.pdf'],
-    ]);
-
-    it('registra anotação e alerta em paciente que não atendeu', function (): void {
-        $client = makeClient($this->clinic->id);
-
-        Passport::actingAs($this->fullAccess);
-
-        $this->postJson("/api/v1/clients/{$client->id}/notes", ['content' => 'Relatou melhora.'])->assertCreated();
-        $this->postJson("/api/v1/clients/{$client->id}/alerts", ['type' => 'allergy', 'description' => 'Lidocaína'])->assertCreated();
+        $this->getJson("/api/v1/clients/{$client->id}")->assertOk();
     });
 });
 

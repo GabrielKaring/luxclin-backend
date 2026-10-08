@@ -10,14 +10,6 @@ use App\Http\Requests\Onboarding\SetOnboardingPasswordRequest;
 use Illuminate\Support\Facades\Validator;
 use Tests\Support\RequestDocumentation;
 
-dataset('requests de senha', [
-    'ChangePasswordRequest' => [ChangePasswordRequest::class],
-    'ForgotPasswordRequest' => [ForgotPasswordRequest::class],
-    'ResetPasswordRequest' => [ResetPasswordRequest::class],
-    'SetPasswordRequest' => [SetPasswordRequest::class],
-    'SetOnboardingPasswordRequest' => [SetOnboardingPasswordRequest::class],
-]);
-
 /*
  * O segundo valor lista as regras que nenhum exemplo estático satisfaz por
  * dependerem de estado fora do payload — sessão autenticada, no caso da senha
@@ -32,21 +24,7 @@ dataset('payloads de exemplo dos requests de senha', [
 ]);
 
 describe('Documentação dos requests de senha', function (): void {
-    it('publica exemplo que passa na própria validação do endpoint', function (string $requestClass, array $regrasDependentesDeEstado): void {
-        $request = new $requestClass;
-
-        $validator = Validator::make(
-            RequestDocumentation::examplePayload($request),
-            RequestDocumentation::rulesWithout($request, $regrasDependentesDeEstado),
-        );
-
-        expect($validator->errors()->all())->toBe([], sprintf(
-            '%s: o payload de exemplo da documentação é recusado pelas próprias rules().',
-            class_basename($requestClass),
-        ));
-    })->with('payloads de exemplo dos requests de senha');
-
-    it('documenta exatamente os parâmetros que a validação aceita', function (string $requestClass): void {
+    it('documenta exatamente os parâmetros que a validação aceita, descreve cada um e publica exemplo que passa na própria validação do endpoint', function (string $requestClass, array $regrasDependentesDeEstado): void {
         $request = new $requestClass;
 
         $validated = RequestDocumentation::validatedParameterNames($request);
@@ -64,10 +42,6 @@ describe('Documentação dos requests de senha', function (): void {
             implode(', ', $naoDocumentados) ?: '-',
             implode(', ', $inexistentes) ?: '-',
         ));
-    })->with('requests de senha');
-
-    it('descreve e exemplifica cada parâmetro documentado', function (string $requestClass): void {
-        $request = new $requestClass;
 
         foreach (RequestDocumentation::documentedParameters($request) as $source => $parameters) {
             foreach ($parameters as $parameter => $meta) {
@@ -86,5 +60,15 @@ describe('Documentação dos requests de senha', function (): void {
                 ));
             }
         }
-    })->with('requests de senha');
+
+        $validator = Validator::make(
+            RequestDocumentation::examplePayload($request),
+            RequestDocumentation::rulesWithout($request, $regrasDependentesDeEstado),
+        );
+
+        expect($validator->errors()->all())->toBe([], sprintf(
+            '%s: o payload de exemplo da documentação é recusado pelas próprias rules().',
+            class_basename($requestClass),
+        ));
+    })->with('payloads de exemplo dos requests de senha');
 });

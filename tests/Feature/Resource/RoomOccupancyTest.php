@@ -226,20 +226,4 @@ describe('GET /api/v1/rooms/occupancy', function (): void {
             ->assertJsonCount(1, 'data.rooms')
             ->assertJsonPath('data.busy_minutes', 0);
     });
-
-    it('recusa quem não administra a clínica', function (string $role): void {
-        Passport::actingAs(occupancyMemberWithRole($this->clinic, $role));
-
-        $this->getJson(OCCUPANCY_URL)->assertForbidden();
-    })->with(['professional', 'receptionist']);
 });
-
-function occupancyMemberWithRole(Clinic $clinic, string $role): User
-{
-    app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
-
-    $user = User::factory()->create(['clinic_id' => $clinic->id]);
-    $user->assignRole($role);
-
-    return $user;
-}

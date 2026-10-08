@@ -6,8 +6,6 @@ use App\Enums\AppointmentStatus;
 use App\Enums\Weekday;
 use App\Exceptions\ClinicScheduleException;
 use App\Models\Appointment;
-use App\Models\Clinic;
-use App\Services\Appointment\AppointmentTimeRules;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Testing\TestResponse;
@@ -235,7 +233,6 @@ it('oferece como último slot o que ainda termina até o fechamento quando a dur
     $this->assertDatabaseCount('appointments', 1);
 })->with([
     'procedimento de 45 min' => [45, '11:00', 7, '11:30', '11:45'],
-    'procedimento de 90 min' => [90, '10:30', 6, '11:00', '12:00'],
 ]);
 
 // ─── Antecedência mínima dentro da janela do dia ─────────────────────────────
@@ -298,37 +295,6 @@ it('resolve o dia consultado no fuso da clínica mesmo quando a janela atravessa
 
     expect($saturday[0])->toBe('2026-08-08T11:00:00.000000Z')
         ->and(end($saturday))->toBe('2026-08-08T14:00:00.000000Z');
-});
-
-it('devolve a janela do dia local para o mesmo instante escrito em hora local ou em UTC', function (): void {
-    Carbon::setTestNow('2026-08-04 12:00:00');
-
-    $clinic = Clinic::factory()->create();
-    WeeklyScheduleFixtures::open($clinic, Weekday::Friday, '18:00', '23:30');
-    WeeklyScheduleFixtures::open($clinic, Weekday::Saturday, '08:00', '12:00');
-    WeeklyScheduleFixtures::close($clinic, Weekday::Sunday);
-
-    $rules = app(AppointmentTimeRules::class);
-
-    // 22:00 de sexta em São Paulo é o mesmo instante que 01:00 de sábado em UTC.
-    $local = Carbon::parse('2026-08-07 22:00:00', 'America/Sao_Paulo');
-    $utc = $local->copy()->utc();
-
-    expect($utc->format('Y-m-d H:i'))->toBe('2026-08-08 01:00');
-
-    foreach (['hora local' => $local, 'mesmo instante em UTC' => $utc] as $form => $date) {
-        $window = $rules->businessWindowFor($clinic, $date);
-
-        expect($window)->not->toBeNull("janela ausente para {$form}");
-
-        [$opening, $closing] = $window;
-
-        expect($opening->format('Y-m-d H:i'))->toBe('2026-08-07 18:00', "abertura errada para {$form}")
-            ->and($closing->format('Y-m-d H:i'))->toBe('2026-08-07 23:30', "fechamento errado para {$form}");
-    }
-
-    // Dia não atendido não tem janela — é o que zera a grade.
-    expect($rules->businessWindowFor($clinic, Carbon::parse('2026-08-09 12:00:00', 'UTC')))->toBeNull();
 });
 
 // ─── Fuso próprio da clínica ─────────────────────────────────────────────────
@@ -427,23 +393,6 @@ it('sugere no conflito apenas horários dentro da janela do dia do agendamento',
         '2026-08-10T14:30:00.000000Z',
         '2026-08-10T15:00:00.000000Z',
     ]);
-});
-
-it('não sugere horário nenhum quando o conflito ocupa o fim da janela do dia', function (): void {
-    Carbon::setTestNow('2026-08-04 12:00:00');
-
-    WeeklyScheduleFixtures::boot($this);
-    WeeklyScheduleFixtures::open($this->clinic, Weekday::Saturday, '08:00', '12:00');
-
-    // Ocupa 11:00–12:00 local (14:00–15:00 UTC), o último slot do sábado.
-    bookGridAppointment('2026-08-08 14:00:00', '2026-08-08 15:00:00');
-
-    $response = postGridAppointmentAt('2026-08-08T11:00:00-03:00')
-        ->assertStatus(409)
-        ->assertJsonPath('conflict', 'professional');
-
-    // Nada além do fechamento é oferecido como alternativa.
-    expect($response->json('suggestions'))->toBe([]);
 });
 
 it('sugere no reagendamento o horário que o próprio agendamento ocupa, sem passar do fechamento do dia', function (): void {

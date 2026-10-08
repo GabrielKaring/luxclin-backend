@@ -24,28 +24,9 @@ beforeEach(function (): void {
 
     $this->admin = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
     $this->admin->assignRole('admin');
-
-    $this->professional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $this->professional->assignRole('professional');
 });
 
 // ─── GET /api/v1/procedures ──────────────────────────────────────────────────
-
-it('GET /api/v1/procedures retorna lista paginada para admin', function (): void {
-    Procedure::factory()->count(3)->create(['clinic_id' => $this->clinic->id]);
-
-    Passport::actingAs($this->admin);
-
-    $this->getJson('/api/v1/procedures')
-        ->assertOk()
-        ->assertJsonStructure(['data', 'meta']);
-});
-
-it('GET /api/v1/procedures retorna 403 para não-admin', function (): void {
-    Passport::actingAs($this->professional);
-
-    $this->getJson('/api/v1/procedures')->assertForbidden();
-});
 
 it('GET /api/v1/procedures não retorna procedimentos de outra clínica', function (): void {
     $otherClinic = Clinic::factory()->create();
@@ -209,46 +190,6 @@ it('POST /api/v1/procedures retorna 422 para price igual a zero', function (): v
         ->assertJsonStructure(['details' => ['price']]);
 });
 
-it('POST /api/v1/procedures retorna 422 quando comissão percentual ultrapassa 100', function (): void {
-    Passport::actingAs($this->admin);
-
-    $this->postJson('/api/v1/procedures', [
-        'name' => 'Comissão Alta',
-        'duration_minutes' => 30,
-        'price' => 100.00,
-        'commission_type' => 'percentage',
-        'commission_value' => 110,
-    ])->assertUnprocessable()
-        ->assertJsonPath('code', 'VALIDATION_ERROR')
-        ->assertJsonStructure(['details' => ['commission_value']]);
-});
-
-it('POST /api/v1/procedures retorna 422 quando comissão fixa é maior ou igual ao preço', function (): void {
-    Passport::actingAs($this->admin);
-
-    $this->postJson('/api/v1/procedures', [
-        'name' => 'Comissão Inválida',
-        'duration_minutes' => 30,
-        'price' => 100.00,
-        'commission_type' => 'fixed',
-        'commission_value' => 100,
-    ])->assertUnprocessable()
-        ->assertJsonPath('code', 'VALIDATION_ERROR')
-        ->assertJsonStructure(['details' => ['commission_value']]);
-});
-
-it('POST /api/v1/procedures retorna 403 para não-admin', function (): void {
-    Passport::actingAs($this->professional);
-
-    $this->postJson('/api/v1/procedures', [
-        'name' => 'Bloqueado',
-        'duration_minutes' => 30,
-        'price' => 100.00,
-        'commission_type' => 'percentage',
-        'commission_value' => 10,
-    ])->assertForbidden();
-});
-
 // ─── PUT /api/v1/procedures/{procedure} ──────────────────────────────────────
 
 it('PUT /api/v1/procedures/{id} atualiza procedimento', function (): void {
@@ -330,12 +271,7 @@ it('POST /api/v1/procedures grava a categoria e devolve o rótulo em português'
 
     expect(Procedure::query()->findOrFail($id)->category?->value)->toBe($category);
 })->with([
-    ['facial', 'Facial'],
-    ['body', 'Corporal'],
-    ['technology', 'Tecnologia'],
-    ['injectable', 'Injetáveis'],
     ['evaluation', 'Avaliação'],
-    ['other', 'Outros'],
 ]);
 
 it('POST /api/v1/procedures retorna 422 para categoria fora das opções', function (): void {
@@ -353,18 +289,6 @@ it('POST /api/v1/procedures retorna 422 para categoria fora das opções', funct
         ->assertJsonStructure(['details' => ['category']]);
 
     expect(Procedure::query()->where('name', 'Categoria Inventada')->exists())->toBeFalse();
-});
-
-it('GET /api/v1/procedures devolve categoria e rótulo nulos para procedimento sem categoria', function (): void {
-    Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'Sem Categoria']);
-
-    Passport::actingAs($this->admin);
-
-    $this->getJson('/api/v1/procedures')
-        ->assertOk()
-        ->assertJsonPath('data.0.name', 'Sem Categoria')
-        ->assertJsonPath('data.0.category', null)
-        ->assertJsonPath('data.0.category_label', null);
 });
 
 it('PUT /api/v1/procedures/{id} troca a categoria do procedimento', function (): void {

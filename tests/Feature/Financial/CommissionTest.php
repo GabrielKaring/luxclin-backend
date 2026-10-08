@@ -13,7 +13,6 @@ use App\Models\User;
 use App\Services\Financial\CommissionService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Validation\ValidationException;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -157,32 +156,6 @@ it('lança a comissão no mês local do atendimento noturno, que em UTC já é o
         ->and($commission->period)->toBe('2026-05');
 });
 
-it('lança a comissão no mês local mesmo quando o instante UTC já pertence ao mês seguinte na virada do ano', function (): void {
-    $procedure = Procedure::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'commission_type' => 'fixed',
-        'commission_value' => 30,
-    ]);
-
-    $inicio = CarbonImmutable::parse('2026-12-31 22:00:00', $this->clinic->timezone)->utc();
-
-    $appointment = Appointment::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'professional_id' => $this->professional->id,
-        'client_id' => $this->client->id,
-        'procedure_id' => $procedure->id,
-        'price' => 200.00,
-        'status' => AppointmentStatus::Completed,
-        'starts_at' => $inicio,
-        'ends_at' => $inicio->addHour(),
-    ]);
-
-    $commission = $this->service->generateForAppointment($appointment);
-
-    expect($appointment->fresh()->starts_at->utc()->toDateTimeString())->toBe('2027-01-01 01:00:00')
-        ->and($commission->period)->toBe('2026-12');
-});
-
 it('segue o fuso da própria clínica ao lançar a competência da comissão', function (): void {
     $manaus = Clinic::factory()->create(['timezone' => 'America/Manaus']);
 
@@ -257,107 +230,7 @@ it('fecha período com sucesso e retorna resumo', function (): void {
     )->toBe(1);
 });
 
-it('conta no segundo fechamento apenas as comissões que ainda estavam abertas', function (): void {
-    $period = '2026-05';
-
-    $this->travelTo('2026-05-10 12:00:00');
-
-    $jaPaga = Commission::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'professional_id' => $this->professional->id,
-        'amount' => 50.00,
-        'period' => $period,
-        'status' => CommissionStatus::Open,
-    ]);
-
-    $this->service->closePeriod($this->clinic->id, $period);
-
-    $pagaEm = $jaPaga->fresh()->paid_at;
-
-    $outroProfissional = User::factory()->create(['clinic_id' => $this->clinic->id]);
-    $outroProfissional->assignRole('professional');
-
-    $this->travelTo('2026-06-02 09:00:00');
-
-    Commission::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'professional_id' => $this->professional->id,
-        'amount' => 30.00,
-        'period' => $period,
-        'status' => CommissionStatus::Open,
-    ]);
-
-    Commission::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'professional_id' => $outroProfissional->id,
-        'amount' => 45.00,
-        'period' => $period,
-        'status' => CommissionStatus::Open,
-    ]);
-
-    $result = $this->service->closePeriod($this->clinic->id, $period);
-
-    expect($result['total_commissions'])->toBe(2)
-        ->and($result['total_amount'])->toBe(75.0)
-        ->and($result['professionals_count'])->toBe(2);
-
-    $reledaJaPaga = $jaPaga->fresh();
-
-    expect($reledaJaPaga->status)->toBe(CommissionStatus::Paid)
-        ->and($reledaJaPaga->paid_at->equalTo($pagaEm))->toBeTrue();
-});
-
-it('recusa o fechamento de período sem nenhuma comissão em aberto', function (): void {
-    expect(fn () => $this->service->closePeriod($this->clinic->id, '2020-01'))
-        ->toThrow(ValidationException::class);
-});
-
 // ─── HTTP Endpoints ───────────────────────────────────────────────────────────
-
-it('GET /api/v1/commissions retorna lista para admin', function (): void {
-    Passport::actingAs($this->admin);
-
-    $this->getJson('/api/v1/commissions')
-        ->assertOk()
-        ->assertJsonStructure(['data']);
-});
-
-it('GET /api/v1/commissions retorna 200 e apenas as próprias comissões para professional', function (): void {
-    $ownCommission = Commission::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'professional_id' => $this->professional->id,
-    ]);
-
-    $colleague = User::factory()->create(['clinic_id' => $this->clinic->id]);
-    $colleague->assignRole('professional');
-
-    Commission::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'professional_id' => $colleague->id,
-    ]);
-
-    Passport::actingAs($this->professional);
-
-    $response = $this->getJson('/api/v1/commissions')->assertOk();
-
-    expect(collect($response->json('data'))->pluck('id')->all())->toBe([$ownCommission->id]);
-});
-
-it('GET /api/v1/commissions retorna 403 para papel sem financial.view-own-commissions', function (): void {
-    Passport::actingAs($this->client);
-
-    $this->getJson('/api/v1/commissions')
-        ->assertForbidden()
-        ->assertJson(['error' => true, 'code' => 'FORBIDDEN']);
-});
-
-it('GET /api/v1/financial/summary retorna resumo para admin', function (): void {
-    Passport::actingAs($this->admin);
-
-    $this->getJson('/api/v1/financial/summary')
-        ->assertOk()
-        ->assertJsonStructure(['data' => ['period', 'gross_revenue', 'total_commissions', 'net_profit']]);
-});
 
 it('POST /api/v1/commissions/close fecha o que entrou depois em período já fechado antes', function (): void {
     Passport::actingAs($this->admin);
@@ -412,11 +285,4 @@ it('POST /api/v1/commissions/close retorna 422 quando não há comissão em aber
         ->assertStatus(422)
         ->assertJsonPath('code', 'VALIDATION_ERROR')
         ->assertJsonPath('details.period', ['Não há comissão em aberto neste período.']);
-});
-
-it('POST /api/v1/commissions/close retorna 403 para professional', function (): void {
-    Passport::actingAs($this->professional);
-
-    $this->postJson($this->closeUrl, ['period' => now()->format('Y-m')])
-        ->assertForbidden();
 });

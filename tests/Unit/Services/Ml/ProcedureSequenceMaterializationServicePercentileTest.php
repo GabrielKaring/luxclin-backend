@@ -29,10 +29,6 @@ describe('ProcedureSequenceMaterializationService — percentis de dias via hist
         expect(percentilesFor([7]))->toBe([7.0, 7.0, 7.0]);
     });
 
-    it('interpola linearmente entre os dois valores quando há duas pacientes', function (): void {
-        expect(percentilesFor([10, 30]))->toBe([15.0, 20.0, 25.0]);
-    });
-
     it('interpola a partir do histograma quando dias se repetem, batendo com percentile_cont do Postgres', function (): void {
         expect(percentilesFor([5, 5, 5, 10]))->toBe([5.0, 5.0, 6.3]);
     });

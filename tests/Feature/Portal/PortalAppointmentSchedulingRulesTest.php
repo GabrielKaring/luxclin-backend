@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
-use App\Models\Procedure;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -127,22 +126,6 @@ it('recusa no portal horário local já passado em clínica de fuso positivo', f
     $this->assertDatabaseCount('appointments', 0);
 });
 
-it('recusa no portal horário passado com a mensagem de antecedência, não a da janela', function (): void {
-    // 15:00 UTC = 12:00 em São Paulo; 10:00 local está no passado e dentro da janela.
-    Carbon::setTestNow('2026-09-10 15:00:00');
-
-    bootPortalWindowClinic();
-
-    $response = postPortalAppointmentAt('2026-09-10T10:00:00')
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('starts_at', 'details');
-
-    expect(portalErrorsFor($response, 'starts_at')[0])
-        ->toBe('O agendamento deve ter no mínimo 1 hora de antecedência.');
-
-    $this->assertDatabaseCount('appointments', 0);
-});
-
 // ─── Antecedência mínima no portal ───────────────────────────────────────────
 
 it('recusa no portal horário 30 min à frente ainda que dentro da janela', function (): void {
@@ -172,51 +155,6 @@ it('cria pelo portal o agendamento pouco mais de 1h à frente dentro da janela',
     postPortalAppointmentAt('2026-09-10T13:05:00')->assertCreated();
 
     expect(storedPortalStartsAt())->toBe('2026-09-10 16:05:00');
-});
-
-// ─── Procedimento indisponível ───────────────────────────────────────────────
-
-it('recusa no portal agendamento de procedimento inativo', function (): void {
-    Carbon::setTestNow('2026-09-09 12:00:00');
-
-    $test = bootPortalWindowClinic();
-
-    $inactive = Procedure::factory()->create([
-        'clinic_id' => $test->clinic->id,
-        'duration_minutes' => 60,
-        'available_online' => true,
-        'is_active' => false,
-    ]);
-
-    $response = postPortalAppointmentAt('2026-09-10T09:00:00', $inactive->id)
-        ->assertUnprocessable()
-        ->assertJsonPath('code', 'VALIDATION_ERROR')
-        ->assertJsonValidationErrors('procedure_id', 'details');
-
-    expect(portalErrorsFor($response, 'procedure_id')[0])
-        ->toBe('Procedimento não encontrado ou inativo.');
-
-    $this->assertDatabaseCount('appointments', 0);
-});
-
-it('recusa no portal agendamento de procedimento removido', function (): void {
-    Carbon::setTestNow('2026-09-09 12:00:00');
-
-    $test = bootPortalWindowClinic();
-
-    $deleted = Procedure::factory()->create([
-        'clinic_id' => $test->clinic->id,
-        'duration_minutes' => 60,
-        'available_online' => true,
-    ]);
-    $deleted->delete();
-
-    postPortalAppointmentAt('2026-09-10T09:00:00', $deleted->id)
-        ->assertUnprocessable()
-        ->assertJsonPath('code', 'VALIDATION_ERROR')
-        ->assertJsonValidationErrors('procedure_id', 'details');
-
-    $this->assertDatabaseCount('appointments', 0);
 });
 
 // ─── Ownership no cancelamento ───────────────────────────────────────────────

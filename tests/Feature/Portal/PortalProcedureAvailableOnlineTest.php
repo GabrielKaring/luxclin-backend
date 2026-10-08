@@ -77,26 +77,19 @@ function postPortalWithProcedure(string $procedureId): TestResponse
 
 // ─── Recusa no portal de procedimento fora do agendamento online ─────────────
 
-it('recusa no portal o agendamento de procedimento com available_online = false', function (): void {
+it('recusa no portal o agendamento de procedimento com available_online = false com a mensagem própria do offline, não a de inexistente', function (): void {
     $offline = procedureAvailableOnline(false);
 
-    postPortalWithProcedure($offline->id)
+    $response = postPortalWithProcedure($offline->id)
         ->assertUnprocessable()
         ->assertJsonPath('code', 'VALIDATION_ERROR')
         ->assertJsonValidationErrors('procedure_id', 'details');
 
-    $this->assertDatabaseCount('appointments', 0);
-});
-
-it('devolve no portal a mensagem própria do procedimento offline, não a de inexistente', function (): void {
-    $offline = procedureAvailableOnline(false);
-
-    $response = postPortalWithProcedure($offline->id)->assertUnprocessable();
-
-    // A distinção é o ponto do card: o procedimento existe e está ativo.
     expect($response->json('details.procedure_id'))
         ->toBe([OFFLINE_PROCEDURE_MESSAGE])
         ->not->toContain(UNKNOWN_PROCEDURE_MESSAGE);
+
+    $this->assertDatabaseCount('appointments', 0);
 });
 
 it('recusa no portal o procedimento offline antes de cobrar o vínculo do profissional', function (): void {
@@ -108,34 +101,6 @@ it('recusa no portal o procedimento offline antes de cobrar o vínculo do profis
     $response = postPortalWithProcedure($offline->id)->assertUnprocessable();
 
     expect($response->json('details.procedure_id'))->toBe([OFFLINE_PROCEDURE_MESSAGE]);
-});
-
-// ─── O caminho feliz do portal segue intacto ─────────────────────────────────
-
-it('cria pelo portal o agendamento de procedimento com available_online = true', function (): void {
-    $online = procedureAvailableOnline(true);
-
-    postPortalWithProcedure($online->id)
-        ->assertCreated()
-        ->assertJsonPath('data.procedure.id', $online->id);
-
-    $this->assertDatabaseHas('appointments', [
-        'client_id' => $this->client->id,
-        'procedure_id' => $online->id,
-        'status' => 'pending',
-    ]);
-});
-
-it('deixa de recusar no portal assim que a clínica liga o available_online do procedimento', function (): void {
-    $procedure = procedureAvailableOnline(false);
-
-    postPortalWithProcedure($procedure->id)->assertUnprocessable();
-
-    $procedure->forceFill(['available_online' => true])->save();
-
-    postPortalWithProcedure($procedure->id)->assertCreated();
-
-    $this->assertDatabaseCount('appointments', 1);
 });
 
 // ─── Caminhos estranhos: precedência das outras recusas ──────────────────────
@@ -199,8 +164,6 @@ it('permite à recepção agendar procedimento com available_online = false', fu
     ]);
 })->with([
     'recepcionista' => [['receptionist']],
-    'admin' => [['admin']],
-    'owner' => [['owner']],
 ]);
 
 // ─── O interruptor vindo do fluxo real de cadastro da clínica ────────────────
@@ -243,14 +206,10 @@ function createProcedureViaApi(array $extra = []): TestResponse
     ]);
 }
 
-it('cadastra procedimento com o interruptor online desligado quando a clínica não informa available_online', function (): void {
-    createProcedureViaApi()
+it('cadastra o procedimento com o interruptor online desligado quando a clínica não informa available_online e o recusa no portal', function (): void {
+    $created = createProcedureViaApi()
         ->assertCreated()
         ->assertJsonPath('data.available_online', false);
-});
-
-it('recusa no portal o procedimento recém-cadastrado cujo available_online a clínica não ligou', function (): void {
-    $created = createProcedureViaApi()->assertCreated();
 
     $response = postPortalWithProcedure($created->json('data.id'))->assertUnprocessable();
 

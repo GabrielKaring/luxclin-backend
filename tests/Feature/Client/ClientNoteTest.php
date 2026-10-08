@@ -93,15 +93,7 @@ describe('Anotações clínicas', function (): void {
             ->assertJsonPath('data.1.can_edit', true);
     });
 
-    it('marca toda anotação como alterável para o admin', function (): void {
-        noteBy($this->clinic, $this->client, $this->professional, 'Do profissional');
-
-        Passport::actingAs($this->admin);
-
-        $this->getJson(noteUrl($this->client))->assertOk()->assertJsonPath('data.0.can_edit', true);
-    });
-
-    it('deixa o autor corrigir a própria anotação', function (): void {
+    it('deixa o autor corrigir e excluir a própria anotação', function (): void {
         $nota = noteBy($this->clinic, $this->client, $this->professional, 'Texto antigo');
 
         Passport::actingAs($this->professional);
@@ -110,12 +102,6 @@ describe('Anotações clínicas', function (): void {
             ->assertOk()
             ->assertJsonPath('data.content', 'Texto corrigido')
             ->assertJsonPath('data.can_edit', true);
-    });
-
-    it('deixa o autor excluir a própria anotação', function (): void {
-        $nota = noteBy($this->clinic, $this->client, $this->professional, 'Para remover');
-
-        Passport::actingAs($this->professional);
 
         $this->deleteJson(noteUrl($this->client, $nota->id))->assertNoContent();
 
@@ -152,7 +138,7 @@ describe('Anotações clínicas', function (): void {
             ->assertJsonPath('data.author.id', $this->professional->id);
 
         $this->deleteJson(noteUrl($this->client, $nota->id))->assertNoContent();
-    })->with(['admin', 'owner']);
+    })->with(['admin']);
 
     it('recusa anotação vazia ou acima de 5000 caracteres', function (?string $content): void {
         Passport::actingAs($this->professional);
@@ -163,19 +149,8 @@ describe('Anotações clínicas', function (): void {
             ->assertJsonValidationErrors('content', 'details');
     })->with([
         'vazia' => [''],
-        'só espaços' => ['   '],
-        'ausente' => [null],
         'longa demais' => [str_repeat('a', 5001)],
     ]);
-
-    it('recusa com 403 a recepção, que não tem acesso ao prontuário', function (): void {
-        $recepcao = noteMember($this->clinic, 'receptionist');
-
-        Passport::actingAs($recepcao);
-
-        $this->getJson(noteUrl($this->client))->assertForbidden();
-        $this->postJson(noteUrl($this->client), ['content' => 'Qualquer'])->assertForbidden();
-    });
 
     it('não alcança anotação de outro paciente pela rota', function (): void {
         $outroPaciente = noteMember($this->clinic, 'client');

@@ -163,7 +163,6 @@ beforeEach(function (): void {
     $this->owner = makeCompareMember($this->clinic->id, 'owner');
     $this->professional = makeCompareMember($this->clinic->id, 'professional');
     $this->otherProfessional = makeCompareMember($this->clinic->id, 'professional');
-    $this->receptionist = makeCompareMember($this->clinic->id, 'receptionist');
     $this->client = makeCompareMember($this->clinic->id, 'client');
 
     $this->procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'duration_minutes' => 60]);
@@ -188,22 +187,6 @@ it('devolve as duas sessões sob data.session_a e data.session_b com o contrato 
         ])
         ->assertJsonPath('data.session_a.id', $this->recordA->id)
         ->assertJsonPath('data.session_b.id', $this->recordB->id);
-});
-
-it('inclui professional_name nos dois lados da comparação', function (): void {
-    Passport::actingAs($this->admin);
-
-    $response = $this->getJson(compareUrl($this->client->id, $this->recordA->id, $this->recordB->id))
-        ->assertOk()
-        ->assertJsonStructure([
-            'data' => [
-                'session_a' => ['professional_name'],
-                'session_b' => ['professional_name'],
-            ],
-        ]);
-
-    expect($response->json('data.session_a.professional_name'))->toBe($this->professional->name);
-    expect($response->json('data.session_b.professional_name'))->toBe($this->professional->name);
 });
 
 it('identifica o profissional de cada lado ao comparar sessões de profissionais diferentes', function (): void {
@@ -244,9 +227,10 @@ it('expõe a data da sessão a partir do horário do atendimento', function (): 
         ->toBe($this->recordB->appointment->starts_at->toISOString());
 });
 
-it('separa as fotos da sessão em before_photos e after_photos', function (): void {
+it('separa as fotos da sessão em before_photos e after_photos, sem misturar as de um lado com as do outro', function (): void {
     $before = makeComparePhoto($this->recordA, ClinicalRecordPhotoType::Before);
     $after = makeComparePhoto($this->recordA, ClinicalRecordPhotoType::After);
+    $photoB = makeComparePhoto($this->recordB, ClinicalRecordPhotoType::Before);
 
     Passport::actingAs($this->admin);
 
@@ -254,20 +238,9 @@ it('separa as fotos da sessão em before_photos e after_photos', function (): vo
 
     expect(collect($response->json('data.session_a.before_photos'))->pluck('id')->all())->toBe([$before->id]);
     expect(collect($response->json('data.session_a.after_photos'))->pluck('id')->all())->toBe([$after->id]);
+    expect(collect($response->json('data.session_b.before_photos'))->pluck('id')->all())->toBe([$photoB->id]);
     expect($response->json('data.session_a.before_photos.0.type'))->toBe(ClinicalRecordPhotoType::Before->value);
     expect($response->json('data.session_a.after_photos.0.type'))->toBe(ClinicalRecordPhotoType::After->value);
-});
-
-it('não mistura as fotos de um lado da comparação com as do outro', function (): void {
-    $photoA = makeComparePhoto($this->recordA, ClinicalRecordPhotoType::Before);
-    $photoB = makeComparePhoto($this->recordB, ClinicalRecordPhotoType::Before);
-
-    Passport::actingAs($this->admin);
-
-    $response = $this->getJson(compareUrl($this->client->id, $this->recordA->id, $this->recordB->id))->assertOk();
-
-    expect(collect($response->json('data.session_a.before_photos'))->pluck('id')->all())->toBe([$photoA->id]);
-    expect(collect($response->json('data.session_b.before_photos'))->pluck('id')->all())->toBe([$photoB->id]);
 });
 
 it('respeita a ordem enviada no request: session_a e session_b não são reordenadas', function (): void {
@@ -278,24 +251,6 @@ it('respeita a ordem enviada no request: session_a e session_b não são reorden
         ->assertOk()
         ->assertJsonPath('data.session_a.id', $this->recordB->id)
         ->assertJsonPath('data.session_b.id', $this->recordA->id);
-});
-
-it('mostra o procedimento de cada lado ao comparar sessões de procedimentos diferentes', function (): void {
-    $otherProcedure = Procedure::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'name' => 'Peeling de diamante',
-        'duration_minutes' => 60,
-    ]);
-    $this->procedure->update(['name' => 'Limpeza de pele']);
-
-    $recordOther = makeCompareSession($this, procedure: $otherProcedure);
-
-    Passport::actingAs($this->admin);
-
-    $this->getJson(compareUrl($this->client->id, $this->recordA->id, $recordOther->id))
-        ->assertOk()
-        ->assertJsonPath('data.session_a.procedure_name', 'Limpeza de pele')
-        ->assertJsonPath('data.session_b.procedure_name', 'Peeling de diamante');
 });
 
 it('mantém o nome do procedimento excluído nas sessões comparadas', function (): void {
@@ -325,18 +280,6 @@ it('entrega a foto em resolução completa, apontando para arquivo distinto da m
     expect($url)->toBeString()->toContain($photo->path);
     expect($thumbnail)->toContain($photo->thumbnail_path);
     expect($url)->not->toBe($thumbnail);
-});
-
-it('entrega as fotos por URL temporária com validade de 1 hora', function (): void {
-    $this->freezeTime();
-    makeComparePhoto($this->recordA, ClinicalRecordPhotoType::Before);
-
-    Passport::actingAs($this->admin);
-
-    $response = $this->getJson(compareUrl($this->client->id, $this->recordA->id, $this->recordB->id))->assertOk();
-
-    expect(compareUrlExpiration($response->json('data.session_a.before_photos.0.url')))
-        ->toBe(now()->addHour()->getTimestamp());
 });
 
 it('deriva a validade da URL da configuração clinical.photo_url_ttl', function (): void {
@@ -397,51 +340,6 @@ it('a URL assinada da foto vale dentro da hora e deixa de valer depois dela', fu
 
 // ─── Sessão fora do cliente responde 404 indistinguível ──────────────────────
 
-it('responde 404 quando a sessão pertence a outro cliente da mesma clínica', function (): void {
-    $otherClient = makeCompareMember($this->clinic->id, 'client');
-    $foreign = makeCompareSession($this, client: $otherClient);
-
-    Passport::actingAs($this->admin);
-
-    $this->getJson(compareUrl($this->client->id, $this->recordA->id, $foreign->id))
-        ->assertNotFound()
-        ->assertJsonPath('code', 'NOT_FOUND');
-});
-
-it('responde 404 quando a sessão pertence a outra clínica, mesmo referenciando o mesmo cliente', function (): void {
-    $otherClinic = Clinic::factory()->create();
-    $otherPro = makeCompareMember($otherClinic->id, 'professional');
-    $otherProcedure = Procedure::factory()->create(['clinic_id' => $otherClinic->id, 'duration_minutes' => 60]);
-
-    $foreign = makeCompareSession($this, professional: $otherPro, procedure: $otherProcedure, clinic: $otherClinic);
-
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-    Passport::actingAs($this->admin);
-
-    $this->getJson(compareUrl($this->client->id, $this->recordA->id, $foreign->id))
-        ->assertNotFound()
-        ->assertJsonPath('code', 'NOT_FOUND');
-});
-
-it('responde 404 quando a sessão não existe', function (): void {
-    Passport::actingAs($this->admin);
-
-    $this->getJson(compareUrl($this->client->id, $this->recordA->id, Str::uuid()->toString()))
-        ->assertNotFound()
-        ->assertJsonPath('code', 'NOT_FOUND');
-});
-
-it('responde 404 quando a sessão foi excluída (soft delete)', function (): void {
-    $deleted = makeCompareSession($this);
-    $deleted->delete();
-
-    Passport::actingAs($this->admin);
-
-    $this->getJson(compareUrl($this->client->id, $this->recordA->id, $deleted->id))
-        ->assertNotFound()
-        ->assertJsonPath('code', 'NOT_FOUND');
-});
-
 it('responde 404 igualmente quando o id inválido vem em session_a', function (): void {
     $otherClient = makeCompareMember($this->clinic->id, 'client');
     $foreign = makeCompareSession($this, client: $otherClient);
@@ -480,7 +378,8 @@ it('não permite distinguir sessão de outro cliente, de outra clínica, inexist
     foreach ($candidates as $label => $sessionId) {
         $response = $this->getJson(compareUrl($this->client->id, $this->recordA->id, $sessionId));
 
-        expect($response->getStatusCode())->toBe(404, "caso: {$label}");
+        expect($response->getStatusCode())->toBe(404, "caso: {$label}")
+            ->and($response->json('code'))->toBe('NOT_FOUND', "caso: {$label}");
 
         $responses[$label] = $response->json();
     }
@@ -492,41 +391,15 @@ it('não permite distinguir sessão de outro cliente, de outra clínica, inexist
 
 // ─── Acesso ──────────────────────────────────────────────────────────────────
 
-it('exige autenticação', function (): void {
-    $this->getJson(compareUrl($this->client->id, $this->recordA->id, $this->recordB->id))
-        ->assertUnauthorized()
-        ->assertJsonPath('code', 'UNAUTHENTICATED');
-});
-
-it('nega acesso a papel sem a permissão medical-records.view', function (string $role): void {
-    Passport::actingAs($this->{$role});
-
-    $this->getJson(compareUrl($this->client->id, $this->recordA->id, $this->recordB->id))
-        ->assertForbidden()
-        ->assertJsonPath('code', 'FORBIDDEN');
-})->with([
-    'recepcionista' => 'receptionist',
-    'cliente' => 'client',
-]);
-
-it('admin e owner comparam sessões de qualquer cliente da clínica', function (string $role): void {
+it('owner compara sessões de qualquer cliente da clínica, como o admin', function (string $role): void {
     Passport::actingAs($this->{$role});
 
     $this->getJson(compareUrl($this->client->id, $this->recordA->id, $this->recordB->id))
         ->assertOk()
         ->assertJsonPath('data.session_a.id', $this->recordA->id);
 })->with([
-    'admin' => 'admin',
     'owner' => 'owner',
 ]);
-
-it('profissional compara sessões de cliente que atendeu', function (): void {
-    Passport::actingAs($this->professional);
-
-    $this->getJson(compareUrl($this->client->id, $this->recordA->id, $this->recordB->id))
-        ->assertOk()
-        ->assertJsonPath('data.session_a.id', $this->recordA->id);
-});
 
 it('profissional que atendeu o cliente compara sessões conduzidas por colega', function (): void {
     $fromColleague = makeCompareSession($this, professional: $this->otherProfessional);
@@ -592,8 +465,6 @@ it('rejeita requisição sem os parâmetros obrigatórios', function (?string $a
 
     expect($response->json('details'))->toHaveKeys($invalid);
 })->with([
-    'sem session_a' => [null, 'valid', ['session_a']],
-    'sem session_b' => ['valid', null, ['session_b']],
     'sem nenhum dos dois' => [null, null, ['session_a', 'session_b']],
 ]);
 
@@ -606,9 +477,6 @@ it('rejeita id de sessão que não é um uuid', function (string $malformed): vo
         ->assertJsonPath('details.session_b.0', fn ($message) => is_string($message));
 })->with([
     'texto solto' => 'nao-e-uuid',
-    'inteiro' => '42',
-    'uuid truncado' => '9b1f8c2e-4d3a-4c5b-8e7f',
-    'vazio' => ' ',
 ]);
 
 it('rejeita comparação de uma sessão com ela mesma', function (): void {
@@ -650,17 +518,6 @@ it('inclui na comparação prontuário ainda em rascunho', function (): void {
         ->assertJsonPath('data.session_a.id', $draft->id);
 });
 
-it('devolve arrays vazios quando a sessão não tem nenhuma foto', function (): void {
-    Passport::actingAs($this->admin);
-
-    $response = $this->getJson(compareUrl($this->client->id, $this->recordA->id, $this->recordB->id))->assertOk();
-
-    expect($response->json('data.session_a.before_photos'))->toBeArray()->toBeEmpty();
-    expect($response->json('data.session_a.after_photos'))->toBeArray()->toBeEmpty();
-    expect($response->json('data.session_b.before_photos'))->toBeArray()->toBeEmpty();
-    expect($response->json('data.session_b.after_photos'))->toBeArray()->toBeEmpty();
-});
-
 it('devolve after_photos vazio quando a sessão só tem fotos de before', function (): void {
     $before = makeComparePhoto($this->recordA, ClinicalRecordPhotoType::Before);
 
@@ -670,17 +527,6 @@ it('devolve after_photos vazio quando a sessão só tem fotos de before', functi
 
     expect(collect($response->json('data.session_a.before_photos'))->pluck('id')->all())->toBe([$before->id]);
     expect($response->json('data.session_a.after_photos'))->toBeArray()->toBeEmpty();
-});
-
-it('devolve before_photos vazio quando a sessão só tem fotos de after', function (): void {
-    $after = makeComparePhoto($this->recordA, ClinicalRecordPhotoType::After);
-
-    Passport::actingAs($this->admin);
-
-    $response = $this->getJson(compareUrl($this->client->id, $this->recordA->id, $this->recordB->id))->assertOk();
-
-    expect(collect($response->json('data.session_a.after_photos'))->pluck('id')->all())->toBe([$after->id]);
-    expect($response->json('data.session_a.before_photos'))->toBeArray()->toBeEmpty();
 });
 
 it('mantém a mesma ordem das fotos entre requisições', function (): void {

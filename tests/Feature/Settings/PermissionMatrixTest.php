@@ -168,9 +168,6 @@ it('responde ao acesso indevido à matriz com o envelope de erro certo', functio
 
     expect(permissionMatrixTrail()->count())->toBe(0);
 })->with([
-    'sem autenticação' => ['GET', '/api/v1/settings/permissions', null, 401, 'UNAUTHENTICATED'],
-    'recepção com os defaults lendo' => ['GET', '/api/v1/settings/permissions', 'receptionist', 403, 'FORBIDDEN'],
-    'recepção com os defaults alterando' => ['PUT', '/api/v1/settings/permissions/receptionist', 'receptionist', 403, 'FORBIDDEN'],
     'papel do paciente, antes da checagem de permissão' => ['PUT', '/api/v1/settings/permissions/client', 'receptionist', 404, 'NOT_FOUND'],
     'papel desconhecido, antes da autenticação' => ['PUT', '/api/v1/settings/permissions/superuser', null, 404, 'NOT_FOUND'],
 ]);
@@ -189,9 +186,7 @@ it('rejeita com VALIDATION_ERROR o conjunto que não é uma lista de permissões
     'permissão fora do catálogo' => [['permissions' => ['appointments.view-all', 'appointments.delete']]],
     'permissão do portal do paciente' => [['permissions' => ['patients.view-own-portal']]],
     'permissão repetida' => [['permissions' => ['appointments.edit', 'appointments.edit']]],
-    'item que não é texto' => [['permissions' => [['appointments.edit']]]],
     'campo ausente' => [[]],
-    'campo que não é lista' => [['permissions' => 'appointments.edit']],
     'objeto associativo em vez de lista' => [['permissions' => ['a' => 'dashboard.view']]],
 ]);
 

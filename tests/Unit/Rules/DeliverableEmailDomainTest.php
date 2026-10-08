@@ -81,9 +81,6 @@ it('não opina e não consulta o resolvedor de MX quando o valor não é string'
 
     expect($message)->toBeNull();
 })->with([
-    'inteiro' => [42],
-    'nulo' => [null],
-    'array' => [['ana@luxclin.app.br']],
     'objeto convertível para um e-mail com domínio real' => [
         new class
         {

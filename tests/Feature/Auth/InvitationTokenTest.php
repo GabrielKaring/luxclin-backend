@@ -41,22 +41,15 @@ function storeInvitation(object $test, string $token, ?Carbon $expiresAt = null)
     );
 }
 
-it('guarda o convite com o contexto e o prazo informados', function (): void {
+it('guarda o convite com o contexto e o prazo informados, só com o hash do token', function (): void {
     storeInvitation($this, 'token-em-claro');
 
     $row = invitationRows($this->user->id)->sole();
 
     expect($row->context)->toBe('clinic_onboarding')
         ->and($row->expires_at)->toBe('2026-08-18 10:00:00')
-        ->and($row->used_at)->toBeNull();
-});
-
-it('não guarda o token em claro, apenas o hash', function (): void {
-    storeInvitation($this, 'token-em-claro');
-
-    $row = invitationRows($this->user->id)->sole();
-
-    expect($row->token_hash)->toBe(invitationHash('token-em-claro'))
+        ->and($row->used_at)->toBeNull()
+        ->and($row->token_hash)->toBe(invitationHash('token-em-claro'))
         ->and($row->token_hash)->not->toBe('token-em-claro');
 });
 
@@ -106,15 +99,12 @@ it('não alcança convite gravado em outro contexto', function (): void {
     expect(invitationRows($this->user->id)->pluck('context')->all())->toBe(['outro_contexto']);
 });
 
-it('reconhece como pendente o convite ainda não consumido', function (): void {
-    storeInvitation($this, 'pendente');
-
-    expect($this->invitations->findPendingUserId('pendente', InvitationContext::CLINIC_ONBOARDING))
-        ->toBe($this->user->id);
-});
-
-it('deixa de reconhecer como pendente o convite consumido', function (): void {
+it('reconhece como pendente o convite ainda não consumido e deixa de reconhecê-lo depois de consumido', function (): void {
     storeInvitation($this, 'usado');
+
+    expect($this->invitations->findPendingUserId('usado', InvitationContext::CLINIC_ONBOARDING))
+        ->toBe($this->user->id);
+
     $this->invitations->consume('usado', InvitationContext::CLINIC_ONBOARDING);
 
     expect($this->invitations->findPendingUserId('usado', InvitationContext::CLINIC_ONBOARDING))->toBeNull();
@@ -136,11 +126,6 @@ it('não afeta o convite do usuário quando o de outro é consumido', function (
 
     expect($this->invitations->findPendingUserId('meu', InvitationContext::CLINIC_ONBOARDING))
         ->toBe($this->user->id);
-});
-
-it('não aponta emissão nenhuma para o usuário que nunca recebeu convite', function (): void {
-    expect($this->invitations->lastIssuedAt($this->user->id, InvitationContext::CLINIC_ONBOARDING))->toBeNull()
-        ->and($this->invitations->lastIssuedAt($this->user->id, InvitationContext::PASSWORD_RESET))->toBeNull();
 });
 
 it('aponta a emissão mais recente, e não a última linha gravada', function (): void {

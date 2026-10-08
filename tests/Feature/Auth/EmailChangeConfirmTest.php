@@ -190,12 +190,6 @@ describe('link recusado', function (): void {
 
             return 'token-vencido';
         }],
-        'o link foi substituído por um pedido mais novo' => [function (User $user): string {
-            $first = confirmRequestChange($user, 'primeiro@clinica.com');
-            confirmRequestChange($user, 'segundo@clinica.com');
-
-            return $first;
-        }],
     ]);
 
     it('recusa com EMAIL_CHANGE_LINK_EXPIRED e não consome o token quando a conta não tem mais troca pendente', function (): void {

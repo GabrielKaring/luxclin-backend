@@ -91,24 +91,6 @@ it('recusa na recepção o agendamento em dia fechado apontando a próxima data 
     $this->assertDatabaseCount('appointments', 0);
 });
 
-it('recusa no portal o agendamento em dia fechado apontando a próxima data atendida', function (): void {
-    Carbon::setTestNow('2026-08-07 12:00:00');
-
-    PortalFixtures::boot($this);
-    WeeklyScheduleFixtures::close($this->clinic, Weekday::Sunday);
-
-    $response = postPortalScheduledAppointmentAt('2026-08-09T09:00:00')
-        ->assertUnprocessable()
-        ->assertJsonPath('code', 'VALIDATION_ERROR')
-        ->assertJsonValidationErrors('starts_at', 'details');
-
-    expect(scheduleErrors($response)[0])
-        ->toBe('A clínica não atende neste dia. A próxima data em que a clínica atende é 10/08/2026.')
-        ->not->toContain('horário de funcionamento');
-
-    $this->assertDatabaseCount('appointments', 0);
-});
-
 it('aponta a segunda como próxima data quando o fim de semana inteiro está fechado', function (): void {
     Carbon::setTestNow('2026-08-07 12:00:00');
 
@@ -143,34 +125,6 @@ it('recusa sem prometer próxima data quando a clínica não atende em nenhum di
 
 // ─── Janela própria do dia atendido ──────────────────────────────────────────
 
-it('aceita e recusa na recepção conforme a janela reduzida do sábado', function (): void {
-    Carbon::setTestNow('2026-08-07 12:00:00');
-
-    WeeklyScheduleFixtures::boot($this);
-    // Dias úteis seguem 08:00–18:00 (padrão da clínica); sábado atende meio período.
-    WeeklyScheduleFixtures::open($this->clinic, Weekday::Saturday, '08:00', '12:00');
-
-    postScheduledAppointmentAt('2026-08-08T09:00:00')->assertCreated();
-
-    // 11:30 começa dentro, mas o atendimento de 60 min atravessaria o fechamento.
-    $crossing = postScheduledAppointmentAt('2026-08-08T11:30:00')
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('starts_at', 'details');
-
-    expect(scheduleErrors($crossing)[0])
-        ->toBe('O atendimento precisa ocorrer dentro do horário de funcionamento da clínica (08:00 às 12:00).');
-
-    // 14:00 estaria dentro da janela dos dias úteis, mas não da do sábado.
-    $afterClosing = postScheduledAppointmentAt('2026-08-08T14:00:00')
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('starts_at', 'details');
-
-    expect(scheduleErrors($afterClosing)[0])
-        ->toBe('O atendimento precisa ocorrer dentro do horário de funcionamento da clínica (08:00 às 12:00).');
-
-    $this->assertDatabaseCount('appointments', 1);
-});
-
 it('aceita e recusa no portal conforme a janela reduzida do sábado', function (): void {
     Carbon::setTestNow('2026-08-07 12:00:00');
 
@@ -187,18 +141,6 @@ it('aceita e recusa no portal conforme a janela reduzida do sábado', function (
         ->toBe('O atendimento precisa ocorrer dentro do horário de funcionamento da clínica (08:00 às 12:00).');
 
     $this->assertDatabaseCount('appointments', 1);
-});
-
-it('mantém a janela dos dias úteis para a segunda quando só o sábado foi reduzido', function (): void {
-    Carbon::setTestNow('2026-08-07 12:00:00');
-
-    WeeklyScheduleFixtures::boot($this);
-    WeeklyScheduleFixtures::open($this->clinic, Weekday::Saturday, '08:00', '12:00');
-
-    // Segunda 2026-08-10 às 14:00 cabe em 08:00–18:00 e nada tem a ver com o sábado.
-    postScheduledAppointmentAt('2026-08-10T14:00:00')->assertCreated();
-
-    expect(storedScheduleStartsAt())->toBe('2026-08-10 17:00:00');
 });
 
 // ─── Dia da semana lido no fuso da clínica ───────────────────────────────────

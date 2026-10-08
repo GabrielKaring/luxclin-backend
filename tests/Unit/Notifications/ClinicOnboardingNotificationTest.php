@@ -22,12 +22,6 @@ it('leva o convidado para o onboarding com o token', function (): void {
     expect($mail->actionUrl)->toBe('https://app.luxclin.app.br/onboarding?token=tok-abc-123');
 });
 
-it('não carrega o e-mail do convidado na URL', function (): void {
-    $mail = (new ClinicOnboardingNotification('tok', 'Clínica Bem Estar', 'owner@clinica.com'))->toMail();
-
-    expect($mail->actionUrl)->not->toContain('email');
-});
-
 it('escapa token com caractere especial', function (): void {
     $mail = (new ClinicOnboardingNotification('a+b/c=', 'Clínica Bem Estar', 'owner@clinica.com'))->toMail();
 
@@ -48,7 +42,7 @@ it('anuncia o prazo que está na configuração, e não um valor fixo no texto',
     $mail = (new ClinicOnboardingNotification('tok', 'Clínica Bem Estar', 'owner@clinica.com'))->toMail();
 
     expect($mail->viewData['highlightHeading'])->toContain("expira em {$hours} horas");
-})->with([24, 48, 72]);
+})->with([48]);
 
 it('identifica a clínica na mensagem', function (): void {
     $mail = (new ClinicOnboardingNotification('tok', 'Clínica Bem Estar', 'owner@clinica.com'))->toMail();

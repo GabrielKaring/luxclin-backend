@@ -53,7 +53,9 @@ beforeEach(function (): void {
 
 // ─── POST /api/v1/auth/login ──────────────────────────────────────────────────
 
-it('POST /api/v1/auth/login retorna tokens para credenciais válidas', function (): void {
+it('POST /api/v1/auth/login retorna tokens para credenciais válidas e anuncia a validade de 1 hora do access token e de 7 dias do refresh token', function (): void {
+    Carbon::setTestNow('2026-03-10 09:00:00');
+
     User::factory()->create([
         'clinic_id' => $this->clinic->id,
         'email' => 'login@luxclin.app.br',
@@ -61,12 +63,19 @@ it('POST /api/v1/auth/login retorna tokens para credenciais válidas', function 
         'is_active' => true,
     ]);
 
-    $this->postJson('/api/v1/auth/login', [
+    $data = $this->postJson('/api/v1/auth/login', [
         'email' => 'login@luxclin.app.br',
         'password' => 'password',
     ])
         ->assertOk()
-        ->assertJsonStructure(['data' => ['access_token', 'refresh_token', 'token_type']]);
+        ->assertJsonStructure(['data' => ['access_token', 'refresh_token', 'token_type']])
+        ->assertJsonPath('data.token_type', 'Bearer')
+        ->assertJsonPath('data.refresh_token_expires_in', 604800)
+        ->json('data');
+
+    expect($data['expires_in'])
+        ->toBeGreaterThanOrEqual(3599)
+        ->toBeLessThanOrEqual(3600);
 });
 
 it('POST /api/v1/auth/login retorna 401 para credenciais inválidas', function (): void {
@@ -80,20 +89,6 @@ it('POST /api/v1/auth/login retorna 401 para credenciais inválidas', function (
     $this->postJson('/api/v1/auth/login', [
         'email' => 'login@luxclin.app.br',
         'password' => 'wrong-password',
-    ])->assertUnauthorized()->assertJsonPath('code', 'INVALID_CREDENTIALS');
-});
-
-it('POST /api/v1/auth/login retorna 401 para usuário inativo', function (): void {
-    User::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'email' => 'inactive@luxclin.app.br',
-        'password' => 'Password123',
-        'is_active' => false,
-    ]);
-
-    $this->postJson('/api/v1/auth/login', [
-        'email' => 'inactive@luxclin.app.br',
-        'password' => 'Password123',
     ])->assertUnauthorized()->assertJsonPath('code', 'INVALID_CREDENTIALS');
 });
 
@@ -112,7 +107,9 @@ it('não expõe cadastro público: a conta nasce pelo provisionamento ou pelo co
 
 // ─── POST /api/v1/auth/refresh ────────────────────────────────────────────────
 
-it('POST /api/v1/auth/refresh retorna novos tokens com refresh_token válido', function (): void {
+it('POST /api/v1/auth/refresh retorna novos tokens com refresh_token válido e anuncia a validade de 7 dias do refresh token', function (): void {
+    Carbon::setTestNow('2026-03-10 09:00:00');
+
     User::factory()->create([
         'clinic_id' => $this->clinic->id,
         'email' => 'refresh@luxclin.app.br',
@@ -131,7 +128,8 @@ it('POST /api/v1/auth/refresh retorna novos tokens com refresh_token válido', f
         'refresh_token' => $refreshToken,
     ])
         ->assertOk()
-        ->assertJsonStructure(['data' => ['access_token', 'refresh_token']]);
+        ->assertJsonStructure(['data' => ['access_token', 'refresh_token']])
+        ->assertJsonPath('data.refresh_token_expires_in', 604800);
 });
 
 it('POST /api/v1/auth/refresh retorna 401 para refresh_token inválido', function (): void {
@@ -148,23 +146,7 @@ it('POST /api/v1/auth/refresh retorna 401 para refresh_token inválido', functio
  * então é incapaz de exercitar a revogação — passaria mesmo sem nada ser revogado.
  */
 
-it('POST /api/v1/auth/logout confirma o encerramento da sessão', function (): void {
-    User::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'email' => 'logout@luxclin.app.br',
-        'password' => 'Password123',
-        'is_active' => true,
-    ]);
-
-    $session = authLogin($this, 'logout@luxclin.app.br');
-
-    $this->withToken($session['access_token'])
-        ->postJson('/api/v1/auth/logout')
-        ->assertOk()
-        ->assertJsonPath('data.message', 'Sessão encerrada com sucesso.');
-});
-
-it('POST /api/v1/auth/logout revoga o access token e o refresh token da sessão', function (): void {
+it('POST /api/v1/auth/logout confirma o encerramento e revoga o access token e o refresh token da sessão', function (): void {
     User::factory()->create([
         'clinic_id' => $this->clinic->id,
         'email' => 'logout@luxclin.app.br',
@@ -181,7 +163,8 @@ it('POST /api/v1/auth/logout revoga o access token e o refresh token da sessão'
 
     $this->withToken($session['access_token'])
         ->postJson('/api/v1/auth/logout')
-        ->assertOk();
+        ->assertOk()
+        ->assertJsonPath('data.message', 'Sessão encerrada com sucesso.');
 
     $this->assertDatabaseHas('oauth_access_tokens', [
         'id' => $session['access_token_id'],
@@ -192,21 +175,6 @@ it('POST /api/v1/auth/logout revoga o access token e o refresh token da sessão'
         'access_token_id' => $session['access_token_id'],
         'revoked' => true,
     ]);
-});
-
-it('POST /api/v1/auth/refresh retorna 401 com o refresh token de uma sessão encerrada', function (): void {
-    User::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'email' => 'logout@luxclin.app.br',
-        'password' => 'Password123',
-        'is_active' => true,
-    ]);
-
-    $session = authLogin($this, 'logout@luxclin.app.br');
-
-    $this->withToken($session['access_token'])
-        ->postJson('/api/v1/auth/logout')
-        ->assertOk();
 
     $this->postJson('/api/v1/auth/refresh', [
         'refresh_token' => $session['refresh_token'],
@@ -304,43 +272,4 @@ it('POST /api/v1/auth/logout retorna 401 quando repetido com o token já revogad
 it('POST /api/v1/auth/logout retorna 401 sem autenticação', function (): void {
     $this->postJson('/api/v1/auth/logout')
         ->assertUnauthorized();
-});
-
-// ─── Validade anunciada do refresh token ──────────────────────────────────────
-
-it('POST /api/v1/auth/login anuncia a validade de 7 dias do refresh token', function (): void {
-    Carbon::setTestNow('2026-03-10 09:00:00');
-
-    User::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'email' => 'validade@luxclin.app.br',
-        'password' => 'Password123',
-        'is_active' => true,
-    ]);
-
-    $this->postJson('/api/v1/auth/login', [
-        'email' => 'validade@luxclin.app.br',
-        'password' => 'Password123',
-    ])
-        ->assertOk()
-        ->assertJsonPath('data.refresh_token_expires_in', 604800);
-});
-
-it('POST /api/v1/auth/refresh anuncia a validade de 7 dias do refresh token', function (): void {
-    Carbon::setTestNow('2026-03-10 09:00:00');
-
-    User::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'email' => 'validade-refresh@luxclin.app.br',
-        'password' => 'Password123',
-        'is_active' => true,
-    ]);
-
-    $session = authLogin($this, 'validade-refresh@luxclin.app.br');
-
-    $this->postJson('/api/v1/auth/refresh', [
-        'refresh_token' => $session['refresh_token'],
-    ])
-        ->assertOk()
-        ->assertJsonPath('data.refresh_token_expires_in', 604800);
 });

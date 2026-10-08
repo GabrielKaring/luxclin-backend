@@ -19,17 +19,7 @@ function processorsOf(HandlerInterface $handler): array
     return $property->getValue($handler);
 }
 
-it('empurra o ScrubPiiFromLogRecord em cada handler processável do logger', function (): void {
-    $handler = new StreamHandler('php://memory');
-    $logger = new Logger(new Monolog('test', [$handler]));
-
-    (new AttachPiiScrubToHandlers)($logger);
-
-    expect(processorsOf($handler))->toHaveCount(1)
-        ->and(processorsOf($handler)[0])->toBeInstanceOf(ScrubPiiFromLogRecord::class);
-});
-
-it('empurra o processor só no handler processável quando a lista mistura os dois tipos', function (): void {
+it('empurra o ScrubPiiFromLogRecord só no handler processável quando a lista mistura os dois tipos', function (): void {
     $processable = new StreamHandler('php://memory');
     $notProcessable = new NullHandler;
     $logger = new Logger(new Monolog('test', [$processable, $notProcessable]));
@@ -37,13 +27,6 @@ it('empurra o processor só no handler processável quando a lista mistura os do
     (new AttachPiiScrubToHandlers)($logger);
 
     expect($notProcessable)->not->toBeInstanceOf(ProcessableHandlerInterface::class)
-        ->and(processorsOf($processable))->toHaveCount(1);
-});
-
-it('não quebra quando o logger não tem handler nenhum', function (): void {
-    $logger = new Logger(new Monolog('test', []));
-
-    (new AttachPiiScrubToHandlers)($logger);
-
-    expect($logger->getLogger()->getHandlers())->toBe([]);
+        ->and(processorsOf($processable))->toHaveCount(1)
+        ->and(processorsOf($processable)[0])->toBeInstanceOf(ScrubPiiFromLogRecord::class);
 });

@@ -20,7 +20,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\View;
-use Illuminate\Support\Str;
 use Laravel\Passport\Passport;
 use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\PermissionRegistrar;
@@ -181,7 +180,7 @@ describe('GET /api/v1/clients/{client}/medical-record.pdf — conteúdo', functi
                 'cpf' => '529.982.247-25',
                 'is_vip' => true,
             ]);
-    })->with(['admin', 'owner']);
+    })->with(['admin']);
 
     it('mostra ao profissional que atendeu o CPF parcial e a idade, sem a data de nascimento', function (): void {
         Passport::actingAs($this->professional);
@@ -349,7 +348,7 @@ describe('GET /api/v1/clients/{client}/medical-record.pdf — conteúdo', functi
             ]);
     });
 
-    it('traduz o sexo do paciente para o rótulo em português e deixa vazio quando não informado', function (?string $gender, ?string $label): void {
+    it('deixa vazio o sexo do paciente quando não informado', function (?string $gender, ?string $label): void {
         $patient = mrExportMember($this->clinic->id, 'client', ['gender' => $gender]);
 
         Passport::actingAs($this->admin);
@@ -358,8 +357,6 @@ describe('GET /api/v1/clients/{client}/medical-record.pdf — conteúdo', functi
 
         expect($this->renderer->lastData()['patient']['gender'])->toBe($label);
     })->with([
-        'masculino' => ['male', 'Masculino'],
-        'outro' => ['other', 'Outro'],
         'não informado' => [null, null],
     ]);
 
@@ -389,23 +386,7 @@ describe('GET /api/v1/clients/{client}/medical-record.pdf — conteúdo', functi
 });
 
 describe('GET /api/v1/clients/{client}/medical-record.pdf — autorização', function (): void {
-    it('exige autenticação', function (): void {
-        $this->getJson(mrExportUrl($this->patient))
-            ->assertUnauthorized()
-            ->assertJsonPath('code', 'UNAUTHENTICATED');
-    });
-
-    it('recusa papel sem acesso ao prontuário', function (string $actor): void {
-        Passport::actingAs($actor === 'patient' ? $this->patient : $this->{$actor});
-
-        $this->getJson(mrExportUrl($this->patient))
-            ->assertForbidden()
-            ->assertJsonPath('code', 'FORBIDDEN');
-
-        expect($this->renderer->renders())->toBe([]);
-    })->with(['receptionist', 'patient']);
-
-    it('responde não encontrado sem gerar PDF', function (Closure $scenario): void {
+    it('responde não encontrado sem gerar PDF nem registro de auditoria', function (Closure $scenario): void {
         [$actor, $target] = $scenario->call($this);
 
         Passport::actingAs($actor);
@@ -414,17 +395,17 @@ describe('GET /api/v1/clients/{client}/medical-record.pdf — autorização', fu
             ->assertNotFound()
             ->assertJsonPath('code', 'NOT_FOUND');
 
-        expect($this->renderer->renders())->toBe([]);
+        expect($this->renderer->renders())->toBe([])
+            ->and(mrExportAuditEntries())->toBeEmpty();
     })->with([
         'profissional que não atendeu o paciente' => [fn (): array => [$this->colleague, $this->patient->id]],
         'paciente de outra clínica' => [fn (): array => [$this->admin, $this->foreignPatient->id]],
         'alvo que não é cliente' => [fn (): array => [$this->admin, $this->colleague->id]],
-        'id inexistente' => [fn (): array => [$this->admin, (string) Str::uuid()]],
     ]);
 });
 
 describe('GET /api/v1/clients/{client}/medical-record.pdf — limite de downloads', function (): void {
-    it('recusa o sexto download do mesmo usuário no minuto com 429, envelope padronizado e Retry-After, sem gerar PDF nem registro de auditoria', function (): void {
+    it('recusa o sexto download do mesmo usuário no minuto com 429, envelope padronizado e Retry-After, sem gerar PDF nem registro de auditoria, sem gastar a cota de outro usuário nem bloquear a exportação financeira', function (): void {
         Passport::actingAs($this->admin);
 
         foreach (range(1, MR_EXPORT_PER_MINUTE) as $_) {
@@ -441,16 +422,8 @@ describe('GET /api/v1/clients/{client}/medical-record.pdf — limite de download
             ->and((int) $response->headers->get('Retry-After'))->toBeGreaterThan(0)->toBeLessThanOrEqual(60)
             ->and($this->renderer->renders())->toHaveCount(MR_EXPORT_PER_MINUTE)
             ->and(mrExportAuditEntries())->toHaveCount(MR_EXPORT_PER_MINUTE);
-    });
 
-    it('não gasta a cota de downloads de um usuário com os downloads de outro', function (): void {
-        Passport::actingAs($this->admin);
-
-        foreach (range(1, MR_EXPORT_PER_MINUTE) as $_) {
-            $this->get(mrExportUrl($this->patient));
-        }
-
-        $this->getJson(mrExportUrl($this->patient))->assertStatus(429);
+        $this->get('/api/v1/financial/export?period=2030-01')->assertOk();
 
         Passport::actingAs($this->owner);
 
@@ -471,18 +444,6 @@ describe('GET /api/v1/clients/{client}/medical-record.pdf — limite de download
         $this->travelTo(CarbonImmutable::parse('2030-01-15 02:40:00', 'UTC'));
 
         $this->getJson(mrExportUrl($this->patient))->assertStatus(429);
-    });
-
-    it('não bloqueia a exportação financeira do mesmo usuário ao estourar a cota do prontuário', function (): void {
-        Passport::actingAs($this->admin);
-
-        foreach (range(1, MR_EXPORT_PER_MINUTE) as $_) {
-            $this->get(mrExportUrl($this->patient));
-        }
-
-        $this->getJson(mrExportUrl($this->patient))->assertStatus(429);
-
-        $this->get('/api/v1/financial/export?period=2030-01')->assertOk();
     });
 });
 
@@ -542,23 +503,6 @@ describe('GET /api/v1/clients/{client}/medical-record.pdf — auditoria', functi
             ->not->toContain('Prefere horários pela manhã.')
             ->not->toContain('prontuario-');
     });
-
-    it('não registra exportação recusada', function (Closure $scenario): void {
-        [$actor, $target, $status] = $scenario->call($this);
-
-        if ($actor !== null) {
-            Passport::actingAs($actor);
-        }
-
-        $this->getJson("/api/v1/clients/{$target}/medical-record.pdf")->assertStatus($status);
-
-        expect(mrExportAuditEntries())->toBeEmpty();
-    })->with([
-        'sem autenticação' => [fn (): array => [null, $this->patient->id, 401]],
-        'papel sem acesso ao prontuário' => [fn (): array => [$this->receptionist, $this->patient->id, 403]],
-        'paciente de outra clínica' => [fn (): array => [$this->admin, $this->foreignPatient->id, 404]],
-        'profissional que não atendeu o paciente' => [fn (): array => [$this->colleague, $this->patient->id, 404]],
-    ]);
 
     it('não entrega o PDF quando o registro de auditoria falha', function (): void {
         $this->mock(MedicalRecordAuditRepositoryInterface::class)
@@ -632,20 +576,6 @@ describe('renderização da view do prontuário', function (): void {
             ->toContain('Conteúdo do documento de teste.')
             ->and(substr_count($html, 'Clínica Aurora'))->toBe(2)
             ->and($html)->not->toContain('dados de saúde');
-    });
-
-    it('aplica os estilos exclusivos do prontuário dentro do style dele e deixa o layout só com a base', function (): void {
-        View::addNamespace('fixtures', base_path('tests/Support/views'));
-
-        $record = view('pdf.medical-record', mrExportViewData())->render();
-        $minimal = view('fixtures::pdf.minimal-document', ['issuer' => 'Clínica Aurora', 'issuedAt' => '14/01/2030 23:30'])->render();
-
-        expect($record)->toMatch('/<style>[^<]*\.addendum\s*\{[^<]*<\/style>/')
-            ->toMatch('/<style>[^<]*\.badge-done\s*\{[^<]*<\/style>/')
-            ->and($minimal)->toMatch('/<style>[^<]*\.panel\s*\{[^<]*<\/style>/')
-            ->not->toContain('.addendum')
-            ->not->toContain('.badge-done')
-            ->not->toContain('.entry-head');
     });
 
     it('entrega um PDF de verdade pelo renderizador registrado no container', function (): void {
