@@ -57,4 +57,9 @@ interface ClinicRepositoryInterface
      * Grava só o primeiro salvamento: a marca nunca é sobrescrita.
      */
     public function markSettingsConfirmed(string $id, CarbonInterface $at): void;
+
+    /**
+     * Grava só a primeira conclusão e devolve o valor que ficou persistido.
+     */
+    public function markSetupGuideCompleted(string $id, CarbonInterface $at): ?CarbonInterface;
 }

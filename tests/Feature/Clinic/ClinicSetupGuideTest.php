@@ -10,6 +10,7 @@ use App\Models\Equipment;
 use App\Models\Procedure;
 use App\Models\Room;
 use App\Models\User;
+use App\Repositories\Contracts\ClinicRepositoryInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Laravel\Passport\Passport;
@@ -136,22 +137,22 @@ describe('GET /api/v1/clinic/setup-guide — passos', function (): void {
         'agendamento removido' => [fn (Clinic $c) => setupGuideAppointment($c)->delete()],
     ]);
 
-    it('não acende passo da clínica com o que outra clínica concluiu, e não grava a data de conclusão com os seis passos verdes', function (): void {
+    it('não acende passo nem grava conclusão na clínica a partir do que outra clínica concluiu', function (): void {
         $other = Clinic::factory()->create();
         $otherOwner = setupGuideMember($other, 'owner');
         setupGuideCompleteEverything($other);
 
-        Passport::actingAs($this->owner);
-        $this->getJson(SETUP_GUIDE_URL)
-            ->assertOk()
-            ->assertJsonPath('data.steps', setupGuideSteps());
-
         Passport::actingAs($otherOwner);
         $this->getJson(SETUP_GUIDE_URL)
             ->assertOk()
-            ->assertExactJson(['data' => ['completed_at' => null, 'steps' => setupGuideSteps(SETUP_GUIDE_KEYS)]]);
+            ->assertExactJson(['data' => ['completed_at' => '2026-10-08T14:03:12.000000Z', 'steps' => setupGuideSteps(SETUP_GUIDE_KEYS)]]);
 
-        expect($other->fresh()->setup_guide_completed_at)->toBeNull();
+        Passport::actingAs($this->owner);
+        $this->getJson(SETUP_GUIDE_URL)
+            ->assertOk()
+            ->assertExactJson(['data' => ['completed_at' => null, 'steps' => setupGuideSteps()]]);
+
+        expect($this->clinic->fresh()->setup_guide_completed_at)->toBeNull();
     });
 
     it('devolve a data de conclusão gravada em ISO 8601 UTC com microssegundos', function (): void {
@@ -162,6 +163,95 @@ describe('GET /api/v1/clinic/setup-guide — passos', function (): void {
         $this->getJson(SETUP_GUIDE_URL)
             ->assertOk()
             ->assertJsonPath('data.completed_at', '2026-10-01T09:15:30.000000Z');
+    });
+});
+
+describe('GET /api/v1/clinic/setup-guide — conclusão', function (): void {
+    it('grava o instante atual e o devolve quando os seis passos ficam concluídos', function (): void {
+        setupGuideCompleteEverything($this->clinic);
+
+        Passport::actingAs($this->owner);
+
+        $this->getJson(SETUP_GUIDE_URL)
+            ->assertOk()
+            ->assertExactJson(['data' => ['completed_at' => '2026-10-08T14:03:12.000000Z', 'steps' => setupGuideSteps(SETUP_GUIDE_KEYS)]]);
+
+        expect($this->clinic->fresh()->setup_guide_completed_at?->toDateTimeString())->toBe('2026-10-08 14:03:12');
+    });
+
+    it('não sobrescreve a data de conclusão numa chamada posterior', function (): void {
+        setupGuideCompleteEverything($this->clinic);
+        Passport::actingAs($this->owner);
+        $this->getJson(SETUP_GUIDE_URL)->assertOk();
+
+        Carbon::setTestNow('2026-10-08 15:00:12');
+
+        $this->getJson(SETUP_GUIDE_URL)
+            ->assertOk()
+            ->assertJsonPath('data.completed_at', '2026-10-08T14:03:12.000000Z');
+
+        expect($this->clinic->fresh()->setup_guide_completed_at?->toDateTimeString())->toBe('2026-10-08 14:03:12');
+    });
+
+    it('reabre só o passo cujo único registro foi removido e mantém a data de conclusão', function (string $model, string $step): void {
+        setupGuideCompleteEverything($this->clinic);
+        Passport::actingAs($this->owner);
+        $this->getJson(SETUP_GUIDE_URL)->assertOk();
+
+        Carbon::setTestNow('2026-10-08 15:00:12');
+        $model === User::class
+            ? User::role('client')->where('clinic_id', $this->clinic->id)->sole()->delete()
+            : $model::query()->where('clinic_id', $this->clinic->id)->sole()->delete();
+
+        $this->getJson(SETUP_GUIDE_URL)
+            ->assertOk()
+            ->assertExactJson(['data' => [
+                'completed_at' => '2026-10-08T14:03:12.000000Z',
+                'steps' => setupGuideSteps(array_values(array_diff(SETUP_GUIDE_KEYS, [$step]))),
+            ]]);
+
+        expect($this->clinic->fresh()->setup_guide_completed_at?->toDateTimeString())->toBe('2026-10-08 14:03:12');
+    })->with([
+        'procedimento' => [Procedure::class, 'procedures'],
+        'paciente' => [User::class, 'patients'],
+        'agendamento' => [Appointment::class, 'appointments'],
+    ]);
+
+    it('não grava a conclusão com cinco passos concluídos e o de agendamentos pendente', function (): void {
+        setupGuideCompleteEverything($this->clinic);
+        Appointment::query()->where('clinic_id', $this->clinic->id)->delete();
+
+        Passport::actingAs($this->owner);
+
+        $this->getJson(SETUP_GUIDE_URL)
+            ->assertOk()
+            ->assertJsonPath('data.completed_at', null);
+
+        expect($this->clinic->fresh()->setup_guide_completed_at)->toBeNull();
+    });
+
+    it('grava a conclusão também na clínica com teste gratuito vencido', function (): void {
+        $clinic = Clinic::factory()->trialExpired()->create();
+        $owner = setupGuideMember($clinic, 'owner');
+        setupGuideCompleteEverything($clinic);
+
+        Passport::actingAs($owner);
+
+        $this->getJson(SETUP_GUIDE_URL)
+            ->assertOk()
+            ->assertJsonPath('data.completed_at', '2026-10-08T14:03:12.000000Z');
+
+        expect($clinic->fresh()->setup_guide_completed_at?->toDateTimeString())->toBe('2026-10-08 14:03:12');
+    });
+
+    it('devolve a data já persistida, sem sobrescrevê-la, quando outra gravação chegou antes', function (): void {
+        $this->clinic->update(['setup_guide_completed_at' => Carbon::parse('2026-10-08 09:00:00', 'UTC')]);
+
+        $persisted = app(ClinicRepositoryInterface::class)
+            ->markSetupGuideCompleted($this->clinic->id, Carbon::parse('2026-10-08 15:00:00', 'UTC'));
+
+        expect($persisted?->toDateTimeString())->toBe('2026-10-08 09:00:00')
+            ->and($this->clinic->fresh()->setup_guide_completed_at?->toDateTimeString())->toBe('2026-10-08 09:00:00');
     });
 });
 

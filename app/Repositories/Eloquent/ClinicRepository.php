@@ -89,6 +89,16 @@ class ClinicRepository implements ClinicRepositoryInterface
             ->update(['clinic_settings_confirmed_at' => $at]);
     }
 
+    public function markSetupGuideCompleted(string $id, CarbonInterface $at): ?CarbonInterface
+    {
+        Clinic::query()
+            ->whereKey($id)
+            ->whereNull('setup_guide_completed_at')
+            ->update(['setup_guide_completed_at' => $at]);
+
+        return Clinic::query()->find($id, ['id', 'setup_guide_completed_at'])?->setup_guide_completed_at;
+    }
+
     /**
      * @param  Builder<Clinic>  $query
      * @return list<string>

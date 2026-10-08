@@ -25,13 +25,18 @@ class ClinicSetupGuideService
     {
         $clinic = $this->clinics->find($actor->clinic_id) ?? throw new ModelNotFoundException;
 
-        return new ClinicSetupGuide(
-            $clinic->setup_guide_completed_at,
-            array_map(
-                fn (SetupGuideStep $step): array => ['step' => $step, 'completed' => $this->isCompleted($step, $clinic)],
-                SetupGuideStep::cases(),
-            ),
+        $steps = array_map(
+            fn (SetupGuideStep $step): array => ['step' => $step, 'completed' => $this->isCompleted($step, $clinic)],
+            SetupGuideStep::cases(),
         );
+
+        $completedAt = $clinic->setup_guide_completed_at;
+
+        if ($completedAt === null && ! in_array(false, array_column($steps, 'completed'), true)) {
+            $completedAt = $this->clinics->markSetupGuideCompleted($clinic->id, now());
+        }
+
+        return new ClinicSetupGuide($completedAt, $steps);
     }
 
     private function isCompleted(SetupGuideStep $step, Clinic $clinic): bool
