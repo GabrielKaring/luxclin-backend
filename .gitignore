@@ -40,5 +40,8 @@ Thumbs.db
 # Configuração gerada por scripts/ci/shard.php
 /phpunit.shard.xml
 
+# Cache do Pint, persistido pelo CI entre rodadas
+/.pint.cache
+
 # Contratos de API definidos no planejamento, mantidos fora do versionamento
 /docs/contratos/

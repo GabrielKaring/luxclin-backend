@@ -27,34 +27,7 @@ jobs:
           php-version: '8.4'
           tools: composer:v2
 
-      - name: Cache Composer
-        uses: actions/cache@v4
-        with:
-          path: vendor
-          key: ${{ runner.os }}-composer-${{ hashFiles('composer.lock') }}
-          restore-keys: ${{ runner.os }}-composer-
-
-      - name: Install dependencies
-        run: composer install --no-interaction --prefer-dist --optimize-autoloader
-
-      - name: Run Pint (lint)
-        run: ./vendor/bin/pint --test
-
-  docs:
-    name: Documentação da API (deriva + lint)
-    if: github.event.pull_request.draft != true
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup PHP
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.4'
-          tools: composer:v2
-
-      # O Node é fixado junto com a versão do linter: sem isso, um bump da imagem
+      # O Node é fixado junto com a versão do linter da spec: sem isso, um bump da imagem
       # do runner mudaria o comportamento do gate sem ninguém tocar no repositório.
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -69,15 +42,30 @@ jobs:
           restore-keys: ${{ runner.os }}-composer-
 
       - name: Install dependencies
+        id: install
         run: composer install --no-interaction --prefer-dist --optimize-autoloader
 
+      - name: Cache Pint
+        uses: actions/cache@v4
+        with:
+          path: .pint.cache
+          key: pint-${{ hashFiles('composer.lock') }}-${{ github.sha }}
+          restore-keys: pint-${{ hashFiles('composer.lock') }}-
+
+      - name: Run Pint (lint)
+        run: ./vendor/bin/pint --test --parallel --cache-file=.pint.cache
+
       - name: Copy .env
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: cp .env.example .env
 
       - name: Generate app key
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: php artisan key:generate
 
       - name: Regenerate the spec
+        id: scribe
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: php artisan scribe:generate
         env:
           APP_LOCALE: pt_BR
@@ -87,6 +75,7 @@ jobs:
           SESSION_DRIVER: array
 
       - name: Fail on spec drift
+        if: ${{ !cancelled() && steps.scribe.outcome == 'success' }}
         run: |
           if ! git diff --quiet -- docs/api/openapi.yaml; then
             echo "::error::A spec versionada não corresponde às rotas atuais. Regenere com SCRIBE_BASE_URL vazio e banco sem dados, e commite o docs/api/openapi.yaml. Banco de desenvolvimento semeado: sail bash -c 'DB_CONNECTION=sqlite DB_DATABASE=:memory: php artisan scribe:generate'"
@@ -102,6 +91,7 @@ jobs:
       # de hoje são 81, dos quais 67 são operação sem resposta de erro declarada. Um
       # dos 81 decorre do base_url fixo em localhost, que é decisão desta task.
       - name: Lint the spec
+        if: ${{ !cancelled() && steps.scribe.outcome == 'success' }}
         run: npx --yes @redocly/cli@2.51.2 lint docs/api/openapi.yaml
 
       - name: Upload API docs page
