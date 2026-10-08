@@ -200,6 +200,14 @@ it('deixa escrever a clínica em teste vigente ou ativa, mesmo com outra clínic
     'ativa com data de teste antiga' => [ClinicAccessStatus::Active, WRITE_EXPIRED_ENDS_AT],
 ]);
 
+it('deixa a escrita de usuário sem clínica para a autorização da rota', function (): void {
+    trialWriteMember(trialExpiredClinic(), 'owner');
+
+    Passport::actingAs(User::factory()->create(['clinic_id' => null]));
+
+    trialWriteRoom()->assertForbidden()->assertJsonPath('code', 'FORBIDDEN');
+});
+
 describe('cadastro pelo portal', function (): void {
     it('recusa o cadastro na clínica com o teste vencido', function (ClinicAccessStatus $status, string $trialEndsAt): void {
         trialPortalRegister(trialWriteClinic($status, $trialEndsAt))

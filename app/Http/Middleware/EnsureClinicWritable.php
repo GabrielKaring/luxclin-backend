@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Repositories\Contracts\ClinicRepositoryInterface;
+use App\Services\Clinic\ClinicAccess;
 use App\Services\Clinic\ClinicTrialService;
 use Closure;
 use Illuminate\Http\Request;
@@ -20,20 +21,9 @@ class EnsureClinicWritable
     public function handle(Request $request, Closure $next): Response
     {
         $clinicId = $request->user()?->clinic_id;
+        $access = $request->isMethodSafe() || $clinicId === null ? null : $this->accessOf($clinicId);
 
-        if ($request->isMethodSafe() || $clinicId === null) {
-            return $next($request);
-        }
-
-        $clinic = $this->clinics->find($clinicId);
-
-        if ($clinic === null) {
-            return $next($request);
-        }
-
-        $access = $this->trial->accessOf($clinic);
-
-        if ($access->status->allowsWrites()) {
+        if ($access === null || $access->status->allowsWrites()) {
             return $next($request);
         }
 
@@ -43,5 +33,12 @@ class EnsureClinicWritable
             'message' => 'O período de teste terminou. Seus dados seguem disponíveis para consulta e exportação.',
             'deletion_at' => $access->deletionAt?->toISOString(),
         ], 403);
+    }
+
+    private function accessOf(string $clinicId): ?ClinicAccess
+    {
+        $clinic = $this->clinics->find($clinicId);
+
+        return $clinic === null ? null : $this->trial->accessOf($clinic);
     }
 }

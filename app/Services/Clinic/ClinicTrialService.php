@@ -142,38 +142,47 @@ class ClinicTrialService
                 return TrialRoutineOutcome::Unchanged;
             }
 
-            app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
-            $owner = $this->users->findByRoleInClinic($clinic->id, ClinicRole::Owner->value);
+            $outcome = $this->notifyOwnerOfDeletion($clinic, $now);
 
-            if ($owner === null) {
-                Log::warning('Clínica com teste vencido sem owner: aviso de eliminação não enviado.', [
-                    'clinic_id' => $clinic->id,
+            if ($outcome === TrialRoutineOutcome::Warned) {
+                $this->transition($clinic, TrialActivity::DeletionWarned, [
+                    'trial_deletion_warned_at' => $now,
                 ]);
-
-                return TrialRoutineOutcome::WarningSkipped;
             }
 
-            $dispatched = $owner->notify(new TrialDeletionWarningNotification(
-                $clinic->name,
-                $this->deletionDate($clinic->trial_ends_at, $now),
-                $clinic->timezone,
-                $owner->email,
-            ));
+            return $outcome;
+        });
+    }
 
-            if (! $dispatched) {
-                Log::warning('Aviso de eliminação descartado pela guarda de entregabilidade: nada gravado.', [
-                    'clinic_id' => $clinic->id,
-                ]);
+    private function notifyOwnerOfDeletion(Clinic $clinic, CarbonInterface $now): TrialRoutineOutcome
+    {
+        app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
+        $owner = $this->users->findByRoleInClinic($clinic->id, ClinicRole::Owner->value);
 
-                return TrialRoutineOutcome::WarningUndelivered;
-            }
-
-            $this->transition($clinic, TrialActivity::DeletionWarned, [
-                'trial_deletion_warned_at' => $now,
+        if ($owner === null) {
+            Log::warning('Clínica com teste vencido sem owner: aviso de eliminação não enviado.', [
+                'clinic_id' => $clinic->id,
             ]);
 
-            return TrialRoutineOutcome::Warned;
-        });
+            return TrialRoutineOutcome::WarningSkipped;
+        }
+
+        $dispatched = $owner->notify(new TrialDeletionWarningNotification(
+            $clinic->name,
+            $this->deletionDate($clinic->trial_ends_at, $now),
+            $clinic->timezone,
+            $owner->email,
+        ));
+
+        if (! $dispatched) {
+            Log::warning('Aviso de eliminação descartado pela guarda de entregabilidade: nada gravado.', [
+                'clinic_id' => $clinic->id,
+            ]);
+
+            return TrialRoutineOutcome::WarningUndelivered;
+        }
+
+        return TrialRoutineOutcome::Warned;
     }
 
     /**
