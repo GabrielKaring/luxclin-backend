@@ -235,7 +235,7 @@ jobs:
       - name: Enforce minimum coverage
         run: |
           status=0
-          php scripts/ci/coverage.php check coverage.xml --min=75 || status=1
+          php scripts/ci/coverage.php check coverage.xml --min=80 || status=1
           php scripts/ci/coverage.php check coverage.xml --min=90 --source=phpunit.appointment.xml || status=1
           php scripts/ci/coverage.php check coverage.xml --min=90 --source=phpunit.financial.xml || status=1
           exit $status

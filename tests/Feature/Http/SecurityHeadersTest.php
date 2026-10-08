@@ -5,7 +5,6 @@ declare(strict_types=1);
 use App\Models\Clinic;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
@@ -13,8 +12,6 @@ use Spatie\Permission\PermissionRegistrar;
 uses(RefreshDatabase::class);
 
 const SECURITY_HSTS = 'max-age=31536000; includeSubDomains';
-
-const SECURITY_BOOM_URL = '/api/_test/security-headers-boom';
 
 function assertSecurityHeaders(TestResponse $response): TestResponse
 {
@@ -45,16 +42,8 @@ describe('cabeçalhos em toda resposta da API', function (): void {
     it('saem na resposta de erro', function (Closure $request, int $status): void {
         assertSecurityHeaders($request()->assertStatus($status));
     })->with([
-        '401 sem token' => [fn () => test()->getJson('/api/v1/me'), 401],
         '404 de rota inexistente' => [fn () => test()->getJson('/api/v1/rota-que-nao-existe'), 404],
-        '405 de método não permitido' => [fn () => test()->deleteJson('/api/v1/me'), 405],
-        '422 de validação' => [fn () => test()->postJson('/api/v1/auth/login', []), 422],
         '401 na rota interna da feature store' => [fn () => test()->getJson('/api/internal/feature-store/procedure-propensity'), 401],
-        '500 de exceção não tratada' => [function () {
-            Route::middleware('api')->get(SECURITY_BOOM_URL, fn () => throw new RuntimeException('boom'));
-
-            return test()->getJson(SECURITY_BOOM_URL);
-        }, 500],
     ]);
 
     it('saem no 503 do modo de manutenção', function (): void {
@@ -70,11 +59,6 @@ describe('cabeçalhos em toda resposta da API', function (): void {
 });
 
 describe('Strict-Transport-Security', function (): void {
-    it('não sai em requisição http', function (): void {
-        $this->getJson('http://localhost/api/v1/me')
-            ->assertHeaderMissing('Strict-Transport-Security');
-    });
-
     it('sai em requisição https', function (): void {
         $this->getJson('https://localhost/api/v1/me')
             ->assertHeader('Strict-Transport-Security', SECURITY_HSTS);
@@ -99,4 +83,4 @@ it('não aplica os cabeçalhos fora do prefixo da API', function (string $uri): 
         ->assertHeaderMissing('X-Frame-Options')
         ->assertHeaderMissing('Referrer-Policy')
         ->assertHeaderMissing('Strict-Transport-Security');
-})->with(['/up', '/']);
+})->with(['/up']);

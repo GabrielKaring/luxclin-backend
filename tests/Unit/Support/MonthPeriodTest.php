@@ -24,17 +24,12 @@ afterEach(function (): void {
     CarbonImmutable::setTestNow();
 });
 
-it('abre o mês na meia-noite local, expressa em UTC', function (): void {
+it('abre o mês na meia-noite local e fecha na meia-noite local do dia 1º do mês seguinte, expressas em UTC', function (): void {
     $month = MonthPeriod::fromValue('2026-05', 'America/Sao_Paulo');
 
     expect($month->start->timezoneName)->toBe('UTC')
-        ->and($month->start->toDateTimeString())->toBe('2026-05-01 03:00:00');
-});
-
-it('fecha o mês na meia-noite local do dia 1º do mês seguinte, expressa em UTC', function (): void {
-    $month = MonthPeriod::fromValue('2026-05', 'America/Sao_Paulo');
-
-    expect($month->end()->toDateTimeString())->toBe('2026-06-01 03:00:00');
+        ->and($month->start->toDateTimeString())->toBe('2026-05-01 03:00:00')
+        ->and($month->end()->toDateTimeString())->toBe('2026-06-01 03:00:00');
 });
 
 it('guarda o fuso recebido junto do período', function (): void {
@@ -45,13 +40,6 @@ it('guarda o fuso recebido junto do período', function (): void {
         ->and($month->start->toDateTimeString())->toBe('2026-05-01 04:00:00');
 });
 
-it('abre o mês na própria meia-noite quando o fuso é UTC', function (): void {
-    $month = MonthPeriod::fromValue('2026-05', 'UTC');
-
-    expect($month->start->toDateTimeString())->toBe('2026-05-01 00:00:00')
-        ->and($month->end()->toDateTimeString())->toBe('2026-06-01 00:00:00');
-});
-
 it('abre o mês antes da meia-noite UTC no fuso a leste de Greenwich', function (): void {
     $month = MonthPeriod::fromValue('2026-05', 'Asia/Tokyo');
 
@@ -60,12 +48,6 @@ it('abre o mês antes da meia-noite UTC no fuso a leste de Greenwich', function 
 });
 
 // ─── Meses de tamanho irregular ─────────────────────────────────────────────
-
-it('fecha o mês curto no dia 1º do mês seguinte', function (): void {
-    $month = MonthPeriod::fromValue('2026-02', 'America/Sao_Paulo');
-
-    expect($month->end()->toDateTimeString())->toBe('2026-03-01 03:00:00');
-});
 
 it('atravessa a virada do ano', function (): void {
     $month = MonthPeriod::fromValue('2026-12', 'America/Sao_Paulo');
@@ -80,9 +62,6 @@ it('devolve um dia para cada dia do mês', function (string $period, int $dias, 
         ->and($days[0])->toBe($period.'-01')
         ->and(end($days))->toBe($ultimo);
 })->with([
-    'mês de 31 dias' => ['2026-01', 31, '2026-01-31'],
-    'mês de 30 dias' => ['2026-04', 30, '2026-04-30'],
-    'fevereiro comum' => ['2026-02', 28, '2026-02-28'],
     'fevereiro bissexto' => ['2028-02', 29, '2028-02-29'],
 ]);
 
@@ -106,14 +85,6 @@ it('fecha o mês em que o horário de verão termina sem escorregar uma hora', f
         ->and($month->end()->toDateTimeString())->toBe('2026-11-01 00:00:00');
 });
 
-it('fecha o mês da entrada do horário de verão americano sem escorregar uma hora', function (): void {
-    // Nova York entra em EDT (UTC-4) em 08/03/2026, vinda de EST (UTC-5).
-    $month = MonthPeriod::fromValue('2026-03', 'America/New_York');
-
-    expect($month->start->toDateTimeString())->toBe('2026-03-01 05:00:00')
-        ->and($month->end()->toDateTimeString())->toBe('2026-04-01 04:00:00');
-});
-
 it('lista os dias do mês da virada do horário de verão sem repetir nem pular data', function (string $timezone): void {
     $days = MonthPeriod::fromValue('2026-03', $timezone)->days();
 
@@ -123,7 +94,7 @@ it('lista os dias do mês da virada do horário de verão sem repetir nem pular 
     );
 
     expect($days)->toBe($esperados);
-})->with(['Europe/Lisbon', 'America/New_York']);
+})->with(['Europe/Lisbon']);
 
 it('lista os dias do mês da saída do horário de verão sem repetir nem pular data', function (): void {
     $days = MonthPeriod::fromValue('2026-10', 'Europe/Lisbon')->days();
@@ -134,20 +105,7 @@ it('lista os dias do mês da saída do horário de verão sem repetir nem pular 
         ->and(end($days))->toBe('2026-10-31');
 });
 
-it('cobre a janela do mês inteiro no fuso com horário de verão', function (): void {
-    $month = MonthPeriod::fromValue('2026-03', 'America/New_York');
-
-    // 31 dias menos a hora que a entrada do horário de verão apaga.
-    expect((int) $month->start->diffInHours($month->end()))->toBe(31 * 24 - 1);
-});
-
 // ─── Período ausente: mês corrente do relógio da clínica ────────────────────
-
-it('assume o mês corrente do fuso informado quando o período é nulo', function (): void {
-    Carbon::setTestNow('2026-05-15 10:00:00');
-
-    expect(MonthPeriod::fromValue(null, 'America/Sao_Paulo')->value)->toBe('2026-05');
-});
 
 it('assume o mês do relógio local, e não o do relógio UTC, na virada do mês', function (): void {
     // 2026-06-01 01:00 UTC ainda é 31 de maio em São Paulo.

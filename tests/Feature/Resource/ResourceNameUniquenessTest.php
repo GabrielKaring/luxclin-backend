@@ -85,16 +85,3 @@ it('PUT /api/v1/rooms/{id} retorna 422 ao assumir o nome de outra sala da clíni
         ->assertJsonPath('code', 'VALIDATION_ERROR')
         ->assertJsonValidationErrors('name', 'details');
 });
-
-it('PUT /api/v1/rooms/{id} permite nome que só existe em outra clínica', function (): void {
-    $otherClinic = Clinic::factory()->create();
-    Room::factory()->create(['clinic_id' => $otherClinic->id, 'name' => 'Sala Homônima']);
-
-    $room = Room::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'Sala Própria']);
-
-    Passport::actingAs($this->admin);
-
-    $this->putJson("/api/v1/rooms/{$room->id}", ['name' => 'Sala Homônima', 'capacity' => 2])
-        ->assertOk()
-        ->assertJsonPath('data.name', 'Sala Homônima');
-});

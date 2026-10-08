@@ -105,10 +105,10 @@ O número local sai pelo Xdebug, enquanto a CI mede pelo pcov (`.github/workflow
 quem aplica o piso. Os dois drivers dão line coverage equivalente, então divergência de décimos
 entre o local e a CI é esperada.
 
-Meta geral ≥ 75%, com ≥ 90% nos módulos de agendamento e
+Meta geral ≥ 80%, com ≥ 90% nos módulos de agendamento e
 financeiro (LUX-87/LUX-108/LUX-110).
 
 Na CI, a suíte roda em quatro fatias paralelas cuja cobertura é juntada num clover só. Os três pisos
-saem dele: 75% no projeto inteiro e 90% nos arquivos do `<source>` de `phpunit.appointment.xml` e de
+saem dele: 80% no projeto inteiro e 90% nos arquivos do `<source>` de `phpunit.appointment.xml` e de
 `phpunit.financial.xml`, medidos com a suíte inteira. O desenho, os tempos medidos e o perfil do custo
 por teste estão no [documento 17](17-ci-testes.md).

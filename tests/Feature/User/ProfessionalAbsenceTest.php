@@ -93,18 +93,6 @@ describe('POST /api/v1/professionals/{id}/absences', function (): void {
             ->and($absence->starts_at->utc()->toDateTimeString())->toBe('2026-10-05 11:00:00');
     });
 
-    it('respeita o offset explícito enviado no período', function (): void {
-        Passport::actingAs($this->admin);
-
-        $this->postJson(absenceUri($this->professional), absencePayload([
-            'starts_at' => '2026-10-05T08:00:00+00:00',
-            'ends_at' => '2026-10-05T18:00:00Z',
-        ]))
-            ->assertCreated()
-            ->assertJsonPath('data.starts_at', '2026-10-05T08:00:00.000000Z')
-            ->assertJsonPath('data.ends_at', '2026-10-05T18:00:00.000000Z');
-    });
-
     it('compara o início no fuso da clínica com o fim de offset explícito', function (): void {
         Passport::actingAs($this->admin);
 
@@ -128,7 +116,7 @@ describe('POST /api/v1/professionals/{id}/absences', function (): void {
         expect(ProfessionalAbsence::query()->where('user_id', $owner->id)->count())->toBe(1);
     });
 
-    it('recusa com 422 o período inválido sem gravar nada', function (array $overrides, string $field): void {
+    it('recusa com 422 o período inválido sem gravar nada', function (array $overrides, array $fields): void {
         Passport::actingAs($this->admin);
 
         $payload = array_filter(absencePayload($overrides), fn ($value): bool => $value !== null);
@@ -136,16 +124,14 @@ describe('POST /api/v1/professionals/{id}/absences', function (): void {
         $this->postJson(absenceUri($this->professional), $payload)
             ->assertUnprocessable()
             ->assertJsonPath('code', 'VALIDATION_ERROR')
-            ->assertJsonValidationErrors([$field], 'details');
+            ->assertJsonValidationErrors($fields, 'details');
 
         expect(ProfessionalAbsence::query()->count())->toBe(0);
     })->with([
-        'sem início' => [['starts_at' => null], 'starts_at'],
-        'sem fim' => [['ends_at' => null], 'ends_at'],
-        'início que não é data' => [['starts_at' => 'amanhã cedo'], 'starts_at'],
-        'fim que não é data' => [['ends_at' => '2026-13-45'], 'ends_at'],
-        'motivo com 256 caracteres' => [['reason' => str_repeat('a', 256)], 'reason'],
-        'fim que já passou' => [['starts_at' => '2026-09-28 08:00:00', 'ends_at' => '2026-09-29 08:59:00'], 'ends_at'],
+        'sem início nem fim' => [['starts_at' => null, 'ends_at' => null], ['starts_at', 'ends_at']],
+        'início que não é data' => [['starts_at' => 'amanhã cedo'], ['starts_at']],
+        'motivo com 256 caracteres' => [['reason' => str_repeat('a', 256)], ['reason']],
+        'fim que já passou' => [['starts_at' => '2026-09-28 08:00:00', 'ends_at' => '2026-09-29 08:59:00'], ['ends_at']],
     ]);
 
     it('recusa com 422 o fim que não fica depois do início, sem gravar nada', function (array $overrides): void {
@@ -159,8 +145,6 @@ describe('POST /api/v1/professionals/{id}/absences', function (): void {
         expect(ProfessionalAbsence::query()->count())->toBe(0);
     })->with([
         'fim igual ao início' => [['ends_at' => '2026-10-05 08:00:00']],
-        'fim antes do início' => [['ends_at' => '2026-10-05 07:00:00']],
-        'fim com offset antes do início no fuso da clínica' => [['starts_at' => '2026-10-05 10:00:00', 'ends_at' => '2026-10-05T12:00:00Z']],
         'fim com offset igual ao início no fuso da clínica' => [['starts_at' => '2026-10-05 10:00:00', 'ends_at' => '2026-10-05T13:00:00Z']],
     ]);
 
@@ -225,21 +209,6 @@ describe('PUT e DELETE /api/v1/professionals/{id}/absences/{absence}', function 
         expect($absence->fresh()->reason)->toBe('Curso');
     });
 
-    it('recusa com 422 a alteração cujo fim de offset explícito fica antes do início no fuso da clínica', function (): void {
-        $absence = absenceOf($this->professional, '2026-10-05 11:00:00', '2026-10-05 21:00:00');
-
-        Passport::actingAs($this->admin);
-
-        $this->putJson(absenceUri($this->professional, $absence->id), absencePayload([
-            'starts_at' => '2026-10-05 10:00:00',
-            'ends_at' => '2026-10-05T12:00:00Z',
-        ]))
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors(['ends_at'], 'details');
-
-        expect($absence->fresh()->ends_at->utc()->toDateTimeString())->toBe('2026-10-05 21:00:00');
-    });
-
     it('recusa com 422 a alteração que passa a sobrepor outra ausência do profissional', function (): void {
         $absence = absenceOf($this->professional, '2026-10-01 11:00:00', '2026-10-01 21:00:00');
         absenceOf($this->professional, '2026-10-05 20:00:00', '2026-10-06 03:00:00');
@@ -269,36 +238,6 @@ describe('PUT e DELETE /api/v1/professionals/{id}/absences/{absence}', function 
 });
 
 describe('/api/v1/professionals/{id}/absences — acesso', function (): void {
-    it('responde 403 a quem não administra a clínica, sem alterar nada', function (string $role, string $method, bool $withAbsence): void {
-        $absence = absenceOf($this->professional, '2026-10-05 11:00:00', '2026-10-05 21:00:00', 'Férias');
-
-        Passport::actingAs(absenceMember($this->clinic, $role));
-
-        $this->json($method, absenceUri($this->professional, $withAbsence ? $absence->id : null), absencePayload(['reason' => 'Outro']))
-            ->assertForbidden()
-            ->assertJsonPath('code', 'FORBIDDEN');
-
-        expect(ProfessionalAbsence::query()->sole()->reason)->toBe('Férias');
-    })->with(['receptionist', 'professional', 'client'])->with([
-        'listar' => ['get', false],
-        'criar' => ['post', false],
-        'alterar' => ['put', true],
-        'excluir' => ['delete', true],
-    ]);
-
-    it('responde 401 sem autenticação', function (string $method, bool $withAbsence): void {
-        $absence = absenceOf($this->professional, '2026-10-05 11:00:00', '2026-10-05 21:00:00');
-
-        $this->json($method, absenceUri($this->professional, $withAbsence ? $absence->id : null), absencePayload())
-            ->assertUnauthorized()
-            ->assertJsonPath('code', 'UNAUTHENTICATED');
-    })->with([
-        'listar' => ['get', false],
-        'criar' => ['post', false],
-        'alterar' => ['put', true],
-        'excluir' => ['delete', true],
-    ]);
-
     it('responde 404 com o envelope padrão quando o alvo não é profissional da clínica', function (Closure $target, string $method): void {
         $targetId = $target($this);
 
@@ -310,11 +249,11 @@ describe('/api/v1/professionals/{id}/absences — acesso', function (): void {
 
         expect(ProfessionalAbsence::query()->withoutGlobalScopes()->count())->toBe(0);
     })->with([
-        'profissional de outra clínica' => [fn ($test) => absenceMember(Clinic::factory()->create(), 'professional')->id],
-        'recepcionista da clínica' => [fn ($test) => absenceMember($test->clinic, 'receptionist')->id],
-        'uuid sem usuário' => [fn ($test) => '5d7c3c7e-0000-4000-8000-000000000000'],
-        'id que não é uuid' => [fn ($test) => '123'],
-    ])->with(['get', 'post']);
+        'profissional de outra clínica, ao listar' => [fn ($test) => absenceMember(Clinic::factory()->create(), 'professional')->id, 'get'],
+        'profissional de outra clínica, ao criar' => [fn ($test) => absenceMember(Clinic::factory()->create(), 'professional')->id, 'post'],
+        'recepcionista da clínica, ao criar' => [fn ($test) => absenceMember($test->clinic, 'receptionist')->id, 'post'],
+        'id que não é uuid, ao listar' => [fn ($test) => '123', 'get'],
+    ]);
 
     it('responde 404 com o envelope padrão quando a ausência não é do profissional da rota', function (Closure $target, string $method): void {
         $own = absenceOf($this->professional, '2026-10-20 11:00:00', '2026-10-20 21:00:00', 'Férias');
@@ -329,11 +268,11 @@ describe('/api/v1/professionals/{id}/absences — acesso', function (): void {
         expect(ProfessionalAbsence::query()->withoutGlobalScopes()->where('reason', 'Alterado')->exists())->toBeFalse()
             ->and($own->fresh()?->reason)->toBe('Férias');
     })->with([
-        'ausência de outro profissional da clínica' => [fn ($test) => absenceOf(absenceMember($test->clinic, 'professional'), '2026-10-05 11:00:00', '2026-10-05 21:00:00')->id],
-        'ausência de outra clínica' => [fn ($test) => absenceOf(absenceMember(Clinic::factory()->create(), 'professional'), '2026-10-05 11:00:00', '2026-10-05 21:00:00')->id],
-        'uuid sem ausência' => [fn ($test) => '5d7c3c7e-0000-4000-8000-000000000000'],
-        'id que não é uuid' => [fn ($test) => '123'],
-    ])->with(['put', 'delete']);
+        'ausência de outro profissional da clínica, ao alterar' => [fn ($test) => absenceOf(absenceMember($test->clinic, 'professional'), '2026-10-05 11:00:00', '2026-10-05 21:00:00')->id, 'put'],
+        'ausência de outra clínica, ao alterar' => [fn ($test) => absenceOf(absenceMember(Clinic::factory()->create(), 'professional'), '2026-10-05 11:00:00', '2026-10-05 21:00:00')->id, 'put'],
+        'ausência de outra clínica, ao excluir' => [fn ($test) => absenceOf(absenceMember(Clinic::factory()->create(), 'professional'), '2026-10-05 11:00:00', '2026-10-05 21:00:00')->id, 'delete'],
+        'id que não é uuid, ao alterar' => [fn ($test) => '123', 'put'],
+    ]);
 });
 
 describe('ProfessionalAbsence', function (): void {

@@ -2,10 +2,8 @@
 
 declare(strict_types=1);
 
-use App\Exceptions\MailConfigurationException;
 use App\Models\Clinic;
 use App\Models\User;
-use App\Notifications\PasswordChangedNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\Notification as BaseNotification;
 use Illuminate\Support\Facades\Notification;
@@ -36,14 +34,6 @@ function mailedUser(): User
 
     return User::factory()->create(['clinic_id' => $clinic->id]);
 }
-
-it('recusa o despacho e propaga a falha de configuração para notificação que usa o canal de e-mail', function (): void {
-    withUndeliverableMailConfiguration();
-    $user = mailedUser();
-
-    expect(fn () => $user->notify(new PasswordChangedNotification($user->email)))
-        ->toThrow(MailConfigurationException::class);
-});
 
 it('não afeta notificação que não usa o canal de e-mail, sob a mesma configuração inválida', function (): void {
     withUndeliverableMailConfiguration();

@@ -115,48 +115,7 @@ it('reporta ao canal throttle com roles nulas e clinic_id nulo quando o teto est
         ->and($reportedContext['clinic_id'])->toBeNull();
 });
 
-it('mantém a resposta 429 padronizada quando o canal de log lança exceção ao reportar o estouro', function (): void {
-    Passport::actingAs($this->admin);
-
-    Log::partialMock()->shouldReceive('channel')->once()->with('throttle')
-        ->andThrow(new RuntimeException('canal de log indisponível'));
-    Log::shouldReceive('warning')->once()
-        ->with('Não foi possível reportar o estouro de teto.', Mockery::type('array'));
-
-    foreach (range(1, RATE_LIMIT_REPORTER_READ_PER_MINUTE) as $_) {
-        rateLimitReporterClientRoute($this->client)->assertOk();
-    }
-
-    $response = rateLimitReporterClientRoute($this->client);
-
-    $response->assertStatus(429);
-
-    expect($response->json())->toBe([
-        'error' => true,
-        'code' => 'TOO_MANY_REQUESTS',
-        'message' => 'Muitas tentativas. Aguarde alguns instantes e tente de novo.',
-    ]);
-
-    expect((int) $response->headers->get('Retry-After'))->toBeGreaterThan(0);
-});
-
-it('escreve uma única linha no canal throttle quando o mesmo teto estoura duas vezes seguidas dentro da janela de deduplicação', function (): void {
-    $this->travelTo('2026-01-01 00:00:00');
-
-    Passport::actingAs($this->admin);
-
-    Log::partialMock()->shouldReceive('channel')->once()->with('throttle')->andReturnSelf();
-    Log::shouldReceive('warning')->once()->with('Teto de requisição estourado.', Mockery::type('array'));
-
-    foreach (range(1, RATE_LIMIT_REPORTER_READ_PER_MINUTE) as $_) {
-        rateLimitReporterClientRoute($this->client)->assertOk();
-    }
-
-    rateLimitReporterClientRoute($this->client)->assertStatus(429);
-    rateLimitReporterClientRoute($this->client)->assertStatus(429);
-});
-
-it('volta a escrever no canal throttle depois que a janela de deduplicação passa', function (): void {
+it('escreve uma única linha no canal throttle para estouros seguidos dentro da janela de deduplicação e volta a escrever depois que ela passa', function (): void {
     $this->travelTo('2026-01-01 00:00:00');
 
     Passport::actingAs($this->admin);
@@ -180,7 +139,7 @@ it('volta a escrever no canal throttle depois que a janela de deduplicação pas
     rateLimitReporterClientRoute($this->client)->assertStatus(429);
 });
 
-it('não repete o aviso de canal indisponível quando o segundo estouro cai na mesma janela de deduplicação', function (): void {
+it('mantém a resposta 429 padronizada quando o canal de log lança exceção e não repete o aviso de canal indisponível na mesma janela de deduplicação', function (): void {
     Passport::actingAs($this->admin);
 
     Log::partialMock()->shouldReceive('channel')->once()->with('throttle')
@@ -192,7 +151,18 @@ it('não repete o aviso de canal indisponível quando o segundo estouro cai na m
         rateLimitReporterClientRoute($this->client)->assertOk();
     }
 
-    rateLimitReporterClientRoute($this->client)->assertStatus(429);
+    $response = rateLimitReporterClientRoute($this->client);
+
+    $response->assertStatus(429);
+
+    expect($response->json())->toBe([
+        'error' => true,
+        'code' => 'TOO_MANY_REQUESTS',
+        'message' => 'Muitas tentativas. Aguarde alguns instantes e tente de novo.',
+    ]);
+
+    expect((int) $response->headers->get('Retry-After'))->toBeGreaterThan(0);
+
     rateLimitReporterClientRoute($this->client)->assertStatus(429);
 });
 

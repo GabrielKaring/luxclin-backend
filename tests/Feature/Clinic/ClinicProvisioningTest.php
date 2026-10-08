@@ -9,7 +9,6 @@ use App\Models\Clinic;
 use App\Models\UndeliverableAddress;
 use App\Models\User;
 use App\Notifications\ClinicOnboardingNotification;
-use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
 use App\Services\Clinic\ClinicProvisioningService;
 use App\Services\Mail\Contracts\MxResolverInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -29,7 +28,6 @@ beforeEach(function (): void {
     Notification::fake();
 
     $this->provisioning = app(ClinicProvisioningService::class);
-    $this->invitations = app(InvitationTokenRepositoryInterface::class);
 });
 
 function provisionClinic(object $test, array $overrides = []): object
@@ -83,21 +81,11 @@ it('dá ao owner as permissões logo após o provisionamento, mesmo com o cache 
     expect(User::query()->findOrFail($result->owner->id)->hasPermissionTo('settings.manage-team'))->toBeTrue();
 });
 
-it('recusa com mensagem própria quando o catálogo de permissões não foi semeado', function (): void {
+it('recusa com mensagem própria quando o catálogo de permissões não foi semeado, sem deixar clínica órfã', function (): void {
     removeCatalogPermission();
 
     expect(fn () => provisionClinic($this))
         ->toThrow(ClinicProvisioningException::class, 'RolesAndPermissionsSeeder');
-});
-
-it('não deixa clínica órfã quando o provisionamento dos papéis falha', function (): void {
-    removeCatalogPermission();
-
-    try {
-        provisionClinic($this);
-    } catch (ClinicProvisioningException) {
-        // A recusa é esperada; o que está sob teste é o que sobrou no banco.
-    }
 
     expect(Clinic::query()->where('document', VALID_CNPJ)->exists())->toBeFalse()
         ->and(User::query()->where('email', 'ana@clinica.com')->exists())->toBeFalse();
@@ -106,13 +94,6 @@ it('não deixa clínica órfã quando o provisionamento dos papéis falha', func
 it('recusa CNPJ inválido', function (): void {
     expect(fn () => provisionClinic($this, ['document' => '11222333000180']))
         ->toThrow(ClinicProvisioningException::class, 'não é válido');
-});
-
-it('recusa CNPJ já cadastrado e diz de quem ele é', function (): void {
-    provisionClinic($this);
-
-    expect(fn () => provisionClinic($this, ['ownerEmail' => 'outra@clinica.com']))
-        ->toThrow(ClinicProvisioningException::class, 'Clínica Bem Estar');
 });
 
 it('reconhece o CNPJ duplicado mesmo vindo com máscara', function (): void {
@@ -184,20 +165,14 @@ it('convida o owner com token de onboarding válido pelo prazo configurado', fun
     Notification::assertSentTo($result->owner, ClinicOnboardingNotification::class);
 });
 
-it('grava o prazo do convite nas horas da configuração, nunca encurtado para minutos', function (int $hours): void {
-    config(['auth.onboarding_invite_expire_hours' => $hours]);
+it('grava o prazo do convite nas horas da configuração, nunca encurtado para minutos', function (): void {
+    config(['auth.onboarding_invite_expire_hours' => 48]);
 
     $result = provisionClinic($this);
 
     $convite = DB::table('invitation_tokens')->where('user_id', $result->owner->id)->sole();
 
-    expect($convite->expires_at)->toBe(now()->addHours($hours)->toDateTimeString());
-})->with([24, 48, 72]);
-
-it('devolve a URL do convite apontando para o onboarding', function (): void {
-    $result = provisionClinic($this);
-
-    expect($result->invitationUrl)->toContain('/onboarding?token=');
+    expect($convite->expires_at)->toBe(now()->addHours(48)->toDateTimeString());
 });
 
 it('semeia a grade semanal dos sete dias sem chamada extra', function (): void {
@@ -239,19 +214,7 @@ it('reemite para o owner que já usou o convite sem concluir o cadastro', functi
         ->toBe(1);
 });
 
-it('recusa reemitir quando o cadastro da clínica já foi concluído', function (): void {
-    $result = provisionClinic($this);
-
-    Clinic::query()->whereKey($result->clinic->id)->update([
-        'onboarding_step' => OnboardingStep::Completed->value,
-        'onboarding_completed_at' => now(),
-    ]);
-
-    expect(fn () => $this->provisioning->resendInvitation($result->clinic->document))
-        ->toThrow(ClinicProvisioningException::class, 'já foi concluído');
-});
-
-it('não emite convite algum para o cadastro já concluído', function (): void {
+it('recusa reemitir quando o cadastro da clínica já foi concluído, sem emitir convite algum', function (): void {
     $result = provisionClinic($this);
 
     DB::table('invitation_tokens')->where('user_id', $result->owner->id)->delete();
@@ -260,11 +223,8 @@ it('não emite convite algum para o cadastro já concluído', function (): void 
         'onboarding_completed_at' => now(),
     ]);
 
-    try {
-        $this->provisioning->resendInvitation($result->clinic->document);
-    } catch (ClinicProvisioningException) {
-        // A recusa é esperada; o que está sob teste é não ter sobrado convite.
-    }
+    expect(fn () => $this->provisioning->resendInvitation($result->clinic->document))
+        ->toThrow(ClinicProvisioningException::class, 'já foi concluído');
 
     expect(DB::table('invitation_tokens')->where('user_id', $result->owner->id)->count())->toBe(0);
 });

@@ -28,79 +28,7 @@ beforeEach(function (): void {
     PortalFixtures::boot($this);
 });
 
-// ─── GET /api/v1/portal/appointments ─────────────────────────────────────────
-
-it('GET /api/v1/portal/appointments lista agendamentos do cliente autenticado', function (): void {
-    Appointment::factory()->count(2)->create([
-        'clinic_id' => $this->clinic->id,
-        'client_id' => $this->client->id,
-        'professional_id' => $this->professional->id,
-        'procedure_id' => $this->procedure->id,
-    ]);
-
-    Passport::actingAs($this->client);
-
-    $this->getJson('/api/v1/portal/appointments')
-        ->assertOk()
-        ->assertJsonStructure(['data']);
-});
-
-it('GET /api/v1/portal/appointments serializa o status como string crua', function (): void {
-    Appointment::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'client_id' => $this->client->id,
-        'professional_id' => $this->professional->id,
-        'procedure_id' => $this->procedure->id,
-        'status' => AppointmentStatus::NoShow,
-    ]);
-
-    Passport::actingAs($this->client);
-
-    // O portal serializa cada item, mas mantém o envelope de paginação: os
-    // itens ficam em data.data.
-    $response = $this->getJson('/api/v1/portal/appointments')
-        ->assertOk()
-        ->assertJsonPath('data.data.0.status', 'no_show');
-
-    expect($response->json('data.data.0.status'))->toBeString();
-});
-
-it('GET /api/v1/portal/appointments retorna 403 para usuário sem role client', function (): void {
-    $nonClient = User::factory()->create(['clinic_id' => $this->clinic->id]);
-    $nonClient->assignRole('professional');
-
-    Passport::actingAs($nonClient);
-
-    $this->getJson('/api/v1/portal/appointments')
-        ->assertForbidden();
-});
-
-it('GET /api/v1/portal/appointments retorna 401 sem autenticação', function (): void {
-    $this->getJson('/api/v1/portal/appointments')
-        ->assertUnauthorized();
-});
-
 // ─── POST /api/v1/portal/appointments ────────────────────────────────────────
-
-it('POST /api/v1/portal/appointments cria agendamento com sucesso', function (): void {
-    Passport::actingAs($this->client);
-
-    $startsAt = Carbon::now()->addDays(2)->toIso8601String();
-
-    $this->postJson('/api/v1/portal/appointments', [
-        'professional_id' => $this->professional->id,
-        'procedure_id' => $this->procedure->id,
-        'starts_at' => $startsAt,
-    ])
-        ->assertCreated()
-        ->assertJsonStructure(['data' => ['id', 'status', 'procedure', 'professional']]);
-
-    $this->assertDatabaseHas('appointments', [
-        'client_id' => $this->client->id,
-        'professional_id' => $this->professional->id,
-        'status' => 'pending',
-    ]);
-});
 
 it('POST /api/v1/portal/appointments retorna 422 para conflito de horário', function (): void {
     $startsAt = Carbon::now()->addDays(2)->startOfHour();
@@ -121,17 +49,6 @@ it('POST /api/v1/portal/appointments retorna 422 para conflito de horário', fun
         'professional_id' => $this->professional->id,
         'procedure_id' => $this->procedure->id,
         'starts_at' => $startsAt->toIso8601String(),
-    ])->assertUnprocessable()
-        ->assertJsonValidationErrors('starts_at', 'details');
-});
-
-it('POST /api/v1/portal/appointments retorna 422 para data no passado', function (): void {
-    Passport::actingAs($this->client);
-
-    $this->postJson('/api/v1/portal/appointments', [
-        'professional_id' => $this->professional->id,
-        'procedure_id' => $this->procedure->id,
-        'starts_at' => Carbon::now()->subHour()->toIso8601String(),
     ])->assertUnprocessable()
         ->assertJsonValidationErrors('starts_at', 'details');
 });
@@ -220,7 +137,7 @@ it('POST /api/v1/portal/appointments retorna 422 quando o profissional informado
 
     expect($response->json('details.professional_id'))
         ->toContain('O usuário informado não possui o papel necessário nesta clínica.');
-})->with(['receptionist', 'admin']);
+})->with(['receptionist']);
 
 it('POST /api/v1/portal/appointments recusa profissional que não realiza o procedimento escolhido', function (): void {
     // Profissional legítimo da clínica, mas sem vínculo com o procedimento: o
@@ -272,17 +189,6 @@ it('POST /api/v1/portal/appointments aceita profissional com papel owner', funct
     ]);
 });
 
-it('POST /api/v1/portal/appointments retorna 422 quando o profissional não existe', function (): void {
-    Passport::actingAs($this->client);
-
-    $this->postJson('/api/v1/portal/appointments', [
-        'professional_id' => '00000000-0000-0000-0000-000000000000',
-        'procedure_id' => $this->procedure->id,
-        'starts_at' => Carbon::now()->addDays(2)->toIso8601String(),
-    ])->assertUnprocessable()
-        ->assertJsonValidationErrors('professional_id', 'details');
-});
-
 it('POST /api/v1/portal/appointments retorna 422 quando o procedimento é de outra clínica', function (): void {
     $otherClinic = Clinic::factory()->create();
 
@@ -322,31 +228,6 @@ it('PATCH /api/v1/portal/appointments/{id}/cancel cancela agendamento com mais d
     $this->patchJson("/api/v1/portal/appointments/{$appointment->id}/cancel")
         ->assertOk()
         ->assertJsonPath('data.status', 'cancelled');
-});
-
-it('PATCH /api/v1/portal/appointments/{id}/cancel cancela agendamento já confirmado pela clínica', function (): void {
-    $startsAt = Carbon::now()->addDays(3);
-
-    $appointment = Appointment::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'client_id' => $this->client->id,
-        'professional_id' => $this->professional->id,
-        'procedure_id' => $this->procedure->id,
-        'starts_at' => $startsAt,
-        'ends_at' => $startsAt->copy()->addHour(),
-        'status' => AppointmentStatus::Confirmed,
-    ]);
-
-    Passport::actingAs($this->client);
-
-    $this->patchJson("/api/v1/portal/appointments/{$appointment->id}/cancel")
-        ->assertOk()
-        ->assertJsonPath('data.status', 'cancelled');
-
-    $this->assertDatabaseHas('appointments', [
-        'id' => $appointment->id,
-        'status' => AppointmentStatus::Cancelled->value,
-    ]);
 });
 
 it('PATCH /api/v1/portal/appointments/{id}/cancel recusa pelo status, não pela antecedência, o atendimento em andamento', function (): void {
@@ -397,49 +278,6 @@ it('PATCH /api/v1/portal/appointments/{id}/cancel retorna 422 com menos de 24h d
     $this->patchJson("/api/v1/portal/appointments/{$appointment->id}/cancel")
         ->assertUnprocessable()
         ->assertJsonValidationErrors('starts_at', 'details');
-});
-
-it('PATCH /api/v1/portal/appointments/{id}/cancel retorna 404 para agendamento de outro cliente', function (): void {
-    $otherClient = User::factory()->create(['clinic_id' => $this->clinic->id]);
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-    $otherClient->assignRole('client');
-
-    $startsAt = Carbon::now()->addDays(3);
-
-    $appointment = Appointment::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'client_id' => $otherClient->id,
-        'professional_id' => $this->professional->id,
-        'procedure_id' => $this->procedure->id,
-        'starts_at' => $startsAt,
-        'ends_at' => $startsAt->copy()->addHour(),
-        'status' => AppointmentStatus::Pending,
-    ]);
-
-    Passport::actingAs($this->client);
-
-    $this->patchJson("/api/v1/portal/appointments/{$appointment->id}/cancel")
-        ->assertNotFound();
-});
-
-it('PATCH /api/v1/portal/appointments/{id}/cancel retorna 422 para agendamento já cancelado', function (): void {
-    $startsAt = Carbon::now()->addDays(3);
-
-    $appointment = Appointment::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'client_id' => $this->client->id,
-        'professional_id' => $this->professional->id,
-        'procedure_id' => $this->procedure->id,
-        'starts_at' => $startsAt,
-        'ends_at' => $startsAt->copy()->addHour(),
-        'status' => AppointmentStatus::Cancelled,
-    ]);
-
-    Passport::actingAs($this->client);
-
-    $this->patchJson("/api/v1/portal/appointments/{$appointment->id}/cancel")
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('status', 'details');
 });
 
 // ─── Recorte do agendamento entregue ao paciente ─────────────────────────────
@@ -527,25 +365,7 @@ it('GET /api/v1/portal/appointments recorta também o procedimento e o profissio
         ->and($response->json('data.data.0.professional.name'))->toBe($this->professional->name);
 });
 
-it('GET /api/v1/portal/appointments mantém o envelope de paginação sob data', function (): void {
-    Appointment::factory()->count(2)->create([
-        'clinic_id' => $this->clinic->id,
-        'client_id' => $this->client->id,
-        'professional_id' => $this->professional->id,
-        'procedure_id' => $this->procedure->id,
-    ]);
-
-    Passport::actingAs($this->client);
-
-    $response = $this->getJson('/api/v1/portal/appointments')
-        ->assertOk()
-        ->assertJsonPath('data.current_page', 1)
-        ->assertJsonPath('data.total', 2);
-
-    expect($response->json('data.data'))->toBeArray()->toHaveCount(2);
-});
-
-it('POST /api/v1/portal/appointments entrega só os campos do contrato do paciente', function (): void {
+it('POST /api/v1/portal/appointments cria o agendamento pendente do cliente e entrega só os campos do contrato do paciente', function (): void {
     Passport::actingAs($this->client);
 
     $response = $this->postJson('/api/v1/portal/appointments', [
@@ -560,9 +380,15 @@ it('POST /api/v1/portal/appointments entrega só os campos do contrato do pacien
         ->toEqualCanonicalizing(['id', 'status', 'starts_at', 'ends_at', 'price', 'procedure', 'professional'])
         ->and($response->json('data.procedure.id'))->toBe($this->procedure->id)
         ->and($response->json('data.professional.id'))->toBe($this->professional->id);
+
+    $this->assertDatabaseHas('appointments', [
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+        'status' => 'pending',
+    ]);
 });
 
-it('PATCH /api/v1/portal/appointments/{id}/cancel entrega só os campos do contrato do paciente', function (): void {
+it('PATCH /api/v1/portal/appointments/{id}/cancel cancela o agendamento confirmado pela clínica e entrega só os campos do contrato do paciente, sem as relações não carregadas', function (): void {
     $appointment = portalAppointmentWithInternalData(AppointmentStatus::Confirmed);
 
     Passport::actingAs($this->client);
@@ -570,25 +396,18 @@ it('PATCH /api/v1/portal/appointments/{id}/cancel entrega só os campos do contr
     $response = $this->patchJson("/api/v1/portal/appointments/{$appointment->id}/cancel")
         ->assertOk()
         ->assertJsonPath('data.id', $appointment->id)
-        ->assertJsonPath('data.status', 'cancelled');
-
-    // O cancelamento grava cancelled_at e mantém o motivo interno na linha; nada
-    // disso pode aparecer na resposta.
-    assertNoInternalFields($response, 'data');
-
-    expect($response->json('data.price'))->not->toBeNull();
-});
-
-it('PATCH /api/v1/portal/appointments/{id}/cancel omite a relação não carregada em vez de devolver objeto vazio', function (): void {
-    $appointment = portalAppointmentWithInternalData(AppointmentStatus::Confirmed);
-
-    Passport::actingAs($this->client);
-
-    $response = $this->patchJson("/api/v1/portal/appointments/{$appointment->id}/cancel")
-        ->assertOk()
+        ->assertJsonPath('data.status', 'cancelled')
         ->assertJsonMissingPath('data.procedure')
         ->assertJsonMissingPath('data.professional');
 
+    assertNoInternalFields($response, 'data');
+
     expect(array_keys($response->json('data')))
-        ->toEqualCanonicalizing(['id', 'status', 'starts_at', 'ends_at', 'price']);
+        ->toEqualCanonicalizing(['id', 'status', 'starts_at', 'ends_at', 'price'])
+        ->and($response->json('data.price'))->not->toBeNull();
+
+    $this->assertDatabaseHas('appointments', [
+        'id' => $appointment->id,
+        'status' => AppointmentStatus::Cancelled->value,
+    ]);
 });

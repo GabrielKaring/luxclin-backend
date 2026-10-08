@@ -898,7 +898,7 @@ flowchart TD
     A(["push ou PR em main/develop<br/>concurrency: push novo no PR cancela<br/>a rodada anterior; develop e main nunca"]) --> B["Job: Lint (Pint)<br/>pint --test --parallel --cache-file<br/>spec: scribe:generate, deriva e redocly lint"]
     A --> S["Job: Tests: shard 1..4<br/>cada fatia: shard.php plan com os pesos do cache<br/>e shard.php config da sua parte<br/>pest --parallel --processes=2<br/>--coverage-php e --log-teamcity"]
 
-    S --> T["Job: Tests + Coverage (agregador)<br/>if: always(), exige needs.*.result == success<br/>shard.php verify: cada arquivo rodou uma vez<br/>phpcov merge → coverage.xml<br/>coverage.php check: 75 global,<br/>90 agendamento e 90 financeiro (--source)"]
+    S --> T["Job: Tests + Coverage (agregador)<br/>if: always(), exige needs.*.result == success<br/>shard.php verify: cada arquivo rodou uma vez<br/>phpcov merge → coverage.xml<br/>coverage.php check: 80 global,<br/>90 agendamento e 90 financeiro (--source)"]
 
     T --> D{"push na<br/>develop?"}
     D -->|Sim| W["Pesos (TeamCity)<br/>salvos em actions/cache"]

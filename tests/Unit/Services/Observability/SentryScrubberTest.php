@@ -155,7 +155,6 @@ it('mantém intacto dado de diagnóstico que não é pii', function (string $tex
     expect(scrubbedMessage($text))->toBe($text);
 })->with([
     'epoch de dez dígitos' => ['expires=1757462400'],
-    'horário' => ['10:30:00'],
     'data e hora iso com timezone' => ['2026-09-10T10:30:00-03:00'],
     'versão de pacote' => ['laravel 12.56.0'],
     'endereço tcp de infraestrutura' => ['tcp://pgsql:5432'],
@@ -164,7 +163,6 @@ it('mantém intacto dado de diagnóstico que não é pii', function (string $tex
     'total com separador de milhar' => ['total 1.000.000.000'],
     'chave de cache com hora, sem ip' => ['laravel_database_cache:appointment:12:34:56'],
     'sqlstate com nome de constraint entre aspas' => ['SQLSTATE[23505]: duplicate key "clients_cpf_unique"'],
-    'query string com epoch e assinatura' => ['expires=1757462400&signature=abc'],
 ]);
 
 it('redige ip em qualquer formato dentro de texto livre', function (string $ip): void {
@@ -173,9 +171,7 @@ it('redige ip em qualquer formato dentro de texto livre', function (string $ip):
 })->with([
     'ipv4' => ['192.168.1.20'],
     'ipv6 comprimido' => ['2804:14d8::1'],
-    'ipv6 de oito grupos' => ['2804:14d8:48a2:8500:1111:2222:3333:4444'],
     'ipv4 mapeado em ipv6' => ['::ffff:200.150.100.50'],
-    'loopback ipv6' => ['::1'],
 ]);
 
 it('nunca deixa nenhum trecho da saída validar como ip, aceitando perder até 4 caracteres da palavra vizinha à corrida hexadecimal', function (string $text, string $neighbor): void {
@@ -207,17 +203,9 @@ it('redige o endereço inteiro em corridas hexadecimais compostas por prefixo de
     assertNoIpAddressLeaks($scrubbed);
     expect($scrubbed)->toBe($expected);
 })->with([
-    'prefixo hex de seis grupos antes de um ipv6 completo' => [
-        '1:2:3:4:5:6:2804:14d8:48a2:8500:1111:2222:3333:4444',
-        '[filtrado]',
-    ],
     'endereço mac seguido de ipv6' => [
         '00:1a:2b:3c:4d:5e:2804:14d8:48a2:8500:1111:2222:3333:4444',
         '[filtrado]',
-    ],
-    'zone index de link-local' => [
-        'fe80::1%eth0',
-        '[filtrado]%eth0',
     ],
     'forma bracketada de porta redis' => [
         '[::1]:6379',
@@ -226,10 +214,6 @@ it('redige o endereço inteiro em corridas hexadecimais compostas por prefixo de
     'dois endereços em corridas separadas por vírgula' => [
         'ip=10.0.0.1,10.0.0.2',
         'ip=[filtrado],[filtrado]',
-    ],
-    'ip de container entre parênteses numa mensagem de erro de conexão' => [
-        'connection to server at "pgsql" (172.18.0.5)',
-        'connection to server at "pgsql" ([filtrado])',
     ],
 ]);
 

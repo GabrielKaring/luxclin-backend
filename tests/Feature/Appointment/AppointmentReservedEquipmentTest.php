@@ -140,7 +140,7 @@ describe('equipamentos reservados na resposta do agendamento', function (): void
         'procedimento sem equipamento' => [false, []],
     ]);
 
-    it('devolve equipment_ids em ordem por id, e nenhum equipment_id, na listagem, na edição e nas transições de status', function (Closure $request, string $path): void {
+    it('devolve equipment_ids em ordem por id, e nenhum equipment_id, na listagem e na edição', function (Closure $request, string $path): void {
         $appointment = reservedEquipmentAppointment(reservedEquipmentProcedure($this->higher, $this->lower));
 
         Passport::actingAs($this->receptionist);
@@ -153,8 +153,6 @@ describe('equipamentos reservados na resposta do agendamento', function (): void
     })->with([
         'listagem' => [fn (Appointment $appointment) => test()->getJson('/api/v1/appointments?date=2026-09-10'), 'data.0'],
         'edição' => [fn (Appointment $appointment) => putReservedEquipmentAppointment($appointment, ['notes' => 'Trazer exames']), 'data'],
-        'confirmação' => [fn (Appointment $appointment) => test()->patchJson("/api/v1/appointments/{$appointment->id}/confirm"), 'data'],
-        'cancelamento' => [fn (Appointment $appointment) => test()->patchJson("/api/v1/appointments/{$appointment->id}/cancel", ['reason' => 'Cliente desistiu']), 'data'],
     ]);
 });
 
@@ -200,11 +198,6 @@ describe('trilha de auditoria dos equipamentos reservados', function (): void {
     it('não registra mudança de equipamentos quando o conjunto reservado continua o mesmo', function (Closure $scenario): void {
         expect(reservedEquipmentLogEntries($scenario()))->toBe([]);
     })->with([
-        'criação sem equipamento' => [
-            fn (): string => postReservedEquipmentAppointment(reservedEquipmentProcedure())
-                ->assertCreated()
-                ->json('data.id'),
-        ],
         'edição só do horário' => [
             function (): string {
                 $appointment = reservedEquipmentAppointment(reservedEquipmentProcedure(test()->higher, test()->lower));

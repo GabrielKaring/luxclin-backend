@@ -83,7 +83,6 @@ describe('revogação não decide o expurgo', function (): void {
         expect(OAuthTokenRow::remainingIds('oauth_access_tokens'))->toBe(['access-revogado-vivo'])
             ->and(OAuthTokenRow::remainingIds('oauth_refresh_tokens'))->toBe(['refresh-revogado-vivo']);
     });
-
 });
 
 describe('trabalho limitado por chamada', function (): void {

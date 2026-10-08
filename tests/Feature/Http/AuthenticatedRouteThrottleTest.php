@@ -42,12 +42,13 @@ beforeEach(function (): void {
     $this->user = authenticatedThrottleMember($this->clinic->id);
 });
 
-it('recusa com 429, no envelope padronizado e com Retry-After, a escrita que passa do teto por minuto', function (): void {
+it('recusa com 429, no envelope padronizado e com Retry-After, a escrita que passa do teto configurado, e não de um valor travado na inicialização', function (): void {
+    config(['auth.route_throttle.write_per_minute' => 2]);
+
     Passport::actingAs($this->user);
 
-    foreach (range(1, AUTHENTICATED_WRITE_PER_MINUTE) as $_) {
-        authenticatedThrottleWrite();
-    }
+    authenticatedThrottleWrite()->assertStatus(422);
+    authenticatedThrottleWrite()->assertStatus(422);
 
     $response = authenticatedThrottleWrite()->assertStatus(429);
 
@@ -92,17 +93,6 @@ it('não bloqueia a leitura do mesmo usuário depois que a escrita estoura o tet
     authenticatedThrottleWrite()->assertStatus(429);
 
     authenticatedThrottleRead()->assertOk();
-});
-
-it('aplica o teto de escrita configurado, e não um valor travado na inicialização', function (): void {
-    config(['auth.route_throttle.write_per_minute' => 2]);
-
-    Passport::actingAs($this->user);
-
-    authenticatedThrottleWrite()->assertStatus(422);
-    authenticatedThrottleWrite()->assertStatus(422);
-
-    authenticatedThrottleWrite()->assertStatus(429);
 });
 
 it('não aplica teto de rota autenticada à rota pública de health check', function (): void {

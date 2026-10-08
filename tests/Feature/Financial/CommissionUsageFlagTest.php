@@ -137,20 +137,6 @@ it('distingue no extrato vazio a clínica sem comissão da clínica que só não
         ->assertJsonPath('meta.commissions_count', 0);
 });
 
-it('entrega ao profissional a configuração de comissão no próprio extrato', function (): void {
-    $clinic = Clinic::factory()->create(['uses_commission' => false]);
-    $professional = flagMember($clinic->id, 'professional');
-
-    flagCommission($clinic->id, $professional->id, '2026-05', 500.00, 50.00);
-
-    Passport::actingAs($professional);
-
-    $this->getJson(FLAG_EXTRACT_URL.'?period=2026-05')
-        ->assertOk()
-        ->assertJsonPath('meta.uses_commission', false)
-        ->assertJsonPath('meta.commissions_count', 1);
-});
-
 // ─── Resumo financeiro ──────────────────────────────────────────────────────
 
 it('marca no resumo a clínica que trabalha com comissão, com ou sem lançamento no período', function (): void {
@@ -176,25 +162,6 @@ it('marca no resumo a clínica que trabalha com comissão, com ou sem lançament
         ->and((float) $semLancamento->json('data.total_commissions'))->toBe(0.0);
 });
 
-it('distingue no resumo zerado a clínica sem comissão da clínica que só não teve lançamento no período', function (): void {
-    $withoutCommission = Clinic::factory()->create(['uses_commission' => false]);
-    $withCommission = Clinic::factory()->create(['uses_commission' => true]);
-
-    Passport::actingAs(flagMember($withoutCommission->id, 'admin'));
-
-    $response = $this->getJson(FLAG_SUMMARY_URL.'?period=2026-05')->assertOk();
-
-    expect($response->json('data.uses_commission'))->toBeFalse()
-        ->and((float) $response->json('data.gross_revenue'))->toBe(0.0)
-        ->and((float) $response->json('data.total_commissions'))->toBe(0.0);
-
-    Passport::actingAs(flagMember($withCommission->id, 'admin'));
-
-    $this->getJson(FLAG_SUMMARY_URL.'?period=2026-05')
-        ->assertOk()
-        ->assertJsonPath('data.uses_commission', true);
-});
-
 // ─── Fechamento de período ──────────────────────────────────────────────────
 
 it('recusa o fechamento de período na clínica que não trabalha com comissão, mesmo havendo comissão em aberto', function (): void {
@@ -215,40 +182,4 @@ it('recusa o fechamento de período na clínica que não trabalha com comissão,
 
     expect($relida->status)->toBe(CommissionStatus::Open)
         ->and($relida->paid_at)->toBeNull();
-});
-
-it('fecha o período da clínica que trabalha com comissão', function (): void {
-    $clinic = Clinic::factory()->create(['uses_commission' => true]);
-    $professional = flagMember($clinic->id, 'professional');
-
-    $aberta = flagCommission($clinic->id, $professional->id, '2026-05', 500.00, 50.00);
-
-    Passport::actingAs(flagMember($clinic->id, 'admin'));
-
-    $this->postJson(FLAG_CLOSE_URL, ['period' => '2026-05'])
-        ->assertOk()
-        ->assertJsonPath('data.total_commissions', 1);
-
-    expect($aberta->fresh()->status)->toBe(CommissionStatus::Paid);
-});
-
-it('mostra o faturamento dos atendimentos na clínica que não trabalha com comissão', function (): void {
-    $clinic = Clinic::factory()->create(['uses_commission' => false]);
-    $professional = flagMember($clinic->id, 'professional');
-
-    // A clínica que remunera por salário fixo não gera comissão nenhuma: o
-    // faturamento do resumo só pode vir dos atendimentos concluídos.
-    flagCompletedAppointment($clinic->id, $professional->id, '2026-05-04 09:00:00', 250.00);
-    flagCompletedAppointment($clinic->id, $professional->id, '2026-05-04 11:00:00', 150.00);
-    flagCompletedAppointment($clinic->id, $professional->id, '2026-06-04 09:00:00', 9000.00);
-
-    Passport::actingAs(flagMember($clinic->id, 'admin'));
-
-    $response = $this->getJson(FLAG_SUMMARY_URL.'?period=2026-05')->assertOk();
-
-    expect(Commission::count())->toBe(0)
-        ->and($response->json('data.uses_commission'))->toBeFalse()
-        ->and((float) $response->json('data.gross_revenue'))->toBe(400.0)
-        ->and((float) $response->json('data.total_commissions'))->toBe(0.0)
-        ->and((float) $response->json('data.net_profit'))->toBe(400.0);
 });

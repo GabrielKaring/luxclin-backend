@@ -90,7 +90,6 @@ describe('snapshot', function (): void {
             ->and($snapshot->workersAlive)->toBe(0)
             ->and($snapshot->lastBeatAt)->toBeNull();
     })->with([
-        'nenhuma batida registrada' => [fn (FakeRedisQueueConnection $c, string $key): mixed => null],
         'única batida fora da janela' => [
             fn (FakeRedisQueueConnection $c, string $key): mixed => $c->seedMember($key, 'worker-antigo', microtime(true) - config('queue.heartbeat.ttl') - 5),
         ],

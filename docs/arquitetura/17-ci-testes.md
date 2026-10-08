@@ -12,7 +12,7 @@ O desenho anterior pagava trabalho repetido:
 - a spec da API tinha um job próprio, com o mesmo preparo de PHP do lint;
 - o Pint rodava sem cache sobre a árvore inteira.
 
-Hoje cada arquivo de teste roda uma vez por rodada, e os pisos de 75%, 90% no agendamento e 90% no
+Hoje cada arquivo de teste roda uma vez por rodada, e os pisos de 80%, 90% no agendamento e 90% no
 financeiro saem todos do mesmo clover juntado.
 
 Este documento explica o grafo de jobs, o motivo de cada peça, como rodar os scripts localmente, os
@@ -164,7 +164,7 @@ Os três pisos rodam no mesmo passo, e o passo só reprova no fim, para mostrar 
 que o primeiro já tenha falhado:
 
 ```bash
-php scripts/ci/coverage.php check coverage.xml --min=75
+php scripts/ci/coverage.php check coverage.xml --min=80
 php scripts/ci/coverage.php check coverage.xml --min=90 --source=phpunit.appointment.xml
 php scripts/ci/coverage.php check coverage.xml --min=90 --source=phpunit.financial.xml
 ```
@@ -247,7 +247,7 @@ sail php scripts/ci/shard.php verify coverage/local.teamcity
 
 # os três pisos sobre um clover da suíte inteira
 sail php vendor/bin/pest --parallel --coverage --coverage-clover=coverage.xml
-sail php scripts/ci/coverage.php check coverage.xml --min=75
+sail php scripts/ci/coverage.php check coverage.xml --min=80
 sail php scripts/ci/coverage.php check coverage.xml --min=90 --source=phpunit.appointment.xml
 sail php scripts/ci/coverage.php check coverage.xml --min=90 --source=phpunit.financial.xml
 ```
@@ -403,6 +403,70 @@ rodada. O seeder rodou 3245 vezes, uma por teste com banco.
 
 **CI contra local.** A suíte em série com pcov levou 963 s no runner, 232 ms por teste. A estimativa local
 equivalente, 455 s × 1,38, dá 628 s, 151 ms por teste: o runner é cerca de 1,5× mais lento por teste.
+
+## Redução da suíte (out/2026)
+
+A suíte passou de **4288 casos** (run 37788651299) para **2571**, com a regra de um caso por regra:
+
+- fica cada regra de negócio observável (o que a API devolve ou grava, e o código de erro), o isolamento
+  entre clínicas (um caso por rota que aceita id), um caso por fronteira de limite e o teste de regressão
+  de bug registrado;
+- sai o caso de dataset que passa pelo mesmo caminho com outro valor (fica 1, ou 2 quando o valor muda o
+  ramo) e o teste que repete outro, do mesmo arquivo ou de outro, pela mesma regra;
+- validação de campo obrigatório vira um caso só, com o payload vazio e todas as chaves de erro de uma vez;
+- o 403 por papel ou rota fica com a `RoutePermissionMatrixTest`, e o envelope `FORBIDDEN` só no
+  `ForbiddenEnvelopeTest`;
+- testes de arquitetura e de config (`Unit/Architecture`, `Unit/Config`, `Unit/Ci`) não entram no corte;
+- na dúvida, fica.
+
+A trava de cada corte: nenhuma linha de `app/` coberta antes pode ficar descoberta depois (base de 8455
+linhas, medidas com pcov na suíte inteira), e os pisos de 80% global e 90% em agendamento e financeiro
+continuam passando.
+
+| Área | Antes | Depois |
+|---|---|---|
+| `Feature/Analytics` | 65 | 33 |
+| `Feature/Appointment` | 417 | 311 |
+| `Feature/Auth` | 473 | 305 |
+| `Feature/Authorization` | 29 | 24 |
+| `Feature/Client` | 163 | 116 |
+| `Feature/Clinic` | 228 | 123 |
+| `Feature/Clinical` | 171 | 114 |
+| `Feature/Dashboard` | 109 | 71 |
+| `Feature/Documentation` | 10 | 5 |
+| `Feature/ExampleTest.php` | 2 | 0 |
+| `Feature/FeatureStore` | 124 | 106 |
+| `Feature/Financial` | 432 | 199 |
+| `Feature/HealthTest.php` | 5 | 4 |
+| `Feature/Http` | 39 | 24 |
+| `Feature/Mail` | 55 | 39 |
+| `Feature/Observability` | 17 | 13 |
+| `Feature/Onboarding` | 220 | 81 |
+| `Feature/Portal` | 235 | 113 |
+| `Feature/Privacy` | 105 | 69 |
+| `Feature/Resource` | 209 | 139 |
+| `Feature/Settings` | 25 | 20 |
+| `Feature/User` | 189 | 108 |
+| `Feature/Validation` | 19 | 17 |
+| `Unit/Architecture` | 11 | 11 |
+| `Unit/Ci` | 30 | 30 |
+| `Unit/Config` | 136 | 136 |
+| `Unit/Console` | 4 | 4 |
+| `Unit/DTOs` | 2 | 2 |
+| `Unit/Enums` | 203 | 34 |
+| `Unit/ExampleTest.php` | 1 | 0 |
+| `Unit/Http` | 67 | 25 |
+| `Unit/Mail` | 14 | 12 |
+| `Unit/Models` | 31 | 13 |
+| `Unit/Notifications` | 14 | 9 |
+| `Unit/Privacy` | 6 | 6 |
+| `Unit/Providers` | 1 | 1 |
+| `Unit/Rules` | 90 | 39 |
+| `Unit/Services` | 205 | 143 |
+| `Unit/Support` | 132 | 72 |
+| **Total** | **4288** | **2571** |
+
+Os tempos do CI depois da redução serão medidos no primeiro run do PR desta mudança e registrados aqui.
 
 ## Melhorias sugeridas
 

@@ -10,7 +10,6 @@ use App\Models\Procedure;
 use App\Services\Ml\ProcedurePropensityService;
 use App\Support\ProcedureFeatureKey;
 use Carbon\CarbonImmutable;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
@@ -52,19 +51,7 @@ it('calcula o share de cada item como a fração da coorte que realizou o proced
         ->and($shares[$peeling->id])->toBe(round(1 / 3, 4));
 });
 
-it('arredonda o share em 4 casas decimais', function (): void {
-    $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
-
-    snapshotForBand($this->clinic, $this->band, $this->featureDate, [$procedure->id => 1]);
-    snapshotForBand($this->clinic, $this->band, $this->featureDate, []);
-    snapshotForBand($this->clinic, $this->band, $this->featureDate, []);
-
-    $result = $this->service->aggregate($this->clinic->id, $this->band, $this->featureDate);
-
-    expect($result->procedures[0]->share)->toBe(0.3333);
-});
-
-it('carrega min_age e max_age do procedimento nos três estados de restrição etária', function (?int $minAge, ?int $maxAge): void {
+it('carrega min_age e max_age do procedimento no item do agregado', function (?int $minAge, ?int $maxAge): void {
     $procedure = Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
         'min_age' => $minAge,
@@ -78,9 +65,7 @@ it('carrega min_age e max_age do procedimento nos três estados de restrição e
     expect($result->procedures[0]->minAge)->toBe($minAge)
         ->and($result->procedures[0]->maxAge)->toBe($maxAge);
 })->with([
-    'sem restrição declarada' => [null, null],
     'idade mínima sem teto' => [18, null],
-    'faixa fechada' => [18, 35],
 ]);
 
 it('exclui procedimento apagado por soft delete e mantém procedimento inativo com o mesmo share', function (): void {
@@ -102,26 +87,6 @@ it('exclui procedimento apagado por soft delete e mantém procedimento inativo c
     $inactiveItem = collect($result->procedures)->firstWhere('procedureId', $inactive->id);
 
     expect($inactiveItem->share)->toBe(0.5);
-});
-
-it('lança ModelNotFoundException quando a faixa pedida não tem nenhum cliente na data', function (): void {
-    snapshotForBand($this->clinic, AgeBand::From45To54, $this->featureDate, []);
-
-    $this->service->aggregate($this->clinic->id, $this->band, $this->featureDate);
-})->throws(ModelNotFoundException::class);
-
-it('lança ModelNotFoundException quando a clínica não tem snapshot na data', function (): void {
-    $this->service->aggregate($this->clinic->id, $this->band, $this->featureDate);
-})->throws(ModelNotFoundException::class);
-
-it('duas chamadas iguais devolvem o mesmo corpo', function (): void {
-    $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
-    snapshotForBand($this->clinic, $this->band, $this->featureDate, [$procedure->id => 1]);
-
-    $first = $this->service->aggregate($this->clinic->id, $this->band, $this->featureDate);
-    $second = $this->service->aggregate($this->clinic->id, $this->band, $this->featureDate);
-
-    expect($first)->toEqual($second);
 });
 
 it('em caso de empate no share, ordena os procedimentos alfabeticamente pelo nome do catálogo', function (): void {

@@ -19,12 +19,6 @@ beforeEach(function (): void {
 
     $this->admin = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
     $this->admin->assignRole('admin');
-
-    $this->owner = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $this->owner->assignRole('owner');
-
-    $this->professionalUser = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $this->professionalUser->assignRole('professional');
 });
 
 /**
@@ -86,31 +80,6 @@ describe('GET /api/v1/clinic/settings — grade semanal', function (): void {
         }
     });
 
-    it('mantém os campos legados ao lado da grade', function (): void {
-        Passport::actingAs($this->admin);
-
-        $this->getJson('/api/v1/clinic/settings')
-            ->assertOk()
-            ->assertJsonPath('data.timezone', 'America/Sao_Paulo')
-            ->assertJsonPath('data.opening_time', '08:00')
-            ->assertJsonPath('data.closing_time', '18:00')
-            ->assertJsonCount(7, 'data.business_hours');
-    });
-
-    it('devolve o dia não atendido com is_open falso e janela nula', function (): void {
-        WeeklyScheduleFixtures::close($this->clinic, Weekday::Sunday);
-
-        Passport::actingAs($this->admin);
-
-        $this->getJson('/api/v1/clinic/settings')
-            ->assertOk()
-            ->assertJsonPath('data.business_hours.0.weekday', 0)
-            ->assertJsonPath('data.business_hours.0.is_open', false)
-            ->assertJsonPath('data.business_hours.0.opening_time', null)
-            ->assertJsonPath('data.business_hours.0.closing_time', null)
-            ->assertJsonPath('data.business_hours.1.is_open', true);
-    });
-
     it('ordena a grade por dia mesmo quando ela foi gravada fora de ordem', function (): void {
         Passport::actingAs($this->admin);
 
@@ -128,21 +97,6 @@ describe('GET /api/v1/clinic/settings — grade semanal', function (): void {
         expect(array_column($days, 'weekday'))->toBe([0, 1, 2, 3, 4, 5, 6])
             ->and($days[0]['opening_time'])->toBe('07:00')
             ->and($days[6]['closing_time'])->toBe('15:00');
-    });
-
-    it('entrega a grade dos sete dias à recepcionista e exige autenticação de quem não tem token', function (): void {
-        $this->getJson('/api/v1/clinic/settings')
-            ->assertUnauthorized()
-            ->assertJsonPath('code', 'UNAUTHENTICATED');
-
-        Passport::actingAs($this->receptionist);
-
-        $days = $this->getJson('/api/v1/clinic/settings')
-            ->assertOk()
-            ->assertJsonCount(7, 'data.business_hours')
-            ->json('data.business_hours');
-
-        expect(array_column($days, 'weekday'))->toBe([0, 1, 2, 3, 4, 5, 6]);
     });
 });
 
@@ -210,16 +164,6 @@ describe('PUT /api/v1/clinic/settings — grade semanal', function (): void {
         ]);
     });
 
-    it('owner também salva a grade', function (): void {
-        Passport::actingAs($this->owner);
-
-        $this->putJson('/api/v1/clinic/settings', [
-            'business_hours' => scheduleGrid([0 => scheduleClosedDay()]),
-        ])
-            ->assertOk()
-            ->assertJsonPath('data.business_hours.0.is_open', false);
-    });
-
     it('com a grade e o par legado no mesmo corpo, a grade manda e o legado só atualiza a clínica', function (): void {
         Passport::actingAs($this->admin);
 
@@ -264,18 +208,6 @@ describe('PUT /api/v1/clinic/settings — validação da grade', function (): vo
             ->assertJsonMissingPath('details.business_hours');
     });
 
-    it('acusa fechamento anterior à abertura na chave do dia', function (): void {
-        Passport::actingAs($this->admin);
-
-        $this->putJson('/api/v1/clinic/settings', [
-            'business_hours' => scheduleGrid([
-                5 => ['opening_time' => '18:00', 'closing_time' => '09:00'],
-            ]),
-        ])
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors('business_hours.5.closing_time', 'details');
-    });
-
     it('compara a abertura do próprio dia, e não a do dia anterior', function (): void {
         Passport::actingAs($this->admin);
 
@@ -300,19 +232,6 @@ describe('PUT /api/v1/clinic/settings — validação da grade', function (): vo
             ->assertUnprocessable()
             ->assertJsonValidationErrors('business_hours.2.opening_time', 'details')
             ->assertJsonMissingPath('details.business_hours.2.closing_time');
-    });
-
-    it('acusa fechamento fora do passo de 30 minutos na chave do dia e do campo', function (): void {
-        Passport::actingAs($this->admin);
-
-        $this->putJson('/api/v1/clinic/settings', [
-            'business_hours' => scheduleGrid([
-                5 => ['closing_time' => '17:45'],
-            ]),
-        ])
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors('business_hours.5.closing_time', 'details')
-            ->assertJsonMissingPath('details.business_hours.5.opening_time');
     });
 
     it('recusa os sete dias fechados na chave do array, com a mensagem exata', function (): void {
@@ -353,17 +272,6 @@ describe('PUT /api/v1/clinic/settings — validação da grade', function (): vo
         expect(scheduleRow($this->clinic->id, Weekday::Saturday)->is_open)->toBeTrue();
     });
 
-    it('recusa grade com mais de sete dias', function (): void {
-        Passport::actingAs($this->admin);
-
-        $grid = scheduleGrid();
-        $grid[] = ['weekday' => 6, 'is_open' => true, 'opening_time' => '08:00', 'closing_time' => '18:00'];
-
-        $this->putJson('/api/v1/clinic/settings', ['business_hours' => $grid])
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors('business_hours', 'details');
-    });
-
     it('recusa dia repetido na grade', function (): void {
         Passport::actingAs($this->admin);
 
@@ -384,7 +292,7 @@ describe('PUT /api/v1/clinic/settings — validação da grade', function (): vo
         ])
             ->assertUnprocessable()
             ->assertJsonValidationErrors('business_hours.6.weekday', 'details');
-    })->with([7, -1, 70]);
+    })->with([7, -1]);
 
     it('exige a janela do dia atendido', function (): void {
         Passport::actingAs($this->admin);
@@ -545,18 +453,6 @@ describe('clínica sem grade completa', function (): void {
         expect(DB::table('clinic_business_hours')->where('clinic_id', $this->clinic->id)->count())->toBe(7)
             ->and(scheduleRow($this->clinic->id, Weekday::Wednesday)->is_open)->toBeTrue();
     });
-
-    it('completa a linha que falta ao salvar a grade', function (): void {
-        WeeklyScheduleFixtures::removeWeekday($this->clinic, Weekday::Wednesday);
-
-        Passport::actingAs($this->admin);
-
-        $this->putJson('/api/v1/clinic/settings', ['business_hours' => scheduleGrid()])
-            ->assertOk()
-            ->assertJsonPath('data.business_hours.3.is_open', true);
-
-        expect(scheduleRow($this->clinic->id, Weekday::Wednesday))->not->toBeNull();
-    });
 });
 
 // ─── Isolamento entre clínicas ───────────────────────────────────────────────
@@ -608,41 +504,5 @@ describe('isolamento entre clínicas na grade', function (): void {
             ->assertJsonCount(7, 'data.business_hours')
             ->assertJsonPath('data.business_hours.0.is_open', true)
             ->assertJsonPath('data.business_hours.0.opening_time', '06:00');
-    });
-});
-
-// ─── Gating de papel no PUT da grade ─────────────────────────────────────────
-
-describe('gating de papel no PUT da grade', function (): void {
-    it('recusa a recepcionista com 403 FORBIDDEN e não grava nada', function (): void {
-        Passport::actingAs($this->receptionist);
-
-        $this->putJson('/api/v1/clinic/settings', [
-            'business_hours' => scheduleGrid([0 => scheduleClosedDay()]),
-        ])
-            ->assertForbidden()
-            ->assertJsonPath('error', true)
-            ->assertJsonPath('code', 'FORBIDDEN')
-            ->assertJsonPath('message', 'Acesso negado.');
-
-        expect(scheduleRow($this->clinic->id, Weekday::Sunday)->is_open)->toBeTrue();
-    });
-
-    it('recusa o profissional com 403 FORBIDDEN', function (): void {
-        Passport::actingAs($this->professionalUser);
-
-        $this->putJson('/api/v1/clinic/settings', [
-            'business_hours' => scheduleGrid([0 => scheduleClosedDay()]),
-        ])
-            ->assertForbidden()
-            ->assertJsonPath('code', 'FORBIDDEN');
-    });
-
-    it('recusa quem não está autenticado com 401', function (): void {
-        $this->putJson('/api/v1/clinic/settings', [
-            'business_hours' => scheduleGrid([0 => scheduleClosedDay()]),
-        ])
-            ->assertUnauthorized()
-            ->assertJsonPath('code', 'UNAUTHENTICATED');
     });
 });

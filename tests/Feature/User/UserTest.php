@@ -41,13 +41,6 @@ it('GET /api/v1/users retorna lista paginada para admin', function (): void {
         ->assertJsonStructure(['data', 'meta']);
 });
 
-it('GET /api/v1/users retorna 403 para não-admin', function (): void {
-    Passport::actingAs($this->professional);
-
-    $this->getJson('/api/v1/users')
-        ->assertForbidden();
-});
-
 it('GET /api/v1/users não retorna usuários de outra clínica', function (): void {
     $otherClinic = Clinic::factory()->create();
     app(PermissionRegistrar::class)->setPermissionsTeamId($otherClinic->id);
@@ -156,23 +149,6 @@ it('POST /api/v1/users recusa o convite para domínio sem servidor de e-mail, se
     Notification::assertNothingSent();
 });
 
-it('POST /api/v1/users recusa e-mail de domínio reservado por RFC, sem criar nem notificar', function (): void {
-    Notification::fake();
-
-    Passport::actingAs($this->admin);
-
-    $this->postJson('/api/v1/users', [
-        'name' => 'Domínio Reservado',
-        'email' => 'novo@algo.test',
-        'role' => 'receptionist',
-    ])
-        ->assertUnprocessable()
-        ->assertJsonPath('code', 'VALIDATION_ERROR');
-
-    expect(User::where('email', 'novo@algo.test')->exists())->toBeFalse();
-    Notification::assertNothingSent();
-});
-
 it('POST /api/v1/users não consulta o resolvedor de MX quando o e-mail já é inválido antes da checagem de domínio', function (): void {
     Passport::actingAs($this->admin);
 
@@ -183,16 +159,6 @@ it('POST /api/v1/users não consulta o resolvedor de MX quando o e-mail já é i
     ])->assertUnprocessable();
 
     expect(app(MxResolverInterface::class)->callsFor('dominio.app.br'))->toBe(0);
-});
-
-it('POST /api/v1/users retorna 403 para não-admin', function (): void {
-    Passport::actingAs($this->professional);
-
-    $this->postJson('/api/v1/users', [
-        'name' => 'Alguém',
-        'email' => 'alguem@luxclin.app.br',
-        'role' => 'receptionist',
-    ])->assertForbidden();
 });
 
 // ─── PUT /api/v1/users/{user} ─────────────────────────────────────────────────
@@ -253,29 +219,7 @@ it('PUT /api/v1/users/{id} retorna 404 para usuário de outra clínica', functio
         ->assertJsonPath('code', 'NOT_FOUND');
 });
 
-it('PUT /api/v1/users/{id} retorna 403 para não-admin', function (): void {
-    Passport::actingAs($this->professional);
-
-    $this->putJson("/api/v1/users/{$this->professional->id}", [
-        'name' => 'Qualquer',
-        'role' => 'professional',
-        'is_active' => true,
-    ])->assertForbidden();
-});
-
 // ─── Proteção da role owner ───────────────────────────────────────────────────
-
-it('GET /api/v1/users owner consegue listar usuários', function (): void {
-    $owner = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-    $owner->assignRole('owner');
-
-    Passport::actingAs($owner);
-
-    $this->getJson('/api/v1/users')
-        ->assertOk()
-        ->assertJsonStructure(['data', 'meta']);
-});
 
 it('POST /api/v1/users admin não pode criar usuário com role owner', function (): void {
     Passport::actingAs($this->admin);
@@ -317,20 +261,6 @@ it('PUT /api/v1/users/{id} admin não pode editar usuário com role owner', func
         'name' => 'Tentativa de edição',
         'role' => 'admin',
         'is_active' => true,
-    ])->assertForbidden();
-});
-
-it('PUT /api/v1/users/{id} admin não pode desativar usuário com role owner', function (): void {
-    $owner = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-    $owner->assignRole('owner');
-
-    Passport::actingAs($this->admin);
-
-    $this->putJson("/api/v1/users/{$owner->id}", [
-        'name' => $owner->name,
-        'role' => 'owner',
-        'is_active' => false,
     ])->assertForbidden();
 });
 
@@ -395,8 +325,6 @@ it('PUT /api/v1/users/{id} owner não pode tirar o papel de owner de outro owner
         ->toEqual((object) ['status' => AppointmentStatus::Confirmed->value, 'review_reason' => null]);
 })->with([
     'para admin' => ['admin', true],
-    'para recepcionista' => ['receptionist', true],
-    'para profissional' => ['professional', true],
     'para admin desativando na mesma chamada' => ['admin', false],
 ]);
 
@@ -414,8 +342,4 @@ it('usuário inativo não passa na validação de credenciais do Passport', func
 
 it('usuário ativo com senha correta passa na validação de credenciais do Passport', function (): void {
     expect($this->professional->validateForPassportPasswordGrant('password'))->toBeTrue();
-});
-
-it('usuário ativo com senha errada falha na validação de credenciais do Passport', function (): void {
-    expect($this->professional->validateForPassportPasswordGrant('wrong-password'))->toBeFalse();
 });

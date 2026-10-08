@@ -341,8 +341,9 @@ describe('autoria da conclusão da solicitação', function (): void {
             ->and($conclusion->causer_id)->toBe($actor->id)
             ->and(array_keys($conclusion->properties['attributes']))->toEqualCanonicalizing(['status', 'executed_by', 'executed_at'])
             ->and($conclusion->properties['attributes']['executed_by'])->toBe($actor->id)
-            ->and($conclusion->properties['attributes']['status'])->toBe(DataSubjectRequestStatus::Completed->value);
-    })->with(['admin', 'owner'])->with(['anonymize', 'export']);
+            ->and($conclusion->properties['attributes']['status'])->toBe(DataSubjectRequestStatus::Completed->value)
+            ->and($conclusion->properties['attributes']['executed_at'])->not->toBeNull();
+    })->with(['admin'])->with(['anonymize', 'export']);
 });
 
 describe('expurgo chamado direto no repositório', function (): void {

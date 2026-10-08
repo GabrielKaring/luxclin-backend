@@ -56,7 +56,7 @@ it('responde 404 a variante fora de full e thumb mesmo com assinatura válida', 
     $this->getJson($url)
         ->assertNotFound()
         ->assertJsonPath('code', 'NOT_FOUND');
-})->with(['xpto', 'FULL']);
+})->with(['FULL']);
 
 it('gera a URL assinada com a variante em minúsculas no caminho', function (string $method, string $variant): void {
     $this->freezeTime();

@@ -18,15 +18,9 @@ function registerAttemptFrom(string $ip): TestResponse
         ->postJson(PORTAL_REGISTER_URL, []);
 }
 
-it('deixa passar as tentativas de registro da mesma origem até o teto por minuto', function (): void {
+it('deixa passar as tentativas de registro da mesma origem até o teto por minuto e recusa com 429, no envelope padronizado, a que passa dele', function (): void {
     foreach (range(1, PORTAL_REGISTER_LIMIT_PER_MINUTE) as $_) {
         registerAttemptFrom('203.0.113.5')->assertUnprocessable();
-    }
-});
-
-it('recusa com 429, no envelope padronizado, a tentativa de registro que passa do teto por minuto', function (): void {
-    foreach (range(1, PORTAL_REGISTER_LIMIT_PER_MINUTE) as $_) {
-        registerAttemptFrom('203.0.113.5');
     }
 
     registerAttemptFrom('203.0.113.5')

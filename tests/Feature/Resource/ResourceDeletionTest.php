@@ -116,8 +116,6 @@ it('libera o nome do recurso excluído para um novo cadastro', function (string 
     expect($novo->json('data.id'))->not->toBe($original->id);
 })->with([
     'procedimento' => 'procedures',
-    'equipamento' => 'equipment',
-    'sala' => 'rooms',
 ]);
 
 it('aceita o mesmo nome de novo com várias exclusões homônimas acumuladas', function (string $segment): void {

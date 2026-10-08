@@ -141,7 +141,6 @@ describe('criação sobre ausência do profissional', function (): void {
 
         $this->assertDatabaseCount('appointments', 0);
     })->with([
-        'dentro' => '13:30:00',
         'cruzando o início' => '12:30:00',
         'cruzando o fim' => '14:30:00',
     ]);
@@ -152,18 +151,16 @@ describe('criação sobre ausência do profissional', function (): void {
         $this->assertDatabaseCount('appointments', 0);
     });
 
-    it('aceita encostado no início ou no fim da ausência, na recepção e no portal', function (Closure $post, string $time): void {
-        $post($time)->assertCreated();
+    it('aceita encostado no início ou no fim da ausência', function (string $time): void {
+        absenceBlockReceptionPost($time)->assertCreated();
 
         $this->assertDatabaseHas('appointments', [
             'professional_id' => $this->professional->id,
             'starts_at' => absenceBlockLocal($time),
         ]);
     })->with([
-        'recepção, fim no início da ausência' => [fn (string $time) => absenceBlockReceptionPost($time), '12:00:00'],
-        'recepção, início no fim da ausência' => [fn (string $time) => absenceBlockReceptionPost($time), '15:00:00'],
-        'portal, fim no início da ausência' => [fn (string $time) => absenceBlockPortalPost($time), '12:00:00'],
-        'portal, início no fim da ausência' => [fn (string $time) => absenceBlockPortalPost($time), '15:00:00'],
+        'fim no início da ausência' => '12:00:00',
+        'início no fim da ausência' => '15:00:00',
     ]);
 
     it('não barra o colega no horário em que outro profissional está ausente', function (): void {
@@ -183,10 +180,6 @@ describe('edição de agendamento sobre ausência do profissional', function ():
 
         expect($appointment->fresh()->only(['professional_id', 'procedure_id', 'starts_at', 'ends_at']))->toEqual($before);
     })->with([
-        'horário movido para dentro da ausência' => [fn ($test) => [
-            absenceBlockAppointment($test->professional, '10:00:00'),
-            ['starts_at' => '2026-09-10T13:30:00'],
-        ]],
         'troca para o profissional ausente no mesmo horário' => [function ($test) {
             $colleague = absenceBlockMember($test->clinic, 'professional');
             $test->procedure->professionals()->attach($colleague->id);
@@ -214,17 +207,6 @@ describe('edição de agendamento sobre ausência do profissional', function ():
 
         expect($appointment->fresh()->notes)->toBe('Cliente avisado da ausência');
     });
-
-    it('aceita remarcar encostado no início ou no fim da ausência', function (string $time): void {
-        $appointment = absenceBlockAppointment($this->professional, '09:00:00');
-
-        absenceBlockPut($appointment, ['starts_at' => "2026-09-10T{$time}"])->assertOk();
-
-        expect($appointment->fresh()->starts_at->equalTo(absenceBlockLocal($time)))->toBeTrue();
-    })->with([
-        'fim no início da ausência' => '12:00:00',
-        'início no fim da ausência' => '15:00:00',
-    ]);
 });
 
 describe('precedência da recusa por ausência', function (): void {

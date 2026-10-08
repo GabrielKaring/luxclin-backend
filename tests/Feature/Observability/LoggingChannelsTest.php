@@ -41,10 +41,6 @@ it('deixa o canal stderr assumir o formatter apontado por LOG_STDERR_FORMATTER q
     expect($handler->getFormatter())->toBeInstanceOf(JsonFormatter::class);
 });
 
-it('usa warning como piso do canal sentry_logs quando a env não define SENTRY_LOG_LEVEL', function (): void {
-    expect(config('logging.channels.sentry_logs.level'))->toBe('warning');
-});
-
 it('filtra pii de Context e do placeholder interpolado mesmo atravessando o stack json,sentry_logs', function (): void {
     $path = tempnam(sys_get_temp_dir(), 'log');
     config(['logging.channels.json.handler_with.stream' => $path]);

@@ -80,13 +80,13 @@ test('o Tests + Coverage aplica os três pisos sobre o clover juntado e reprova 
     expect($steps)->toHaveCount(1)
         ->and($result->exitCode())->toBe($exitCode)
         ->and($calls)->toBe([
-            'scripts/ci/coverage.php check coverage.xml --min=75',
+            'scripts/ci/coverage.php check coverage.xml --min=80',
             'scripts/ci/coverage.php check coverage.xml --min=90 --source=phpunit.appointment.xml',
             'scripts/ci/coverage.php check coverage.xml --min=90 --source=phpunit.financial.xml',
         ]);
 })->with([
     'todos acima do piso' => ['', 0],
-    'global abaixo de 75%' => ['--min=75', 1],
+    'global abaixo de 80%' => ['--min=80', 1],
     'agendamento abaixo de 90%' => ['phpunit.appointment.xml', 1],
     'financeiro abaixo de 90%' => ['phpunit.financial.xml', 1],
 ]);

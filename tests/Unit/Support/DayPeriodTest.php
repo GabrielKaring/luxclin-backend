@@ -12,25 +12,15 @@ afterEach(function (): void {
 });
 
 describe('DayPeriod::on', function (): void {
-    it('abre o dia na meia-noite local, expressa em UTC', function (): void {
+    it('abre o dia na meia-noite local e fecha na meia-noite local do dia seguinte, expressas em UTC, guardando a data pedida e o fuso recebido', function (): void {
         $day = DayPeriod::on('2026-07-10', 'America/Sao_Paulo');
 
         expect($day->start->timezoneName)->toBe('UTC')
-            ->and($day->start->toDateTimeString())->toBe('2026-07-10 03:00:00');
-    });
-
-    it('fecha o dia na meia-noite local do dia seguinte, expressa em UTC', function (): void {
-        $day = DayPeriod::on('2026-07-10', 'America/Sao_Paulo');
-
-        expect($day->end()->timezoneName)->toBe('UTC')
-            ->and($day->end()->toDateTimeString())->toBe('2026-07-11 03:00:00');
-    });
-
-    it('guarda a data pedida e o fuso recebido', function (): void {
-        $day = DayPeriod::on('2026-07-10', 'America/Manaus');
-
-        expect($day->value)->toBe('2026-07-10')
-            ->and($day->timezone)->toBe('America/Manaus');
+            ->and($day->start->toDateTimeString())->toBe('2026-07-10 03:00:00')
+            ->and($day->end()->timezoneName)->toBe('UTC')
+            ->and($day->end()->toDateTimeString())->toBe('2026-07-11 03:00:00')
+            ->and($day->value)->toBe('2026-07-10')
+            ->and($day->timezone)->toBe('America/Sao_Paulo');
     });
 
     it('abre o dia antes da meia-noite UTC no fuso a leste de Greenwich', function (): void {

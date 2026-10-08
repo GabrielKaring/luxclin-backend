@@ -95,24 +95,17 @@ function postPortalAppointment(): TestResponse
     ]);
 }
 
-it('devolve 422 no portal quando o horário é tomado durante a criação', function (): void {
+it('devolve 422 no portal quando o horário é tomado durante a criação, com a mesma mensagem da pré-checagem', function (): void {
     racePortalInsert();
 
     postPortalAppointment()
         ->assertUnprocessable()
         ->assertJsonPath('code', 'VALIDATION_ERROR')
-        ->assertJsonValidationErrors('starts_at', 'details');
-
-    expect(Appointment::withoutGlobalScopes()->count())->toBe(1);
-});
-
-it('reporta o conflito da corrida no portal com a mesma mensagem da pré-checagem', function (): void {
-    racePortalInsert();
-
-    postPortalAppointment()
-        ->assertUnprocessable()
+        ->assertJsonValidationErrors('starts_at', 'details')
         ->assertJsonPath(
             'details.starts_at.0',
             'O profissional já possui um agendamento nesse horário.'
         );
+
+    expect(Appointment::withoutGlobalScopes()->count())->toBe(1);
 });

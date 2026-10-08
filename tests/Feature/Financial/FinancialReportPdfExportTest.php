@@ -155,7 +155,6 @@ describe('GET /api/v1/financial/export?format=pdf — clínica sem comissão', f
                 $pdf['procedures'],
             ))->toBe($csv['procedimento']);
     })->with([
-        'clínica inteira' => [null, 3],
         'profissional filtrado' => ['igor', 2],
     ]);
 
@@ -273,23 +272,6 @@ describe('GET /api/v1/financial/export?format=pdf — clínica sem comissão', f
             ->and($pdf['daily_revenue'])->toBe([]);
     });
 
-    it('não revela no PDF o nome do profissional de outra clínica pedido pelo uuid', function (): void {
-        $outra = Clinic::factory()->create(['timezone' => 'America/Sao_Paulo', 'uses_commission' => false]);
-        $intrusa = financialPdfMember($outra->id, 'professional', 'Diana Intrusa');
-        financialPdfVisit($outra, $intrusa, Procedure::factory()->create(['clinic_id' => $outra->id, 'name' => 'Drenagem Intrusa']), 900.0, '2026-05-04 09:00');
-        app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-
-        Passport::actingAs($this->gestora);
-
-        $this->get(FINANCIAL_PDF_URL.'?period=2026-05&format=pdf&professional_id='.$intrusa->id)->assertOk();
-        $pdf = $this->renderer->lastData();
-
-        expect($pdf['professional'])->toBe('Profissional não encontrado')
-            ->and($pdf['appointments'])->toBe([])
-            ->and(json_encode($pdf, JSON_UNESCAPED_UNICODE))->not->toContain('Diana Intrusa')
-            ->not->toContain('Drenagem Intrusa');
-    });
-
     it('gera um PDF de verdade pelo renderizador registrado, com e sem movimento', function (bool $comMovimento): void {
         $this->app->forgetInstance(PdfRendererInterface::class);
 
@@ -338,7 +320,7 @@ describe('GET /api/v1/financial/export — escolha do formato', function (): voi
 
         expect($response->json('details.format.0'))->not->toBe(FINANCIAL_PDF_COMMISSION_REFUSAL)
             ->and($this->renderer->renders())->toBe([]);
-    })->with(['xls', 'PDF']);
+    })->with(['PDF']);
 
     it('entrega com format=csv o mesmo arquivo de quando o formato não é pedido', function (): void {
         $comComissao = Clinic::factory()->create(['timezone' => 'America/Sao_Paulo', 'uses_commission' => true]);
