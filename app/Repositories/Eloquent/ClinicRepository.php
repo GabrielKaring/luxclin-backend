@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace App\Repositories\Eloquent;
 
+use App\Enums\ClinicAccessStatus;
 use App\Models\Clinic;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 
 class ClinicRepository implements ClinicRepositoryInterface
 {
@@ -33,6 +36,39 @@ class ClinicRepository implements ClinicRepositoryInterface
         return Clinic::query()->where('document', $document)->first();
     }
 
+    public function findByDocumentForUpdate(string $document): ?Clinic
+    {
+        return Clinic::query()->where('document', $document)->lockForUpdate()->first();
+    }
+
+    public function findForUpdate(string $id): ?Clinic
+    {
+        return Clinic::query()->whereKey($id)->lockForUpdate()->first();
+    }
+
+    public function trialIdsEndedBy(CarbonInterface $cutoff): array
+    {
+        return $this->idsOf(Clinic::query()
+            ->where('access_status', ClinicAccessStatus::Trial)
+            ->where('trial_ends_at', '<=', $cutoff));
+    }
+
+    public function expiredTrialIdsAwaitingWarning(CarbonInterface $endedBy): array
+    {
+        return $this->idsOf(Clinic::query()
+            ->where('access_status', ClinicAccessStatus::TrialExpired)
+            ->whereNull('trial_deletion_warned_at')
+            ->where('trial_ends_at', '<=', $endedBy));
+    }
+
+    public function expiredTrialIdsWarnedBy(CarbonInterface $endedBy, CarbonInterface $warnedBy): array
+    {
+        return $this->idsOf(Clinic::query()
+            ->where('access_status', ClinicAccessStatus::TrialExpired)
+            ->where('trial_ends_at', '<=', $endedBy)
+            ->where('trial_deletion_warned_at', '<=', $warnedBy));
+    }
+
     public function create(array $data): Clinic
     {
         return Clinic::create($data);
@@ -43,5 +79,14 @@ class ClinicRepository implements ClinicRepositoryInterface
         $clinic->update($data);
 
         return $clinic->fresh();
+    }
+
+    /**
+     * @param  Builder<Clinic>  $query
+     * @return list<string>
+     */
+    private function idsOf(Builder $query): array
+    {
+        return $query->orderBy('trial_ends_at')->orderBy('id')->pluck('id')->all();
     }
 }

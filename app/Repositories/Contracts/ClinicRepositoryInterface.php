@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repositories\Contracts;
 
 use App\Models\Clinic;
+use Carbon\CarbonInterface;
 
 interface ClinicRepositoryInterface
 {
@@ -17,6 +18,25 @@ interface ClinicRepositoryInterface
     public function exists(string $id): bool;
 
     public function findByDocument(string $document): ?Clinic;
+
+    public function findByDocumentForUpdate(string $document): ?Clinic;
+
+    public function findForUpdate(string $id): ?Clinic;
+
+    /**
+     * @return list<string>
+     */
+    public function trialIdsEndedBy(CarbonInterface $cutoff): array;
+
+    /**
+     * @return list<string>
+     */
+    public function expiredTrialIdsAwaitingWarning(CarbonInterface $endedBy): array;
+
+    /**
+     * @return list<string>
+     */
+    public function expiredTrialIdsWarnedBy(CarbonInterface $endedBy, CarbonInterface $warnedBy): array;
 
     /**
      * @return list<string>

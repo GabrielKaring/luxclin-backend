@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\ClinicAccessStatus;
 use App\Enums\OnboardingStep;
 use App\Repositories\Contracts\ClinicBusinessHourRepositoryInterface;
 use Database\Factories\ClinicFactory;
@@ -43,6 +44,9 @@ class Clinic extends Model
         'is_active',
         'onboarding_step',
         'onboarding_completed_at',
+        'access_status',
+        'trial_ends_at',
+        'trial_deletion_warned_at',
     ];
 
     protected function casts(): array
@@ -52,6 +56,9 @@ class Clinic extends Model
             'uses_commission' => 'boolean',
             'onboarding_step' => OnboardingStep::class,
             'onboarding_completed_at' => 'datetime',
+            'access_status' => ClinicAccessStatus::class,
+            'trial_ends_at' => 'datetime',
+            'trial_deletion_warned_at' => 'datetime',
         ];
     }
 
@@ -75,18 +82,10 @@ class Clinic extends Model
 
     /**
      * Semeia a grade semanal no nascimento da clínica.
-     *
-     * Fica no evento do model, e não num serviço de criação, porque não existe
-     * um único ponto de entrada: clínica nasce por seeder, por factory e, quando
-     * o provisionamento existir, por ele. Uma clínica sem grade não tem
-     * calendário, então a garantia precisa valer para todas as origens.
      */
     protected static function booted(): void
     {
         static::created(function (Clinic $clinic): void {
-            // Recarrega antes de ler a janela: quem cria a clínica sem informar
-            // horário fica com o atributo vazio em memória, porque o valor veio
-            // do default da coluna e o Eloquent não relê o registro inserido.
             $clinic->refresh();
 
             app(ClinicBusinessHourRepositoryInterface::class)->seedForClinic(

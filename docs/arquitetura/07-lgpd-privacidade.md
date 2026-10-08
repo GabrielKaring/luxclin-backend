@@ -177,6 +177,45 @@ O mesmo recurso atende outro direito do cliente: **receber uma cópia dos própr
 caso, o sistema apenas reúne os prontuários da pessoa e conclui o pedido, sem alterar nada — é só
 leitura. Assim como na exclusão, quem pede é o cliente e quem executa é quem tem `privacy.manage`.
 
+## A exceção: a conta de teste não convertida
+
+Tudo acima vale para o pedido de um titular dentro de uma clínica que continua operando. A clínica
+que entra em teste gratuito e não converte é outro caso: 90 dias depois do fim do teste, **todos os
+dados dela são eliminados, prontuário incluso**, banco e storage. O desenho está no
+[documento 18](18-teste-gratuito-ciclo-de-vida.md).
+
+Isso contraria, à primeira vista, a guarda de 20 anos. A leitura adotada é que a guarda é dever da
+**clínica**, a controladora (item 3 da fundamentação), e não do luxclin, que trata em nome dela. O
+art. 16 da LGPD manda eliminar os dados depois do término do tratamento, e a conservação por
+obrigação legal do inciso I é do controlador. Encerrada a relação, o luxclin não fica com o
+prontuário de uma clínica que não é mais cliente, e a guarda passa a ser da clínica com a cópia que
+ela recebeu. Por isso a eliminação só acontece depois de a clínica ter tido como levar os dados:
+
+- desde o fim do teste até a eliminação, a clínica continua lendo e tem as três exportações (o
+  prontuário de cada cliente em PDF, o relatório financeiro e o extrato de comissões);
+- o owner é avisado por e-mail sete dias antes, com a data e a orientação de exportar ou assinar, e
+  sem o aviso despachado a eliminação não acontece;
+- os direitos do titular continuam atendidos até o fim: as rotas de privacidade ficam fora do
+  bloqueio de escrita.
+
+**Ressalva jurídica pendente.** Essa leitura não passou por revisão jurídica. O projeto ainda não
+tem dado real de clínica em teste, e a revisão precisa acontecer **antes de o primeiro teste real
+chegar a 90 dias vencido**, o que não ocorre antes de janeiro de 2027. Se a revisão concluir que o
+operador não pode eliminar o prontuário, a eliminação precisa mudar antes dessa data.
+
+### O que a eliminação não alcança
+
+As recusas de login (`login.failed` e `login.wait_opened`, `log_name = auth`) ficam depois da
+eliminação, com o resumo do e-mail (`email_fingerprint`) e o **IP** de quem tentou. Elas não têm
+subject nem causer, porque a tentativa também acontece contra endereço que não é de ninguém, e não
+há como ligá-las à clínica sem guardar o e-mail em claro, que é o que o resumo existe para evitar
+(`LoginAuditLog`). O IP é dado pessoal e fica pela finalidade de segurança da trilha. O
+`activitylog.delete_records_older_than_days` está em 365, mas o `activitylog:clean` não é agendado,
+então hoje essas linhas não têm descarte por idade.
+
+O mesmo vale para os endereços em `undeliverable_addresses`, tabela global, e para os payloads de
+`failed_jobs`. A lista completa do que sobra está no documento 18.
+
 ## Em uma frase
 
 A pergunta que este módulo responde não é "como apagar o cliente", e sim **"como fazer a pessoa

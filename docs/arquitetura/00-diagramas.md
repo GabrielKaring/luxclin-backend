@@ -888,7 +888,7 @@ gitGraph
 - Base de toda feature: `develop`. Nomenclatura `feat/lux-NNN-slug`.
 - CI dispara em `push` e `pull_request` para `main` e `develop`.
 - **No frontend**, a proteção da `develop` exige `Lint + Typecheck`, `Build` e o contexto **`E2E (Playwright)`** — por isso existe o job agregador `e2e-gate` com esse nome exato: a matrix de shards reporta `E2E shard 1/3`, `2/3`, `3/3`, e sem o agregador a PR ficaria esperando um check que ninguém reporta.
-- **No backend**, a proteção da `develop` exige `Lint (Pint)`, `Tests + Coverage`, `SonarCloud Analysis` e `Verify CI Image`, e a da `main` exige os três primeiros. O `Tests + Coverage` é o agregador das fatias: elas não são checks obrigatórios, e quem garante que passaram é o agregador (ver 3.3 e o [documento 17](17-ci-testes.md)).
+- **No backend**, a proteção da `develop` exige `Lint (Pint)`, `Tests + Coverage` e `SonarCloud Analysis`, e a da `main` exige os mesmos três. O `Tests + Coverage` é o agregador das fatias: elas não são checks obrigatórios, e quem garante que passaram é o agregador (ver 3.3 e o [documento 17](17-ci-testes.md)).
 - Commits e corpos de PR não levam rastro de IA.
 
 ## 3.3 CI — backend

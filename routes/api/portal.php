@@ -17,13 +17,14 @@ use Illuminate\Support\Facades\Route;
 | 'patients.view-own-portal'. A permissão fica no grupo, e não em rota solta, para
 | que a próxima rota do portal não nasça sem ela — e para não proteger a leitura
 | do cadastro deixando a escrita aberta. Clínica que não concluiu o cadastro não
-| atende ninguém pelo portal — nem para registrar, nem para agendar.
+| atende ninguém pelo portal — nem para registrar, nem para agendar. Clínica com
+| o teste gratuito vencido só deixa o cliente consultar.
 |
 */
 
 Route::post('/register', [PortalAuthController::class, 'register'])->middleware('throttle:portal-register');
 
-Route::middleware(['auth:api', 'throttle:authenticated', 'role:client', 'permission:patients.view-own-portal', 'onboarding.completed'])->group(function (): void {
+Route::middleware(['auth:api', 'throttle:authenticated', 'role:client', 'permission:patients.view-own-portal', 'onboarding.completed', 'clinic.writable'])->group(function (): void {
     Route::get('/profile', [PortalProfileController::class, 'show']);
     Route::patch('/profile', [PortalProfileController::class, 'update']);
     Route::get('/procedures', [PortalProcedureController::class, 'index']);

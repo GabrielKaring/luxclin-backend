@@ -1,0 +1,60 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Clinic;
+
+use App\DTOs\Clinic\TrialRoutineEntry;
+use App\Enums\TrialRoutineOutcome;
+use Carbon\CarbonImmutable;
+use Closure;
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+class TrialRoutineService
+{
+    public function __construct(
+        private readonly ClinicTrialService $trials,
+        private readonly ClinicPurgeService $purge,
+    ) {}
+
+    /**
+     * @return list<TrialRoutineEntry>
+     */
+    public function run(): array
+    {
+        $now = CarbonImmutable::now();
+
+        return [
+            ...$this->step('expire', $this->trials->idsDueForExpiration($now), fn (string $id): TrialRoutineOutcome => $this->trials->expire($id, $now)
+                ? TrialRoutineOutcome::Expired
+                : TrialRoutineOutcome::Unchanged),
+            ...$this->step('warn', $this->trials->idsDueForDeletionWarning($now), fn (string $id): TrialRoutineOutcome => $this->trials->warnDeletion($id, $now)),
+            ...$this->step('purge', $this->trials->idsDueForPurge($now), fn (string $id): TrialRoutineOutcome => $this->purge->purgeIfDue($id, $now)
+                ? TrialRoutineOutcome::Purged
+                : TrialRoutineOutcome::Unchanged),
+        ];
+    }
+
+    /**
+     * @param  list<string>  $clinicIds
+     * @param  Closure(string): TrialRoutineOutcome  $process
+     * @return list<TrialRoutineEntry>
+     */
+    private function step(string $step, array $clinicIds, Closure $process): array
+    {
+        return array_map(function (string $clinicId) use ($step, $process): TrialRoutineEntry {
+            try {
+                return new TrialRoutineEntry($clinicId, $process($clinicId));
+            } catch (Throwable $e) {
+                Log::error('A rotina do teste gratuito falhou numa clínica.', [
+                    'clinic_id' => $clinicId,
+                    'step' => $step,
+                    'exception' => $e,
+                ]);
+
+                return new TrialRoutineEntry($clinicId, TrialRoutineOutcome::Failed);
+            }
+        }, $clinicIds);
+    }
+}

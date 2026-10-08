@@ -34,9 +34,10 @@ class ClinicProvisioningService
         private readonly RoleRepositoryInterface $roles,
         private readonly OnboardingInvitationIssuer $invitationIssuer,
         private readonly MxResolverInterface $mx,
+        private readonly ClinicTrialService $trials,
     ) {}
 
-    public function provision(string $clinicName, string $document, string $ownerName, string $ownerEmail): ProvisionedClinicData
+    public function provision(string $clinicName, string $document, string $ownerName, string $ownerEmail, bool $trial = false): ProvisionedClinicData
     {
         $document = Cnpj::normalize($document);
 
@@ -56,13 +57,17 @@ class ClinicProvisioningService
 
         $this->refuseUndeliverableOwnerEmail($ownerEmail);
 
-        [$clinic, $owner] = DB::transaction(function () use ($clinicName, $document, $ownerName, $ownerEmail): array {
+        [$clinic, $owner] = DB::transaction(function () use ($clinicName, $document, $ownerName, $ownerEmail, $trial): array {
             $clinic = $this->clinics->create([
                 'name' => $clinicName,
                 'document' => $document,
                 'is_active' => true,
                 'onboarding_step' => OnboardingStep::Registered,
             ]);
+
+            if ($trial) {
+                $clinic = $this->trials->start($clinic);
+            }
 
             try {
                 $this->roles->provisionClinicRoles($clinic->id);

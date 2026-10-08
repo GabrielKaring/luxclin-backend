@@ -153,3 +153,13 @@ A ordem dos middlewares é deliberadamente diferente nos dois lados. Nas rotas i
 portal ela vem **depois** do `role:client`: um cliente legítimo de clínica pendente recebe
 `ONBOARDING_INCOMPLETE`, mas quem não é cliente daquele portal recebe `FORBIDDEN` e não fica sabendo
 em que passo a clínica parou.
+
+## Clínica em teste gratuito
+
+`clinic:provision ... --trial` cria a clínica em teste gratuito (`access_status = trial`, com
+`trial_ends_at` a 14 dias), e a linha `Acesso` da saída mostra o estado e a data de fim. Sem a flag
+a clínica nasce `active`. O `--trial` não vale com `--resend`: reenviar o convite não muda o acesso,
+e o comando recusa os dois juntos.
+
+A conversão para `active` é o `clinic:convert-trial {cnpj}`, também por CNPJ. O ciclo inteiro,
+do bloqueio de escrita à eliminação, está no [documento 18](18-teste-gratuito-ciclo-de-vida.md).

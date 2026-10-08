@@ -104,6 +104,7 @@ it('mantém no perfil os dados da clínica ao lado do estado do onboarding', fun
             'uses_commission' => true,
             'onboarding_step' => 'setting_password',
             'onboarding_completed' => false,
+            'access' => ['status' => 'active', 'trial_ends_at' => null, 'deletion_at' => null],
         ]);
 });
 
