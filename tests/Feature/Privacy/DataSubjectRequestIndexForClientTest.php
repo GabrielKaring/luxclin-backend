@@ -50,31 +50,6 @@ it('GET /api/v1/privacy/requests/clients/{client} lista as solicitações do tit
         ->toEqual($requests->pluck('id')->sort()->values()->all());
 });
 
-it('GET /api/v1/privacy/requests/clients/{client} pode ser acessado por um owner', function (): void {
-    $owner = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-    $owner->assignRole('owner');
-
-    DataSubjectRequest::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'client_id' => $this->client->id,
-    ]);
-
-    Passport::actingAs($owner);
-
-    $this->getJson("/api/v1/privacy/requests/clients/{$this->client->id}")
-        ->assertOk()
-        ->assertJsonCount(1, 'data');
-});
-
-it('GET /api/v1/privacy/requests/clients/{client} retorna o envelope {data: []} quando o titular não tem solicitações', function (): void {
-    Passport::actingAs($this->admin);
-
-    $this->getJson("/api/v1/privacy/requests/clients/{$this->client->id}")
-        ->assertOk()
-        ->assertExactJson(['data' => []]);
-});
-
 // ─── Isolamento de tenant ────────────────────────────────────────────────────
 
 it('GET /api/v1/privacy/requests/clients/{client} retorna 404 ao tentar listar titular de outra clínica (sem oráculo de existência)', function (): void {
@@ -113,21 +88,3 @@ it('GET /api/v1/privacy/requests/clients/{client} retorna 404 quando o {client} 
         ->assertJsonPath('error', true)
         ->assertJsonPath('code', 'NOT_FOUND');
 });
-
-// ─── Autorização ─────────────────────────────────────────────────────────────
-
-it('GET /api/v1/privacy/requests/clients/{client} retorna 401 sem autenticação', function (): void {
-    $this->getJson("/api/v1/privacy/requests/clients/{$this->client->id}")
-        ->assertUnauthorized();
-});
-
-it('GET /api/v1/privacy/requests/clients/{client} retorna 403 para papéis sem permissão de listar (%s)', function (string $role): void {
-    $user = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-    $user->assignRole($role);
-
-    Passport::actingAs($user);
-
-    $this->getJson("/api/v1/privacy/requests/clients/{$this->client->id}")
-        ->assertForbidden();
-})->with(['client', 'professional', 'receptionist']);

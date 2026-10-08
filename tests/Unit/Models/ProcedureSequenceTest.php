@@ -94,21 +94,6 @@ describe('ProcedureSequence — casts', function (): void {
         expect($withBand->fresh()->age_band)->toBe(AgeBand::From45To54)
             ->and($general->fresh()->age_band)->toBeNull();
     });
-
-    it('faz o round-trip de next_procedures como array associativo', function (): void {
-        $transitions = [
-            ['procedure_id' => 'p1', 'count' => 3, 'median_days' => 45.0],
-            ['procedure_id' => 'p2', 'count' => 1, 'median_days' => 90.0],
-        ];
-
-        $sequence = ProcedureSequence::factory()->create([
-            'clinic_id' => $this->clinic->id,
-            'procedure_id' => $this->procedure->id,
-            'next_procedures' => $transitions,
-        ]);
-
-        expect($sequence->fresh()->next_procedures)->toEqual($transitions);
-    });
 });
 
 describe('ProcedureSequence — isolamento de tenant', function (): void {

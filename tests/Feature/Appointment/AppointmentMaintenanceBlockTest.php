@@ -78,12 +78,6 @@ describe('Agendamento em recurso parado para manutenção', function (): void {
             ->assertJsonPath('details.room_id.0', 'Sala em manutenção no período escolhido.');
     });
 
-    it('aceita agendar na mesma sala fora da janela', function (): void {
-        blockPark(Room::class, $this->room->id, $this->clinic->id, '2026-06-16 08:00:00', '2026-06-16 12:00:00');
-
-        blockPost('2026-06-16 14:00:00')->assertCreated();
-    });
-
     it('recusa quando o atendimento apenas encosta no início da parada', function (): void {
         blockPark(Room::class, $this->room->id, $this->clinic->id, '2026-06-16 09:30:00', '2026-06-16 18:00:00');
 

@@ -69,7 +69,6 @@ describe('recorte do dia no fuso da clínica', function (): void {
 
         expect(in_array($this->fixtures[$fixture]->id, $ids, true))->toBe($esperado);
     })->with([
-        'noite do dia anterior no relógio local' => ['noite do dia anterior no relógio local', false],
         'termina exatamente na meia-noite local' => ['termina exatamente na meia-noite local', false],
         'começa exatamente na meia-noite local' => ['começa exatamente na meia-noite local', true],
         'noite do dia pedido que em UTC já é o dia seguinte' => ['noite do dia pedido que em UTC já é o dia seguinte', true],

@@ -60,16 +60,7 @@ beforeEach(function (): void {
     ]);
 });
 
-it('abre uma família nova quando o token trocado nasceu de um login', function (): void {
-    rotationPair($this->user, $this->client->id, 'access-0', 'refresh-0');
-    rotationPair($this->user, $this->client->id, 'access-1', 'refresh-1');
-
-    $this->rotations->record('refresh-0', 'access-1');
-
-    expect(rotationFamilyOf('refresh-0'))->not->toBeNull();
-});
-
-it('mantém a mesma família ao longo de rotações encadeadas', function (): void {
+it('abre uma família no primeiro token trocado e a mantém ao longo de rotações encadeadas', function (): void {
     rotationPair($this->user, $this->client->id, 'access-0', 'refresh-0');
     rotationPair($this->user, $this->client->id, 'access-1', 'refresh-1');
     rotationPair($this->user, $this->client->id, 'access-2', 'refresh-2');
@@ -77,7 +68,8 @@ it('mantém a mesma família ao longo de rotações encadeadas', function (): vo
     $this->rotations->record('refresh-0', 'access-1');
     $this->rotations->record('refresh-1', 'access-2');
 
-    expect(rotationFamilyOf('refresh-1'))->toBe(rotationFamilyOf('refresh-0'));
+    expect(rotationFamilyOf('refresh-0'))->not->toBeNull()
+        ->and(rotationFamilyOf('refresh-1'))->toBe(rotationFamilyOf('refresh-0'));
 });
 
 it('separa em famílias distintas duas sessões independentes do mesmo usuário', function (): void {
@@ -92,17 +84,13 @@ it('separa em famílias distintas duas sessões independentes do mesmo usuário'
     expect(rotationFamilyOf('desk-refresh-0'))->not->toBe(rotationFamilyOf('phone-refresh-0'));
 });
 
-it('não encontra rotação para um refresh token que nunca foi trocado', function (): void {
-    rotationPair($this->user, $this->client->id, 'access-0', 'refresh-0');
-
-    expect($this->rotations->findByRefreshToken('refresh-0'))->toBeNull();
-});
-
-it('descreve a rotação em que o refresh token foi consumido', function (): void {
+it('só encontra rotação para o refresh token trocado, e a descreve', function (): void {
     Carbon::setTestNow('2026-08-17 10:00:00');
 
     rotationPair($this->user, $this->client->id, 'access-0', 'refresh-0');
     rotationPair($this->user, $this->client->id, 'access-1', 'refresh-1');
+
+    expect($this->rotations->findByRefreshToken('refresh-0'))->toBeNull();
 
     $this->rotations->record('refresh-0', 'access-1');
 

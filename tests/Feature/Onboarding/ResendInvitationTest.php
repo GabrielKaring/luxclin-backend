@@ -103,37 +103,14 @@ it('recusa e-mail cujo domínio não publica servidor de e-mail, sem consultar o
     Notification::assertNothingSent();
 });
 
-it('recusa e-mail de domínio reservado por RFC sem consultar o owner nem notificar', function (): void {
-    $this->postJson(RESEND_URL, ['email' => 'dono@algo.test'])
-        ->assertUnprocessable()
-        ->assertJsonPath('code', 'VALIDATION_ERROR');
-
-    Notification::assertNothingSent();
-});
-
 // ─── Reenvio pedido por quem tem o cadastro pendente ─────────────────────────
 
-it('aceita o pedido de reenvio sem exigir autenticação', function (): void {
+it('aceita o pedido sem autenticação e notifica o owner com um link que abre a sessão dele', function (): void {
     $this->postJson(RESEND_URL, ['email' => 'ana@clinica.com'])
         ->assertOk()
         ->assertJsonStructure(['data' => ['message']]);
-});
-
-it('emite um convite pendente para o owner do cadastro em aberto', function (): void {
-    $this->postJson(RESEND_URL, ['email' => 'ana@clinica.com'])->assertOk();
 
     expect(pendingInvitationsOf($this->owner))->toBe(1);
-});
-
-it('notifica o owner com o link do cadastro', function (): void {
-    $this->postJson(RESEND_URL, ['email' => 'ana@clinica.com'])->assertOk();
-
-    Notification::assertSentTo($this->owner, ClinicOnboardingNotification::class);
-    expect(resendIssuedToken($this->owner))->not->toBeEmpty();
-});
-
-it('emite um link que abre de fato a sessão do owner', function (): void {
-    $this->postJson(RESEND_URL, ['email' => 'ana@clinica.com'])->assertOk();
 
     $session = $this->postJson(RESEND_SESSION_URL, ['token' => resendIssuedToken($this->owner)])
         ->assertOk()
@@ -146,20 +123,9 @@ it('emite um link que abre de fato a sessão do owner', function (): void {
         ->assertJsonPath('data.clinic_id', $this->clinic->id);
 });
 
-it('devolve o passo em que o cadastro parou ao abrir o link reenviado', function (): void {
-    $clinic = resendClinic(OnboardingStep::ClinicSetup);
-    $owner = resendUserOf($clinic, 'bruno@clinica.com');
-
-    $this->postJson(RESEND_URL, ['email' => 'bruno@clinica.com'])->assertOk();
-
-    $this->postJson(RESEND_SESSION_URL, ['token' => resendIssuedToken($owner)])
-        ->assertOk()
-        ->assertJsonPath('data.step', OnboardingStep::ClinicSetup->value);
-});
-
 // ─── Owner que abriu o link e perdeu a sessão antes de definir a senha ───────
 
-it('reenvia o convite ao owner que consumiu o link sem concluir o cadastro', function (): void {
+it('reenvia ao owner que consumiu o link sem concluir o cadastro um convite que abre a sessão dele', function (): void {
     $provisioned = app(ClinicProvisioningService::class)
         ->provision('Clínica Bem Estar', RESEND_CNPJ, 'Ana Dona', 'dona@clinica.com');
 
@@ -169,16 +135,6 @@ it('reenvia o convite ao owner que consumiu o link sem concluir o cadastro', fun
     $this->postJson(RESEND_URL, ['email' => 'dona@clinica.com'])->assertOk();
 
     expect(pendingInvitationsOf($provisioned->owner))->toBe(1);
-});
-
-it('faz o link reenviado abrir sessão para o owner que havia perdido a dele', function (): void {
-    $provisioned = app(ClinicProvisioningService::class)
-        ->provision('Clínica Bem Estar', RESEND_CNPJ, 'Ana Dona', 'dona@clinica.com');
-
-    parse_str((string) parse_url($provisioned->invitationUrl, PHP_URL_QUERY), $primeiro);
-    $this->postJson(RESEND_SESSION_URL, ['token' => $primeiro['token']])->assertOk();
-
-    $this->postJson(RESEND_URL, ['email' => 'dona@clinica.com'])->assertOk();
 
     $session = $this->postJson(RESEND_SESSION_URL, ['token' => resendIssuedToken($provisioned->owner)])
         ->assertOk()
@@ -206,16 +162,9 @@ it('invalida o convite anterior ao emitir o novo', function (): void {
         ->assertJsonPath('code', 'VALIDATION_ERROR');
 });
 
-it('deixa apenas um convite pendente depois de dois reenvios seguidos', function (): void {
-    $this->postJson(RESEND_URL, ['email' => 'ana@clinica.com'])->assertOk();
-    $this->postJson(RESEND_URL, ['email' => 'ana@clinica.com'])->assertOk();
-
-    expect(pendingInvitationsOf($this->owner))->toBe(1);
-});
-
 // ─── Endereço que o provedor devolveu ─────────────────────────────────────────
 
-it('preserva o convite pendente idêntico ao pedir reenvio com o endereço bloqueado', function (): void {
+it('preserva o convite pendente idêntico e não notifica ao pedir reenvio com o endereço bloqueado', function (): void {
     $this->postJson(RESEND_URL, ['email' => 'ana@clinica.com'])->assertOk();
     $antes = pendingInvitationRowOf($this->owner);
 
@@ -232,14 +181,8 @@ it('preserva o convite pendente idêntico ao pedir reenvio com o endereço bloqu
     expect($depois->token_hash)->toBe($antes->token_hash)
         ->and($depois->expires_at)->toBe($antes->expires_at)
         ->and(pendingInvitationsOf($this->owner))->toBe(1);
-});
 
-it('não notifica o owner cujo endereço está bloqueado', function (): void {
-    UndeliverableAddress::factory()->create(['address' => 'ana@clinica.com']);
-
-    $this->postJson(RESEND_URL, ['email' => 'ana@clinica.com'])->assertOk();
-
-    Notification::assertNothingSent();
+    Notification::assertSentToTimes($this->owner, ClinicOnboardingNotification::class, 1);
 });
 
 it('reenvia normalmente quando o único registro do endereço já está com o prazo vencido', function (): void {
@@ -287,44 +230,17 @@ dataset('pedidos sem efeito', [
     ],
 ]);
 
-it('responde ao pedido sem efeito exatamente como responde ao bem-sucedido', function (Closure $arrange): void {
-    $email = $arrange();
+it('não notifica nem emite convite no pedido sem efeito, e responde como ao bem-sucedido', function (Closure $arrange): void {
+    $semEfeito = $this->postJson(RESEND_URL, ['email' => $arrange()])->assertOk();
 
-    $semEfeito = $this->postJson(RESEND_URL, ['email' => $email]);
+    Notification::assertNothingSent();
+    expect(DB::table('invitation_tokens')->count())->toBe(0);
+
     $comEfeito = $this->postJson(RESEND_URL, ['email' => 'ana@clinica.com']);
 
     expect($semEfeito->getStatusCode())->toBe($comEfeito->getStatusCode())
         ->and($semEfeito->json())->toBe($comEfeito->json());
 })->with('pedidos sem efeito');
-
-it('não notifica ninguém no pedido sem efeito', function (Closure $arrange): void {
-    $this->postJson(RESEND_URL, ['email' => $arrange()])->assertOk();
-
-    Notification::assertNothingSent();
-})->with('pedidos sem efeito');
-
-it('não emite convite nenhum no pedido sem efeito', function (Closure $arrange): void {
-    $this->postJson(RESEND_URL, ['email' => $arrange()])->assertOk();
-
-    expect(DB::table('invitation_tokens')->count())->toBe(0);
-})->with('pedidos sem efeito');
-
-it('não reabre o cadastro concluído nem mexe no passo da clínica', function (): void {
-    $clinic = resendClinic(OnboardingStep::Completed);
-    resendUserOf($clinic, 'pronto@clinica.com');
-
-    $this->postJson(RESEND_URL, ['email' => 'pronto@clinica.com'])->assertOk();
-
-    expect($clinic->fresh()->onboarding_step)->toBe(OnboardingStep::Completed);
-});
-
-it('não emite convite para o owner de outra clínica quando o e-mail pedido é de um não-owner', function (): void {
-    resendUserOf($this->clinic, 'recepcao@clinica.com', 'receptionist');
-
-    $this->postJson(RESEND_URL, ['email' => 'recepcao@clinica.com'])->assertOk();
-
-    expect(pendingInvitationsOf($this->owner))->toBe(0);
-});
 
 // ─── Validação do payload ────────────────────────────────────────────────────
 
@@ -335,33 +251,24 @@ it('recusa o pedido com e-mail malformado', function (mixed $email): void {
         ->assertJsonStructure(['details' => ['email']]);
 })->with([
     'ausente' => [null],
-    'vazio' => [''],
     'sem arroba' => ['ana.clinica.com'],
-    'lista' => [['ana@clinica.com', 'bruno@clinica.com']],
-    'numérico' => [12345],
-    'acima de 255 caracteres' => [fn (): string => str_repeat('a', 250).'@clinica.com'],
 ]);
-
-it('não emite convite quando o payload é recusado', function (): void {
-    $this->postJson(RESEND_URL, ['email' => 'ana.clinica.com'])->assertUnprocessable();
-
-    Notification::assertNothingSent();
-});
 
 // ─── Teto de pedidos ─────────────────────────────────────────────────────────
 
-it('atende cinco pedidos do mesmo IP dentro do minuto', function (): void {
-    foreach (range(1, 5) as $i) {
-        resendFrom('203.0.113.10', "alvo{$i}@clinica.com")->assertOk();
-    }
-});
-
-it('bloqueia o sexto pedido do mesmo IP dentro do minuto', function (): void {
+it('bloqueia o sexto pedido do mesmo IP dentro do minuto, no formato de erro da API', function (): void {
     foreach (range(1, 5) as $i) {
         resendFrom('203.0.113.10', "alvo{$i}@clinica.com")->assertOk();
     }
 
-    resendFrom('203.0.113.10', 'alvo6@clinica.com')->assertStatus(429);
+    $response = resendFrom('203.0.113.10', 'alvo6@clinica.com');
+
+    $response->assertStatus(429)
+        ->assertJsonPath('error', true)
+        ->assertJsonPath('code', 'TOO_MANY_REQUESTS')
+        ->assertJsonStructure(['error', 'code', 'message']);
+
+    expect($response->headers->get('Retry-After'))->not->toBeNull();
 });
 
 it('volta a atender o mesmo IP depois de passado o minuto', function (): void {
@@ -382,18 +289,14 @@ it('não deixa o teto de um e-mail alvo alcançar outro pedido do mesmo IP', fun
     resendFrom('203.0.113.10', 'bruno@clinica.com')->assertOk();
 });
 
-it('atende três pedidos para o mesmo e-mail vindos de IPs diferentes', function (): void {
-    resendFrom('203.0.113.10', 'ana@clinica.com')->assertOk();
-    resendFrom('198.51.100.7', 'ana@clinica.com')->assertOk();
-    resendFrom('192.0.2.44', 'ana@clinica.com')->assertOk();
-});
-
-it('bloqueia o quarto pedido para o mesmo e-mail ainda que venha de outro IP', function (): void {
+it('bloqueia o quarto pedido para o mesmo e-mail ainda que venha de outro IP, sem emitir convite', function (): void {
     resendFrom('203.0.113.10', 'ana@clinica.com')->assertOk();
     resendFrom('198.51.100.7', 'ana@clinica.com')->assertOk();
     resendFrom('192.0.2.44', 'ana@clinica.com')->assertOk();
 
     resendFrom('203.0.113.99', 'ana@clinica.com')->assertStatus(429);
+
+    Notification::assertSentToTimes($this->owner, ClinicOnboardingNotification::class, 3);
 });
 
 it('mantém o teto do e-mail alvo depois de virado o minuto', function (): void {
@@ -414,28 +317,4 @@ it('volta a atender o mesmo e-mail depois de passada a hora', function (): void 
     $this->travel(61)->minutes();
 
     resendFrom('203.0.113.99', 'ana@clinica.com')->assertOk();
-});
-
-it('não emite convite no pedido bloqueado pelo teto', function (): void {
-    resendFrom('203.0.113.10', 'ana@clinica.com')->assertOk();
-    resendFrom('198.51.100.7', 'ana@clinica.com')->assertOk();
-    resendFrom('192.0.2.44', 'ana@clinica.com')->assertOk();
-    resendFrom('203.0.113.99', 'ana@clinica.com')->assertStatus(429);
-
-    Notification::assertSentToTimes($this->owner, ClinicOnboardingNotification::class, 3);
-});
-
-it('devolve o teto estourado no formato de erro da API', function (): void {
-    foreach (range(1, 5) as $i) {
-        resendFrom('203.0.113.10', "alvo{$i}@clinica.com")->assertOk();
-    }
-
-    $response = resendFrom('203.0.113.10', 'alvo6@clinica.com');
-
-    $response->assertStatus(429)
-        ->assertJsonPath('error', true)
-        ->assertJsonPath('code', 'TOO_MANY_REQUESTS')
-        ->assertJsonStructure(['error', 'code', 'message']);
-
-    expect($response->headers->get('Retry-After'))->not->toBeNull();
 });

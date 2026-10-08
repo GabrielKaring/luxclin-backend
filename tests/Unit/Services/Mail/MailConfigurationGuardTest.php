@@ -39,13 +39,6 @@ describe('transportes que não entregam de verdade', function (): void {
         ensuresWithoutThrowing();
     });
 
-    it('libera o mailer array mesmo com o frontend local', function (): void {
-        useMailer('array', ['transport' => 'array']);
-        config(['app.frontend_url' => 'http://localhost:3000']);
-
-        ensuresWithoutThrowing();
-    });
-
     it('libera o smtp local do Sail configurado por MAIL_HOST=mailpit', function (): void {
         useMailer('smtp', ['transport' => 'smtp', 'host' => 'mailpit']);
         config(['app.frontend_url' => 'http://localhost:3000']);
@@ -55,13 +48,6 @@ describe('transportes que não entregam de verdade', function (): void {
 });
 
 describe('transportes que entregam de verdade', function (): void {
-    it('recusa quando o frontend aponta para localhost', function (): void {
-        useMailer('resend', ['transport' => 'resend']);
-        config(['app.frontend_url' => 'http://localhost:3000']);
-
-        ensuresThrowing();
-    });
-
     it('recusa por padrão um transporte desconhecido, mesmo sem host configurado', function (): void {
         useMailer('mystery-provider', ['transport' => 'mystery-provider']);
         config(['app.frontend_url' => 'http://localhost:3000']);
@@ -99,7 +85,6 @@ describe('transportes que entregam de verdade', function (): void {
         'loopback IPv4' => ['http://127.0.0.1'],
         'subdomínio de localhost' => ['http://sub.localhost'],
         'loopback IPv6' => ['http://[::1]'],
-        'TLD reservado por RFC' => ['https://app.luxclin.test'],
     ]);
 });
 

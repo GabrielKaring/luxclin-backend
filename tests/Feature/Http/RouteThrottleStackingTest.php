@@ -81,17 +81,7 @@ it('barra o upload clínico em 20 por minuto, antes do teto de escrita de 60', f
     stackingUploadAttempt($this->appointment, $this->record)->assertStatus(429);
 });
 
-it('barra a exportação financeira em 5 por minuto, mesmo abaixo do teto de escrita de 60', function (): void {
-    Passport::actingAs($this->admin);
-
-    foreach (range(1, STACKING_EXPORT_PER_MINUTE) as $_) {
-        stackingExportAttempt()->assertOk();
-    }
-
-    stackingExportAttempt()->assertStatus(429);
-});
-
-it('libera a exportação de novo assim que o minuto vira, sem esperar a janela da hora', function (): void {
+it('barra a exportação financeira em 5 por minuto, abaixo do teto de escrita de 60, e libera de novo assim que o minuto vira, sem esperar a janela da hora', function (): void {
     $this->travelTo('2026-05-20 12:00:00');
 
     Passport::actingAs($this->admin);

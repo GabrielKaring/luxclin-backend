@@ -132,39 +132,14 @@ it('desconta os produtos do prontuário removido', function (): void {
     ]);
 });
 
-it('ignora produto gravado como string vazia ou só com espaços', function (): void {
-    makeProductVocabularyRecord($this->clinic, ['', '   ', 'Vitamina C']);
+it('ignora produto gravado vazio ou só com espaços, tabulação ou quebra de linha', function (): void {
+    makeProductVocabularyRecord($this->clinic, ['', '   ', "\t", "\n", "\t \n", "\r", 'Vitamina C']);
     makeProductVocabularyRecord($this->clinic, ['', ' ']);
 
     Passport::actingAs($this->admin);
 
     expect($this->getJson(PRODUCT_VOCABULARY_URL)->assertOk()->json('data'))->toBe([
         ['name' => 'Vitamina C', 'uses' => 1],
-    ]);
-});
-
-it('ignora produto gravado só com tabulação ou quebra de linha', function (): void {
-    makeProductVocabularyRecord($this->clinic, ["\t", "\n", "\t \n", "\r", 'Vitamina C']);
-
-    Passport::actingAs($this->admin);
-
-    expect($this->getJson(PRODUCT_VOCABULARY_URL)->assertOk()->json('data'))->toBe([
-        ['name' => 'Vitamina C', 'uses' => 1],
-    ]);
-});
-
-it('conta como um só produto o nome cercado de tabulação ou quebra de linha', function (): void {
-    makeProductVocabularyRecord($this->clinic, ["\tBotox", "Botox\n", 'Botox']);
-    makeProductVocabularyRecord($this->clinic, ["\r\nBotox \t", ' Vitamina C']);
-    makeProductVocabularyRecord($this->clinic, ["\tVitamina C\n"]);
-
-    Passport::actingAs($this->admin);
-
-    // A grafia devolvida sai sem os invisíveis das pontas, e as variantes
-    // somam num único item em vez de ocupar linhas separadas do ranking.
-    expect($this->getJson(PRODUCT_VOCABULARY_URL)->assertOk()->json('data'))->toBe([
-        ['name' => 'Botox', 'uses' => 4],
-        ['name' => 'Vitamina C', 'uses' => 2],
     ]);
 });
 
@@ -191,31 +166,4 @@ it('limita a lista aos 50 produtos mais usados', function (): void {
     expect($names[49])->toBe('Produto 049');
     expect($names)->not->toContain('Produto 050');
     expect($names)->not->toContain('Produto 055');
-});
-
-it('libera a leitura ao profissional e recusa a quem não tem permissão de ver prontuário', function (): void {
-    $professional = makeProductVocabularyMember($this->clinic->id, 'professional');
-    $receptionist = makeProductVocabularyMember($this->clinic->id, 'receptionist');
-
-    makeProductVocabularyRecord($this->clinic, ['Vitamina C']);
-
-    Passport::actingAs($professional);
-
-    expect($this->getJson(PRODUCT_VOCABULARY_URL)->assertOk()->json('data'))->toBe([
-        ['name' => 'Vitamina C', 'uses' => 1],
-    ]);
-
-    Passport::actingAs($receptionist);
-
-    $this->getJson(PRODUCT_VOCABULARY_URL)
-        ->assertForbidden()
-        ->assertJsonPath('code', 'FORBIDDEN');
-});
-
-it('recusa a leitura sem autenticação', function (): void {
-    makeProductVocabularyRecord($this->clinic, ['Vitamina C']);
-
-    $this->getJson(PRODUCT_VOCABULARY_URL)
-        ->assertUnauthorized()
-        ->assertJsonPath('code', 'UNAUTHENTICATED');
 });

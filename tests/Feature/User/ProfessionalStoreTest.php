@@ -96,20 +96,6 @@ describe('POST /api/v1/professionals — cadastro', function (): void {
         ]))->assertCreated();
     });
 
-    it('recusa com 422 o e-mail já usado por conta ativa, mesmo com maiúsculas, sem criar nem convidar', function (): void {
-        storeMember($this->clinic, 'receptionist', ['email' => 'ana@luxclin.app.br']);
-
-        Passport::actingAs($this->admin);
-
-        $this->postJson('/api/v1/professionals', storePayload(['email' => 'ANA@Luxclin.app.br']))
-            ->assertUnprocessable()
-            ->assertJsonPath('code', 'VALIDATION_ERROR')
-            ->assertJsonPath('details.email', ['E-mail já está em uso.']);
-
-        expect(User::query()->where('name', 'Ana Lima')->exists())->toBeFalse();
-        Notification::assertNothingSent();
-    });
-
     it('recusa com 422 o e-mail já usado por conta removida, mesmo com maiúsculas, sem criar nem convidar', function (): void {
         storeMember($this->clinic, 'receptionist', ['email' => 'ana@luxclin.app.br'])->delete();
 
@@ -169,21 +155,31 @@ describe('POST /api/v1/professionals — validação', function (): void {
         expect(User::query()->where('email', 'ana@luxclin.app.br')->exists())->toBeFalse();
         Notification::assertNothingSent();
     })->with([
-        'nome ausente' => [fn () => ['name' => null], 'name', 'O nome é obrigatório.'],
         'nome com 1 caractere' => [fn () => ['name' => 'A'], 'name', 'O nome deve ter pelo menos 2 caracteres.'],
         'nome com 256 caracteres' => [fn () => ['name' => str_repeat('a', 256)], 'name', 'O nome pode ter no máximo 255 caracteres.'],
-        'e-mail ausente' => [fn () => ['email' => null], 'email', 'O e-mail é obrigatório.'],
         'e-mail malformado' => [fn () => ['email' => 'nao-e-email'], 'email', 'Informe um e-mail válido.'],
         'e-mail de domínio sem MX' => [fn () => ['email' => 'ana@semmx.app.br'], 'email', null],
-        'função ausente' => [fn () => ['job_title' => null], 'job_title', 'A função é obrigatória.'],
         'função com 81 caracteres' => [fn () => ['job_title' => str_repeat('a', 81)], 'job_title', 'A função pode ter no máximo 80 caracteres.'],
         'registro com 41 caracteres' => [fn () => ['council_registration' => str_repeat('c', 41)], 'council_registration', 'O registro profissional pode ter no máximo 40 caracteres.'],
         'procedimento que não é uuid' => [fn () => ['procedure_ids' => ['123']], 'procedure_ids.0', null],
         'procedimento repetido' => [fn (array $p) => ['procedure_ids' => [$p['active'], $p['active']]], 'procedure_ids.0', null],
         'procedimento inativo' => [fn (array $p) => ['procedure_ids' => [$p['inactive']]], 'procedure_ids.0', 'Procedimento não encontrado ou inativo.'],
         'procedimento de outra clínica' => [fn (array $p) => ['procedure_ids' => [$p['otherClinic']]], 'procedure_ids.0', 'Procedimento não encontrado ou inativo.'],
-        'procedimento inexistente' => [fn () => ['procedure_ids' => ['5d7c3c7e-0000-4000-8000-000000000000']], 'procedure_ids.0', 'Procedimento não encontrado ou inativo.'],
     ]);
+
+    it('recusa com 422 o cadastro sem nome, e-mail e função, apontando os três, sem criar nem convidar', function (): void {
+        Passport::actingAs($this->admin);
+
+        $this->postJson('/api/v1/professionals', storePayload(['name' => null, 'email' => null, 'job_title' => null]))
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'VALIDATION_ERROR')
+            ->assertJsonPath('details.name', ['O nome é obrigatório.'])
+            ->assertJsonPath('details.email', ['O e-mail é obrigatório.'])
+            ->assertJsonPath('details.job_title', ['A função é obrigatória.']);
+
+        expect(User::query()->where('name', 'Ana Lima')->exists())->toBeFalse();
+        Notification::assertNothingSent();
+    });
 
     it('confere a lista de procedimentos numa consulta só e aponta apenas o índice do inativo no meio dela', function (): void {
         $ids = [

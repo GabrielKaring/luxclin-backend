@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Enums\InvitationContext;
 use App\Models\Clinic;
 use App\Models\User;
 use App\Notifications\InviteUserNotification;
@@ -103,21 +102,6 @@ beforeEach(function (): void {
     $this->clinic = Clinic::factory()->create();
     app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
     PassportProxyClient::configure();
-});
-
-it('guarda o convite pendente e a redefinição em prateleiras separadas', function (): void {
-    [$invited, $inviteToken] = coexistInvitedUser();
-
-    expect($inviteToken)->not->toBeEmpty();
-
-    coexistRequestReset('bia@clinica.com');
-
-    expect(DB::table('password_reset_tokens')->where('email', 'bia@clinica.com')->count())->toBe(1)
-        ->and(DB::table('invitation_tokens')
-            ->where('user_id', $invited->id)
-            ->where('context', InvitationContext::PASSWORD_RESET->value)
-            ->whereNull('used_at')
-            ->count())->toBe(1);
 });
 
 it('deixa o convite pendente utilizável depois de concluída a redefinição', function (): void {

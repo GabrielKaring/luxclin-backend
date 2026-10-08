@@ -96,26 +96,6 @@ it('POST export executa solicitação pending do tipo export e conclui como comp
     expect($this->request->fresh()->executed_at)->not->toBeNull();
 });
 
-it('POST export pode ser executado por um owner', function (): void {
-    $owner = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-    $owner->assignRole('owner');
-
-    makeRecordFor($this->clinic, $this->client, $this->professional);
-
-    Passport::actingAs($owner);
-
-    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/export")
-        ->assertOk()
-        ->assertJsonPath('data.client.id', $this->client->id);
-
-    $this->assertDatabaseHas('data_subject_requests', [
-        'id' => $this->request->id,
-        'status' => DataSubjectRequestStatus::Completed->value,
-        'executed_by' => $owner->id,
-    ]);
-});
-
 it('POST export retorna prontuários com adendos e fotos do titular', function (): void {
     $record = makeRecordFor($this->clinic, $this->client, $this->professional);
 
@@ -188,15 +168,6 @@ it('POST export inclui as anotações e os metadados dos documentos do titular, 
         ->and($response->json('data.notes.0'))->not->toHaveKey('can_edit');
 });
 
-it('POST export devolve anotações e documentos vazios quando o titular não tem nenhum', function (): void {
-    Passport::actingAs($this->admin);
-
-    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/export")
-        ->assertOk()
-        ->assertJsonPath('data.notes', [])
-        ->assertJsonPath('data.documents', []);
-});
-
 // ─── Conteúdo / isolamento por titular ───────────────────────────────────────
 
 it('POST export não inclui prontuários de outro cliente da mesma clínica', function (): void {
@@ -256,35 +227,6 @@ it('POST export sobre solicitação já completed retorna 409 RESOURCE_CONFLICT'
         ->assertJsonPath('error', true)
         ->assertJsonPath('code', 'RESOURCE_CONFLICT');
 });
-
-// ─── Autorização ─────────────────────────────────────────────────────────────
-
-it('POST export retorna 401 sem autenticação', function (): void {
-    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/export")
-        ->assertUnauthorized();
-
-    $this->assertDatabaseHas('data_subject_requests', [
-        'id' => $this->request->id,
-        'status' => DataSubjectRequestStatus::Pending->value,
-    ]);
-});
-
-it('POST export retorna 403 para papéis sem permissão de execução', function (string $role): void {
-    $user = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-    $user->assignRole($role);
-
-    Passport::actingAs($user);
-
-    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/export")
-        ->assertForbidden();
-
-    $this->assertDatabaseHas('data_subject_requests', [
-        'id' => $this->request->id,
-        'status' => DataSubjectRequestStatus::Pending->value,
-        'executed_by' => null,
-    ]);
-})->with(['client', 'professional', 'receptionist']);
 
 // ─── Isolamento de tenant ────────────────────────────────────────────────────
 

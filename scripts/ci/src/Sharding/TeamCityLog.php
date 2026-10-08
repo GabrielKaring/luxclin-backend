@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ci\Sharding;
 
 use Ci\Support\TestClassFile;
+use Generator;
 use RuntimeException;
 
 // O paratest intercala os processos num log só: a duração vai para a classe do último teste iniciado no
@@ -22,24 +23,13 @@ final class TeamCityLog
      */
     public function secondsByFile(string $path): array
     {
-        $lines = @file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-
-        if ($lines === false) {
-            throw new RuntimeException("Log TeamCity ilegível: {$path}.");
-        }
-
         $fileByFlow = [];
         $seconds = [];
 
-        foreach ($lines as $line) {
-            if (preg_match(self::MESSAGE, $line, $message) !== 1) {
-                continue;
-            }
-
-            $attributes = $this->attributes($message[2]);
+        foreach ($this->messages($path) as [$type, $attributes]) {
             $flow = $attributes['flowId'] ?? '';
 
-            if ($message[1] === 'testStarted') {
+            if ($type === 'testStarted') {
                 $fileByFlow[$flow] = $this->fileOf($attributes['locationHint'] ?? '');
 
                 continue;
@@ -53,6 +43,42 @@ final class TeamCityLog
         }
 
         return $seconds;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function filesStarted(string $path): array
+    {
+        $files = [];
+
+        foreach ($this->messages($path) as [$type, $attributes]) {
+            $file = $type === 'testStarted' ? $this->fileOf($attributes['locationHint'] ?? '') : null;
+
+            if ($file !== null) {
+                $files[$file] = true;
+            }
+        }
+
+        return array_keys($files);
+    }
+
+    /**
+     * @return Generator<int, array{string, array<string, string>}>
+     */
+    private function messages(string $path): Generator
+    {
+        $lines = @file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+
+        if ($lines === false) {
+            throw new RuntimeException("Log TeamCity ilegível: {$path}.");
+        }
+
+        foreach ($lines as $line) {
+            if (preg_match(self::MESSAGE, $line, $message) === 1) {
+                yield [$message[1], $this->attributes($message[2])];
+            }
+        }
     }
 
     /**

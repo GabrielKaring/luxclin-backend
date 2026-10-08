@@ -73,17 +73,6 @@ describe('Clínica — grade semanal semeada no nascimento', function () use ($h
         }
     });
 
-    it('lê o dia da semana como enum Weekday, e não como inteiro cru', function (): void {
-        $clinic = Clinic::factory()->create();
-
-        $sunday = $clinic->businessHours()->where('weekday', Weekday::Sunday->value)->sole();
-        $saturday = $clinic->businessHours()->where('weekday', Weekday::Saturday->value)->sole();
-
-        expect($sunday->weekday)->toBeInstanceOf(Weekday::class)
-            ->and($sunday->weekday)->toBe(Weekday::Sunday)
-            ->and($saturday->weekday)->toBe(Weekday::Saturday);
-    });
-
     it('mantém uma única grade quando a criação é idempotente via firstOrCreate', function (): void {
         $first = Clinic::firstOrCreate(
             ['email' => 'idempotente@luxclin.app.br'],

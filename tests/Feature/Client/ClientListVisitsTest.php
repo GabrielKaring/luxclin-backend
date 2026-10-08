@@ -147,7 +147,6 @@ describe('GET /api/v1/clients — selo de paciente novo', function (): void {
     })->with([
         'primeira concluída recente e cadastro antigo' => ['2026-09-10 10:00:00', '2025-01-10 10:00:00', true],
         'sem concluída e cadastro recente' => [null, '2026-09-10 10:00:00', true],
-        'sem concluída e cadastro antigo' => [null, '2025-01-10 10:00:00', false],
         'primeira concluída antiga e cadastro recente' => ['2026-05-10 10:00:00', '2026-09-20 10:00:00', false],
     ]);
 

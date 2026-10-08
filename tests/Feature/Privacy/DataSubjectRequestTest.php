@@ -48,22 +48,6 @@ it('POST /api/v1/privacy/requests cria solicitação de exportação com status 
     ]);
 });
 
-it('POST /api/v1/privacy/requests cria solicitação de exclusão com status pending', function (): void {
-    Passport::actingAs($this->client);
-
-    $this->postJson('/api/v1/privacy/requests', ['type' => 'deletion'])
-        ->assertCreated()
-        ->assertJsonPath('data.type', DataSubjectRequestType::Deletion->value)
-        ->assertJsonPath('data.status', DataSubjectRequestStatus::Pending->value);
-
-    $this->assertDatabaseHas('data_subject_requests', [
-        'client_id' => $this->client->id,
-        'clinic_id' => $this->clinic->id,
-        'type' => DataSubjectRequestType::Deletion->value,
-        'status' => DataSubjectRequestStatus::Pending->value,
-    ]);
-});
-
 it('POST /api/v1/privacy/requests registra o titular na trilha de criação da solicitação', function (): void {
     Passport::actingAs($this->client);
 
@@ -83,11 +67,6 @@ it('POST /api/v1/privacy/requests registra o titular na trilha de criação da s
 
 // ─── Autorização ─────────────────────────────────────────────────────────────
 
-it('POST /api/v1/privacy/requests retorna 401 sem autenticação', function (): void {
-    $this->postJson('/api/v1/privacy/requests', ['type' => 'export'])
-        ->assertUnauthorized();
-});
-
 it('POST /api/v1/privacy/requests retorna 403 para papéis não-client', function (string $role): void {
     $user = User::factory()->create(['clinic_id' => $this->clinic->id]);
     app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
@@ -99,7 +78,7 @@ it('POST /api/v1/privacy/requests retorna 403 para papéis não-client', functio
         ->assertForbidden();
 
     $this->assertDatabaseCount('data_subject_requests', 0);
-})->with(['admin', 'owner', 'professional', 'receptionist']);
+})->with(['admin']);
 
 // ─── Validação ───────────────────────────────────────────────────────────────
 

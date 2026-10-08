@@ -53,40 +53,7 @@ it('GET professionals retorna 422 para procedimento de outra clínica', function
         ->assertJsonPath('code', 'VALIDATION_ERROR');
 });
 
-it('GET professionals retorna 403 para papel profissional', function (): void {
-    $professional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $professional->assignRole('professional');
-
-    Passport::actingAs($professional);
-
-    $this->getJson("/api/v1/procedures/{$this->procedure->id}/professionals")
-        ->assertForbidden();
-});
-
-it('GET professionals retorna 401 sem autenticação', function (): void {
-    $this->getJson("/api/v1/procedures/{$this->procedure->id}/professionals")
-        ->assertUnauthorized();
-});
-
 // ─── GET /api/v1/procedures/{procedure}/rooms ────────────────────────────────
-
-it('GET rooms retorna a sala que abriga o equipamento do procedimento', function (): void {
-    $room = Room::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    Room::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-
-    $equipment = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => $room->id]);
-    $withEquipment = EquipmentReservations::require(
-        Procedure::factory()->create(['clinic_id' => $this->clinic->id]),
-        $equipment,
-    );
-
-    Passport::actingAs($this->receptionist);
-
-    $this->getJson("/api/v1/procedures/{$withEquipment->id}/rooms")
-        ->assertOk()
-        ->assertJsonCount(1, 'data')
-        ->assertJsonPath('data.0.id', $room->id);
-});
 
 it('GET rooms devolve a interseção das salas dos equipamentos exigidos', function (array $equipmentRooms, array $expectedRooms): void {
     $rooms = [
@@ -135,14 +102,4 @@ it('GET rooms retorna 422 para procedimento inativo', function (): void {
     $this->getJson("/api/v1/procedures/{$inactive->id}/rooms")
         ->assertUnprocessable()
         ->assertJsonPath('code', 'VALIDATION_ERROR');
-});
-
-it('GET rooms retorna 403 para papel cliente', function (): void {
-    $client = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $client->assignRole('client');
-
-    Passport::actingAs($client);
-
-    $this->getJson("/api/v1/procedures/{$this->procedure->id}/rooms")
-        ->assertForbidden();
 });

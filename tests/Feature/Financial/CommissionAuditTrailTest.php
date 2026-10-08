@@ -52,7 +52,7 @@ function commissionActivities(Commission $commission, string $event): array
 }
 
 describe('trilha de auditoria da comissão', function (): void {
-    it('registra o pagamento com status e paid_at antigos e novos ao fechar o período', function (): void {
+    it('registra o pagamento com status e paid_at antigos e novos ao fechar o período, atribuído a quem o disparou', function (): void {
         $commission = Commission::factory()->create([
             'clinic_id' => $this->clinic->id,
             'professional_id' => $this->professional->id,
@@ -67,7 +67,8 @@ describe('trilha de auditoria da comissão', function (): void {
 
         $activities = commissionActivities($commission, 'updated');
 
-        expect($activities)->toHaveCount(1);
+        expect($activities)->toHaveCount(1)
+            ->and($activities[0]->causer_id)->toBe($this->admin->id);
 
         $properties = $activities[0]->properties->toArray();
 
@@ -76,22 +77,6 @@ describe('trilha de auditoria da comissão', function (): void {
             ->and($properties['old']['paid_at'])->toBeNull()
             ->and(Carbon::parse($properties['attributes']['paid_at'])->toDateTimeString())
             ->toBe('2026-05-20 14:30:00');
-    });
-
-    it('atribui o fechamento ao usuário autenticado que o disparou', function (): void {
-        $commission = Commission::factory()->create([
-            'clinic_id' => $this->clinic->id,
-            'professional_id' => $this->professional->id,
-            'period' => $this->period,
-            'status' => CommissionStatus::Open,
-            'paid_at' => null,
-        ]);
-
-        Passport::actingAs($this->admin);
-
-        $this->postJson($this->closeUrl, ['period' => $this->period])->assertOk();
-
-        expect(commissionActivities($commission, 'updated')[0]->causer_id)->toBe($this->admin->id);
     });
 
     it('registra profissional, procedimento, período, tipo, valor da comissão, preço e valor apurado ao gerar a comissão', function (): void {

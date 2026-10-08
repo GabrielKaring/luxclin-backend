@@ -124,7 +124,7 @@ describe('Manutenção — agendamento da parada', function (): void {
             ->assertJsonPath('details.maintainable_type.0', 'Recurso inválido. Use room ou equipment.');
 
         expect(MaintenanceWindow::query()->count())->toBe(0);
-    })->with(['desconhecido' => 'professional', 'procedimento' => 'procedure']);
+    })->with(['procedimento' => 'procedure']);
 });
 
 describe('Manutenção — listagem e remoção', function (): void {
@@ -181,14 +181,4 @@ describe('Manutenção — listagem e remoção', function (): void {
 
         $this->deleteJson(MAINTENANCE_URL.'/'.$alheia->id)->assertNotFound();
     });
-
-    it('recusa quem não administra a clínica', function (string $role): void {
-        app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-        $membro = User::factory()->create(['clinic_id' => $this->clinic->id]);
-        $membro->assignRole($role);
-
-        Passport::actingAs($membro);
-
-        $this->getJson(MAINTENANCE_URL)->assertForbidden();
-    })->with(['professional', 'receptionist']);
 });

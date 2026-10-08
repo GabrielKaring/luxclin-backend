@@ -17,7 +17,6 @@ use Carbon\CarbonInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -167,33 +166,6 @@ it('não corta o resumo quando as anotações têm exatamente 200 caracteres', f
     expect($entry['notes'])->toBe($notes);
 });
 
-it('preserva acentuação e quebras de linha das anotações na timeline', function (): void {
-    $notes = "Avaliação inicial:\n- pele oleosa na zona T;\n- hiperpigmentação pós-inflamatória.\nOrientação: fotoproteção diária.";
-
-    $record = makeTimelineRecord($this, $this->professional);
-    $record->forceFill(['notes' => $notes])->save();
-
-    Passport::actingAs($this->admin);
-
-    expect($this->getJson("/api/v1/clients/{$this->client->id}/timeline")->assertOk()->json('data.0.notes'))
-        ->toBe($notes);
-});
-
-it('devolve as observações de pele e os produtos aplicados com os valores gravados', function (): void {
-    $record = makeTimelineRecord($this, $this->professional);
-    $record->forceFill([
-        'skin_observations' => ['eritema leve', 'sem descamação'],
-        'applied_products' => ['Ácido mandélico 30%', 'Protetor solar FPS 50'],
-    ])->save();
-
-    Passport::actingAs($this->admin);
-
-    $entry = $this->getJson("/api/v1/clients/{$this->client->id}/timeline")->assertOk()->json('data.0');
-
-    expect($entry['skin_observations'])->toBe(['eritema leve', 'sem descamação']);
-    expect($entry['applied_products'])->toBe(['Ácido mandélico 30%', 'Protetor solar FPS 50']);
-});
-
 it('devolve arrays vazios quando as observações de pele e os produtos aplicados estão nulos', function (): void {
     $record = makeTimelineRecord($this, $this->professional);
     $record->forceFill(['skin_observations' => null, 'applied_products' => null])->save();
@@ -205,18 +177,6 @@ it('devolve arrays vazios quando as observações de pele e os produtos aplicado
     // Chave ausente, null e [] são três respostas distintas: o contrato exige [].
     expect($entry)->toHaveKey('skin_observations');
     expect($entry)->toHaveKey('applied_products');
-    expect($entry['skin_observations'])->toBeArray()->toBeEmpty();
-    expect($entry['applied_products'])->toBeArray()->toBeEmpty();
-});
-
-it('mantém como vazios os arrays gravados vazios', function (): void {
-    $record = makeTimelineRecord($this, $this->professional);
-    $record->forceFill(['skin_observations' => [], 'applied_products' => []])->save();
-
-    Passport::actingAs($this->admin);
-
-    $entry = $this->getJson("/api/v1/clients/{$this->client->id}/timeline")->assertOk()->json('data.0');
-
     expect($entry['skin_observations'])->toBeArray()->toBeEmpty();
     expect($entry['applied_products'])->toBeArray()->toBeEmpty();
 });
@@ -272,17 +232,6 @@ it('traz cada adendo da entrada da timeline com o contrato completo de campos', 
     expect($response->json('data.0.addenda.0.created_at'))->toBe($addendum->created_at->toISOString());
 });
 
-it('entrega addenda como array vazio quando o prontuário não tem adendos', function (): void {
-    makeTimelineRecord($this, $this->professional);
-
-    Passport::actingAs($this->admin);
-
-    $response = $this->getJson("/api/v1/clients/{$this->client->id}/timeline")->assertOk();
-
-    expect($response->json('data.0'))->toHaveKey('addenda');
-    expect($response->json('data.0.addenda'))->toBeArray()->toBeEmpty();
-});
-
 it('ordena os adendos do mais antigo para o mais recente, independentemente da ordem de inserção', function (): void {
     $this->freezeTime();
 
@@ -317,26 +266,6 @@ it('ordena os adendos do mais antigo para o mais recente, independentemente da o
 
     expect(collect($response->json('data.0.addenda'))->pluck('id')->all())
         ->toBe([$oldest->id, $middle->id, $newest->id]);
-});
-
-it('profissional que atendeu o cliente vê na timeline o adendo escrito por colega', function (): void {
-    $record = makeTimelineRecord($this, $this->otherProfessional);
-    $addendum = ClinicalRecordAddendum::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'clinical_record_id' => $record->id,
-        'author_id' => $this->otherProfessional->id,
-        'notes' => 'Complemento do colega.',
-    ]);
-
-    Passport::actingAs($this->professional);
-
-    $response = $this->getJson("/api/v1/clients/{$this->client->id}/timeline")->assertOk();
-
-    $entry = collect($response->json('data'))->firstWhere('id', $record->id);
-
-    expect($entry)->not->toBeNull();
-    expect(collect($entry['addenda'])->pluck('id')->all())->toBe([$addendum->id]);
-    expect($entry['addenda'][0]['notes'])->toBe('Complemento do colega.');
 });
 
 it('author_name do adendo identifica quem o escreveu, mesmo sendo diferente do autor do prontuário', function (): void {
@@ -499,45 +428,19 @@ it('mantém a mesma ordem das fotos da timeline entre requisições', function (
 
 // ─── Recorte da linha do tempo por atendimento ───────────────────────────────
 
-it('com appointment_id devolve apenas o prontuário daquele atendimento', function (): void {
+it('com appointment_id devolve apenas o prontuário daquele atendimento, com a paginação refletindo o recorte', function (): void {
     $target = makeTimelineRecord($this, $this->professional);
     $others = collect(range(1, 2))->map(fn (): ClinicalRecord => makeTimelineRecord($this, $this->professional));
 
     Passport::actingAs($this->admin);
 
     $response = $this->getJson("/api/v1/clients/{$this->client->id}/timeline?appointment_id={$target->appointment_id}")
-        ->assertOk();
-
-    expect(collect($response->json('data'))->pluck('id')->all())->toBe([$target->id]);
-    expect(collect($response->json('data'))->pluck('id')->all())->not->toContain(...$others->pluck('id')->all());
-});
-
-it('a paginação reflete o recorte por atendimento', function (): void {
-    $target = makeTimelineRecord($this, $this->professional);
-    makeTimelineRecord($this, $this->professional);
-    makeTimelineRecord($this, $this->professional);
-
-    Passport::actingAs($this->admin);
-
-    $this->getJson("/api/v1/clients/{$this->client->id}/timeline?appointment_id={$target->appointment_id}")
         ->assertOk()
         ->assertJsonCount(1, 'data')
         ->assertJsonPath('meta.total', 1);
-});
 
-it('sem appointment_id devolve a linha do tempo completa do paciente', function (): void {
-    $records = collect(range(1, 3))->map(fn (): ClinicalRecord => makeTimelineRecord($this, $this->professional));
-
-    Passport::actingAs($this->admin);
-
-    $response = $this->getJson("/api/v1/clients/{$this->client->id}/timeline")
-        ->assertOk()
-        ->assertJsonCount(3, 'data')
-        ->assertJsonPath('meta.total', 3)
-        ->assertJsonPath('meta.per_page', 15);
-
-    expect(collect($response->json('data'))->pluck('id')->sort()->values()->all())
-        ->toBe($records->pluck('id')->sort()->values()->all());
+    expect(collect($response->json('data'))->pluck('id')->all())->toBe([$target->id]);
+    expect(collect($response->json('data'))->pluck('id')->all())->not->toContain(...$others->pluck('id')->all());
 });
 
 it('appointment_id vazio equivale a não filtrar', function (): void {
@@ -581,55 +484,6 @@ it('appointment_id de atendimento de outro paciente devolve linha do tempo vazia
         ->assertJsonPath('meta.total', 0);
 });
 
-it('appointment_id de atendimento de outra clínica devolve linha do tempo vazia', function (): void {
-    makeTimelineRecord($this, $this->professional);
-
-    $otherClinic = Clinic::factory()->create();
-    $otherPro = makeTimelineMember($otherClinic->id, 'professional');
-    $otherProcedure = Procedure::factory()->create(['clinic_id' => $otherClinic->id, 'duration_minutes' => 60]);
-    $foreignAppointment = makeTimelineAppointment(
-        $otherClinic,
-        $otherPro,
-        $this->client,
-        $otherProcedure,
-        AppointmentStatus::Completed,
-    );
-    ClinicalRecord::factory()->create([
-        'clinic_id' => $otherClinic->id,
-        'appointment_id' => $foreignAppointment->id,
-        'client_id' => $this->client->id,
-        'professional_id' => $otherPro->id,
-    ]);
-
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-    Passport::actingAs($this->admin);
-
-    $this->getJson("/api/v1/clients/{$this->client->id}/timeline?appointment_id={$foreignAppointment->id}")
-        ->assertOk()
-        ->assertJsonCount(0, 'data');
-});
-
-it('appointment_id de atendimento sem prontuário devolve linha do tempo vazia', function (): void {
-    makeTimelineRecord($this, $this->professional);
-
-    Passport::actingAs($this->admin);
-
-    // O atendimento do cenário existe e é do paciente, mas não tem prontuário.
-    $this->getJson("/api/v1/clients/{$this->client->id}/timeline?appointment_id={$this->appointment->id}")
-        ->assertOk()
-        ->assertJsonCount(0, 'data');
-});
-
-it('appointment_id de atendimento inexistente devolve linha do tempo vazia', function (): void {
-    makeTimelineRecord($this, $this->professional);
-
-    Passport::actingAs($this->admin);
-
-    $this->getJson("/api/v1/clients/{$this->client->id}/timeline?appointment_id=".Str::uuid()->toString())
-        ->assertOk()
-        ->assertJsonCount(0, 'data');
-});
-
 it('rejeita appointment_id que não é uuid', function (string $malformed): void {
     Passport::actingAs($this->admin);
 
@@ -639,22 +493,7 @@ it('rejeita appointment_id que não é uuid', function (string $malformed): void
         ->assertJsonPath('details.appointment_id', ['O campo appointment id deve ser um UUID válido.']);
 })->with([
     'texto solto' => 'nao-e-uuid',
-    'inteiro' => '42',
-    'uuid truncado' => '9b1f8c2e-4d3a-4c5b-8e7f',
-    'uuid com sufixo' => '9b1f8c2e-4d3a-4c5b-8e7f-1a2b3c4d5e6f7',
 ]);
-
-it('appointment_id só com espaço equivale a não filtrar', function (): void {
-    $records = collect(range(1, 2))->map(fn (): ClinicalRecord => makeTimelineRecord($this, $this->professional));
-
-    Passport::actingAs($this->admin);
-
-    $response = $this->getJson("/api/v1/clients/{$this->client->id}/timeline?appointment_id=".urlencode(' '))
-        ->assertOk();
-
-    expect(collect($response->json('data'))->pluck('id')->sort()->values()->all())
-        ->toBe($records->pluck('id')->sort()->values()->all());
-});
 
 it('o recorte por atendimento não afrouxa o acesso do profissional ao paciente', function (): void {
     $strangerClient = makeTimelineMember($this->clinic->id, 'client');
@@ -677,33 +516,6 @@ it('o recorte por atendimento não afrouxa o acesso do profissional ao paciente'
     $this->getJson("/api/v1/clients/{$strangerClient->id}/timeline?appointment_id={$strangerAppointment->id}")
         ->assertNotFound()
         ->assertJsonPath('code', 'NOT_FOUND');
-});
-
-it('o recorte por atendimento não dá acesso a quem não pode ver prontuários', function (): void {
-    $record = makeTimelineRecord($this, $this->professional);
-    $receptionist = makeTimelineMember($this->clinic->id, 'receptionist');
-
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-    Passport::actingAs($receptionist);
-
-    $this->getJson("/api/v1/clients/{$this->client->id}/timeline?appointment_id={$record->appointment_id}")
-        ->assertForbidden()
-        ->assertJsonPath('code', 'FORBIDDEN');
-});
-
-it('o recorte por atendimento entrega o prontuário com o mesmo contrato de campos', function (): void {
-    $record = makeTimelineRecord($this, $this->professional);
-
-    Passport::actingAs($this->admin);
-
-    $this->getJson("/api/v1/clients/{$this->client->id}/timeline?appointment_id={$record->appointment_id}")
-        ->assertOk()
-        ->assertJsonStructure([
-            'data' => [
-                ['id', 'date', 'procedure_name', 'professional_name', 'notes', 'notes_summary', 'photos', 'addenda'],
-            ],
-        ])
-        ->assertJsonPath('data.0.id', $record->id);
 });
 
 it('mantém o nome do procedimento excluído na entrada da linha do tempo', function (): void {

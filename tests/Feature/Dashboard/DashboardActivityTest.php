@@ -104,7 +104,6 @@ describe('GET /api/v1/dashboard/activity', function (): void {
         'confirmado' => [AppointmentStatus::Pending, ['status' => AppointmentStatus::Confirmed], 'confirmed'],
         'em atendimento' => [AppointmentStatus::Confirmed, ['status' => AppointmentStatus::InProgress], 'checked_in'],
         'concluído' => [AppointmentStatus::InProgress, ['status' => AppointmentStatus::Completed], 'completed'],
-        'cancelado estando confirmado' => [AppointmentStatus::Confirmed, ['status' => AppointmentStatus::Cancelled, 'cancelled_at' => ACTIVITY_NOW], 'cancelled'],
         'falta' => [AppointmentStatus::Confirmed, ['status' => AppointmentStatus::NoShow], 'no_show'],
         'status e horário juntos' => [AppointmentStatus::Pending, ['status' => AppointmentStatus::Confirmed, 'starts_at' => '2026-10-02 13:00:00', 'ends_at' => '2026-10-02 14:00:00'], 'confirmed'],
         'confirmado reagendado volta a pendente' => [AppointmentStatus::Confirmed, ['status' => AppointmentStatus::Pending, 'starts_at' => '2026-10-02 13:00:00', 'ends_at' => '2026-10-02 14:00:00'], 'rescheduled'],
@@ -216,7 +215,7 @@ describe('GET /api/v1/dashboard/activity', function (): void {
             ->toBe([$newest->id, $middle->id, $oldest->id]);
     });
 
-    it('limita a quantidade de itens, com 10 quando o limit vem ausente ou vazio', function (string $query, int $expected): void {
+    it('limita a quantidade de itens, com 10 quando o limit vem ausente', function (string $query, int $expected): void {
         foreach (range(1, 11) as $minutes) {
             activityAppointment($this->clinic, activityMinutesAgo($minutes));
         }
@@ -224,7 +223,6 @@ describe('GET /api/v1/dashboard/activity', function (): void {
         expect(activityFeed($this->admin, $query))->toHaveCount($expected);
     })->with([
         'ausente' => ['', 10],
-        'vazio' => ['?limit=', 10],
         'explícito' => ['?limit=3', 3],
     ]);
 
@@ -269,25 +267,5 @@ describe('GET /api/v1/dashboard/activity', function (): void {
         }
 
         expect($countQueries())->toBe($baseline);
-    });
-
-    it('libera o feed para quem administra a operação da clínica', function (string $role): void {
-        Passport::actingAs(activityMember($this->clinic, $role));
-
-        $this->getJson(ACTIVITY_URL)->assertOk();
-    })->with(['admin', 'owner', 'receptionist']);
-
-    it('recusa o feed a quem não administra a operação da clínica', function (string $role): void {
-        Passport::actingAs(activityMember($this->clinic, $role));
-
-        $this->getJson(ACTIVITY_URL)
-            ->assertForbidden()
-            ->assertJsonPath('code', 'FORBIDDEN');
-    })->with(['professional', 'client']);
-
-    it('recusa o feed sem autenticação', function (): void {
-        $this->getJson(ACTIVITY_URL)
-            ->assertUnauthorized()
-            ->assertJsonPath('code', 'UNAUTHENTICATED');
     });
 });

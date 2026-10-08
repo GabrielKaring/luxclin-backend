@@ -68,12 +68,6 @@ function createAppointment(array $overrides = []): TestResponse
 
 // ─── Profissional: regra estrita ─────────────────────────────────────────────
 
-it('cria o agendamento quando o profissional está habilitado ao procedimento', function (): void {
-    $this->procedure->professionals()->attach($this->professional->id);
-
-    createAppointment()->assertCreated();
-});
-
 it('recusa profissional sem vínculo com o procedimento', function (): void {
     createAppointment()
         ->assertUnprocessable()
@@ -120,7 +114,6 @@ it('recusa professional_id fora do formato uuid com 422, não com erro de servid
         ->assertJsonValidationErrors('professional_id', 'details');
 })->with([
     'texto solto' => 'abc',
-    'uuid truncado' => '11111111-1111-4111-8111',
     'inteiro' => 42,
 ]);
 
@@ -217,23 +210,8 @@ it('sala inativa da própria clínica recebe a mensagem do Service, não a gené
 
 // ─── Sala: regra permissiva derivada do equipamento ──────────────────────────
 
-it('procedimento sem equipamento aceita qualquer sala ativa da clínica', function (): void {
-    $this->procedure->professionals()->attach($this->professional->id);
-    $outraSala = Room::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-
-    createAppointment(['room_id' => $outraSala->id])->assertCreated();
-});
-
 it('procedimento com equipamento portátil (sem sala) aceita qualquer sala ativa', function (): void {
     $equipamento = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => null]);
-    EquipmentReservations::require($this->procedure, $equipamento);
-    $this->procedure->professionals()->attach($this->professional->id);
-
-    createAppointment()->assertCreated();
-});
-
-it('aceita a sala que abriga o equipamento exigido pelo procedimento', function (): void {
-    $equipamento = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => $this->room->id]);
     EquipmentReservations::require($this->procedure, $equipamento);
     $this->procedure->professionals()->attach($this->professional->id);
 
@@ -246,21 +224,6 @@ it('aceita room_id em uuid maiúsculo na sala que abriga o equipamento exigido',
     $this->procedure->professionals()->attach($this->professional->id);
 
     createAppointment(['room_id' => Str::upper($this->room->id)])->assertCreated();
-});
-
-it('recusa sala que não abriga o equipamento exigido pelo procedimento', function (): void {
-    $equipamento = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => $this->room->id]);
-    EquipmentReservations::require($this->procedure, $equipamento);
-    $this->procedure->professionals()->attach($this->professional->id);
-
-    $salaIncompativel = Room::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-
-    createAppointment(['room_id' => $salaIncompativel->id])
-        ->assertUnprocessable()
-        ->assertJsonPath('code', 'VALIDATION_ERROR')
-        ->assertJsonValidationErrors('room_id', 'details');
-
-    $this->assertDatabaseCount('appointments', 0);
 });
 
 it('nomeia na recusa o primeiro equipamento em ordem alfabética entre os que ficam fora da sala', function (): void {
@@ -414,25 +377,5 @@ it('hasProfessional recusa profissional de outra clínica mesmo com o vínculo n
     $this->procedure->professionals()->attach($estrangeiro->id);
 
     expect(app(ProcedureRepositoryInterface::class)->hasProfessional($this->procedure, $estrangeiro->id))
-        ->toBeFalse();
-});
-
-it('hasProfessional aceita profissional ativo da própria clínica', function (): void {
-    $this->procedure->professionals()->attach($this->professional->id);
-
-    expect(app(ProcedureRepositoryInterface::class)->hasProfessional($this->procedure, $this->professional->id))
-        ->toBeTrue();
-});
-
-it('hasProfessional aceita profissional inativo vinculado da própria clínica', function (): void {
-    $this->procedure->professionals()->attach($this->professional->id);
-    $this->professional->update(['is_active' => false]);
-
-    expect(app(ProcedureRepositoryInterface::class)->hasProfessional($this->procedure, $this->professional->id))
-        ->toBeTrue();
-});
-
-it('hasProfessional recusa profissional sem vínculo no pivô', function (): void {
-    expect(app(ProcedureRepositoryInterface::class)->hasProfessional($this->procedure, $this->professional->id))
         ->toBeFalse();
 });

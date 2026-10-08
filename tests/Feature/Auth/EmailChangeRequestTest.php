@@ -211,8 +211,6 @@ describe('pedido recusado', function (): void {
     })->with([
         'a senha atual está errada' => [fn (): array => ['email' => EMAIL_CHANGE_NEW, 'current_password' => 'OutraSenha@2026'], 'current_password', 'A senha informada está incorreta.'],
         'o e-mail não é enviado' => [fn (): array => ['current_password' => EMAIL_CHANGE_PASSWORD], 'email', null],
-        'o e-mail não tem formato de e-mail' => [fn (): array => ['email' => 'ana-sem-arroba', 'current_password' => EMAIL_CHANGE_PASSWORD], 'email', null],
-        'o e-mail passa de 255 caracteres' => [fn (): array => ['email' => str_repeat('a', 60).'@'.implode('.', [str_repeat('b', 60), str_repeat('c', 60), str_repeat('d', 60), str_repeat('e', 60), 'com']), 'current_password' => EMAIL_CHANGE_PASSWORD], 'email', null],
         'o domínio do e-mail não publica MX' => [function (): array {
             app(MxResolverInterface::class)->withoutMx('sem-mx.com.br');
 

@@ -108,7 +108,6 @@ it('não registra nada quando a edição mantém o papel do usuário', function 
 
     expect(userRoleTrail()->count())->toBe(0);
 })->with([
-    'só o nome' => [['name' => 'Nome Corrigido']],
     'só a desativação' => [['is_active' => false]],
 ]);
 

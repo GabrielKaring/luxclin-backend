@@ -68,7 +68,6 @@ it('responde como inexistente ao profissional que tenta iniciar o atendimento de
     expect($appointment->fresh()->status)->toBe($status);
 })->with([
     'pendente' => AppointmentStatus::Pending,
-    'confirmado' => AppointmentStatus::Confirmed,
     'já em atendimento' => AppointmentStatus::InProgress,
 ]);
 

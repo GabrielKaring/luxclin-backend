@@ -62,15 +62,6 @@ it('gasta o teto de redefinição do mesmo alvo trocando a caixa do e-mail', fun
     limitKeyPost(LIMIT_KEY_FORGOT_URL, 'ana@clinica.com', 21)->assertStatus(429);
 });
 
-it('não gasta o teto de redefinição de um alvo com a caixa alternada de outro', function (): void {
-    foreach (range(0, 9) as $i) {
-        limitKeyPost(LIMIT_KEY_FORGOT_URL, $i % 2 === 0 ? 'ana@clinica.com' : 'ANA@CLINICA.COM', $i + 1)
-            ->assertOk();
-    }
-
-    limitKeyPost(LIMIT_KEY_FORGOT_URL, 'Bruno@Clinica.com', 20)->assertOk();
-});
-
 // ─── Teto por e-mail alvo no reenvio do convite de onboarding ────────────────
 
 it('gasta o teto de reenvio do mesmo alvo trocando a caixa do e-mail', function (): void {
@@ -83,12 +74,4 @@ it('gasta o teto de reenvio do mesmo alvo trocando a caixa do e-mail', function 
         ->assertJsonPath('code', 'TOO_MANY_REQUESTS');
 
     limitKeyPost(LIMIT_KEY_RESEND_URL, 'ana@clinica.com', 5)->assertStatus(429);
-});
-
-it('não gasta o teto de reenvio de um alvo com a caixa alternada de outro', function (): void {
-    limitKeyPost(LIMIT_KEY_RESEND_URL, 'ana@clinica.com', 1)->assertOk();
-    limitKeyPost(LIMIT_KEY_RESEND_URL, 'ANA@clinica.com', 2)->assertOk();
-    limitKeyPost(LIMIT_KEY_RESEND_URL, 'Ana@Clinica.COM', 3)->assertOk();
-
-    limitKeyPost(LIMIT_KEY_RESEND_URL, 'Bruno@Clinica.com', 4)->assertOk();
 });

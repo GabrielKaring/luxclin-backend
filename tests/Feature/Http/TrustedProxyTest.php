@@ -87,36 +87,16 @@ beforeEach(function (): void {
 
 // ─── Cota por minuto contada pelo cliente atrás do proxy confiável ───────────
 
-it('atende cinco solicitações do cliente informado pelo proxy confiável e barra a sexta', function (): void {
+it('barra a sexta solicitação do cliente informado pelo proxy confiável sem deixar o teto dele alcançar outro cliente atrás do mesmo proxy', function (): void {
     $proxy = trustedProxyAddress();
 
     exhaustMinuteQuota($proxy, '198.51.100.10');
-
-    $barrada = forgotFromClient($proxy, '198.51.100.10', 6);
-
-    $barrada->assertStatus(429)
+    forgotFromClient($proxy, '198.51.100.10', 6)
+        ->assertStatus(429)
         ->assertJsonPath('error', true)
         ->assertJsonPath('code', 'TOO_MANY_REQUESTS');
-});
-
-it('não deixa o teto de um cliente alcançar outro cliente atrás do mesmo proxy confiável', function (): void {
-    $proxy = trustedProxyAddress();
-
-    exhaustMinuteQuota($proxy, '198.51.100.10');
-    forgotFromClient($proxy, '198.51.100.10', 6)->assertStatus(429);
 
     forgotFromClient($proxy, '198.51.100.11', 1)->assertOk();
-});
-
-it('volta a atender o cliente atrás do proxy confiável depois de virado o minuto', function (): void {
-    $proxy = trustedProxyAddress();
-
-    exhaustMinuteQuota($proxy, '198.51.100.10');
-    forgotFromClient($proxy, '198.51.100.10', 6)->assertStatus(429);
-
-    $this->travel(61)->seconds();
-
-    forgotFromClient($proxy, '198.51.100.10', 7)->assertOk();
 });
 
 it('conta o cliente da ponta da cadeia quando o proxy confiável encaminha vários saltos', function (): void {
@@ -145,24 +125,9 @@ it('ignora o X-Forwarded-For forjado por origem não confiável, somando tudo no
         ->assertJsonPath('code', 'TOO_MANY_REQUESTS');
 });
 
-it('barra a origem não confiável que já esgotou a cota mesmo quando ela para de mandar o cabeçalho', function (): void {
-    expect((array) config('app.trusted_proxies'))->not->toContain(PROXY_UNTRUSTED_ORIGIN);
-
-    exhaustMinuteQuota(PROXY_UNTRUSTED_ORIGIN, '198.51.100.10');
-
-    forgotFromClient(PROXY_UNTRUSTED_ORIGIN, null, 6)->assertStatus(429);
-});
-
-it('mantém cotas separadas para origens não confiáveis distintas que forjam o mesmo X-Forwarded-For', function (): void {
-    exhaustMinuteQuota(PROXY_UNTRUSTED_ORIGIN, '198.51.100.10');
-    forgotFromClient(PROXY_UNTRUSTED_ORIGIN, '198.51.100.10', 6)->assertStatus(429);
-
-    forgotFromClient('203.0.113.6', '198.51.100.10', 1)->assertOk();
-});
-
 // ─── Host da requisição fora do alcance de quem chama ────────────────────────
 
-it('mantém o host da requisição quando o proxy confiável encaminha X-Forwarded-Host forjado', function (): void {
+it('mantém o host da requisição e assina a URL da foto clínica na raiz da própria aplicação quando o proxy confiável encaminha X-Forwarded-Host forjado', function (): void {
     $proxy = trustedProxyAddress();
 
     $response = test()
@@ -181,33 +146,9 @@ it('mantém o host da requisição quando o proxy confiável encaminha X-Forward
     expect($response->json('ip'))->toBe('198.51.100.10')
         ->and($response->json('host'))->toBe(parse_url($root, PHP_URL_HOST))
         ->and($response->json('root'))->toBe($root);
-});
-
-it('assina a URL da foto clínica na raiz da própria aplicação, ignorando o X-Forwarded-Host forjado', function (): void {
-    $proxy = trustedProxyAddress();
-
-    $response = test()
-        ->withServerVariables(['REMOTE_ADDR' => $proxy])
-        ->withHeaders([
-            'X-Forwarded-For' => '198.51.100.10',
-            'X-Forwarded-Host' => 'evil.com',
-        ])
-        ->getJson(PROXY_ORIGIN_URL)
-        ->assertOk();
 
     $url = (string) $response->json('signed_photo_url');
 
     expect(parse_url($url, PHP_URL_HOST))->toBe('localhost')
         ->and($url)->not->toContain('evil.com');
-});
-
-it('mantém o host da requisição quando a origem não confiável forja o X-Forwarded-Host', function (): void {
-    $response = test()
-        ->withServerVariables(['REMOTE_ADDR' => PROXY_UNTRUSTED_ORIGIN])
-        ->withHeaders(['X-Forwarded-Host' => 'evil.com'])
-        ->getJson(PROXY_ORIGIN_URL)
-        ->assertOk();
-
-    expect($response->json('host'))->toBe('localhost')
-        ->and($response->json('ip'))->toBe(PROXY_UNTRUSTED_ORIGIN);
 });

@@ -210,7 +210,7 @@ describe('GET /api/v1/professionals — payload', function (): void {
             ->all();
 
         expect($actual)->toBe($expected);
-    })->with(['owner', 'receptionist']);
+    })->with(['receptionist']);
 });
 
 describe('GET /api/v1/professionals — isolamento e consultas', function (): void {

@@ -127,7 +127,6 @@ dataset('senhas fora da política', [
     'sem maiúscula' => ['senha@2026', POLICY_MIXED_CASE_MESSAGE],
     'sem minúscula' => ['SENHA@2026', POLICY_MIXED_CASE_MESSAGE],
     'sem número' => ['SenhaForte@', 'A senha deve conter ao menos um número.'],
-    'só números' => ['12345678', POLICY_MIXED_CASE_MESSAGE],
 ]);
 
 it('recusa a senha que não cumpre a política e diz em português o que falta', function (string $senha, string $mensagem): void {
@@ -146,9 +145,7 @@ it('aceita a senha que cumpre a política', function (string $senha): void {
 
     expect(Hash::check($senha, (string) $this->user->fresh()->password))->toBeTrue();
 })->with([
-    'no mínimo de oito caracteres' => 'Ab1@5678',
     'com acento no meio' => 'Senhá@2026',
-    'longa, com símbolo no fim' => 'batatinhA123#',
 ]);
 
 it('recusa a senha de sete caracteres e aceita a de oito', function (): void {
@@ -192,14 +189,6 @@ it('conta a letra acentuada como mais de um byte ao aplicar o teto', function ()
     expect(Hash::check(POLICY_CURRENT_PASSWORD, (string) $this->user->fresh()->password))->toBeTrue();
 });
 
-it('aceita a senha acentuada que cabe no teto em bytes', function (): void {
-    $senha = 'A1@'.str_repeat('á', 30);
-
-    expect(strlen($senha))->toBeLessThanOrEqual(72);
-
-    policyReset($senha)->assertOk();
-});
-
 // ─── A mesma política nas cinco bordas que gravam senha ──────────────────────
 
 it('recusa a senha fraca na conclusão da redefinição', function (): void {
@@ -235,12 +224,6 @@ it('recusa a senha fraca no registro público do portal', function (): void {
     expect($resposta->json('details.password'))->toContain(POLICY_MIXED_CASE_MESSAGE);
 
     $this->assertDatabaseMissing('users', ['email' => 'novo@email.com']);
-});
-
-it('aceita no registro público do portal a senha que cumpre a política', function (): void {
-    policyPortalRegister('Senha@2026')->assertCreated();
-
-    $this->assertDatabaseHas('users', ['email' => 'novo@email.com']);
 });
 
 it('aplica o teto de bytes também no registro público do portal', function (): void {

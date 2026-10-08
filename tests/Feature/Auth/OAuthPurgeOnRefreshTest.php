@@ -147,25 +147,6 @@ it('derruba a cadeia inteira no reuso mesmo com o expurgo caindo entre a revoga�
         ->and($purgesDuringRotation)->toBe(2);
 });
 
-it('devolve o par novo e registra aviso quando a poda das rotações falha', function (): void {
-    $failure = new RuntimeException('poda das rotações indisponível');
-
-    app()->instance(RefreshTokenRotationRepositoryInterface::class, new HookedRotationRepository(
-        app(RefreshTokenRotationRepositoryInterface::class),
-        beforePrune: fn () => throw $failure,
-    ));
-
-    Log::spy();
-
-    $data = purgeRefresh($this, $this->session['refresh_token'])->assertOk()->json('data');
-
-    expect($data['access_token'])->not->toBe($this->session['access_token']);
-
-    Log::shouldHaveReceived('warning')
-        ->withArgs(fn (string $message, array $context): bool => ($context['exception'] ?? null) === $failure)
-        ->once();
-});
-
 it('expurga com a trava da rotação já liberada', function (): void {
     $lockKey = purgeRotationLockKey($this->session['refresh_token']);
     $rotationLockWasFree = null;
@@ -289,22 +270,26 @@ describe('recuo depois de falha na faxina', function (): void {
     });
 });
 
-it('mantém o expurgo funcionando e registra avisos distintos quando só a poda das rotações falha', function (): void {
+it('devolve o par novo, mantém o expurgo funcionando e registra avisos distintos quando só a poda das rotações falha', function (): void {
     purgeSeedAccessToken('token-alem-da-retencao', now()->subHours(200));
+
+    $failure = new RuntimeException('poda das rotações indisponível');
 
     app()->instance(RefreshTokenRotationRepositoryInterface::class, new HookedRotationRepository(
         app(RefreshTokenRotationRepositoryInterface::class),
-        beforePrune: fn () => throw new RuntimeException('poda das rotações indisponível'),
+        beforePrune: fn () => throw $failure,
     ));
 
     Log::spy();
 
-    purgeRefresh($this, $this->session['refresh_token'])->assertOk();
+    $data = purgeRefresh($this, $this->session['refresh_token'])->assertOk()->json('data');
 
-    expect(purgeAccessTokenExists('token-alem-da-retencao'))->toBeFalse();
+    expect($data['access_token'])->not->toBe($this->session['access_token'])
+        ->and(purgeAccessTokenExists('token-alem-da-retencao'))->toBeFalse();
 
     Log::shouldHaveReceived('warning')
-        ->withArgs(fn (string $message): bool => $message === 'Falha ao podar as rotações de refresh token.')
+        ->withArgs(fn (string $message, array $context): bool => $message === 'Falha ao podar as rotações de refresh token.'
+            && ($context['exception'] ?? null) === $failure)
         ->once();
 
     Log::shouldNotHaveReceived('warning', [

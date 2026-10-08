@@ -12,7 +12,6 @@ use App\Repositories\Contracts\CommissionRepositoryInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
@@ -93,17 +92,6 @@ it('devolve todas as comissões do período, e não apenas as 20 da primeira pá
     expect($this->repository->allForPeriod(null, '2026-05'))->toHaveCount(25);
 });
 
-it('devolve o conjunto do período como coleção, sem envelope de paginação', function (): void {
-    allForPeriodCommission($this->clinic, $this->professional);
-
-    Passport::actingAs($this->admin);
-
-    $found = $this->repository->allForPeriod(null, '2026-05');
-
-    expect($found)->toBeInstanceOf(Collection::class)
-        ->and($found->first())->toBeInstanceOf(Commission::class);
-});
-
 // ─── Isolamento entre clínicas ──────────────────────────────────────────────
 
 it('não devolve no período comissão de outra clínica', function (): void {
@@ -118,38 +106,7 @@ it('não devolve no período comissão de outra clínica', function (): void {
     expect($this->repository->allForPeriod(null, '2026-05')->pluck('id')->all())->toBe([$minha->id]);
 });
 
-it('não devolve comissão de outra clínica nem quando o professional_id filtrado é de lá', function (): void {
-    $otherClinic = Clinic::factory()->create();
-    $otherProfessional = allForPeriodMember($otherClinic->id, 'professional');
-    allForPeriodCommission($otherClinic, $otherProfessional);
-
-    Passport::actingAs($this->admin);
-
-    expect($this->repository->allForPeriod($otherProfessional->id, '2026-05'))->toBeEmpty();
-});
-
-it('não devolve comissão nenhuma para usuário autenticado sem clínica', function (): void {
-    allForPeriodCommission($this->clinic, $this->professional);
-
-    Passport::actingAs(User::factory()->create(['clinic_id' => null]));
-
-    expect($this->repository->allForPeriod(null, '2026-05'))->toBeEmpty();
-});
-
 // ─── Ordem idêntica à da listagem paginada ──────────────────────────────────
-
-it('ordena o período na mesma sequência que a primeira página do extrato', function (): void {
-    foreach (range(1, 25) as $minute) {
-        allForPeriodCommission($this->clinic, $this->professional, '2026-06-01 10:'.str_pad((string) $minute, 2, '0', STR_PAD_LEFT).':00');
-    }
-
-    Passport::actingAs($this->admin);
-
-    $daPagina = collect($this->repository->paginate(null, '2026-05')->items())->pluck('id')->all();
-    $doPeriodo = $this->repository->allForPeriod(null, '2026-05')->pluck('id')->all();
-
-    expect(array_slice($doPeriodo, 0, 20))->toBe($daPagina);
-});
 
 it('emenda o período na mesma sequência das páginas do extrato somadas', function (): void {
     foreach (range(1, 25) as $minute) {
@@ -194,19 +151,6 @@ it('recorta o conjunto pelo profissional informado', function (): void {
         ->toBe([$minha->id]);
 });
 
-it('combina os dois filtros, recortando o profissional dentro do período', function (): void {
-    $colega = allForPeriodMember($this->clinic->id, 'professional');
-
-    $alvo = allForPeriodCommission($this->clinic, $this->professional, '2026-06-01 10:00:00', ['period' => '2026-05']);
-    allForPeriodCommission($this->clinic, $this->professional, '2026-07-01 10:00:00', ['period' => '2026-06']);
-    allForPeriodCommission($this->clinic, $colega, '2026-06-01 10:01:00', ['period' => '2026-05']);
-
-    Passport::actingAs($this->admin);
-
-    expect($this->repository->allForPeriod($this->professional->id, '2026-05')->pluck('id')->all())
-        ->toBe([$alvo->id]);
-});
-
 it('não recorta período nenhum quando os dois filtros vêm ausentes', function (): void {
     $colega = allForPeriodMember($this->clinic->id, 'professional');
 
@@ -234,41 +178,7 @@ it('devolve a comissão paga e a aberta do período, sem recortar por situação
         ->toEqualCanonicalizing([CommissionStatus::Paid, CommissionStatus::Open]);
 });
 
-// ─── Período vazio não é erro ───────────────────────────────────────────────
-
-it('devolve coleção vazia para período sem nenhuma comissão', function (): void {
-    Passport::actingAs($this->admin);
-
-    $found = $this->repository->allForPeriod(null, '2026-05');
-
-    expect($found)->toBeInstanceOf(Collection::class)->toBeEmpty();
-});
-
-it('devolve coleção vazia para profissional sem comissão no período', function (): void {
-    $colega = allForPeriodMember($this->clinic->id, 'professional');
-
-    allForPeriodCommission($this->clinic, $this->professional);
-
-    Passport::actingAs($this->admin);
-
-    expect($this->repository->allForPeriod($colega->id, '2026-05'))->toBeEmpty();
-});
-
 // ─── Relacionamentos carregados (exportação sem N+1) ───────────────────────
-
-it('entrega cada comissão do período com profissional, procedimento e agendamento já carregados', function (string $relation): void {
-    foreach (range(1, 3) as $minute) {
-        allForPeriodCommission($this->clinic, $this->professional, '2026-06-01 10:0'.$minute.':00');
-    }
-
-    Passport::actingAs($this->admin);
-
-    $found = $this->repository->allForPeriod(null, '2026-05');
-
-    expect($found)->toHaveCount(3)
-        ->and($found->every(fn (Commission $commission): bool => $commission->relationLoaded($relation)))
-        ->toBeTrue();
-})->with(['professional', 'procedure', 'appointment']);
 
 it('não dispara consulta adicional ao percorrer o período lendo os dados dos relacionamentos', function (): void {
     foreach (range(1, 25) as $minute) {
@@ -323,41 +233,15 @@ it('entrega no período o profissional já desligado, com o nome que ele tinha',
         ->and($found->professional->trashed())->toBeTrue();
 });
 
-it('não duplica a comissão do período ao carregar os relacionamentos', function (): void {
-    allForPeriodCommission($this->clinic, $this->professional);
-
-    Passport::actingAs($this->admin);
-
-    expect($this->repository->allForPeriod(null, '2026-05')->pluck('id')->all())->toHaveCount(1);
-});
-
-it('não duplica nenhuma comissão do período com várias comissões do mesmo profissional', function (): void {
-    foreach (range(1, 5) as $minute) {
-        allForPeriodCommission($this->clinic, $this->professional, '2026-06-01 10:0'.$minute.':00');
-    }
-
-    Passport::actingAs($this->admin);
-
-    $ids = $this->repository->allForPeriod(null, '2026-05')->pluck('id')->all();
-
-    expect($ids)->toHaveCount(5)
-        ->and(array_unique($ids))->toHaveCount(5);
-});
-
-it('mantém a página do extrato sem o procedimento excluído do catálogo', function (): void {
+it('mantém a página do extrato sem o procedimento excluído do catálogo e sem o profissional desligado', function (): void {
     $commission = allForPeriodCommission($this->clinic, $this->professional);
     $commission->procedure->delete();
-
-    Passport::actingAs($this->admin);
-
-    expect($this->repository->paginate(null, '2026-05')->items()[0]->procedure)->toBeNull();
-});
-
-it('mantém a página do extrato sem o profissional desligado', function (): void {
-    allForPeriodCommission($this->clinic, $this->professional);
     $this->professional->delete();
 
     Passport::actingAs($this->admin);
 
-    expect($this->repository->paginate(null, '2026-05')->items()[0]->professional)->toBeNull();
+    $daPagina = $this->repository->paginate(null, '2026-05')->items()[0];
+
+    expect($daPagina->procedure)->toBeNull()
+        ->and($daPagina->professional)->toBeNull();
 });

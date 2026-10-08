@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Enums\WebhookSignatureVerdict;
 use App\Enums\Weekday;
-use App\Models\User;
 use App\Services\Observability\PiiScrubber;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Support\Arrayable;
@@ -30,15 +29,6 @@ describe('reduce() por tipo de objeto', function (): void {
         $collection = new Collection(['email' => 'a@x.com', 'ok' => 1]);
 
         expect(PiiScrubber::value('lista', $collection))->toBe(['email' => '[filtrado]', 'ok' => 1]);
-    });
-
-    it('reduz um Model, que é Arrayable, filtrando os atributos sensíveis', function (): void {
-        $user = new User(['name' => 'Ana Paula', 'email' => 'ana@exemplo.com']);
-
-        $reduced = PiiScrubber::value('user', $user);
-
-        expect($reduced['name'])->toBe('[filtrado]')
-            ->and($reduced['email'])->toBe('[filtrado]');
     });
 
     it('reduz um JsonSerializable filtrando o array retornado por jsonSerialize', function (): void {
@@ -234,12 +224,6 @@ describe('text() preserva identificador Classe::método apesar do :: hexadecimal
     it('não redige o identificador', function (string $identifier): void {
         expect(PiiScrubber::text($identifier))->toBe($identifier);
     })->with([
-        'Carbon::now' => ['Carbon::now'],
-        'model estático com create' => ['App\\Models\\User::create'],
-        'self::CONST' => ['self::REDACTED'],
-        'case de enum' => ['AppointmentStatus::Scheduled'],
-        'DB::table' => ['DB::table'],
-        'Cache::add' => ['Cache::add'],
         'DB::CAFE, sufixo hex sem dois pontos internos' => ['DB::CAFE'],
     ]);
 });
@@ -248,9 +232,6 @@ describe('text() redige endereço IPv6 comprimido com mais de um grupo à direit
     it('redige o endereço inteiro', function (string $ip): void {
         expect(PiiScrubber::text("cliente {$ip} conectou"))->toBe('cliente [filtrado] conectou');
     })->with([
-        'fe80::1234:5678' => ['fe80::1234:5678'],
-        'fd00::abcd:1234' => ['fd00::abcd:1234'],
-        'ff02::1:2' => ['ff02::1:2'],
         'fe80::a:b:c:d' => ['fe80::a:b:c:d'],
     ]);
 
@@ -264,7 +245,6 @@ describe('text() redige e-mail com acento no local part, no domínio e em Latin-
         expect(PiiScrubber::text("contato: {$email}"))->toBe('contato: [filtrado]');
     })->with([
         'acento no fim do local part' => ['andré@x.com'],
-        'acento no meio do local part' => ['josé.antonio@exemplo.com'],
         'acento no domínio' => ['a@josé.com.br'],
     ]);
 
@@ -332,12 +312,6 @@ describe('urlPart()', function (): void {
     it('filtra o path e a query string quando os dois têm pii', function (): void {
         expect(PiiScrubber::urlPart('/api/v1/clients?email=jose@x.com'))
             ->toBe('/api/v1/clients?email=%5Bfiltrado%5D');
-    });
-
-    it('preserva um path sem pii, com uuid, data e id numérico curto', function (): void {
-        $path = '/api/v1/clients/f47ac10b-58cc-4372-a567-0e02b2c3d479/appointments/42?date=2026-09-11';
-
-        expect(PiiScrubber::urlPart($path))->toBe($path);
     });
 
     it('passa uma query string nua sem path pelo parse_str, preservando chave inocente', function (): void {

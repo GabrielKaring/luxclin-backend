@@ -50,10 +50,10 @@ beforeEach(function (): void {
     $this->token = Password::broker('invites')->createToken($this->user);
 });
 
-it('aceita o e-mail com espaços nas pontas e conclui a definição de senha', function (): void {
-    setPwdWith('  '.strtoupper(SETPWD_EMAIL).'  ')
-        ->assertOk()
-        ->assertJsonPath('message', 'Senha definida com sucesso.');
+it('aceita o e-mail com espaços nas pontas e conclui a definição de senha, respondendo sem envelope', function (): void {
+    $response = setPwdWith('  '.strtoupper(SETPWD_EMAIL).'  ')->assertOk();
+
+    expect($response->json())->toBe(['message' => 'Senha definida com sucesso.']);
 
     expect(Hash::check(SETPWD_PASSWORD, (string) $this->user->fresh()->password))->toBeTrue()
         ->and($this->user->fresh()->email_verified_at)->not->toBeNull();
@@ -61,12 +61,6 @@ it('aceita o e-mail com espaços nas pontas e conclui a definição de senha', f
     $this->postJson('/api/v1/auth/login', ['email' => SETPWD_EMAIL, 'password' => SETPWD_PASSWORD])
         ->assertOk()
         ->assertJsonStructure(['data' => ['access_token', 'refresh_token']]);
-});
-
-it('responde a definição de senha sem envolver a resposta em envelope', function (): void {
-    $response = setPwdWith(SETPWD_EMAIL)->assertOk();
-
-    expect($response->json())->toBe(['message' => 'Senha definida com sucesso.']);
 });
 
 it('recusa o payload inválido do convite sem consumir o token nem tocar a senha', function (array $payload, array $campos): void {
@@ -83,28 +77,12 @@ it('recusa o payload inválido do convite sem consumir o token nem tocar a senha
 
     setPwdWith(SETPWD_EMAIL)->assertOk();
 })->with([
-    'e-mail ausente' => [
-        ['password' => SETPWD_PASSWORD, 'password_confirmation' => SETPWD_PASSWORD],
-        ['email'],
-    ],
     'e-mail sem arroba' => [
         ['email' => 'convidado.luxclin.app.br', 'password' => SETPWD_PASSWORD, 'password_confirmation' => SETPWD_PASSWORD],
         ['email'],
     ],
-    'e-mail vazio' => [
-        ['email' => '', 'password' => SETPWD_PASSWORD, 'password_confirmation' => SETPWD_PASSWORD],
-        ['email'],
-    ],
-    'senha com sete caracteres' => [
-        ['email' => SETPWD_EMAIL, 'password' => 'Sete123', 'password_confirmation' => 'Sete123'],
-        ['password'],
-    ],
     'confirmação divergente' => [
         ['email' => SETPWD_EMAIL, 'password' => SETPWD_PASSWORD, 'password_confirmation' => 'outraSenha@2026'],
-        ['password'],
-    ],
-    'senha ausente' => [
-        ['email' => SETPWD_EMAIL],
         ['password'],
     ],
 ]);

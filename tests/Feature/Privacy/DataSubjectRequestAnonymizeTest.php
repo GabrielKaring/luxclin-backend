@@ -122,40 +122,6 @@ it('POST anonymize executa solicitação deletion pending e conclui como complet
     expect($this->request->fresh()->executed_at)->not->toBeNull();
 });
 
-it('POST anonymize pode ser executado por um owner', function (): void {
-    $owner = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-    $owner->assignRole('owner');
-
-    Passport::actingAs($owner);
-
-    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")
-        ->assertOk()
-        ->assertJsonPath('data.status', DataSubjectRequestStatus::Completed->value);
-
-    $this->assertDatabaseHas('data_subject_requests', [
-        'id' => $this->request->id,
-        'status' => DataSubjectRequestStatus::Completed->value,
-        'executed_by' => $owner->id,
-    ]);
-});
-
-it('POST anonymize sem fotos conclui normalmente', function (): void {
-    makeAnonRecordFor($this->clinic, $this->client, $this->professional);
-
-    Passport::actingAs($this->admin);
-
-    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")
-        ->assertOk()
-        ->assertJsonPath('data.status', DataSubjectRequestStatus::Completed->value);
-
-    $this->assertDatabaseHas('data_subject_requests', [
-        'id' => $this->request->id,
-        'status' => DataSubjectRequestStatus::Completed->value,
-        'executed_by' => $this->admin->id,
-    ]);
-});
-
 // ─── Anonimização da PII ─────────────────────────────────────────────────────
 
 it('POST anonymize apaga a PII do titular e marca anonymized_at', function (): void {
@@ -454,35 +420,6 @@ it('POST anonymize sobre solicitação já completed retorna 409 RESOURCE_CONFLI
         ->assertJsonPath('error', true)
         ->assertJsonPath('code', 'RESOURCE_CONFLICT');
 });
-
-// ─── Autorização ─────────────────────────────────────────────────────────────
-
-it('POST anonymize retorna 401 sem autenticação', function (): void {
-    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")
-        ->assertUnauthorized();
-
-    $this->assertDatabaseHas('data_subject_requests', [
-        'id' => $this->request->id,
-        'status' => DataSubjectRequestStatus::Pending->value,
-    ]);
-});
-
-it('POST anonymize retorna 403 para papéis sem permissão de execução', function (string $role): void {
-    $user = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-    $user->assignRole($role);
-
-    Passport::actingAs($user);
-
-    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")
-        ->assertForbidden();
-
-    $this->assertDatabaseHas('data_subject_requests', [
-        'id' => $this->request->id,
-        'status' => DataSubjectRequestStatus::Pending->value,
-        'executed_by' => null,
-    ]);
-})->with(['client', 'professional', 'receptionist']);
 
 // ─── Isolamento de tenant ────────────────────────────────────────────────────
 

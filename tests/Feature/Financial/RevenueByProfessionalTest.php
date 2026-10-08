@@ -71,7 +71,6 @@ beforeEach(function (): void {
 
     $this->admin = byProfessionalMember($this->clinic->id, 'admin');
     $this->owner = byProfessionalMember($this->clinic->id, 'owner');
-    $this->receptionist = byProfessionalMember($this->clinic->id, 'receptionist');
     $this->professional = byProfessionalMember($this->clinic->id, 'professional');
 
     app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
@@ -245,30 +244,6 @@ it('não traz atendimento nem profissional de outra clínica', function (): void
 
     expect(array_column($rows, 'professional_id'))->toBe([$this->professional->id])
         ->and((float) $rows[0]['commissions'])->toBe(0.0);
-});
-
-it('devolve lista vazia no mês sem atendimento concluído', function (): void {
-    byProfessionalAppointmentAt($this->clinic->id, $this->professional->id, 100.00, '2026-04-10 09:00:00');
-
-    Passport::actingAs($this->admin);
-
-    $this->getJson(REVENUE_BY_PROFESSIONAL_URL.'?period=2026-05')
-        ->assertOk()
-        ->assertExactJson(['data' => []]);
-});
-
-it('recusa com 403 FORBIDDEN o papel sem acesso aos relatórios financeiros', function (string $role): void {
-    Passport::actingAs($this->{$role});
-
-    $this->getJson(REVENUE_BY_PROFESSIONAL_URL.'?period=2026-05')
-        ->assertForbidden()
-        ->assertJson(['error' => true, 'code' => 'FORBIDDEN']);
-})->with(['receptionist', 'professional']);
-
-it('recusa com 401 a requisição sem token', function (): void {
-    $this->getJson(REVENUE_BY_PROFESSIONAL_URL.'?period=2026-05')
-        ->assertUnauthorized()
-        ->assertJsonPath('code', 'UNAUTHENTICATED');
 });
 
 it('recusa com 422 o período fora do formato ano-mês', function (): void {

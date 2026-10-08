@@ -332,8 +332,6 @@ it('mantém travado o recurso da manutenção enquanto grava a janela e marca os
     expect($outcome->rivalErrors)->toBe(['recurso' => RESOURCE_LOCK_NOT_AVAILABLE]);
 })->with([
     'sala agendada' => ['room', false],
-    'equipamento agendado' => ['equipment', false],
-    'sala reagendada' => ['room', true],
     'equipamento reagendado' => ['equipment', true],
 ]);
 

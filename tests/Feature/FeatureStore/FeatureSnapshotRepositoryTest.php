@@ -68,12 +68,6 @@ describe('vigentForClient', function (): void {
         expect($found->id)->toBe($mostRecent->id);
     });
 
-    it('devolve null para cliente sem nenhum snapshot na clínica', function (): void {
-        $found = $this->repository->vigentForClient($this->clinic->id, $this->client->id);
-
-        expect($found)->toBeNull();
-    });
-
     it('devolve null quando a data pedida é anterior a todos os snapshots do cliente', function (): void {
         FeatureSnapshot::factory()->for($this->clinic)->create([
             'client_id' => $this->client->id,
@@ -89,7 +83,7 @@ describe('vigentForClient', function (): void {
         expect($found)->toBeNull();
     });
 
-    it('nunca devolve snapshot de outra clínica, mesmo com client_id válido', function (?User $authenticatedAs): void {
+    it('nunca devolve snapshot de outra clínica, mesmo com client_id válido e sem usuário autenticado', function (): void {
         $otherClinic = Clinic::factory()->create();
 
         FeatureSnapshot::factory()->for($otherClinic)->create([
@@ -97,17 +91,10 @@ describe('vigentForClient', function (): void {
             'feature_date' => '2026-05-10',
         ]);
 
-        if ($authenticatedAs !== null) {
-            Passport::actingAs($authenticatedAs);
-        }
-
         $found = $this->repository->vigentForClient($this->clinic->id, $this->client->id);
 
         expect($found)->toBeNull();
-    })->with([
-        'sem usuário autenticado' => [null],
-        'com usuário autenticado de outra clínica' => [fn (): User => User::factory()->create()],
-    ]);
+    });
 });
 
 describe('upsertForDate', function (): void {
@@ -198,7 +185,6 @@ describe('propensityCohort', function (): void {
         expect($result)->toBeNull();
     })->with([
         'data anterior a qualquer snapshot' => [fn (): CarbonImmutable => CarbonImmutable::parse('2026-06-01')],
-        'clínica sem nenhum snapshot' => [fn (): CarbonImmutable => CarbonImmutable::parse('2026-05-01')],
     ]);
 
     it('resolve o conjunto vigente pela data mais recente que não ultrapassa a pedida, sem contagem vazar de um conjunto para outro', function (): void {

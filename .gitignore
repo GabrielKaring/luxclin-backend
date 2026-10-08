@@ -37,9 +37,11 @@ Thumbs.db
 /coverage*.xml
 /coverage/
 
-# Configurações geradas por scripts/ci/shard.php e scripts/ci/affected.php
+# Configuração gerada por scripts/ci/shard.php
 /phpunit.shard.xml
-/phpunit.affected.xml
+
+# Cache do Pint, persistido pelo CI entre rodadas
+/.pint.cache
 
 # Contratos de API definidos no planejamento, mantidos fora do versionamento
 /docs/contratos/

@@ -1,10 +1,19 @@
-# Estágio de testes do CI: fatias, recortes e testes afetados
+# CI do backend: lint, fatias de teste e pisos de cobertura
 
-O estágio de testes do `.github/workflows/ci.yml` era um job só, `Tests + Coverage`, que rodava a suíte
-inteira com cobertura e depois os dois recortes de 90%, tudo em série. Num push na `develop` com esse
-desenho, o job levou **22m10s**. Hoje a suíte roda em quatro fatias paralelas, os recortes rodam ao
-lado delas e o `Tests + Coverage` virou um agregador: o mesmo trabalho termina em **cerca de 5m20s**,
-com os mesmos pisos.
+O `.github/workflows/ci.yml` roda quatro jobs: `Lint (Pint)`, as quatro fatias `Tests: shard N/4`, o
+agregador `Tests + Coverage` e, só em PR, o `SonarCloud Analysis`. Num PR isso dá sete checks, contra os
+doze do desenho anterior.
+
+O desenho anterior pagava trabalho repetido:
+
+- os recortes de 90% rodavam de novo, com cobertura, testes que as fatias já tinham rodado;
+- o `Affected tests` rodava outra vez um pedaço da suíte só para avisar mais cedo;
+- o `Tests: plan` era um job inteiro para um cálculo determinístico;
+- a spec da API tinha um job próprio, com o mesmo preparo de PHP do lint;
+- o Pint rodava sem cache sobre a árvore inteira.
+
+Hoje cada arquivo de teste roda uma vez por rodada, e os pisos de 80%, 90% no agendamento e 90% no
+financeiro saem todos do mesmo clover juntado.
 
 Este documento explica o grafo de jobs, o motivo de cada peça, como rodar os scripts localmente, os
 números medidos e o que pesa em cada teste.
@@ -13,18 +22,17 @@ números medidos e o que pesa em cada teste.
 
 | Arquivo | Papel |
 |---|---|
-| `.github/workflows/ci.yml` | Jobs `test-plan`, `test-shard`, `test` (`Tests + Coverage`), `coverage-appointment`, `coverage-financial`, `affected-tests` e `sonarcloud` |
-| `.github/actions/setup-backend/action.yml` | Preparo comum dos jobs com banco: ajuste do Postgres, PHP com pcov, dependências, `.env`, migrations e chaves do Passport |
-| `scripts/ci/shard.php` | Plano de fatias, configuração de cada fatia e pesos tirados do log TeamCity |
-| `scripts/ci/coverage.php` | Piso de cobertura sobre o clover juntado |
-| `scripts/ci/affected.php` | Mapa de testes afetados e seleção a partir dos arquivos alterados |
-| `scripts/ci/src/` | As classes dos três scripts, no namespace `Ci\` (PSR-4 em `autoload-dev` do `composer.json`) |
-| `phpunit.xml`, `phpunit.appointment.xml`, `phpunit.financial.xml` | Suíte inteira e os dois recortes |
+| `.github/workflows/ci.yml` | Jobs `lint` (`Lint (Pint)`), `test-shard`, `test` (`Tests + Coverage`) e `sonarcloud` |
+| `.github/actions/setup-backend/action.yml` | Preparo comum das fatias: ajuste do Postgres, PHP com pcov, dependências, `.env`, migrations e chaves do Passport |
+| `scripts/ci/shard.php` | Plano de fatias, configuração de cada fatia, pesos tirados do log TeamCity e verificação de que cada arquivo rodou uma vez |
+| `scripts/ci/coverage.php` | Piso de cobertura sobre o clover juntado, do projeto inteiro ou só dos arquivos do `<source>` de um phpunit xml |
+| `scripts/ci/src/` | As classes dos dois scripts, no namespace `Ci\` (PSR-4 em `autoload-dev` do `composer.json`) |
+| `phpunit.xml` | A suíte inteira |
+| `phpunit.appointment.xml`, `phpunit.financial.xml` | O `<source>` de cada um define os arquivos medidos pelo piso de 90%. A `<testsuite>` deles serve para rodar o recorte localmente |
 | `tests/Unit/Ci/` | Testes dos scripts |
 | `tests/Unit/Config/CiWorkflowTest.php` | Trava a forma do workflow: `needs`, `if`, nomes e passos |
 
-`phpunit.shard.xml`, `phpunit.affected.xml` e o diretório `coverage/` são gerados no CI e estão no
-`.gitignore`.
+`phpunit.shard.xml`, `.pint.cache` e o diretório `coverage/` são gerados no CI e estão no `.gitignore`.
 
 ## O grafo de jobs
 
@@ -32,40 +40,77 @@ O diagrama está em [00-diagramas.md, seção 3.3](00-diagramas.md#33-ci--backen
 
 | Job | Nome no GitHub | Depende de | Por que existe |
 |---|---|---|---|
-| `test-plan` | `Tests: plan` | nada | Calcula a repartição uma vez, para as quatro fatias receberem o mesmo plano |
-| `test-shard` | `Tests: shard N/4` | `test-plan` | Roda um quarto da suíte com cobertura em formato PHP (`.cov`) |
-| `coverage-appointment` | `Coverage: Appointment ≥90%` | nada | Piso de 90% no agendamento, onde um bug vira overbooking |
-| `coverage-financial` | `Coverage: Financial ≥90%` | nada | Piso de 90% no financeiro, onde um bug vira comissão errada |
-| `test` | `Tests + Coverage` | fatias e recortes | Agregador: exige sucesso de todos, junta a cobertura e aplica o piso de 75% |
-| `affected-tests` | `Affected tests` | nada | Só em PR. Roda só os testes ligados aos arquivos alterados, para acusar falha antes das fatias terminarem |
+| `lint` | `Lint (Pint)` | nada | Estilo pelo Pint e, no mesmo job, os dois gates da spec OpenAPI ([documento 14](14-documentacao-da-api.md)) |
+| `test-shard` | `Tests: shard N/4` | nada | Monta o plano de fatias e roda a sua parte da suíte, com cobertura em formato PHP (`.cov`) e log TeamCity |
+| `test` | `Tests + Coverage` | `test-shard` | Agregador: exige sucesso das quatro fatias, confere que cada arquivo rodou uma vez, junta a cobertura e aplica os três pisos |
 | `sonarcloud` | `SonarCloud Analysis` | `test` | Só em PR. Lê o `coverage.xml` juntado |
 
-Os recortes seguem com `./vendor/bin/pest --configuration=phpunit.<modulo>.xml --coverage --min=90`. O
-binário do Pest é chamado direto porque o `artisan test` descarta o `--coverage` quando recebe uma
-configuração.
+Todos os jobs ficam de fora em PR de rascunho (`github.event.pull_request.draft != true`); o
+`ready_for_review` dispara a rodada que o rascunho pulou.
 
 ### O nome `Tests + Coverage` é check obrigatório
 
-A proteção da `develop` e da `main` exige `Tests + Coverage` pelo nome. Renomear o job travaria todo
-merge à espera de um check que ninguém mais reporta, então o nome ficou com o agregador. `Tests: plan`,
-`Tests: shard N/4`, os dois `Coverage:` e o `Affected tests` **não** são obrigatórios: quem garante que
-eles passaram é o agregador.
+A proteção da `develop` e da `main` exige `Tests + Coverage` e `Lint (Pint)` pelo nome. Renomear um
+desses jobs travaria todo merge à espera de um check que ninguém mais reporta. Por isso o nome
+`Tests + Coverage` ficou com o agregador, e a spec entrou no `Lint (Pint)` sem renomeá-lo. As fatias
+**não** são obrigatórias: quem garante que elas passaram é o agregador.
 
 ### O agregador e o job pulado
 
-O `test` declara `needs: [test-shard, coverage-appointment, coverage-financial]` e
-`if: always() && github.event.pull_request.draft != true`. O primeiro passo lê o `toJSON(needs)` e falha
-se algum resultado for diferente de `success`.
+O `test` declara `needs: [test-shard]` e `if: always() && github.event.pull_request.draft != true`. O
+primeiro passo lê o `toJSON(needs)` e falha se algum resultado for diferente de `success`.
 
 As duas metades são necessárias:
 
 - **Sem o `always()`**, uma fatia vermelha faz o GitHub pular o `test`. Job pulado conta como aprovado
   na proteção de branch, e o merge ficaria liberado com teste quebrado.
-- **Sem a checagem de `needs.*.result`**, o `always()` faria o agregador rodar e passar mesmo com um
-  recorte em `failure` ou `cancelled`. É essa checagem que mantém obrigatórios os pisos de 90%, que
-  vivem em jobs que não são checks obrigatórios.
+- **Sem a checagem de `needs.*.result`**, o `always()` faria o agregador seguir com uma fatia em
+  `failure` ou `cancelled`. A fatia que falha não sobe o artefato, e o `shard.php verify` adiante
+  acabaria reprovando pela falta do log, mas por efeito colateral. A checagem reprova logo no primeiro
+  passo e diz qual fatia não passou.
+
+## O lint
+
+O `Lint (Pint)` roda, em ordem:
+
+1. `./vendor/bin/pint --test --parallel --cache-file=.pint.cache`;
+2. `.env`, `key:generate` e `scribe:generate` com sqlite em memória e `APP_LOCALE=pt_BR`;
+3. o gate de deriva do `docs/api/openapi.yaml` e o `@redocly/cli@2.51.2 lint`;
+4. o upload do artefato `api-docs`, com `if: always()`.
+
+Os passos da spec têm `if: ${{ !cancelled() && steps.install.outcome == 'success' }}` (e o gate e o
+linter dependem do `scribe:generate`). Assim, um Pint vermelho não esconde a deriva da spec: o job
+mostra os dois resultados na mesma rodada. O que a spec cobra e por que ela é gerada assim está no
+[documento 14](14-documentacao-da-api.md).
+
+**Cache do Pint.** O Pint guarda, por arquivo, o hash do conteúdo e a assinatura das regras. Com o
+arquivo de cache restaurado, ele só reanalisa o que mudou. Sem `--cache-file`, o cache vai para o
+diretório temporário, que no runner começa vazio a cada rodada. O `.pint.cache` é persistido pelo
+`actions/cache`:
+
+- a chave é `pint-<hash do composer.lock>-<sha>`;
+- a restauração é por prefixo, `pint-<hash do composer.lock>-`;
+- uma versão nova do Pint ou do PHP CS Fixer muda o `composer.lock` e começa um cache novo.
+
+**`--parallel`.** É experimental no Pint v1.29. Ele entrou porque, na medição local, deu o mesmo código
+de saída e o mesmo conjunto de arquivos reprovados que a rodada em série, com a árvore limpa e com
+arquivos sujos, a frio e a quente (ver [Medições](#o-pint-medido-localmente)).
 
 ## As fatias
+
+### Cada fatia monta o próprio plano
+
+Cada fatia restaura `coverage/test-weights.json` do cache `test-weights-*` e roda
+`shard.php plan --shards=4` seguido de `shard.php config --shard=N`. O plano é determinístico: os
+mesmos pesos e os mesmos arquivos dão o mesmo plano nas quatro fatias. Antes, um job `Tests: plan`
+calculava o plano uma vez e o repassava por artefato, o que custava um job inteiro e atrasava as fatias
+para um cálculo que leva menos de um segundo.
+
+O risco de cada fatia calcular por conta própria é ler caches diferentes. Isso acontece se um push na
+`develop` salvar pesos novos no meio da rodada: um arquivo pode deixar de rodar em todas as fatias, ou
+rodar em duas. O agregador cobre isso com o `shard.php verify` (`Ci\Sharding\ShardRunCheck`), que lê os
+quatro logs TeamCity e reprova se algum arquivo da suíte não aparece em nenhum ou aparece em mais de um.
+Quando isso acontece, a rodada fica vermelha com a lista dos arquivos, e rodar de novo resolve.
 
 ### Repartição por peso (LPT)
 
@@ -73,14 +118,13 @@ As duas metades são necessárias:
 um à fatia mais leve até ali (`Ci\Sharding\ShardPlanner`). O empate é desfeito pelo caminho e pela fatia
 de menor número, então os mesmos pesos sempre dão o mesmo plano.
 
-O peso vem de `coverage/test-weights.json`, restaurado do cache `test-weights-*`. Arquivo sem medição,
-como um teste novo, pesa a contagem estimada de testes vezes a média de segundos por teste dos medidos
-(`Ci\Sharding\TestWeights::forFiles`). Sem arquivo de pesos, o peso é a própria contagem, que o
-`Ci\Sharding\TestCountEstimator` tira das declarações `it(`, `test(` e `function test*(`, sem expandir
-datasets.
+Arquivo sem medição, como um teste novo, pesa a contagem estimada de testes vezes a média de segundos
+por teste dos medidos (`Ci\Sharding\TestWeights::forFiles`). Sem arquivo de pesos, o peso é a própria
+contagem, que o `Ci\Sharding\TestCountEstimator` tira das declarações `it(`, `test(` e `function test*(`,
+sem expandir datasets.
 
-O número 4 aparece em dois lugares que andam juntos: o `--shards=4` do `Plan shards` e a matriz
-`shard: [1, 2, 3, 4]` do `test-shard`.
+O número 4 aparece em dois lugares que andam juntos: o `--shards=4` do passo `Configure shard` e a
+matriz `shard: [1, 2, 3, 4]` do `test-shard`.
 
 ### Pesos do log TeamCity, não do JUnit
 
@@ -91,7 +135,7 @@ falha.
 
 O log TeamCity é texto por linha e não passa por esse merge. O paratest intercala os processos num log
 só, e o `Ci\Sharding\TeamCityLog` atribui cada duração ao arquivo do último teste iniciado no mesmo
-`flowId`.
+`flowId`. O mesmo log diz ao `verify` quais arquivos rodaram em cada fatia.
 
 ### `phpunit.shard.xml`
 
@@ -107,50 +151,56 @@ A fatia roda:
   --coverage-php=coverage/shard-N.cov --log-teamcity=coverage/shard-N.teamcity
 ```
 
-## A cobertura juntada
+## A cobertura juntada e os três pisos
 
-O `Tests + Coverage` baixa os quatro `.cov` e roda
-`phpcov merge --clover coverage.xml coverage` (`phpunit/phpcov` em `require-dev`). O piso de 75% é
-aplicado por `scripts/ci/coverage.php check coverage.xml --min=75`, que lê `statements` e
-`coveredstatements` das métricas de projeto do clover, a mesma conta de linhas que o `--min` do Pest
-faz. Juntar as quatro fatias deu, localmente, a mesma porcentagem da rodada única com
-`pest --parallel --coverage`.
+O `Tests + Coverage` baixa os quatro `.cov` e os quatro logs TeamCity e então:
+
+1. roda `shard.php verify --configuration=phpunit.xml coverage/shard-*.teamcity`;
+2. junta a cobertura com `phpcov merge --clover coverage.xml coverage` (`phpunit/phpcov` em
+   `require-dev`);
+3. aplica os três pisos sobre o mesmo `coverage.xml`.
+
+Os três pisos rodam no mesmo passo, e o passo só reprova no fim, para mostrar os três resultados mesmo
+que o primeiro já tenha falhado:
+
+```bash
+php scripts/ci/coverage.php check coverage.xml --min=80
+php scripts/ci/coverage.php check coverage.xml --min=90 --source=phpunit.appointment.xml
+php scripts/ci/coverage.php check coverage.xml --min=90 --source=phpunit.financial.xml
+```
+
+Sem `--source`, o `coverage.php` lê `statements` e `coveredstatements` das métricas de projeto do
+clover, a mesma conta de linhas que o `--min` do Pest faz. Com `--source`, o
+`Ci\Coverage\CoverageSource` lê o `<source><include>` do xml (`directory`, com o `suffix`, e `file`), e o
+`Ci\Coverage\CloverLineCoverage::fromFileWithin` soma as métricas só dos arquivos do clover que casam
+com ele. O clover traz o caminho absoluto do runner, que é casado relativo ao diretório do xml, a raiz
+do repositório. Entrada do `<source>` sem nenhum arquivo no clover gera um `::warning::`, e clover sem
+nenhum arquivo do recorte reprova.
 
 O `coverage.xml` sobe como artefato `coverage-report`, que o Sonar baixa.
 
-## Testes afetados
+### O piso por módulo mede a suíte inteira
 
-O `Affected tests` é retorno rápido, não substituto: a suíte em fatias continua rodando no mesmo PR, com
-todos os pisos.
+Até esta mudança, cada recorte rodava num job próprio só a `<testsuite>` do seu xml, com
+`--coverage --min=90`. O piso media quanto **os testes do recorte** cobriam os arquivos do módulo.
+Agora ele mede quanto **a suíte inteira** cobre esses mesmos arquivos (decisão de 08/10/2026). Os
+motivos:
 
-**O mapa.** No push da `develop`, o agregador roda
-`scripts/ci/affected.php map --output=coverage/affected-map.json coverage/shard-*.cov`. Os `.cov` guardam,
-por linha de `app/`, os testes que a executaram. O `Ci\Affected\TestMap` reduz isso a um JSON
-`arquivo de app/ → arquivos de teste`, salvo no cache `affected-map-<sha>`.
+- os recortes rodavam de novo, com cobertura, testes que as fatias já tinham rodado, com cerca de
+  3m30s por recorte na última rodada medida;
+- o recorte reprovava PR que estava verde: na LUX-245, um teste fora da `<testsuite>` do recorte cobria
+  o código do módulo, a suíte inteira passava e o PR caía no piso de 90%.
 
-**A seleção.** No PR, o job lista os alterados com `git diff --name-only --no-renames HEAD^1 HEAD`. O
-`HEAD` do checkout de PR é o merge commit e o `HEAD^1` é a base com que ele foi montado, por isso o
-checkout usa `fetch-depth: 0`. O `--no-renames` lista o caminho antigo do arquivo renomeado, que é o
-que o mapa conhece. Entram os testes alterados e os testes mapeados para os arquivos de `app/`
-alterados (`Ci\Affected\TestSelector`), e a lista vira o `phpunit.affected.xml`, rodado com
-`--parallel` e sem cobertura.
-
-**O fallback.** O job sai verde com um `::notice::` e não roda nada quando:
-
-- não há mapa no cache;
-- o PR toca um caminho que alcança a suíte inteira sem passar por linha coberta: `config/*`,
-  `database/*`, `routes/*`, `bootstrap/*`, `lang/*`, `composer.*`, `.env.example`, `phpunit*.xml`,
-  `tests/TestCase.php`, `tests/Pest.php` ou `tests/Support/*`;
-- nenhum teste ficou ligado aos alterados, como num PR só de documentação.
-
-Arquivo `.php` alterado que o mapa não conhece aparece num `::notice::Fora do mapa de testes`.
+A consequência aceita é um piso mais fácil de passar, porque qualquer teste que exercite o código do
+módulo conta. Na medição local, o agendamento foi de 96,49% (só o recorte) para 98,39% (suíte
+inteira), e o financeiro ficou em 94,54% nos dois casos, com o mesmo total de linhas executáveis.
 
 ## Concorrência e Postgres
 
 **`concurrency`.** O grupo é `${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}`,
 com `cancel-in-progress` só quando o evento é `pull_request`. Um push novo no mesmo PR cancela a rodada
 anterior, que já não vale nada. No push da `develop` e da `main` o grupo é o `run_id`, único por
-rodada, então nada é cancelado: é dali que saem os pesos e o mapa.
+rodada, então nada é cancelado: é dali que saem os pesos.
 
 **Postgres.** O `services:` do Actions não aceita argumentos de comando para o container, então o
 `setup-backend` ajusta o servidor depois de ele subir, com `ALTER SYSTEM SET` e `pg_reload_conf()`:
@@ -159,24 +209,29 @@ então durabilidade em queda de energia não tem valor ali.
 
 ## O que a `develop` precisa ter rodado
 
-Pesos e mapa só nascem no **push na `develop`** com este workflow: os passos `Build test weights`,
-`Save test weights`, `Build affected test map` e `Save affected test map` têm
-`if: github.event_name == 'push' && github.ref == 'refs/heads/develop'`. Até o primeiro push assim:
+Os pesos só nascem no **push na `develop`**: os passos `Build test weights` e `Save test weights` têm
+`if: github.event_name == 'push' && github.ref == 'refs/heads/develop'`. Até o primeiro push assim, cada
+fatia loga `Sem arquivo de pesos` e reparte pela contagem.
 
-- o `Tests: plan` loga `Sem arquivo de pesos` e reparte pela contagem;
-- o `Affected tests` cai no fallback `sem mapa de testes`.
+Os caches `test-weights-*` e `pint-*` são lidos por prefixo, então o PR pega a entrada mais recente que
+o escopo de cache dele enxerga. Pela regra de escopo do `actions/cache`, o PR lê o cache da própria
+branch, da branch base e da branch padrão do repositório, que é a `main`:
 
-Os dois caches são lidos por prefixo (`restore-keys: test-weights-` e `affected-map-`), então o PR pega
-a entrada mais recente que o escopo de cache dele enxerga. Pela regra de escopo do `actions/cache`, o
-PR lê o cache da própria branch, da branch base e da branch padrão do repositório, que é a `main`. PR
-contra a `develop` lê os pesos e o mapa dela. PR contra a `main` não enxerga o cache da `develop` e roda
-com contagem e fallback.
+- PR contra a `develop` lê os pesos e o cache do Pint dela;
+- PR contra a `main` não enxerga o cache da `develop`: reparte pela contagem e roda o Pint a frio na
+  primeira rodada.
+
+O cache do Pint também é salvo nas rodadas do próprio PR, então o segundo push do mesmo PR já parte do
+cache do primeiro.
 
 ## Rodar localmente
 
 Os scripts rodam no container do Sail. Os caminhos de saída são relativos à raiz do repositório.
 
 ```bash
+# lint como o CI faz
+sail bin pint --test --parallel --cache-file=.pint.cache
+
 # pesos a partir de um log TeamCity (de uma rodada local ou de um artefato test-shard-N baixado do CI)
 sail test --log-teamcity coverage/local.teamcity
 sail php scripts/ci/shard.php weights --output=coverage/test-weights.json coverage/local.teamcity
@@ -187,15 +242,19 @@ sail php scripts/ci/shard.php plan --shards=4 --output=coverage/shard-plan.json
 sail php scripts/ci/shard.php config --plan=coverage/shard-plan.json --shard=2 --output=phpunit.shard.xml
 sail php vendor/bin/pest --configuration=phpunit.shard.xml
 
-# piso sobre um clover
-sail php scripts/ci/coverage.php check coverage.xml --min=75
+# cada arquivo da suíte rodou exatamente uma vez nos logs informados
+sail php scripts/ci/shard.php verify coverage/local.teamcity
 
-# mapa a partir dos .cov das fatias, e seleção para os arquivos alterados contra a develop
-sail php -d memory_limit=-1 scripts/ci/affected.php map --output=coverage/affected-map.json coverage/shard-*.cov
-git diff --name-only --no-renames develop... > coverage/changed-files.txt
-sail php scripts/ci/affected.php select --map=coverage/affected-map.json --changed=coverage/changed-files.txt --output=phpunit.affected.xml
-sail php vendor/bin/pest --parallel --configuration=phpunit.affected.xml
+# os três pisos sobre um clover da suíte inteira
+sail php vendor/bin/pest --parallel --coverage --coverage-clover=coverage.xml
+sail php scripts/ci/coverage.php check coverage.xml --min=80
+sail php scripts/ci/coverage.php check coverage.xml --min=90 --source=phpunit.appointment.xml
+sail php scripts/ci/coverage.php check coverage.xml --min=90 --source=phpunit.financial.xml
 ```
+
+Para rodar só um recorte, como antes, o xml continua valendo:
+`sail php vendor/bin/pest --configuration=phpunit.appointment.xml --coverage`. O binário do Pest é
+chamado direto porque o `artisan test` descarta o `--coverage` quando recebe uma configuração.
 
 Para a cobertura local, o container tem o pcov carregado e habilitado. O
 `sail php vendor/bin/pest --coverage` usa o pcov e roda o recorte de agendamento em 115 s, contra 197 s
@@ -204,7 +263,9 @@ com o Xdebug em modo de cobertura. O `artisan test --coverage` escolhe o Xdebug 
 
 ## Medições
 
-### Antes: um job só
+As três primeiras seções são histórico dos desenhos anteriores e citam jobs que já não existem.
+
+### Histórico: um job só
 
 Run 37470171310, push na `develop` (commit e513d06), CI antigo:
 
@@ -219,9 +280,9 @@ Run 37470171310, push na `develop` (commit e513d06), CI antigo:
 Uma rodada verde anterior, a run 37026839099, tinha dado 12m48s de suíte, 1m54s e 2m01s nos recortes e
 ~50 s de preparo, cerca de 17,5 min no total.
 
-### Depois: fatias e recortes em paralelo
+### Histórico: fatias, recortes e testes afetados em paralelo
 
-Duas rodadas de PR, ainda **sem pesos e sem mapa**: o plano repartiu pela contagem e o
+Duas rodadas de PR, ainda **sem pesos e sem mapa de afetados**: o plano repartiu pela contagem e o
 `Affected tests` caiu no fallback.
 
 | Job | Run 37483553747 (commit 984b5ca) | Run 37493564887 (commit 519361e) |
@@ -239,20 +300,69 @@ Duas rodadas de PR, ainda **sem pesos e sem mapa**: o plano repartiu pela contag
 | **Do disparo ao `Tests + Coverage` verde** | **5m34s** | **5m13s** |
 | Do disparo ao Sonar | 6m58s | 6m39s |
 
-O caminho crítico é plano → fatia mais lenta → agregador. Cada job com banco paga ~40 s de preparo
-(23 a 33 s para subir o container do Postgres e 10 a 20 s do `setup-backend`), que antes era pago
+O caminho crítico era plano → fatia mais lenta → agregador. Cada job com banco paga ~40 s de preparo
+(23 a 33 s para subir o container do Postgres e 10 a 20 s do `setup-backend`), que no job único era pago
 uma vez.
 
 **Tempo de máquina.** Somados plano, fatias, recortes, `Affected tests` e agregador, os jobs de teste
 deram 21m24s e 21m12s, contra os 22m10s do job único. O preparo repetido é compensado pelo
 `--parallel --processes=2` dentro de cada fatia: o passo de teste das quatro fatias somou 658 s na primeira rodada,
 contra os 963 s da suíte em série. Como o GitHub cobra cada job arredondado para o minuto de cima, os
-minutos cobrados sobem um pouco: cerca de 25 contra 23.
+minutos cobrados subiram um pouco: cerca de 25 contra 23.
 
 **Desequilíbrio.** Nas duas rodadas a fatia 2 foi a mais lenta, com 204 s no passo de teste, contra
 103 s a 176 s das outras. É o efeito de repartir pela contagem, que não sabe que o custo por teste
-varia de arquivo para arquivo. Com os pesos da `develop` a diferença deve cair: é uma estimativa feita
-sobre um plano local, porque o cache de pesos ainda não existe (ver o perfil abaixo).
+varia de arquivo para arquivo. Na época, a queda com os pesos da `develop` era uma estimativa sobre um
+plano local, porque o cache de pesos ainda não existia (ver o perfil abaixo).
+
+### Histórico: última rodada com doze checks
+
+Run 37778091213, PR #81 (commit b5a2637), o último grafo antes desta mudança. Duração de cada job, do
+início ao fim, tirada do `gh run view --json jobs`:
+
+| Job | Duração |
+|---|---|
+| `Lint (Pint)` | 3m59s |
+| `Documentação da API (deriva + lint)` | 26 s |
+| `Tests: plan` | 18 s |
+| `Tests: shard 1/4` | 4m17s |
+| `Tests: shard 2/4` | 4m03s |
+| `Tests: shard 3/4` | 3m10s |
+| `Tests: shard 4/4` | 3m48s |
+| `Coverage: Appointment ≥90%` | 3m22s |
+| `Coverage: Financial ≥90%` | 3m31s |
+| `Affected tests` | 44 s |
+| `Tests + Coverage` (agregador) | 24 s |
+| `SonarCloud Analysis` | 1m31s |
+| **Do disparo ao `Tests + Coverage` verde** | **5m09s** |
+| Do disparo ao Sonar | 6m43s |
+
+Somados, os doze jobs deram 29m33s de máquina, ou 36 minutos com cada job arredondado para o minuto
+de cima. O `Lint (Pint)` terminou 4m03s depois do disparo, perto do caminho crítico dos testes, e quase
+todo esse tempo era o Pint sem cache: o job da spec, com o mesmo `composer install`, levou 26 s.
+
+### O Pint medido localmente
+
+No Sail (12 CPUs, PHP 8.4.21, Pint 1.29.0), sobre os 937 arquivos PHP versionados, três rodadas por
+cenário:
+
+| Cenário | Tempo de parede |
+|---|---|
+| Sem `--cache-file` e com o diretório temporário vazio, como o runner fazia | 52,3 s |
+| `--cache-file` a frio, em série | 47,6 a 51,2 s |
+| `--cache-file` a frio, `--parallel` | 16,6 a 19,5 s |
+| `--cache-file` a quente, em série | 0,30 a 0,32 s |
+| `--cache-file` a quente, `--parallel` | 0,83 a 0,91 s |
+
+Com dois arquivos sujos, todos os cenários saíram com código 1 e reprovaram os mesmos dois arquivos. O
+`--parallel` custa cerca de meio segundo a quente e economiza cerca de 30 s a frio. A frio é o caso do
+primeiro PR depois de uma mudança no `composer.lock` e do PR contra a `main`.
+
+### O grafo atual no runner
+
+Os tempos do grafo atual no runner, do disparo ao `Tests + Coverage` verde, minutos de máquina e o
+`Lint (Pint)` a frio e a quente, serão medidos no primeiro run do PR desta mudança e registrados aqui.
+Até lá, não há número medido no runner para este desenho.
 
 ## Perfil do custo por teste
 
@@ -294,6 +404,70 @@ rodada. O seeder rodou 3245 vezes, uma por teste com banco.
 **CI contra local.** A suíte em série com pcov levou 963 s no runner, 232 ms por teste. A estimativa local
 equivalente, 455 s × 1,38, dá 628 s, 151 ms por teste: o runner é cerca de 1,5× mais lento por teste.
 
+## Redução da suíte (out/2026)
+
+A suíte passou de **4288 casos** (run 37788651299) para **2571**, com a regra de um caso por regra:
+
+- fica cada regra de negócio observável (o que a API devolve ou grava, e o código de erro), o isolamento
+  entre clínicas (um caso por rota que aceita id), um caso por fronteira de limite e o teste de regressão
+  de bug registrado;
+- sai o caso de dataset que passa pelo mesmo caminho com outro valor (fica 1, ou 2 quando o valor muda o
+  ramo) e o teste que repete outro, do mesmo arquivo ou de outro, pela mesma regra;
+- validação de campo obrigatório vira um caso só, com o payload vazio e todas as chaves de erro de uma vez;
+- o 403 por papel ou rota fica com a `RoutePermissionMatrixTest`, e o envelope `FORBIDDEN` só no
+  `ForbiddenEnvelopeTest`;
+- testes de arquitetura e de config (`Unit/Architecture`, `Unit/Config`, `Unit/Ci`) não entram no corte;
+- na dúvida, fica.
+
+A trava de cada corte: nenhuma linha de `app/` coberta antes pode ficar descoberta depois (base de 8455
+linhas, medidas com pcov na suíte inteira), e os pisos de 80% global e 90% em agendamento e financeiro
+continuam passando.
+
+| Área | Antes | Depois |
+|---|---|---|
+| `Feature/Analytics` | 65 | 33 |
+| `Feature/Appointment` | 417 | 311 |
+| `Feature/Auth` | 473 | 305 |
+| `Feature/Authorization` | 29 | 24 |
+| `Feature/Client` | 163 | 116 |
+| `Feature/Clinic` | 228 | 123 |
+| `Feature/Clinical` | 171 | 114 |
+| `Feature/Dashboard` | 109 | 71 |
+| `Feature/Documentation` | 10 | 5 |
+| `Feature/ExampleTest.php` | 2 | 0 |
+| `Feature/FeatureStore` | 124 | 106 |
+| `Feature/Financial` | 432 | 199 |
+| `Feature/HealthTest.php` | 5 | 4 |
+| `Feature/Http` | 39 | 24 |
+| `Feature/Mail` | 55 | 39 |
+| `Feature/Observability` | 17 | 13 |
+| `Feature/Onboarding` | 220 | 81 |
+| `Feature/Portal` | 235 | 113 |
+| `Feature/Privacy` | 105 | 69 |
+| `Feature/Resource` | 209 | 139 |
+| `Feature/Settings` | 25 | 20 |
+| `Feature/User` | 189 | 108 |
+| `Feature/Validation` | 19 | 17 |
+| `Unit/Architecture` | 11 | 11 |
+| `Unit/Ci` | 30 | 30 |
+| `Unit/Config` | 136 | 136 |
+| `Unit/Console` | 4 | 4 |
+| `Unit/DTOs` | 2 | 2 |
+| `Unit/Enums` | 203 | 34 |
+| `Unit/ExampleTest.php` | 1 | 0 |
+| `Unit/Http` | 67 | 25 |
+| `Unit/Mail` | 14 | 12 |
+| `Unit/Models` | 31 | 13 |
+| `Unit/Notifications` | 14 | 9 |
+| `Unit/Privacy` | 6 | 6 |
+| `Unit/Providers` | 1 | 1 |
+| `Unit/Rules` | 90 | 39 |
+| `Unit/Services` | 205 | 143 |
+| `Unit/Support` | 132 | 72 |
+| **Total** | **4288** | **2571** |
+
+Os tempos do CI depois da redução serão medidos no primeiro run do PR desta mudança e registrados aqui.
+
 ## Melhorias sugeridas
 
 Nenhuma delas foi aplicada. Os ganhos são estimativas a partir do perfil acima.
@@ -306,11 +480,11 @@ Nenhuma delas foi aplicada. Os ganhos são estimativas a partir do perfil acima.
 
 ## Limitações conhecidas
 
-- **`resources/views` fica fora do mapa.** O `phpunit.xml` só declara `app/` em `<source>`, então
-  mudança em view de e-mail ou PDF não liga a teste nenhum e acaba em `Fora do mapa` ou na seleção vazia.
-  A suíte em fatias cobre.
-- **`fetch-depth: 0` no `Affected tests`.** O `git diff HEAD^1 HEAD` precisa do pai do merge commit, que
-  o checkout raso não traz. Nas rodadas medidas o checkout com histórico inteiro levou 1 a 2 s.
-- **O mapa é da última `develop`.** Teste novo ou que passou a cobrir um arquivo depois disso só é pego
-  pela suíte em fatias, que continua obrigatória. A seleção é um atalho para falhar cedo, nunca a prova
-  de que o PR está verde.
+- **O piso por módulo é mais permissivo que o recorte.** Um teste de outro módulo que passe pelo código
+  do agendamento conta para os 90%, mesmo sem afirmar nada sobre ele. É o preço aceito para não
+  reprovar PR verde nem rodar a suíte duas vezes.
+- **Pesos novos no meio da rodada reprovam o PR.** Se um push na `develop` salvar pesos entre o início
+  de duas fatias, o `shard.php verify` acusa arquivo faltando ou repetido. A rodada precisa ser
+  disparada de novo.
+- **`--parallel` do Pint é experimental no v1.29.** Se uma versão nova do Pint passar a divergir da
+  rodada em série, basta tirar a opção do passo `Run Pint (lint)`: o cache continua valendo sozinho.

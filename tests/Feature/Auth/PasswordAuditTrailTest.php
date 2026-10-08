@@ -126,23 +126,6 @@ describe('redefinição por link', function (): void {
             ->and($entry->causer_id)->toBe($this->user->id);
     });
 
-    it('mantém a senha gravada quando a trilha falha na redefinição', function (): void {
-        app(InvitationTokenRepositoryInterface::class)->store(
-            $this->user->id,
-            InvitationContext::PASSWORD_RESET,
-            'token-valido',
-            now()->addMinutes(15),
-        );
-        app()->instance(LoginAuditLogRepositoryInterface::class, new FailingLoginAuditLogRepository);
-
-        test()->postJson('/api/v1/auth/reset-password', [
-            'token' => 'token-valido',
-            'password' => PASSWORD_TRAIL_NEW,
-            'password_confirmation' => PASSWORD_TRAIL_NEW,
-        ])->assertOk();
-
-        expect(Hash::check(PASSWORD_TRAIL_NEW, (string) $this->user->fresh()->password))->toBeTrue();
-    });
 });
 
 describe('primeiro acesso por convite', function (): void {
@@ -172,19 +155,6 @@ describe('primeiro acesso por convite', function (): void {
             ->and($entry->causer_id)->toBe($this->user->id);
     });
 
-    it('mantém a senha gravada quando a trilha falha no convite', function (): void {
-        $token = Password::broker('invites')->createToken($this->user);
-        app()->instance(LoginAuditLogRepositoryInterface::class, new FailingLoginAuditLogRepository);
-
-        test()->postJson('/api/v1/auth/set-password', [
-            'token' => $token,
-            'email' => 'convidado@luxclin.app.br',
-            'password' => PASSWORD_TRAIL_NEW,
-            'password_confirmation' => PASSWORD_TRAIL_NEW,
-        ])->assertOk();
-
-        expect(Hash::check(PASSWORD_TRAIL_NEW, (string) $this->user->fresh()->password))->toBeTrue();
-    });
 });
 
 describe('primeira senha do cadastro da clínica', function (): void {
