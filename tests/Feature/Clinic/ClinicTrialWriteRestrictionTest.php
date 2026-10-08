@@ -125,6 +125,18 @@ describe('teste vencido', function (): void {
         $this->assertDatabaseMissing('rooms', ['name' => 'Sala Nova']);
     });
 
+    it('informa a eliminação sete dias depois do aviso atrasado no /me e no bloqueio de escrita', function (): void {
+        $clinic = trialWriteClinic(ClinicAccessStatus::TrialExpired, '2025-09-01 10:00:00', [
+            'trial_deletion_warned_at' => Carbon::parse('2026-01-18 13:30:00', 'UTC'),
+        ]);
+        Passport::actingAs(trialWriteMember($clinic, 'owner'));
+
+        $deletionAt = $this->getJson('/api/v1/me')->assertOk()->json('data.clinic.access.deletion_at');
+
+        expect(Carbon::parse($deletionAt)->equalTo(Carbon::parse('2026-01-25 13:30:00', 'UTC')))->toBeTrue();
+        expectTrialExpired(trialWriteRoom(), '2026-01-25 13:30:00');
+    });
+
     it('mantém a consulta e as exportações abertas', function (string $role, string $uri): void {
         $this->app->instance(PdfRendererInterface::class, new FakePdfRenderer);
         $clinic = trialExpiredClinic();

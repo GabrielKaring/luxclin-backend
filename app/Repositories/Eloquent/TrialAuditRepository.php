@@ -24,4 +24,18 @@ class TrialAuditRepository implements TrialAuditRepositoryInterface
             ])
             ->log($activity->value);
     }
+
+    public function recordPurge(Clinic $clinic, array $counts): void
+    {
+        activity()
+            ->useLog(ActivityLogName::Trial->value)
+            ->withProperties([
+                'clinic_id' => $clinic->id,
+                'old' => $clinic->access_status->value,
+                'trial_ends_at' => $clinic->trial_ends_at?->toISOString(),
+                'trial_deletion_warned_at' => $clinic->trial_deletion_warned_at?->toISOString(),
+                'counts' => $counts,
+            ])
+            ->log(TrialActivity::Purged->value);
+    }
 }

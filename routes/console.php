@@ -16,3 +16,11 @@ Schedule::command('ml:build-features')
     ->onFailure(function (): void {
         Log::error('A materialização da feature store falhou.');
     });
+
+Schedule::command('clinic:process-trials')
+    ->dailyAt('04:00')
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->onFailure(function (): void {
+        Log::error('A rotina do teste gratuito falhou.');
+    });

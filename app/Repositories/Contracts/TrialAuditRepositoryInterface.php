@@ -11,4 +11,11 @@ use App\Models\Clinic;
 interface TrialAuditRepositoryInterface
 {
     public function recordTransition(Clinic $clinic, TrialActivity $activity, ClinicAccessStatus $from): void;
+
+    /**
+     * Sem subject: a clínica já não existe quando a eliminação é registrada.
+     *
+     * @param  array<string, int>  $counts
+     */
+    public function recordPurge(Clinic $clinic, array $counts): void;
 }

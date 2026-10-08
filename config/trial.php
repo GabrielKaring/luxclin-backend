@@ -18,4 +18,15 @@ return [
     */
     'purge_after_days' => (int) env('TRIAL_PURGE_AFTER_DAYS', 90),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Antecedência do aviso de eliminação ao owner (dias)
+    |--------------------------------------------------------------------------
+    |
+    | Também é o intervalo mínimo entre o aviso e a eliminação: se a rotina
+    | avisar com atraso, a eliminação espera esse prazo a partir do aviso real.
+    |
+    */
+    'warning_days' => (int) env('TRIAL_WARNING_DAYS', 7),
+
 ];
