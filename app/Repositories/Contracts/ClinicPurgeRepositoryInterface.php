@@ -12,7 +12,6 @@ interface ClinicPurgeRepositoryInterface
     public function storedFiles(string $clinicId): array;
 
     /**
-
      * @return array<string, int> contagem do que foi apagado
      */
     public function purge(string $clinicId): array;

@@ -74,7 +74,7 @@ class ClinicTrialService
         return $this->effectiveStatus($clinic)->allowsWrites();
     }
 
-    public function effectiveStatus(Clinic $clinic): ClinicAccessStatus
+    private function effectiveStatus(Clinic $clinic): ClinicAccessStatus
     {
         return match ($clinic->access_status) {
             ClinicAccessStatus::Trial => $clinic->trial_ends_at?->isFuture() === false
