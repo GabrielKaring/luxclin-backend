@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1\Portal;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Portal\PortalRegisterConfirmRequest;
 use App\Http\Requests\Portal\PortalRegisterRequest;
+use App\Http\Resources\UserResource;
 use App\Services\Auth\PortalRegistrationService;
 use Illuminate\Http\JsonResponse;
 use Knuckles\Scribe\Attributes\Endpoint;
@@ -38,5 +40,22 @@ class PortalAuthController extends Controller
         return response()->json([
             'data' => ['message' => 'Enviamos um e-mail para você confirmar o cadastro.'],
         ], 202);
+    }
+
+    #[Endpoint('Confirmar registro do cliente', 'Troca o token do link de confirmação pela conta do cliente, com a senha definida aqui, e abre a sessão. Ficha da recepção na mesma clínica, com o CPF informado no cadastro e ainda sem e-mail e sem senha, é vinculada; sem ficha, a conta é criada. O link vale uma vez só.')]
+    #[Unauthenticated]
+    #[Response(['data' => ['user' => ['id' => '01900000-0000-7000-8000-000000000002', 'name' => 'Maria Souza', 'email' => 'maria.souza@email.com'], 'token_type' => 'Bearer', 'expires_in' => 3600, 'access_token' => 'string', 'refresh_token' => 'string', 'refresh_token_expires_in' => 604800]], status: 201)]
+    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['token' => ['Não foi possível concluir o cadastro com este link. Faça o cadastro de novo ou procure a clínica.']]], status: 422, description: 'Recusa única para token inexistente, vencido ou já usado, CPF cuja ficha já tem acesso ao portal, e-mail que ganhou conta depois do cadastro e clínica que deixou de aceitar cadastro. Senha fora da política responde em details.password.')]
+    #[Response(['error' => true, 'code' => 'TOO_MANY_REQUESTS', 'message' => 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'], status: 429, description: 'Mesmo teto de troca de credencial do /auth/set-password, por token e por IP. O cabeçalho Retry-After diz quantos segundos esperar.')]
+    public function confirm(PortalRegisterConfirmRequest $request): JsonResponse
+    {
+        $result = $this->registration->confirm(
+            $request->validated('token'),
+            $request->validated('password'),
+        );
+
+        return response()->json([
+            'data' => array_merge(['user' => new UserResource($result['user'])], $result['tokens']),
+        ], 201);
     }
 }

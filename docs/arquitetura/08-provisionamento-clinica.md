@@ -354,6 +354,39 @@ O critério é o da seção "O formulário não diz quem já é cliente", aplica
   antes do dispatch: deixar para o job faria o paciente esperar um e-mail que não vem. A checagem é
   regra de negócio e mora no `PortalRegistrationService`, não no Request.
 
+### A confirmação
+
+A tela `/register/patient/confirm?token=` manda `token`, `password` e `password_confirmation` para o
+`POST /api/v1/portal/register/confirm`, público. A senha segue o `Password::defaults()`, com os erros em
+`password` como em toda troca de senha. O `PortalRegistrationService::confirm` faz numa transação só:
+
+1. busca a intenção pelo hash do token, entre as ainda no prazo, e trava a linha
+   (`findUnexpiredByTokenForUpdate`);
+2. confere de novo que o endereço não tem conta (`emailExistsIncludingTrashed`);
+3. confere de novo a clínica, pela mesma regra do formulário: cadastro concluído e teste gratuito válido;
+4. vincula a ficha da recepção com o CPF da intenção na mesma clínica, se ela não tem e-mail nem senha,
+   está ativa e não foi removida; sem ficha, cria o usuário com nome, e-mail, CPF e telefone da intenção.
+   Na ficha vinculada, o nome é o da recepção, e o telefone da intenção só substitui o da ficha quando
+   foi informado;
+5. marca o e-mail como verificado, porque abrir o link é a prova de que a caixa é de quem se cadastrou;
+6. atribui o papel `client` com o team da clínica e apaga a intenção.
+
+Depois do commit, a escrita de senha vai para a trilha (`password.changed`, origem `portal_register`) e
+a sessão é aberta pelo `AuthService::login`. A resposta é `201` com `{"data": {"user": ..., ...tokens}}`,
+no formato do login. A trilha fica fora da transação porque uma falha dela não pode desfazer a conta.
+
+**A recusa é uma só.** Token inexistente, vencido ou já usado, CPF cuja ficha já tem acesso, endereço
+que ganhou conta entre o cadastro e a confirmação e clínica que deixou de aceitar cadastro respondem o
+mesmo `422` `VALIDATION_ERROR`, em `token`: `Não foi possível concluir o cadastro com este link. Faça o
+cadastro de novo ou procure a clínica.` O link é tudo o que a pessoa apresenta, e dizer qual parte
+falhou contaria se aquele CPF é paciente da clínica. Só chega a essa resposta quem controla a caixa que
+recebeu o link, e sob o limiter `credential-exchange`, o mesmo do `/auth/set-password`, que conta por
+token e por IP.
+
+**Confirmar duas vezes cria uma conta só.** A trava da intenção serializa as confirmações do mesmo
+link: a primeira cria a conta e apaga a intenção, e as outras não acham mais a intenção e recebem a
+recusa.
+
 ### Repetição, abuso e descarte
 
 - **Limite de taxa.** O limiter `portal-register` mantém 30 por minuto e 60 por hora por IP e ganha 3

@@ -27,13 +27,32 @@ class PortalRegistrationIntentRepository implements PortalRegistrationIntentRepo
             'email' => $data->email,
             'cpf' => $data->cpf,
             'phone' => $data->phone,
-            'token_hash' => hash('sha256', $data->token),
+            'token_hash' => self::hash($data->token),
             'expires_at' => $data->expiresAt,
         ]], ['clinic_id', 'email'], self::REPLACED_ON_RESUBMIT);
+    }
+
+    public function findUnexpiredByTokenForUpdate(string $token, CarbonInterface $at): ?PortalRegistrationIntent
+    {
+        return PortalRegistrationIntent::query()
+            ->where('token_hash', self::hash($token))
+            ->where('expires_at', '>', $at)
+            ->lockForUpdate()
+            ->first();
+    }
+
+    public function delete(PortalRegistrationIntent $intent): void
+    {
+        $intent->delete();
     }
 
     public function deleteExpiredBy(CarbonInterface $at): int
     {
         return PortalRegistrationIntent::query()->where('expires_at', '<=', $at)->delete();
+    }
+
+    private static function hash(string $token): string
+    {
+        return hash('sha256', $token);
     }
 }

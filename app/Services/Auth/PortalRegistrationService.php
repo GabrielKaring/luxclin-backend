@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace App\Services\Auth;
 
 use App\DTOs\Portal\PortalRegistrationIntentData;
+use App\Enums\PasswordChangeOrigin;
 use App\Jobs\ProcessPortalRegistration;
+use App\Models\Clinic;
+use App\Models\PortalRegistrationIntent;
+use App\Models\User;
 use App\Notifications\PortalRegistrationAccountExistsNotification;
 use App\Notifications\PortalRegistrationConfirmationNotification;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
@@ -15,12 +19,16 @@ use App\Services\Clinic\ClinicTrialService;
 use App\Services\Mail\DeliverabilityGuard;
 use App\Support\Cpf;
 use App\Support\Email;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Spatie\Permission\PermissionRegistrar;
 
 class PortalRegistrationService
 {
     private const TOKEN_LENGTH = 64;
+
+    private const CLIENT_ROLE = 'client';
 
     public function __construct(
         private readonly PortalRegistrationIntentRepositoryInterface $intents,
@@ -28,6 +36,9 @@ class PortalRegistrationService
         private readonly ClinicRepositoryInterface $clinics,
         private readonly ClinicTrialService $trial,
         private readonly DeliverabilityGuard $deliverability,
+        private readonly AuthService $auth,
+        private readonly PasswordAuditLog $audit,
+        private readonly PermissionRegistrar $permissions,
     ) {}
 
     /**
@@ -77,6 +88,44 @@ class PortalRegistrationService
     }
 
     /**
+     * @return array{user: User, tokens: array<string, mixed>}
+     *
+     * @throws ValidationException quando o link não pode mais virar conta
+     */
+    public function confirm(string $token, string $password): array
+    {
+        $user = DB::transaction(function () use ($token, $password): User {
+            $intent = $this->intents->findUnexpiredByTokenForUpdate($token, now());
+
+            if ($intent === null || $this->users->emailExistsIncludingTrashed($intent->email)) {
+                $this->refuseConfirmation();
+            }
+
+            $clinic = $this->clinics->find($intent->clinic_id);
+
+            if ($clinic === null || $this->clinicRefusal($clinic) !== null) {
+                $this->refuseConfirmation();
+            }
+
+            $this->permissions->setPermissionsTeamId($clinic->id);
+
+            $user = $this->users->markEmailVerified($this->createOrClaimAccount($intent, $password));
+
+            if (! $user->hasRole(self::CLIENT_ROLE)) {
+                $user->assignRole(self::CLIENT_ROLE);
+            }
+
+            $this->intents->delete($intent);
+
+            return $user;
+        });
+
+        $this->audit->changed($user, PasswordChangeOrigin::PORTAL_REGISTER);
+
+        return ['user' => $user, 'tokens' => $this->auth->login($user->email, $password)];
+    }
+
+    /**
      * @return int quantas intenções vencidas foram apagadas
      */
     public function discardExpired(): int
@@ -85,26 +134,64 @@ class PortalRegistrationService
     }
 
     /**
+     * @throws ValidationException quando a ficha encontrada pelo CPF não é reivindicável
+     */
+    private function createOrClaimAccount(PortalRegistrationIntent $intent, string $password): User
+    {
+        $existing = $this->users->findByCpfAndClinic($intent->cpf, $intent->clinic_id);
+
+        if ($existing === null) {
+            return $this->users->create([
+                'name' => $intent->name,
+                'email' => $intent->email,
+                'password' => $password,
+                'cpf' => $intent->cpf,
+                'phone' => $intent->phone,
+                'clinic_id' => $intent->clinic_id,
+            ]);
+        }
+
+        if ($existing->trashed() || $existing->password !== null || $existing->email !== null || ! $existing->is_active) {
+            $this->refuseConfirmation();
+        }
+
+        return $this->users->update($existing, [
+            'email' => $intent->email,
+            'password' => $password,
+            'phone' => $intent->phone ?? $existing->phone,
+        ]);
+    }
+
+    /**
      * @throws ValidationException
      */
     private function ensureClinicAcceptsRegistrations(string $clinicId): void
     {
         $clinic = $this->clinics->find($clinicId);
+        $refusal = $clinic === null ? null : $this->clinicRefusal($clinic);
 
-        if ($clinic === null) {
-            return;
+        if ($refusal !== null) {
+            throw ValidationException::withMessages(['clinic_id' => [$refusal]]);
         }
+    }
 
+    private function clinicRefusal(Clinic $clinic): ?string
+    {
         if (! $clinic->onboarding_step->isCompleted()) {
-            throw ValidationException::withMessages([
-                'clinic_id' => ['Esta clínica ainda não está atendendo pelo portal.'],
-            ]);
+            return 'Esta clínica ainda não está atendendo pelo portal.';
         }
 
         if (! $this->trial->allowsWrites($clinic)) {
-            throw ValidationException::withMessages([
-                'clinic_id' => ['Esta clínica não está aceitando novos cadastros pelo portal.'],
-            ]);
+            return 'Esta clínica não está aceitando novos cadastros pelo portal.';
         }
+
+        return null;
+    }
+
+    private function refuseConfirmation(): never
+    {
+        throw ValidationException::withMessages([
+            'token' => ['Não foi possível concluir o cadastro com este link. Faça o cadastro de novo ou procure a clínica.'],
+        ]);
     }
 }

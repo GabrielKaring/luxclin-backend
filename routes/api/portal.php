@@ -23,6 +23,7 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::post('/register', [PortalAuthController::class, 'register'])->middleware('throttle:portal-register');
+Route::post('/register/confirm', [PortalAuthController::class, 'confirm'])->middleware('throttle:credential-exchange');
 
 Route::middleware(['auth:api', 'throttle:authenticated', 'role:client', 'permission:patients.view-own-portal', 'onboarding.completed', 'clinic.writable'])->group(function (): void {
     Route::get('/profile', [PortalProfileController::class, 'show']);

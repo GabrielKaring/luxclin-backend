@@ -6525,6 +6525,134 @@ paths:
                 - cpf
                 - clinic_id
       security: []
+  /api/v1/portal/register/confirm:
+    post:
+      summary: 'Confirmar registro do cliente'
+      operationId: confirmarRegistroDoCliente
+      description: 'Troca o token do link de confirmação pela conta do cliente, com a senha definida aqui, e abre a sessão. Ficha da recepção na mesma clínica, com o CPF informado no cadastro e ainda sem e-mail e sem senha, é vinculada; sem ficha, a conta é criada. O link vale uma vez só.'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    user:
+                      id: 01900000-0000-7000-8000-000000000002
+                      name: 'Maria Souza'
+                      email: maria.souza@email.com
+                    token_type: Bearer
+                    expires_in: 3600
+                    access_token: string
+                    refresh_token: string
+                    refresh_token_expires_in: 604800
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      user:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: 01900000-0000-7000-8000-000000000002
+                          name:
+                            type: string
+                            example: 'Maria Souza'
+                          email:
+                            type: string
+                            example: maria.souza@email.com
+                      token_type:
+                        type: string
+                        example: Bearer
+                      expires_in:
+                        type: integer
+                        example: 3600
+                      access_token:
+                        type: string
+                        example: string
+                      refresh_token:
+                        type: string
+                        example: string
+                      refresh_token_expires_in:
+                        type: integer
+                        example: 604800
+        422:
+          description: 'Recusa única para token inexistente, vencido ou já usado, CPF cuja ficha já tem acesso ao portal, e-mail que ganhou conta depois do cadastro e clínica que deixou de aceitar cadastro. Senha fora da política responde em details.password.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    token:
+                      - 'Não foi possível concluir o cadastro com este link. Faça o cadastro de novo ou procure a clínica.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      token:
+                        type: array
+                        example:
+                          - 'Não foi possível concluir o cadastro com este link. Faça o cadastro de novo ou procure a clínica.'
+                        items:
+                          type: string
+        429:
+          description: 'Mesmo teto de troca de credencial do /auth/set-password, por token e por IP. O cabeçalho Retry-After diz quantos segundos esperar.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+      tags:
+        - 'Portal do Cliente'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+                  description: 'Token do link de confirmação enviado por e-mail, com 64 caracteres.'
+                  example: Hn3kQ...
+                password:
+                  type: string
+                  description: 'Senha escolhida: mínimo 8 caracteres, com maiúscula, minúscula, número e símbolo.'
+                  example: SenhaNova@123
+              required:
+                - token
+                - password
+      security: []
   /api/v1/portal/profile:
     get:
       summary: 'Ler meu cadastro'
