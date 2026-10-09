@@ -22,9 +22,13 @@ class ClinicRegistrationConfirmationNotification extends Notification implements
         private readonly int $expireHours,
     ) {}
 
+    /**
+     * O link leva à mesma tela do convite de onboarding: é ela que troca o token
+     * por sessão, e a troca do token de cadastro cria a clínica.
+     */
     public static function urlFor(string $token): string
     {
-        return rtrim(config('app.frontend_url'), '/').'/confirm-registration?token='.urlencode($token);
+        return ClinicOnboardingNotification::urlFor($token);
     }
 
     public function via(): array

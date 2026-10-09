@@ -25,6 +25,11 @@ a 14 dias. Sem a flag ela nasce `active`, com `trial_ends_at` nulo. A migration
 `2026_10_08_000001_add_trial_access_to_clinics_table` criou a coluna com default `active`, então
 toda clínica que já existia ficou fora do teste.
 
+A clínica que nasce pelo cadastro público sempre entra em teste, sem flag: é a confirmação do
+e-mail que a cria, e os 14 dias contam **da confirmação**, não do cadastro. O link pode ser aberto
+horas depois do formulário, e esse tempo não sai do teste de quem ainda nem tinha conta. O caminho
+está no [documento 8](08-provisionamento-clinica.md), seção "Cadastro público".
+
 A terceira coluna, `trial_deletion_warned_at`, guarda quando o owner foi avisado da eliminação.
 
 ### O status efetivo

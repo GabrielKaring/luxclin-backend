@@ -4990,7 +4990,7 @@ paths:
     post:
       summary: 'Abrir convite'
       operationId: abrirConvite
-      description: 'Troca o link do convite por uma sessão e informa o passo atual do cadastro'
+      description: 'Troca o link do convite, ou o da confirmação do cadastro público, por uma sessão e informa o passo atual do cadastro. Na confirmação, cria antes a clínica em teste gratuito com o owner'
       parameters: []
       responses: {  }
       tags:

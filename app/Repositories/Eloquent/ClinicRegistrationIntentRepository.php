@@ -16,11 +16,21 @@ class ClinicRegistrationIntentRepository implements ClinicRegistrationIntentRepo
             'clinic_name' => $data->clinicName,
             'owner_name' => $data->ownerName,
             'email' => $data->email,
-            'token_hash' => hash('sha256', $data->token),
+            'token_hash' => self::hash($data->token),
             'terms_version' => $data->termsVersion,
             'terms_accepted_at' => $data->termsAcceptedAt,
             'terms_accepted_ip' => $data->termsAcceptedIp,
             'expires_at' => $data->expiresAt,
         ]);
+    }
+
+    public function findByToken(string $token): ?ClinicRegistrationIntent
+    {
+        return ClinicRegistrationIntent::query()->where('token_hash', self::hash($token))->first();
+    }
+
+    private static function hash(string $token): string
+    {
+        return hash('sha256', $token);
     }
 }

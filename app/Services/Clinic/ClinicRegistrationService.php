@@ -12,11 +12,11 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 
 /**
- * Registra a intenção de cadastro vinda do formulário público e pede a
- * confirmação do endereço informado.
+ * Registra a intenção de cadastro vinda do formulário público, pede a
+ * confirmação do endereço informado e, quando o link é aberto, a confirma.
  *
- * Nada de clínica, usuário ou papel nasce aqui: o cadastro só guarda o que foi
- * informado e o aceite dos termos. Quem cria o tenant é a confirmação do link.
+ * O registro não cria clínica, usuário nem papel: só guarda o que foi informado
+ * e o aceite dos termos. Quem cria o tenant é a confirmação do link.
  */
 class ClinicRegistrationService
 {
@@ -25,6 +25,7 @@ class ClinicRegistrationService
     public function __construct(
         private readonly ClinicRegistrationIntentRepositoryInterface $intents,
         private readonly DeliverabilityGuard $deliverability,
+        private readonly ClinicProvisioningService $provisioning,
     ) {}
 
     public function register(string $clinicName, string $ownerName, string $email, string $acceptedFromIp): void
@@ -46,12 +47,21 @@ class ClinicRegistrationService
         $this->sendConfirmation($intent->email, $clinicName, $token, $expireHours);
     }
 
-    /**
-     * O endereço vem da intenção já gravada, que é quem canoniza o que foi
-     * digitado. Endereço bloqueado por devolução não recebe nova tentativa, e o
-     * cadastro segue adiante: quem se cadastra não fica sabendo o que o provedor
-     * registrou sobre aquele endereço.
-     */
+    public function confirm(string $token): ?string
+    {
+        $intent = $this->intents->findByToken($token);
+
+        if ($intent === null) {
+            return null;
+        }
+
+        return $this->provisioning->provisionConfirmedRegistration(
+            $intent->clinic_name,
+            $intent->owner_name,
+            $intent->email,
+        );
+    }
+
     private function sendConfirmation(string $address, string $clinicName, string $token, int $expireHours): void
     {
         $notification = new ClinicRegistrationConfirmationNotification($token, $clinicName, $address, $expireHours);

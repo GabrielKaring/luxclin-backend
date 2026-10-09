@@ -175,8 +175,8 @@ A intenção de cadastro público (`ClinicRegistrationIntent`) fica fora do hist
 `LogsActivity`. Quase tudo no `fillable` dela é o que a regra acima tira do log: `token_hash` é
 credencial (quem tem o token confirma o cadastro), e `owner_name`, `email` e `terms_accepted_ip` são
 PII de alguém que ainda não é titular de conta nenhuma, então nenhum expurgo da anonimização o
-alcança. Sobraria `clinic_name`, `terms_version` e `expires_at`, que sem o resto não dizem de quem é
-o cadastro. A prova do aceite também não depende do log: data, versão do documento e IP ficam na
+alcança. Sobraria `clinic_name`, `terms_version`, `terms_accepted_at` e `expires_at`, que sem o resto
+não dizem de quem é o cadastro. A prova do aceite também não depende do log: data, versão do documento e IP ficam na
 própria linha da intenção. E a linha é de vida curta por desenho, com descarte na confirmação e no
 vencimento ainda por fazer (ver "O que a eliminação não alcança"); um log dela sobreviveria a esse
 descarte, sem `clinic_id` e fora da eliminação da clínica.

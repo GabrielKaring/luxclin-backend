@@ -134,7 +134,7 @@ it('envia o link de confirmação ao endereço normalizado, com token de 64 cara
         ->and($intent->getAttributes())->not->toContain($token);
 });
 
-it('leva o link à tela de confirmação do frontend e escreve no e-mail o mesmo prazo gravado na intenção', function (): void {
+it('leva o link à tela de onboarding do frontend com o token e escreve no e-mail o mesmo prazo gravado na intenção', function (): void {
     config(['auth.registration_intent_expire_hours' => 36]);
 
     $this->postJson(REGISTER_CLINIC_URL, registerClinicPayload())->assertStatus(202);
@@ -144,7 +144,7 @@ it('leva o link à tela de confirmação do frontend e escreve no e-mail o mesmo
         function (ClinicRegistrationConfirmationNotification $notification): bool {
             $mail = $notification->toMail();
 
-            expect((string) $mail->actionUrl)->toStartWith('https://app.luxclin.app.br/confirm-registration?token=')
+            expect((string) $mail->actionUrl)->toMatch('#^https://app\.luxclin\.app\.br/onboarding\?token=[A-Za-z0-9]{64}$#')
                 ->and($mail->viewData['highlightHeading'])->toContain('O link expira em 36 horas.');
 
             return true;

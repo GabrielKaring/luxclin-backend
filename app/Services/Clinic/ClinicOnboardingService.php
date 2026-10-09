@@ -46,6 +46,7 @@ class ClinicOnboardingService
         private readonly InvitationTokenRepositoryInterface $invitations,
         private readonly AuthService $auth,
         private readonly OnboardingInvitationIssuer $invitationIssuer,
+        private readonly ClinicRegistrationService $registrations,
         private readonly DeliverabilityGuard $deliverability,
         private readonly PasswordAuditLog $audit,
     ) {}
@@ -76,11 +77,22 @@ class ClinicOnboardingService
     }
 
     /**
-     * Abre o convite: estabelece a sessão do owner e informa onde ele parou.
+     * Abre o link do onboarding: estabelece a sessão do owner e informa onde ele parou.
+     *
+     * O link é o do convite ou o da confirmação do cadastro público. O segundo
+     * primeiro cria a clínica e emite o convite, que é trocado na mesma
+     * transação: se a sessão não sai, a clínica também não fica.
      *
      * @throws ValidationException quando o link não vale mais
      */
-    public function openInvitation(string $invitationToken): OnboardingSession
+    public function openInvitation(string $token): OnboardingSession
+    {
+        return DB::transaction(fn (): OnboardingSession => $this->exchangeInvitation(
+            $this->registrations->confirm($token) ?? $token,
+        ));
+    }
+
+    private function exchangeInvitation(string $invitationToken): OnboardingSession
     {
         $ownerId = $this->invitations->findPendingUserId(
             $invitationToken,

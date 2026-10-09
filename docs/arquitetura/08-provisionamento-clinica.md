@@ -163,3 +163,36 @@ e o comando recusa os dois juntos.
 
 A conversão para `active` é o `clinic:convert-trial {cnpj}`, também por CNPJ. O ciclo inteiro,
 do bloqueio de escrita à eliminação, está no [documento 18](18-teste-gratuito-ciclo-de-vida.md).
+
+## Cadastro público
+
+O formulário público (`POST /api/v1/auth/register-clinic`) não cria tenant: grava a intenção de
+cadastro e manda o link de confirmação. O link leva à **mesma tela do convite**,
+`/onboarding?token=` — `ClinicRegistrationConfirmationNotification::urlFor()` delega ao
+`ClinicOnboardingNotification::urlFor()`, que continua sendo o único lugar que monta o literal.
+
+A tela troca o token no `POST /api/v1/onboarding/session`, como faz com o convite. O
+`ClinicOnboardingService::openInvitation` pergunta primeiro ao `ClinicRegistrationService::confirm`
+se o token é de uma intenção; se for, o tenant nasce ali, e o resto segue o caminho do convite:
+
+1. `ClinicProvisioningService::provisionConfirmedRegistration` cria clínica, papéis e owner pela
+   mesma transação do `provision`, com o nome da clínica, o nome e o e-mail da intenção, sempre em
+   teste gratuito, e emite o convite de onboarding **sem e-mail**
+   (`OnboardingInvitationIssuer::issueUnsentFor`). Quem confirmou já está com o link aberto, e um
+   segundo e-mail traria um link que a própria confirmação gasta em seguida.
+2. A abertura avança o passo de `registered` para `setting_password` e troca o convite pelo grant
+   `clinic_onboarding`. A resposta é a mesma do convite: tokens de sessão e `step`.
+
+Tudo isso roda numa transação só. Se a troca pelo grant falha, a clínica, o owner e o convite
+voltam junto, e a pessoa não fica com um tenant criado e sem sessão.
+
+O que muda em relação ao `provision`:
+
+- **Sem CNPJ.** A clínica nasce com `document` nulo; o CNPJ é pedido no passo de dados da clínica
+  do onboarding. Até lá, o `clinic:provision --resend` e o `clinic:convert-trial`, que localizam a
+  clínica por CNPJ, não a alcançam; o reenvio pelo próprio owner (`/onboarding/resend`) alcança.
+- **Sem consulta de MX.** O endereço acabou de receber o link: a regra de domínio entregável já
+  rodou no formulário, e a confirmação é a prova de que a caixa existe.
+- **O teste conta da confirmação**, porque é nela que o `ClinicTrialService::start` roda.
+
+Token que não é de convite nem de intenção recebe a mesma recusa do convite inválido.

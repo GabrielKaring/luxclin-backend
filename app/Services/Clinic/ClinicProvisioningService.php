@@ -7,6 +7,8 @@ namespace App\Services\Clinic;
 use App\DTOs\Clinic\ProvisionedClinicData;
 use App\Enums\OnboardingStep;
 use App\Exceptions\ClinicProvisioningException;
+use App\Models\Clinic;
+use App\Models\User;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\RoleRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
@@ -22,7 +24,8 @@ use Spatie\Permission\PermissionRegistrar;
  * Cria o tenant de uma clínica cliente e convida o owner a concluir o cadastro.
  *
  * Não depende de requisição HTTP nem de payload de gateway: hoje é chamado pelo comando de
- * provisionamento e, quando o checkout existir, pelo webhook de pagamento aprovado.
+ * provisionamento e pela confirmação do cadastro público e, quando o checkout existir, pelo
+ * webhook de pagamento aprovado.
  */
 class ClinicProvisioningService
 {
@@ -57,7 +60,32 @@ class ClinicProvisioningService
 
         $this->refuseUndeliverableOwnerEmail($ownerEmail);
 
-        [$clinic, $owner] = DB::transaction(function () use ($clinicName, $document, $ownerName, $ownerEmail, $trial): array {
+        [$clinic, $owner] = $this->createTenant($clinicName, $document, $ownerName, $ownerEmail, $trial);
+
+        return new ProvisionedClinicData($clinic, $owner, $this->invitationIssuer->issueFor($clinic, $owner));
+    }
+
+    /**
+     * Cria a clínica em teste de um cadastro público confirmado e devolve o
+     * convite do owner em claro, sem e-mail: quem confirmou está com o link
+     * aberto e troca o convite por sessão na mesma requisição.
+     *
+     * O CNPJ fica para o onboarding, e o endereço dispensa a consulta de MX
+     * porque acabou de receber o link da confirmação.
+     */
+    public function provisionConfirmedRegistration(string $clinicName, string $ownerName, string $ownerEmail): string
+    {
+        [, $owner] = $this->createTenant($clinicName, null, $ownerName, $ownerEmail, true);
+
+        return $this->invitationIssuer->issueUnsentFor($owner);
+    }
+
+    /**
+     * @return array{Clinic, User}
+     */
+    private function createTenant(string $clinicName, ?string $document, string $ownerName, string $ownerEmail, bool $trial): array
+    {
+        return DB::transaction(function () use ($clinicName, $document, $ownerName, $ownerEmail, $trial): array {
             $clinic = $this->clinics->create([
                 'name' => $clinicName,
                 'document' => $document,
@@ -90,8 +118,6 @@ class ClinicProvisioningService
 
             return [$clinic, $owner];
         });
-
-        return new ProvisionedClinicData($clinic, $owner, $this->invitationIssuer->issueFor($clinic, $owner));
     }
 
     private function refuseUndeliverableOwnerEmail(string $ownerEmail): void

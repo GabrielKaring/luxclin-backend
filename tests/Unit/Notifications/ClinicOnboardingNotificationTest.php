@@ -49,3 +49,12 @@ it('identifica a clínica na mensagem', function (): void {
 
     expect(implode(' ', $mail->introLines))->toContain('Clínica Bem Estar');
 });
+
+it('não transforma em link o nome da clínica escrito como Markdown', function (): void {
+    $html = (string) (new ClinicOnboardingNotification('tok', '[regularize aqui](https://evil.example/pagar)', 'owner@clinica.com'))
+        ->toMail()
+        ->render();
+
+    expect($html)->not->toMatch('/href="https:\/\/evil\.example/')
+        ->and($html)->toContain('A conta da');
+});

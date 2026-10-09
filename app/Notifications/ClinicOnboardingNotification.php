@@ -6,6 +6,7 @@ namespace App\Notifications;
 
 use App\Notifications\Concerns\LogsDeliveryFailure;
 use App\Notifications\Messages\LuxMailMessage;
+use App\Support\MailMarkdown;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
@@ -40,7 +41,7 @@ class ClinicOnboardingNotification extends Notification implements ShouldQueue
             ->eyebrow('Acesso seguro')
             ->preheader('A conta da sua clínica está criada. Defina a senha e conclua o cadastro.')
             ->greeting('Bem-vindo ao Luxclin!')
-            ->line("A conta da {$this->clinicName} já está criada e falta pouco para começar a atender.")
+            ->line('A conta da '.MailMarkdown::escape($this->clinicName).' já está criada e falta pouco para começar a atender.')
             ->line('Clique no botão abaixo para definir sua senha e completar o cadastro da clínica.')
             ->action('Cadastrar minha clínica', $url)
             ->highlight(
