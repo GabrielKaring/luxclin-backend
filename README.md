@@ -6,7 +6,7 @@ API REST para gestão de clínicas de estética. Permite que múltiplas clínica
 
 ## O que faz
 
-- **Autenticação** — login, refresh de token e logout via OAuth2 (Passport Password Grant). Não há cadastro público de equipe: a conta de quem opera a clínica nasce por provisionamento (`clinic:provision`) ou por convite do admin, entregue por e-mail com link de definição de senha.
+- **Autenticação** — login, refresh de token e logout via OAuth2 (Passport Password Grant). A conta de quem opera a clínica nasce por provisionamento (`clinic:provision`), pelo cadastro público da landing page, que cria a clínica em teste gratuito de 14 dias quando o owner confirma o e-mail, ou por convite do admin, entregue por e-mail com link de definição de senha.
 - **Gestão de usuários** — quem tem `users.manage` (o admin, por padrão) cria e gerencia a equipe da clínica (profissionais, recepcionistas). Inativação de usuário bloqueia o login.
 - **Agenda** — agendamentos vinculados a profissional, procedimento e cliente, com ciclo de status: `pending → confirmed → completed / cancelled / no_show`.
 - **Financeiro** — cálculo e registro de comissões por atendimento concluído.

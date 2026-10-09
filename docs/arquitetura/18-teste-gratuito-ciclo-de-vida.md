@@ -20,10 +20,10 @@ O estado vive na própria clínica, na coluna `clinics.access_status`, com o enu
 | `trial_expired` | O teste terminou e a clínica não converteu | não |
 | `active` | Clínica convertida, ou que nunca esteve em teste | sim |
 
-O teste é **opt-in**: `clinic:provision ... --trial` cria a clínica em `trial` com `trial_ends_at`
-a 14 dias. Sem a flag ela nasce `active`, com `trial_ends_at` nulo. A migration
-`2026_10_08_000001_add_trial_access_to_clinics_table` criou a coluna com default `active`, então
-toda clínica que já existia ficou fora do teste.
+No `clinic:provision`, o teste é **opt-in**: `clinic:provision ... --trial` cria a clínica em
+`trial` com `trial_ends_at` a 14 dias. Sem a flag ela nasce `active`, com `trial_ends_at` nulo.
+A migration `2026_10_08_000001_add_trial_access_to_clinics_table` criou a coluna com default
+`active`, então toda clínica que já existia ficou fora do teste.
 
 A clínica que nasce pelo cadastro público sempre entra em teste, sem flag: é a confirmação do
 e-mail que a cria, e os 14 dias contam **da confirmação**, não do cadastro. O link pode ser aberto

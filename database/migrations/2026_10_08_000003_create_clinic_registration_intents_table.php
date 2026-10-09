@@ -21,15 +21,13 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->string('clinic_name');
             $table->string('owner_name');
-            $table->string('email');
+            $table->string('email')->unique();
             $table->char('token_hash', 64)->unique();
             $table->string('terms_version', 40);
             $table->timestamp('terms_accepted_at');
             $table->string('terms_accepted_ip', 45);
-            $table->timestamp('expires_at');
+            $table->timestamp('expires_at')->index();
             $table->timestamps();
-
-            $table->index('email');
         });
     }
 

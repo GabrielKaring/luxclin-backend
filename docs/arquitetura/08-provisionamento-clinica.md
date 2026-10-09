@@ -103,8 +103,8 @@ existe.
 desconhecido, usuário que não é owner, conta inativa e cadastro já concluído terminam iguais, em
 silêncio: a resposta não pode virar consulta de quem tem conta no sistema.
 
-É a única rota do projeto com limite de taxa, e o limiter (`onboarding-resend`, definido no
-`AppServiceProvider`) conta em duas chaves. Só por IP não protegeria o alvo real do abuso — a caixa
+O limite de taxa desta rota (`onboarding-resend`, definido no `AppServiceProvider`) conta em duas
+chaves. Só por IP não protegeria o alvo real do abuso — a caixa
 de entrada de quem recebe —, porque endereços rotativos furariam o teto; e ainda faria uma clínica
 atrás de NAT gastar a cota coletivamente. O segundo limite é pelo hash do e-mail alvo.
 

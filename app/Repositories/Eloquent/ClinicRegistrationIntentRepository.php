@@ -7,7 +7,6 @@ namespace App\Repositories\Eloquent;
 use App\DTOs\Clinic\ClinicRegistrationIntentData;
 use App\Models\ClinicRegistrationIntent;
 use App\Repositories\Contracts\ClinicRegistrationIntentRepositoryInterface;
-use App\Support\Email;
 use Carbon\CarbonInterface;
 
 class ClinicRegistrationIntentRepository implements ClinicRegistrationIntentRepositoryInterface
@@ -27,7 +26,7 @@ class ClinicRegistrationIntentRepository implements ClinicRegistrationIntentRepo
         ClinicRegistrationIntent::query()->upsert([[
             'clinic_name' => $data->clinicName,
             'owner_name' => $data->ownerName,
-            'email' => Email::normalize($data->email),
+            'email' => $data->email,
             'token_hash' => self::hash($data->token),
             'terms_version' => $data->termsVersion,
             'terms_accepted_at' => $data->termsAcceptedAt,

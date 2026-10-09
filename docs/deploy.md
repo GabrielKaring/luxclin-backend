@@ -387,6 +387,7 @@ Sem isso, estes tetos viram um balde único para a instalação inteira:
 | `POST /api/v1/auth/forgot-password` | `password-reset` | 5 por minuto |
 | `POST /api/v1/onboarding/resend` | `onboarding-resend` | 5 por minuto |
 | `POST /api/v1/portal/register` | `portal-register` | 30 por minuto e 60 por hora |
+| `POST /api/v1/auth/register-clinic` | `clinic-registration` | 5 por minuto e 20 por hora |
 | `POST /api/v1/auth/set-password` e `POST /api/v1/auth/reset-password` | `credential-exchange` | piso de 30 por minuto e 200 por hora |
 
 `POST /api/v1/onboarding/session` (`credential-exchange`, piso de 30 por minuto e 200 por hora) e `POST /api/v1/auth/refresh` (`token-refresh`, piso de 600 por minuto) saem do Next sem `X-Forwarded-For` por desenho, então o piso por IP deles já é balde da instalação inteira em qualquer topologia, o que foi aceito em 06/10/2026. O teto principal desses dois é pela chave do token. Os pisos são os padrões de `credential_throttle` em `config/auth.php`, ajustáveis por variável de ambiente. O teto `authenticated` conta por usuário e não depende de nada desta subseção.
