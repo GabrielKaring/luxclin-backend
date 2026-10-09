@@ -5,6 +5,12 @@
 - Docker + Docker Compose
 - Laravel Sail (já incluso via `composer`)
 
+O Sail só suporta macOS, Linux e Windows **via WSL2** — em Git Bash ou PowerShell ele aborta com
+`Unsupported operating system [MINGW64_NT-...]`. Em Windows, portanto, escolha antes de começar:
+abrir o projeto dentro do WSL2 e seguir este guia como está, ou rodar do Windows e trocar cada
+`sail` por `docker compose` — ver [Windows sem WSL2](#windows-sem-wsl2), que reescreve os passos 2
+a 7.
+
 ---
 
 ## 1. Variáveis de ambiente
@@ -126,6 +132,66 @@ chmod -R 775 storage bootstrap/cache
 
 ---
 
+## Windows sem WSL2
+
+Rodando do Windows (Git Bash ou PowerShell), o wrapper `sail` está fora de jogo e todo comando vira
+`docker compose`. Isso tem duas consequências que não são óbvias.
+
+**O `exec` cru entra como `root`.** O `sail artisan` sempre faz `exec -u sail`; o `docker compose
+exec` sem `-u` roda como `root` e deixa como `root` todo arquivo que o comando gerar. Quem paga é o
+passo 6: as chaves do Passport nascem `root:root` em modo 600/640, o PHP-FPM roda como `sail` e não
+as lê, e **toda** requisição morre em 500 com `Key path ".../storage/oauth-public.key" does not
+exist or is not readable` — inclusive `/api/health`, que não tem nada de OAuth, porque o
+`PassportServiceProvider` monta o resource server no boot. Corrigir a permissão depois funciona,
+mas o certo é nunca criar o arquivo errado: **passe `-u sail` em todo `exec`**.
+
+**O Git Bash reescreve caminho absoluto.** O MSYS converte `/var/www/html` em
+`C:/Program Files/Git/var/www/html` antes de o argumento chegar ao Docker, então todo comando que
+menciona caminho de container precisa de `MSYS_NO_PATHCONV=1` na frente. No PowerShell esse prefixo
+não existe nem é necessário.
+
+Com isso, o equivalente dos passos 2 a 7 (Git Bash; no PowerShell, tire o `MSYS_NO_PATHCONV=1` e
+troque `$(pwd -W)` por `${PWD}`):
+
+```bash
+# 2. Dependências — `pwd -W` dá o caminho em formato Windows, que é o que o Docker monta.
+#    Sem `-u`: o vendor/ nasce do usuário do host, que é o que o Windows quer.
+MSYS_NO_PATHCONV=1 docker compose run --rm -v "$(pwd -W):/var/www/html" -w /var/www/html \
+  laravelsail/php84-composer:latest composer install --ignore-platform-reqs
+
+# 3. Containers — WWWUSER/WWWGROUP não têm `id -u` aqui; 1000 é o par padrão da imagem e serve,
+#    porque no bind mount do Docker Desktop a posse do arquivo é sintetizada de todo jeito.
+export WWWUSER=1000 WWWGROUP=1000
+docker compose up -d --build
+
+# 4 a 7 — sempre com -u sail
+MSYS_NO_PATHCONV=1 docker compose exec -u sail laravel.test php artisan key:generate
+MSYS_NO_PATHCONV=1 docker compose exec -u sail laravel.test php artisan migrate
+MSYS_NO_PATHCONV=1 docker compose exec -u sail laravel.test php artisan passport:keys --force
+MSYS_NO_PATHCONV=1 docker compose exec -u sail laravel.test php artisan passport:client \
+  --password --name="Luxclin Password Grant" --provider=users
+# grave client_id/secret no .env, limpe o cache de config e semeie
+MSYS_NO_PATHCONV=1 docker compose exec -u sail laravel.test php artisan config:clear
+MSYS_NO_PATHCONV=1 docker compose exec -u sail laravel.test php artisan db:seed
+```
+
+Se as chaves já nasceram como `root`, não precisa refazer o setup inteiro — apagá-las e regerar como
+`sail` basta, e é mais barato que acertar permissão na mão:
+
+```bash
+rm -f storage/oauth-private.key storage/oauth-public.key
+MSYS_NO_PATHCONV=1 docker compose exec -u sail laravel.test php artisan passport:keys --force
+```
+
+As chaves assinam os tokens, então regerar invalida todo access token em circulação; em
+desenvolvimento, é só refazer o login.
+
+O `docker compose` também avisa `The "WWWUSER" variable is not set` em cada comando. No `exec` é
+inofensivo — a variável só é lida na criação do container —, mas no `up` não: é exatamente o cenário
+que o passo 3 descreve, com o `worker` em ciclo de reinício. Exporte o par antes de qualquer `up`.
+
+---
+
 ## Fila e worker
 
 A fila roda em Redis (`QUEUE_CONNECTION=redis`), numa conexão dedicada apontando para o banco 2, e
@@ -168,6 +234,11 @@ sail artisan config:clear           # limpa cache de configuração
 sail test                           # roda a suite de testes
 sail artisan queue:heartbeat-check  # o worker da fila está vivo?
 ```
+
+Em Windows sem WSL2, `sail <algo>` lê-se
+`MSYS_NO_PATHCONV=1 docker compose exec -u sail laravel.test <algo>` — exceto `up` e `down`, que são
+`docker compose up -d` / `docker compose down` com `WWWUSER`/`WWWGROUP` exportados. Ver
+[Windows sem WSL2](#windows-sem-wsl2).
 
 ---
 
