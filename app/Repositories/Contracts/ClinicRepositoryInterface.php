@@ -19,6 +19,11 @@ interface ClinicRepositoryInterface
 
     public function findByDocument(string $document): ?Clinic;
 
+    /**
+     * Inclui a clínica removida, que continua ocupando o CNPJ no índice único.
+     */
+    public function findByDocumentIncludingTrashed(string $document): ?Clinic;
+
     public function findByDocumentForUpdate(string $document): ?Clinic;
 
     /**

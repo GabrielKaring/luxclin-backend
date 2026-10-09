@@ -36,6 +36,11 @@ class ClinicRepository implements ClinicRepositoryInterface
         return Clinic::query()->where('document', $document)->first();
     }
 
+    public function findByDocumentIncludingTrashed(string $document): ?Clinic
+    {
+        return Clinic::withTrashed()->where('document', $document)->first();
+    }
+
     public function findByDocumentForUpdate(string $document): ?Clinic
     {
         return Clinic::query()->where('document', $document)->lockForUpdate()->first();

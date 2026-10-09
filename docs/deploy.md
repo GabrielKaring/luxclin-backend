@@ -201,16 +201,17 @@ Em produção o worker precisa de supervisor — a [LUX-194](https://gabhenkar.a
 
 ## 10. Scheduler
 
-Duas rotinas diárias estão agendadas em `routes/console.php`, as duas com `withoutOverlapping()`, `onOneServer()` e `Log::error` na falha. O horário é o do fuso da aplicação, que é UTC:
+Três rotinas diárias estão agendadas em `routes/console.php`, todas com `withoutOverlapping()`, `onOneServer()` e `Log::error` na falha. O horário é o do fuso da aplicação, que é UTC:
 
 | Comando | UTC | Brasília | O que faz |
 |---|---|---|---|
 | `ml:build-features` | 03:10 | 00:10 | Materializa a feature store do dia anterior ([documento 16](arquitetura/16-feature-store-ml.md)) |
 | `clinic:process-trials` | 04:00 | 01:00 | Vence o teste gratuito, avisa o owner e elimina a clínica não convertida ([documento 18](arquitetura/18-teste-gratuito-ciclo-de-vida.md)) |
+| `clinic:discard-expired-registrations` | 04:30 | 01:30 | Apaga as intenções de cadastro público vencidas sem confirmação ([documento 8](arquitetura/08-provisionamento-clinica.md), "Abuso e repetição") |
 
 Quem dispara é o **cron do host**, que chama `schedule:run` a cada minuto dentro do container da aplicação. Não há container de scheduler, por causa da memória da VPS (a decisão está em [`09-fila-e-worker.md`](arquitetura/09-fila-e-worker.md), "Decisão 7"). A linha versionada é [`docker/scheduler/luxclin.cron`](../docker/scheduler/luxclin.cron).
 
-**Sem o cron, nenhuma das duas roda.** A falha é silenciosa: o `schedule:list` lista as rotinas do mesmo jeito, e nada avisa que ninguém as chama.
+**Sem o cron, nenhuma delas roda.** A falha é silenciosa: o `schedule:list` lista as rotinas do mesmo jeito, e nada avisa que ninguém as chama.
 
 ### Instalar
 
@@ -239,6 +240,7 @@ Quem dispara é o **cron do host**, que chama `schedule:run` a cada minuto dentr
    ```
      10 3 * * *  php artisan ml:build-features ............ Next Due: ...
      0  4 * * *  php artisan clinic:process-trials ........ Next Due: ...
+     30 4 * * *  php artisan clinic:discard-expired-registrations ... Next Due: ...
    ```
 
 ### As travas moram no cache `database`

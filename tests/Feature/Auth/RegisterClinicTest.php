@@ -17,6 +17,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Tests\Support\PassportProxyClient;
 
 uses(RefreshDatabase::class);
 
@@ -273,7 +274,7 @@ describe('endereço que já tem conta', function (): void {
         'conta removida' => ['removida@clinicabelapele.app.br', 'removida@clinicabelapele.app.br'],
     ]);
 
-    it('aponta o aviso para a tela de entrada e não repete nada do que veio no formulário', function (): void {
+    it('aponta o aviso para a tela de entrada, oferece a recuperação de senha e não repete nada do que veio no formulário', function (): void {
         $this->postJson(REGISTER_CLINIC_URL, registerClinicPayload([
             'email' => 'ja.cliente@clinicabelapele.app.br',
             'clinic_name' => 'Clínica Isca Phishing',
@@ -287,6 +288,7 @@ describe('endereço que já tem conta', function (): void {
                 $html = (string) $mail->render();
 
                 expect((string) $mail->actionUrl)->toBe('https://app.luxclin.app.br/login')
+                    ->and($html)->toContain('href="https://app.luxclin.app.br/forgot-password"')
                     ->and($html)->not->toContain('Isca Phishing')
                     ->and($html)->not->toContain('Impostor');
 
@@ -346,4 +348,74 @@ describe('processamento na fila', function (): void {
 
         expect(ClinicRegistrationIntent::query()->sole()->terms_accepted_at->toDateTimeString())->toBe('2026-10-09 12:00:00');
     });
+});
+
+describe('reenvio do cadastro pendente', function (): void {
+    it('substitui a intenção pendente do endereço, renovando prazo e aceite, e só o link mais recente abre a sessão', function (): void {
+        PassportProxyClient::configure();
+        config(['auth.registration_intent_expire_hours' => 48]);
+
+        $this->postJson(REGISTER_CLINIC_URL, registerClinicPayload(['clinic_name' => 'Clínica Primeira']), ['REMOTE_ADDR' => '203.0.113.10'])
+            ->assertStatus(202);
+
+        $this->travelTo(Carbon::parse('2026-10-09 18:00:00'));
+
+        $this->postJson(REGISTER_CLINIC_URL, registerClinicPayload([
+            'clinic_name' => 'Clínica Segunda',
+            'email' => 'Maria.Souza@ClinicaBelaPele.App.Br',
+        ]), ['REMOTE_ADDR' => '203.0.113.11'])->assertStatus(202);
+
+        [$linkAntigo, $linkNovo] = registerClinicLinksSentTo('maria.souza@clinicabelapele.app.br');
+        $intent = ClinicRegistrationIntent::query()->sole();
+
+        expect(registerClinicTokenOf($linkNovo))->not->toBe(registerClinicTokenOf($linkAntigo))
+            ->and($intent->clinic_name)->toBe('Clínica Segunda')
+            ->and($intent->terms_accepted_ip)->toBe('203.0.113.11')
+            ->and($intent->terms_accepted_at->toDateTimeString())->toBe('2026-10-09 18:00:00')
+            ->and($intent->expires_at->toDateTimeString())->toBe('2026-10-11 18:00:00');
+
+        $this->postJson('/api/v1/onboarding/session', ['token' => registerClinicTokenOf($linkAntigo)])
+            ->assertUnprocessable()
+            ->assertJsonPath('details.token', ['Link inválido ou expirado. Solicite um novo convite.']);
+
+        $this->postJson('/api/v1/onboarding/session', ['token' => registerClinicTokenOf($linkNovo)])->assertOk();
+
+        expect(Clinic::query()->where('name', 'Clínica Segunda')->count())->toBe(1);
+    });
+});
+
+describe('limite de taxa', function (): void {
+    it('recusa com 429 padronizado e Retry-After o cadastro que passa do teto por minuto da mesma origem', function (): void {
+        foreach (range(1, 5) as $tentativa) {
+            $this->postJson(REGISTER_CLINIC_URL, registerClinicPayload(['email' => "pessoa{$tentativa}@clinicabelapele.app.br"]), ['REMOTE_ADDR' => '203.0.113.20'])
+                ->assertStatus(202);
+        }
+
+        $barrada = $this->postJson(REGISTER_CLINIC_URL, registerClinicPayload(['email' => 'pessoa6@clinicabelapele.app.br']), ['REMOTE_ADDR' => '203.0.113.20'])
+            ->assertStatus(429)
+            ->assertJsonPath('code', 'TOO_MANY_REQUESTS');
+
+        expect((int) $barrada->headers->get('Retry-After'))->toBeGreaterThan(0);
+    });
+
+    it('conta o teto por hora do endereço através de origens e grafias diferentes, igual para endereço com e sem conta', function (string $endereco): void {
+        User::factory()->create(['email' => 'ja.cliente@clinicabelapele.app.br']);
+        $grafias = [$endereco, strtoupper($endereco), '  '.ucfirst($endereco).'  ', $endereco];
+        $respostas = [];
+
+        foreach ($grafias as $i => $grafia) {
+            $resposta = $this->postJson(REGISTER_CLINIC_URL, registerClinicPayload(['email' => $grafia]), ['REMOTE_ADDR' => '198.51.100.'.($i + 1)]);
+            $respostas[] = [$resposta->status(), $resposta->json()];
+        }
+
+        expect($respostas)->toBe([
+            [202, ['data' => ['message' => 'Enviamos um e-mail para você confirmar o cadastro.']]],
+            [202, ['data' => ['message' => 'Enviamos um e-mail para você confirmar o cadastro.']]],
+            [202, ['data' => ['message' => 'Enviamos um e-mail para você confirmar o cadastro.']]],
+            [429, ['error' => true, 'code' => 'TOO_MANY_REQUESTS', 'message' => 'Muitas tentativas. Aguarde alguns instantes e tente de novo.']],
+        ]);
+    })->with([
+        'endereço sem conta' => ['maria.souza@clinicabelapele.app.br'],
+        'endereço com conta' => ['ja.cliente@clinicabelapele.app.br'],
+    ]);
 });

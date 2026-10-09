@@ -157,10 +157,29 @@ verificadores, o `UniqueClinicDocument` recusa o CNPJ de outra clínica, e o
   documento, mas diz que ele está tomado, e o passo só avança quando o CNPJ é aceito, então um owner
   autenticado pode submeter CNPJs um atrás do outro e separar os que já têm clínica. O que limita a consulta é o
   `throttle:authenticated` das rotas do passo e o custo de conseguir uma sessão de owner, que passa
-  pelo cadastro público e pelo limite de taxa dele.
+  pelo cadastro público e pelo limite de taxa dele (`clinic-registration`, seção "Abuso e repetição").
+  O `PUT /api/v1/clinic/settings` responde a mesma coisa, sob o mesmo teto.
 
 Depois deste passo a clínica do cadastro público passa a ser alcançada pelo `clinic:provision --resend`
 e pelo `clinic:convert-trial`, que a localizam por CNPJ.
+
+### CNPJ nas configurações da clínica
+
+`PUT /api/v1/clinic/settings` aplica ao `document` as mesmas regras do passo do onboarding: `ValidCnpj`,
+`UniqueClinicDocument` desconsiderando a própria clínica e contando as removidas, gravação sem máscara
+pelo `ClinicSettingsService::update`, e a violação do índice convertida no mesmo erro de campo. A
+diferença é que aqui o CNPJ **pode ser trocado**: outro CNPJ válido que não seja de outra clínica é
+aceito, mas **não removido**: a clínica que já tem CNPJ e manda `null` (ou texto vazio, que chega como
+`null`) recebe `422` em `details.document` ("O CNPJ da clínica não pode ser removido.",
+`ClinicDocumentRefusal::REMOVAL`). Limpar o CNPJ liberaria o número para outra clínica e tiraria a
+clínica do alcance do `clinic:convert-trial` e do `clinic:provision --resend`, que a localizam por
+ele. A recusa é do `ClinicSettingsService::update`, que é quem conhece o CNPJ atual; por isso ela
+chega depois da validação, e não junto com os outros erros de campo. A clínica sem CNPJ continua
+podendo mandar `null`, sem efeito, e `document` ausente não mexe no campo (`sometimes`).
+
+O `clinic:provision` também conta a clínica removida: o `findByDocumentIncludingTrashed` encontra a
+dona do CNPJ mesmo com `deleted_at`, e o comando termina com a mensagem de CNPJ já usado, dizendo que a
+clínica foi removida, em vez de estourar o índice na escrita.
 
 ## Clínica com o cadastro pendente
 
@@ -218,7 +237,8 @@ cadastrado".
   fora do tempo de resposta. Medido em processo, gravar a intenção custa cerca de 1,5 ms de mediana;
   é pouco, mas é o tipo de diferença que dezenas de requisições separam do ruído.
 - **Quem já tem conta recebe outro e-mail**, `ClinicRegistrationAccountExistsNotification`: nenhuma
-  intenção é criada, e a mensagem orienta a entrar pelo login, a usar "Esqueci a senha" e, para
+  intenção é criada, e a mensagem orienta a entrar pelo login (o botão), a recuperar a senha por um
+  link "Esqueci a senha" para `/forgot-password` do frontend e, para
   quem quer outra clínica, a se cadastrar com outro endereço. Ela não leva nada do formulário, que
   qualquer pessoa preenche com o e-mail de outra, e só repete o que o dono do endereço já sabe.
 - **A conta removida recebe o mesmo e-mail.** Não mandar nada deixaria quem se cadastrou esperando
@@ -257,3 +277,33 @@ O que muda em relação ao `provision`:
 - **O teste conta da confirmação**, porque é nela que o `ClinicTrialService::start` roda.
 
 Token que não é de convite nem de intenção recebe a mesma recusa do convite inválido.
+
+### Abuso e repetição
+
+- **Limite de taxa.** O `POST /api/v1/auth/register-clinic` usa o limiter `clinic-registration`
+  (`AppServiceProvider`): 5 por minuto e 20 por hora por IP, e 3 por hora por endereço, contado pelo
+  `Email::fingerprint` do que foi digitado, o mesmo teto por endereço do `onboarding-resend`. O teto
+  por endereço protege a caixa de quem recebe o e-mail; o por IP segura quem gira endereços. O
+  estouro responde `429` `TOO_MANY_REQUESTS` com `Retry-After`. A chave não consulta o banco, então
+  endereço com e sem conta gastam o balde do mesmo jeito e recebem o mesmo `429`.
+- **Repetir o cadastro reenvia o e-mail.** É assim que a tela oferece o "reenviar": o mesmo POST.
+  Existe no máximo uma intenção por endereço (índice único em `email`), e o processamento grava por
+  `upsert`: a intenção pendente é substituída com token novo, prazo renovado e os nomes e o aceite do
+  envio mais recente. O link anterior deixa de valer, porque só o hash do token novo fica guardado. O
+  aceite novo substitui o antigo porque é o que a pessoa deu ao pedir o link que ela vai abrir. A
+  resposta é o mesmo `202`, e a decisão continua no job; por isso o job repetido pela fila também não
+  duplica nada, só troca o token.
+- **A intenção vence.** O prazo é `AUTH_REGISTRATION_INTENT_EXPIRE_HOURS` (48h). Intenção vencida
+  não confirma: o `POST /api/v1/onboarding/session` responde a recusa do convite inválido e não cria
+  nada.
+- **Confirmar duas vezes cria uma clínica só.** A confirmação trava a linha da intenção
+  (`lockForUpdate`) dentro da transação da abertura do link, copia o aceite para a clínica e apaga a
+  intenção na mesma transação. O link reaberto, inclusive ao mesmo tempo, não acha mais a intenção e
+  recebe a recusa do convite inválido. Endereço que ganhou conta por outro caminho entre o cadastro e
+  a confirmação recebe a mesma recusa, em vez de colidir no índice de `users.email`.
+- **A prova do aceite fica na clínica.** `clinics.terms_version`, `terms_accepted_at` e
+  `terms_accepted_ip` recebem o aceite da intenção na confirmação; são nulos na clínica do
+  `clinic:provision`, que não passa pelo formulário. O IP fica fora do histórico da clínica
+  ([documento 7](07-lgpd-privacidade.md), "Quais campos cada model manda para o histórico").
+- **A vencida é apagada.** `clinic:discard-expired-registrations` roda todo dia e apaga as intenções
+  com `expires_at` vencido, que ganhou índice para isso ([deploy](../deploy.md), seção "Scheduler").

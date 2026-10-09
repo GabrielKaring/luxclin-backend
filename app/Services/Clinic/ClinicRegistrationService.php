@@ -50,7 +50,7 @@ class ClinicRegistrationService
         $token = Str::random(self::TOKEN_LENGTH);
         $expireHours = (int) config('auth.registration_intent_expire_hours');
 
-        $this->intents->create(new ClinicRegistrationIntentData(
+        $this->intents->save(new ClinicRegistrationIntentData(
             clinicName: $clinicName,
             ownerName: $ownerName,
             email: $address,
@@ -66,17 +66,25 @@ class ClinicRegistrationService
 
     public function confirm(string $token): ?string
     {
-        $intent = $this->intents->findByToken($token);
+        $intent = $this->intents->findUnexpiredByTokenForUpdate($token, now());
 
-        if ($intent === null) {
+        if ($intent === null || $this->users->emailExistsIncludingTrashed($intent->email)) {
             return null;
         }
 
-        return $this->provisioning->provisionConfirmedRegistration(
-            $intent->clinic_name,
-            $intent->owner_name,
-            $intent->email,
-        );
+        $invitation = $this->provisioning->provisionConfirmedRegistration($intent);
+
+        $this->intents->delete($intent);
+
+        return $invitation;
+    }
+
+    /**
+     * @return int quantas intenções vencidas foram apagadas
+     */
+    public function discardExpired(): int
+    {
+        return $this->intents->deleteExpiredBy(now());
     }
 
     private function send(string $address, BaseNotification $notification): void

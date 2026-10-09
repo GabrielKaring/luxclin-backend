@@ -7,6 +7,8 @@ namespace App\Http\Requests\Clinic;
 use App\Rules\AtLeastOneOpenWeekday;
 use App\Rules\ClosingAfterOpening;
 use App\Rules\HalfHourTime;
+use App\Rules\UniqueClinicDocument;
+use App\Rules\ValidCnpj;
 use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateClinicSettingsRequest extends FormRequest
@@ -46,7 +48,7 @@ class UpdateClinicSettingsRequest extends FormRequest
         return [
             'name' => ['sometimes', 'required', 'string', 'min:2', 'max:255'],
             'legal_name' => ['sometimes', 'nullable', 'string', 'max:255'],
-            'document' => ['sometimes', 'nullable', 'string', 'max:20'],
+            'document' => ['sometimes', 'nullable', 'bail', 'string', 'max:20', new ValidCnpj, new UniqueClinicDocument($this->user()?->clinic_id)],
             'email' => ['sometimes', 'nullable', 'email', 'max:255'],
             'phone' => ['sometimes', 'nullable', 'string', 'max:20'],
             'address' => ['sometimes', 'array'],
@@ -70,6 +72,26 @@ class UpdateClinicSettingsRequest extends FormRequest
             'business_hours.*.is_open' => ['required', 'boolean'],
             'business_hours.*.opening_time' => ['nullable', 'required_if:business_hours.*.is_open,true', 'date_format:H:i', new HalfHourTime],
             'business_hours.*.closing_time' => ['nullable', 'required_if:business_hours.*.is_open,true', 'date_format:H:i', new HalfHourTime, new ClosingAfterOpening],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'document.'.ValidCnpj::class => 'Informe um CNPJ válido.',
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function attributes(): array
+    {
+        return [
+            'document' => 'CNPJ',
         ];
     }
 
@@ -114,7 +136,7 @@ class UpdateClinicSettingsRequest extends FormRequest
             ],
             'name' => ['description' => 'Nome fantasia da clínica.', 'example' => 'Clínica Lumière'],
             'legal_name' => ['description' => 'Razão social.', 'example' => 'Lumière Estética Ltda'],
-            'document' => ['description' => 'CNPJ, com ou sem máscara.', 'example' => '12.345.678/0001-90'],
+            'document' => ['description' => 'CNPJ, com ou sem máscara, gravado sem ela. Precisa ser válido e não pertencer a outra clínica. Pode ser trocado, mas não removido: nulo só é aceito pela clínica que ainda não tem CNPJ.', 'example' => '11.222.333/0001-81'],
             'email' => ['description' => 'E-mail de contato da clínica.', 'example' => 'contato@lumiere.com.br'],
             'phone' => ['description' => 'Telefone de contato.', 'example' => '(11) 3456-7890'],
             'address' => [

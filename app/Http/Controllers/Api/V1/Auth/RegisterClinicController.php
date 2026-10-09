@@ -21,9 +21,10 @@ class RegisterClinicController extends Controller
         private readonly ClinicRegistrationService $registration,
     ) {}
 
-    #[Endpoint('Cadastrar clínica', 'Registra a intenção de cadastro com o aceite dos termos e envia o link de confirmação. A clínica só é criada quando o link é confirmado. Endereço que já tem conta recebe a mesma resposta e, no lugar do link, um e-mail orientando a entrar.')]
+    #[Endpoint('Cadastrar clínica', 'Registra a intenção de cadastro com o aceite dos termos e envia o link de confirmação. A clínica só é criada quando o link é confirmado. Endereço que já tem conta recebe a mesma resposta e, no lugar do link, um e-mail orientando a entrar. Repetir o cadastro com o mesmo endereço reenvia o e-mail: a intenção pendente é substituída, com prazo renovado, e só o link mais recente vale.')]
     #[Response(['data' => ['message' => 'Enviamos um e-mail para você confirmar o cadastro.']], status: 202)]
     #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['terms_accepted' => ['O campo aceite dos termos de uso deve ser aceito.']]], status: 422)]
+    #[Response(['error' => true, 'code' => 'TOO_MANY_REQUESTS', 'message' => 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'], status: 429, description: 'Teto de 5 por minuto e 20 por hora por IP, e de 3 por hora por endereço, o mesmo para endereço com e sem conta. O reenvio do e-mail é este mesmo POST e entra na conta. O cabeçalho Retry-After diz quantos segundos esperar.')]
     public function __invoke(RegisterClinicRequest $request): JsonResponse
     {
         $this->registration->register(

@@ -12,6 +12,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
+use Spatie\Activitylog\Models\Activity;
 use Tests\Support\PassportProxyClient;
 
 uses(RefreshDatabase::class);
@@ -24,12 +25,15 @@ const CONFIRMATION_INTENT = [
     'email' => 'maria.souza@clinicabelapele.app.br',
 ];
 
-function confirmationTokenOfNewIntent(): string
+const CONFIRMATION_REFUSAL = ['Link inválido ou expirado. Solicite um novo convite.'];
+
+function confirmationTokenOfNewIntent(array $attributes = []): string
 {
     $token = Str::random(64);
 
     ClinicRegistrationIntent::factory()->create([
         ...CONFIRMATION_INTENT,
+        ...$attributes,
         'token_hash' => hash('sha256', $token),
     ]);
 
@@ -115,4 +119,56 @@ it('não deixa clínica nem owner gravados quando a troca da confirmação por s
     expect(Clinic::query()->count())->toBe($clinicasAntes)
         ->and(DB::table('roles')->count())->toBe($papeisAntes)
         ->and(User::query()->withTrashed()->where('email', CONFIRMATION_INTENT['email'])->exists())->toBeFalse();
+});
+
+it('copia para a clínica a versão, a data e o IP do aceite, apaga a intenção e deixa o IP fora do histórico da clínica', function (): void {
+    PassportProxyClient::configure();
+    $token = confirmationTokenOfNewIntent([
+        'terms_version' => '2026-10-01',
+        'terms_accepted_at' => Carbon::parse('2026-10-09 11:00:00'),
+        'terms_accepted_ip' => '203.0.113.77',
+    ]);
+
+    $this->postJson(CONFIRMATION_SESSION_URL, ['token' => $token])->assertOk();
+
+    $clinica = Clinic::query()->where('name', CONFIRMATION_INTENT['clinic_name'])->sole();
+    $historico = Activity::query()->where('subject_id', $clinica->id)->get();
+
+    expect($clinica->terms_version)->toBe('2026-10-01')
+        ->and($clinica->terms_accepted_at->toDateTimeString())->toBe('2026-10-09 11:00:00')
+        ->and($clinica->terms_accepted_ip)->toBe('203.0.113.77')
+        ->and(ClinicRegistrationIntent::query()->count())->toBe(0)
+        ->and($historico)->not->toBeEmpty()
+        ->and($historico->toJson())->not->toContain('203.0.113.77');
+});
+
+it('recusa com o erro do link inválido, sem criar clínica nem owner, o link que não pode mais confirmar', function (Closure $tornaInconfirmavel): void {
+    PassportProxyClient::configure();
+    $token = confirmationTokenOfNewIntent();
+    $tornaInconfirmavel();
+    $clinicasAntes = Clinic::query()->withTrashed()->count();
+    $usuariosAntes = User::query()->withTrashed()->count();
+
+    $this->postJson(CONFIRMATION_SESSION_URL, ['token' => $token])
+        ->assertUnprocessable()
+        ->assertJsonPath('details.token', CONFIRMATION_REFUSAL);
+
+    expect(Clinic::query()->withTrashed()->count())->toBe($clinicasAntes)
+        ->and(User::query()->withTrashed()->count())->toBe($usuariosAntes);
+})->with([
+    'intenção vencida' => [fn () => test()->travelTo(ClinicRegistrationIntent::query()->sole()->expires_at->addSecond())],
+    'endereço que ganhou conta depois do cadastro' => [fn () => User::factory()->create(['email' => CONFIRMATION_INTENT['email']])],
+]);
+
+it('recusa o link já confirmado quando é apresentado de novo, mantendo uma clínica só', function (): void {
+    PassportProxyClient::configure();
+    $token = confirmationTokenOfNewIntent();
+
+    $this->postJson(CONFIRMATION_SESSION_URL, ['token' => $token])->assertOk();
+
+    $this->postJson(CONFIRMATION_SESSION_URL, ['token' => $token])
+        ->assertUnprocessable()
+        ->assertJsonPath('details.token', CONFIRMATION_REFUSAL);
+
+    expect(Clinic::query()->where('name', CONFIRMATION_INTENT['clinic_name'])->count())->toBe(1);
 });

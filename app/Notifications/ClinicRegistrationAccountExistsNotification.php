@@ -26,6 +26,11 @@ class ClinicRegistrationAccountExistsNotification extends Notification implement
         return TrialDeletionWarningNotification::loginUrl();
     }
 
+    public static function passwordRecoveryUrl(): string
+    {
+        return PasswordChangedNotification::recoveryUrl();
+    }
+
     public function via(): array
     {
         return ['mail'];
@@ -39,7 +44,7 @@ class ClinicRegistrationAccountExistsNotification extends Notification implement
             ->preheader('Recebemos um cadastro de clínica com um endereço que já tem conta no Luxclin.')
             ->greeting('Olá!')
             ->line('Recebemos um pedido para cadastrar uma clínica no Luxclin com este endereço de e-mail. Como ele já está vinculado a uma conta, nenhum cadastro novo foi criado.')
-            ->line('Se você já usa o Luxclin, entre pelo botão abaixo. Se não lembra a senha, use "Esqueci a senha" na tela de entrada. Se a sua conta foi desativada, fale com o responsável pela clínica.')
+            ->line('Se você já usa o Luxclin, entre pelo botão abaixo. Se não lembra a senha, use [Esqueci a senha]('.self::passwordRecoveryUrl().'). Se a sua conta foi desativada, fale com o responsável pela clínica.')
             ->action('Entrar no Luxclin', self::loginUrl())
             ->highlight(
                 'Quer cadastrar uma clínica nova? Faça o cadastro com outro endereço de e-mail.',

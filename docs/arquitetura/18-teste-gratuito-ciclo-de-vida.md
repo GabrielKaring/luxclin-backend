@@ -239,7 +239,7 @@ histórico e arquivos. É a prova de que a eliminação aconteceu e do que ela l
 
 ### O que sobra
 
-A eliminação apaga o que é da clínica. Quatro coisas ficam, de propósito ou por não serem dela:
+A eliminação apaga o que é da clínica. Três coisas ficam, de propósito ou por não serem dela:
 
 - **As linhas `log_name = auth` sem subject.** As recusas de login (`login.failed` e
   `login.wait_opened`) gravam o `email_fingerprint` e o IP de quem tentou (`LoginAuditLog`), sem
@@ -252,11 +252,13 @@ A eliminação apaga o que é da clínica. Quatro coisas ficam, de propósito ou
   com nome da clínica e destinatário. O `ProcessClinicRegistration`, que leva o cadastro público
   para a fila, guarda o que o formulário recebeu: nome da clínica, nome e e-mail de quem será o
   owner e o IP do aceite. A eliminação não toca nessa tabela.
-- **`clinic_registration_intents`.** A intenção de cadastro do formulário público guarda o nome da
-  clínica, o nome e o e-mail de quem será o owner e o IP do aceite dos termos — dado pessoal, gravado
-  antes de existir clínica e sem `clinic_id`, por isso fora do alcance da eliminação. Hoje a linha
-  não tem descarte: apagar a intenção quando ela é confirmada e varrer as vencidas pelo `expires_at`
-  é a etapa seguinte do cadastro público, ainda não implementada.
+
+A intenção de cadastro (`clinic_registration_intents`) não está na lista porque não sobrevive à
+clínica: a confirmação copia o aceite dos termos (versão, data e IP) para `clinics.terms_version`,
+`terms_accepted_at` e `terms_accepted_ip` e apaga a intenção na mesma transação que cria a clínica.
+A prova do aceite passa a viver e morrer com a clínica, e sai na eliminação junto com ela. A
+intenção que vence sem confirmação, e que nunca virou clínica, é apagada pela rotina diária
+`clinic:discard-expired-registrations` ([deploy](../deploy.md), seção "Scheduler").
 
 ## A conversão
 

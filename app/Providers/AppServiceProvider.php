@@ -158,6 +158,7 @@ class AppServiceProvider extends ServiceProvider
         $this->limitEmailChange();
         $this->limitMailWebhook();
         $this->limitPortalRegister();
+        $this->limitClinicRegistration();
         $this->limitAuthenticatedRoutes();
         $this->limitClinicalUpload();
         $this->limitFinancialExport();
@@ -241,6 +242,21 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(30)->by('portal-register:minute:'.$request->ip()),
             Limit::perHour(60)->by('portal-register:hour:'.$request->ip()),
         ]);
+    }
+
+    private function limitClinicRegistration(): void
+    {
+        RateLimiter::for('clinic-registration', function (Request $request): array {
+            $email = $request->input('email');
+
+            return array_values(array_filter([
+                Limit::perMinute(5)->by('clinic-registration:ip:minute:'.$request->ip()),
+                Limit::perHour(20)->by('clinic-registration:ip:hour:'.$request->ip()),
+                is_string($email) && $email !== ''
+                    ? Limit::perHour(3)->by('clinic-registration:email:'.Email::fingerprint($email))
+                    : null,
+            ], static fn (?Limit $limit): bool => $limit !== null));
+        });
     }
 
     private function limitPasswordReset(): void

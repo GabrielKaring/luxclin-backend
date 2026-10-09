@@ -17,8 +17,10 @@ class ClinicProvisioningException extends RuntimeException
 
     public static function documentAlreadyUsed(Clinic $clinic): self
     {
+        $removed = $clinic->trashed() ? ' removida' : '';
+
         return new self(
-            'O CNPJ '.Cnpj::format($clinic->document)." já pertence à clínica {$clinic->name} ({$clinic->id})."
+            'O CNPJ '.Cnpj::format($clinic->document)." já pertence à clínica{$removed} {$clinic->name} ({$clinic->id})."
         );
     }
 
