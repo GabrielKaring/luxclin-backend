@@ -41,6 +41,14 @@ class ClinicRepository implements ClinicRepositoryInterface
         return Clinic::query()->where('document', $document)->lockForUpdate()->first();
     }
 
+    public function documentExistsIncludingTrashed(string $document, ?string $ignoreId = null): bool
+    {
+        return Clinic::withTrashed()
+            ->where('document', $document)
+            ->when($ignoreId !== null, fn (Builder $query) => $query->whereKeyNot($ignoreId))
+            ->exists();
+    }
+
     public function findForUpdate(string $id): ?Clinic
     {
         return Clinic::query()->whereKey($id)->lockForUpdate()->first();

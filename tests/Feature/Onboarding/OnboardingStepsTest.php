@@ -29,6 +29,7 @@ const STEPS_PASSWORD = 'S3nhaF0rte#2026';
 function stepsClinicAt(OnboardingStep $step, array $attributes = []): Clinic
 {
     return Clinic::factory()->create(array_merge([
+        'document' => null,
         'onboarding_step' => $step,
         'onboarding_completed_at' => null,
     ], $attributes));
@@ -102,6 +103,7 @@ function stepsClinicPayload(array $extra = []): array
 {
     return array_merge([
         'legal_name' => 'Bem Estar Serviços Médicos LTDA',
+        'document' => '11.222.333/0001-81',
         'phone' => '(11) 3344-5566',
         'zip_code' => '01310-100',
         'street' => 'Avenida Paulista',
@@ -314,7 +316,8 @@ it('exige todos os campos obrigatórios dos dados da clínica', function (): voi
     $this->postJson(stepsUrl('clinic'), [])
         ->assertUnprocessable()
         ->assertJsonPath('code', 'VALIDATION_ERROR')
-        ->assertJsonStructure(['details' => ['legal_name', 'phone', 'zip_code', 'street', 'number', 'district', 'city', 'state']]);
+        ->assertJsonStructure(['details' => ['legal_name', 'document', 'phone', 'zip_code', 'street', 'number', 'district', 'city', 'state']])
+        ->assertJsonPath('details.document', ['O campo CNPJ é obrigatório.']);
 });
 
 it('recusa os dados da clínica com campo inválido', function (array $payload, string $campo): void {
@@ -356,13 +359,89 @@ it('aceita a UF em minúscula e a grava em maiúscula', function (): void {
     expect($clinic->fresh()->state)->toBe('SP');
 });
 
-it('não altera o documento da clínica quando o corpo traz um CNPJ', function (): void {
+// ─── CNPJ dos dados da clínica ───────────────────────────────────────────────
+
+it('recusa o CNPJ com dígito verificador errado', function (): void {
+    $clinic = stepsClinicAt(OnboardingStep::ClinicSetup);
+    Passport::actingAs(stepsUserOf($clinic));
+
+    $this->postJson(stepsUrl('clinic'), stepsClinicPayload(['document' => '11.222.333/0001-91']))
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonPath('details.document', ['Informe um CNPJ válido.']);
+
+    expect($clinic->fresh()->document)->toBeNull();
+});
+
+it('grava o CNPJ inédito sem máscara na clínica', function (string $informado, string $gravado): void {
+    $clinic = stepsClinicAt(OnboardingStep::ClinicSetup);
+    Passport::actingAs(stepsUserOf($clinic));
+
+    $this->postJson(stepsUrl('clinic'), stepsClinicPayload(['document' => $informado]))->assertOk();
+
+    expect($clinic->fresh()->document)->toBe($gravado);
+})->with([
+    'numérico com máscara' => ['11.222.333/0001-81', '11222333000181'],
+    'alfanumérico em minúscula com máscara' => ['12.abc.345/01de-35', '12ABC34501DE35'],
+]);
+
+it('recusa o CNPJ de outra clínica sem revelar qual clínica o detém', function (string $informado, bool $removida): void {
+    $dona = stepsClinicAt(OnboardingStep::Completed, [
+        'name' => 'Clínica Dona do Documento',
+        'legal_name' => 'Dona do Documento Estética LTDA',
+        'document' => '11222333000181',
+    ]);
+
+    if ($removida) {
+        $dona->delete();
+    }
+
+    $clinic = stepsClinicAt(OnboardingStep::ClinicSetup, ['legal_name' => null]);
+    Passport::actingAs(stepsUserOf($clinic));
+
+    $response = $this->postJson(stepsUrl('clinic'), stepsClinicPayload(['document' => $informado]))
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonPath('details.document', ['Este CNPJ já está cadastrado em outra clínica.']);
+
+    expect($response->getContent())
+        ->not->toContain($dona->id)
+        ->not->toContain('Clínica Dona do Documento')
+        ->not->toContain('Dona do Documento Estética LTDA')
+        ->and($clinic->fresh()->document)->toBeNull()
+        ->and($clinic->fresh()->legal_name)->toBeNull()
+        ->and($clinic->fresh()->onboarding_step)->toBe(OnboardingStep::ClinicSetup);
+})->with([
+    'sem máscara' => ['11222333000181', false],
+    'com máscara' => ['11.222.333/0001-81', false],
+    'de clínica removida' => ['11.222.333/0001-81', true],
+]);
+
+it('aceita reinformar o CNPJ que a clínica já tem', function (string $informado): void {
     $clinic = stepsClinicAt(OnboardingStep::ClinicSetup, ['document' => '11222333000181']);
     Passport::actingAs(stepsUserOf($clinic));
 
-    $this->postJson(stepsUrl('clinic'), stepsClinicPayload(['document' => '99888777000166']))->assertOk();
+    $this->postJson(stepsUrl('clinic'), stepsClinicPayload(['document' => $informado]))->assertOk();
 
-    expect($clinic->fresh()->document)->toBe('11222333000181');
+    expect($clinic->fresh()->document)->toBe('11222333000181')
+        ->and($clinic->fresh()->onboarding_step)->toBe(OnboardingStep::Preferences);
+})->with([
+    'sem máscara' => ['11222333000181'],
+    'com máscara' => ['11.222.333/0001-81'],
+]);
+
+it('recusa trocar o CNPJ que a clínica já tem por outro, sem gravar nada', function (): void {
+    $clinic = stepsClinicAt(OnboardingStep::ClinicSetup, ['document' => '11222333000181', 'legal_name' => null]);
+    Passport::actingAs(stepsUserOf($clinic));
+
+    $this->postJson(stepsUrl('clinic'), stepsClinicPayload(['document' => '11.444.777/0001-61']))
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonPath('details.document', ['O CNPJ desta clínica já está cadastrado e não pode ser alterado aqui.']);
+
+    expect($clinic->fresh()->document)->toBe('11222333000181')
+        ->and($clinic->fresh()->legal_name)->toBeNull()
+        ->and($clinic->fresh()->onboarding_step)->toBe(OnboardingStep::ClinicSetup);
 });
 
 // ─── Validação: preferências ─────────────────────────────────────────────────

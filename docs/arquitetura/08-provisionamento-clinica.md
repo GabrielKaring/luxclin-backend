@@ -13,9 +13,10 @@ pelo link é outro assunto, e ganha documento próprio quando for entregue.
 ## O gatilho é adaptador, o serviço é o que fica
 
 `ClinicProvisioningService` (`app/Services/Clinic/`) não conhece requisição HTTP nem payload de
-gateway. Hoje quem o chama é o comando `clinic:provision`; quando o checkout existir, quem chama é o
-webhook de pagamento aprovado. Os dois são adaptadores finos sobre o mesmo serviço — é o que impede
-que a integração de pagamento vire reescrita.
+gateway. Hoje quem o chama é o comando `clinic:provision` e a confirmação do cadastro público (seção
+"Cadastro público", abaixo); quando o checkout existir, chama também o webhook de pagamento aprovado.
+Todos são adaptadores finos sobre o mesmo serviço — é o que impede que a integração de pagamento vire
+reescrita.
 
 O gatilho manual não é paliativo. Mesmo com checkout no ar, sobra caso para ele: cliente vendido por
 fora, conta de cortesia, clínica de teste em staging, recuperação de suporte.
@@ -128,6 +129,30 @@ A unicidade de `clinics.document` é comparada sobre o valor normalizado. Gravar
 e às vezes sem faria o mesmo CNPJ entrar duas vezes sem o índice único perceber — foi o que motivou
 alinhar o seeder e a factory ao formato sem máscara.
 
+### CNPJ no passo de dados da clínica
+
+`POST /api/v1/onboarding/clinic` exige `document` de **toda** clínica, a do cadastro público, que
+nasce sem CNPJ, e a do `clinic:provision`, que nasce com ele. O `ValidCnpj` confere os
+verificadores, o `UniqueClinicDocument` recusa o CNPJ de outra clínica, e o
+`ClinicOnboardingService::setClinicData` grava o valor normalizado, o mesmo formato do `provision`.
+
+- **A recusa não identifica o dono.** O erro sai em `details.document` ("Este CNPJ já está
+  cadastrado em outra clínica."), sem nome nem id. Quem preenche o passo pode ter acabado de se
+  cadastrar pelo formulário público, e o nome da outra clínica seria dado de outro tenant. A mensagem
+  do `clinic:provision` continua citando nome e id: ela só aparece para o operador, que precisa
+  saber qual clínica já tem o documento.
+- **Clínica removida conta.** O índice único inclui as linhas com `deleted_at`, então a regra também
+  as conta. Ignorá-las devolveria 500 na escrita em vez do erro de campo.
+- **O índice é a última guarda.** Duas clínicas que submetem o mesmo CNPJ ao mesmo tempo passam ambas
+  pela validação; a violação do índice na escrita vira o mesmo erro de campo, não 500.
+- **A clínica que já tem CNPJ só o reinforma.** A regra de unicidade desconsidera a própria
+  clínica, e o serviço recusa em `details.document` um CNPJ diferente do cadastrado: ele foi
+  conferido por quem provisionou, e o cadastro inicial não é caminho para trocá-lo. Para essa
+  clínica, a tela envia de volta o `clinic.document` que o `GET /api/v1/me` devolve.
+
+Depois deste passo a clínica do cadastro público passa a ser alcançada pelo `clinic:provision --resend`
+e pelo `clinic:convert-trial`, que a localizam por CNPJ.
+
 ## Clínica com o cadastro pendente
 
 O middleware `onboarding.completed` (alias de `EnsureOnboardingCompleted`) barra, com `403` e o código
@@ -188,9 +213,10 @@ voltam junto, e a pessoa não fica com um tenant criado e sem sessão.
 
 O que muda em relação ao `provision`:
 
-- **Sem CNPJ.** A clínica nasce com `document` nulo; o CNPJ é pedido no passo de dados da clínica
-  do onboarding. Até lá, o `clinic:provision --resend` e o `clinic:convert-trial`, que localizam a
-  clínica por CNPJ, não a alcançam; o reenvio pelo próprio owner (`/onboarding/resend`) alcança.
+- **Sem CNPJ.** A clínica nasce com `document` nulo; o CNPJ é obrigatório no passo de dados da
+  clínica do onboarding (seção "CNPJ no passo de dados da clínica"). Até esse passo, o
+  `clinic:provision --resend` e o `clinic:convert-trial`, que localizam a clínica por CNPJ, não a
+  alcançam; o reenvio pelo próprio owner (`/onboarding/resend`) alcança.
 - **Sem consulta de MX.** O endereço acabou de receber o link: a regra de domínio entregável já
   rodou no formulário, e a confirmação é a prova de que a caixa existe.
 - **O teste conta da confirmação**, porque é nela que o `ClinicTrialService::start` roda.

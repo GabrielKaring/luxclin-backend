@@ -72,9 +72,9 @@ password grant faria o serviço cunhar credencial internamente.
 
 A confirmação do cadastro público passa pelo mesmo grant. O token do e-mail de cadastro não é um
 convite; o `ClinicOnboardingService::openInvitation` o reconhece, cria a clínica com o owner, emite
-um convite de onboarding **sem e-mail** e o troca aqui, na mesma transação. O grant continua
-aceitando um único tipo de credencial ([documento 8](08-provisionamento-clinica.md), seção
-"Cadastro público").
+um convite de onboarding **sem e-mail** e o troca aqui, na mesma transação. Por isso o grant continua
+aceitando um único tipo de credencial, o convite: o token de cadastro nunca chega até ele
+([documento 8](08-provisionamento-clinica.md), seção "Cadastro público", descreve a confirmação).
 
 Pontos do grant:
 

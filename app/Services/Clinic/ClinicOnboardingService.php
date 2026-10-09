@@ -17,13 +17,16 @@ use App\Repositories\Contracts\ClinicBusinessHourRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Rules\UniqueClinicDocument;
 use App\Services\Auth\AuthService;
 use App\Services\Auth\PasswordAuditLog;
 use App\Services\Mail\DeliverabilityGuard;
+use App\Support\Cnpj;
 use App\Support\Cpf;
 use App\Support\Zip;
 use Closure;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use LogicException;
@@ -164,21 +167,45 @@ class ClinicOnboardingService
     }
 
     /**
-     * @param  array{legal_name: string, phone: string, zip_code: string, street: string, number: string, complement?: string|null, district: string, city: string, state: string}  $data
+     * A clínica que já nasceu com CNPJ só pode reinformá-lo: ele foi conferido
+     * por quem a provisionou, e o cadastro inicial não é caminho para trocá-lo.
+     *
+     * O índice único de `document` é a última guarda: duas clínicas submetendo o
+     * mesmo CNPJ ao mesmo tempo passam ambas pela validação, e a perdedora recebe
+     * o mesmo erro de campo que receberia se tivesse chegado depois.
+     *
+     * @param  array{legal_name: string, document: string, phone: string, zip_code: string, street: string, number: string, complement?: string|null, district: string, city: string, state: string}  $data
+     *
+     * @throws ValidationException quando o CNPJ diverge do já cadastrado ou pertence a outra clínica
      */
     public function setClinicData(User $owner, array $data): Clinic
     {
-        return $this->advance($owner, OnboardingStep::ClinicSetup, fn (): array => [
-            'legal_name' => $data['legal_name'],
-            'phone' => $data['phone'],
-            'zip_code' => Zip::digits($data['zip_code']),
-            'street' => $data['street'],
-            'number' => $data['number'],
-            'complement' => $data['complement'] ?? null,
-            'district' => $data['district'],
-            'city' => $data['city'],
-            'state' => mb_strtoupper($data['state']),
-        ]);
+        $document = Cnpj::normalize($data['document']);
+
+        try {
+            return $this->advance($owner, OnboardingStep::ClinicSetup, function (Clinic $clinic) use ($data, $document): array {
+                if ($clinic->document !== null && Cnpj::normalize($clinic->document) !== $document) {
+                    throw ValidationException::withMessages([
+                        'document' => ['O CNPJ desta clínica já está cadastrado e não pode ser alterado aqui.'],
+                    ]);
+                }
+
+                return [
+                    'legal_name' => $data['legal_name'],
+                    'document' => $document,
+                    'phone' => $data['phone'],
+                    'zip_code' => Zip::digits($data['zip_code']),
+                    'street' => $data['street'],
+                    'number' => $data['number'],
+                    'complement' => $data['complement'] ?? null,
+                    'district' => $data['district'],
+                    'city' => $data['city'],
+                    'state' => mb_strtoupper($data['state']),
+                ];
+            });
+        } catch (UniqueConstraintViolationException) {
+            throw ValidationException::withMessages(['document' => [UniqueClinicDocument::MESSAGE]]);
+        }
     }
 
     /**

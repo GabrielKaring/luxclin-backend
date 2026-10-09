@@ -5090,7 +5090,7 @@ paths:
     post:
       summary: 'Dados da clínica'
       operationId: dadosDaClnica
-      description: 'Terceiro passo: razão social, telefone e endereço'
+      description: 'Terceiro passo: razão social, CNPJ, telefone e endereço'
       parameters: []
       responses: {  }
       tags:
@@ -5106,6 +5106,10 @@ paths:
                   type: string
                   description: 'Razão social da clínica. O campo value não pode ter mais de 255 caracteres.'
                   example: 'Luxclin Estética Ltda'
+                document:
+                  type: string
+                  description: 'CNPJ da clínica, numérico ou alfanumérico, com ou sem máscara. Não pode pertencer a outra clínica. A clínica que já tem CNPJ, a provisionada pela equipe Luxclin, envia o mesmo que consta em `clinic.document` do `GET /me`: ele não pode ser trocado neste passo.'
+                  example: 11.222.333/0001-81
                 phone:
                   type: string
                   description: 'Telefone da clínica. O campo value não pode ter mais de 20 caracteres.'
@@ -5141,6 +5145,7 @@ paths:
                   example: SP
               required:
                 - legal_name
+                - document
                 - phone
                 - zip_code
                 - street
