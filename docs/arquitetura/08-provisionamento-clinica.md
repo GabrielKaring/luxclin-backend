@@ -142,13 +142,22 @@ verificadores, o `UniqueClinicDocument` recusa o CNPJ de outra clínica, e o
   do `clinic:provision` continua citando nome e id: ela só aparece para o operador, que precisa
   saber qual clínica já tem o documento.
 - **Clínica removida conta.** O índice único inclui as linhas com `deleted_at`, então a regra também
-  as conta. Ignorá-las devolveria 500 na escrita em vez do erro de campo.
+  as conta. Ignorá-las não chegaria a 500, porque a violação do índice vira o mesmo erro de campo
+  (item abaixo), mas o erro só viria na escrita, depois de os outros campos passarem: quem errou
+  mais de um campo veria o do CNPJ só na tentativa seguinte.
 - **O índice é a última guarda.** Duas clínicas que submetem o mesmo CNPJ ao mesmo tempo passam ambas
   pela validação; a violação do índice na escrita vira o mesmo erro de campo, não 500.
 - **A clínica que já tem CNPJ só o reinforma.** A regra de unicidade desconsidera a própria
   clínica, e o serviço recusa em `details.document` um CNPJ diferente do cadastrado: ele foi
   conferido por quem provisionou, e o cadastro inicial não é caminho para trocá-lo. Para essa
   clínica, a tela envia de volta o `clinic.document` que o `GET /api/v1/me` devolve.
+- **As mensagens moram no enum `ClinicDocumentRefusal`**, que a regra e o serviço usam: a recusa da
+  validação e a da violação do índice saem com o mesmo texto sem o serviço depender de uma `Rule`.
+- **Risco aceito: o passo responde se um CNPJ já é cliente.** A recusa não diz de quem é o
+  documento, mas diz que ele está tomado, e o passo só avança quando o CNPJ é aceito, então um owner
+  autenticado pode submeter CNPJs um atrás do outro e separar os que já têm clínica. O que limita a consulta é o
+  `throttle:authenticated` das rotas do passo e o custo de conseguir uma sessão de owner, que passa
+  pelo cadastro público e pelo limite de taxa dele.
 
 Depois deste passo a clínica do cadastro público passa a ser alcançada pelo `clinic:provision --resend`
 e pelo `clinic:convert-trial`, que a localizam por CNPJ.
@@ -195,6 +204,32 @@ O formulário público (`POST /api/v1/auth/register-clinic`) não cria tenant: g
 cadastro e manda o link de confirmação. O link leva à **mesma tela do convite**,
 `/onboarding?token=` — `ClinicRegistrationConfirmationNotification::urlFor()` delega ao
 `ClinicOnboardingNotification::urlFor()`, que continua sendo o único lugar que monta o literal.
+
+### O formulário não diz quem já é cliente
+
+A resposta é o mesmo `202`, com o mesmo corpo e os mesmos cabeçalhos, para endereço inédito e para
+endereço que já pertence a um usuário, ativo, desativado ou removido (`emailExistsIncludingTrashed`).
+Por isso o `RegisterClinicRequest` não usa o `UniqueEmail`: a recusa por e-mail duplicado
+transformaria o formulário público em consulta de quem tem conta. A tela não tem erro de "e-mail já
+cadastrado".
+
+- **O tempo também não diz.** A requisição só valida e enfileira o `ProcessClinicRegistration`, igual
+  para qualquer endereço. Consultar a conta, gravar a intenção e escolher o e-mail acontecem no job,
+  fora do tempo de resposta. Medido em processo, gravar a intenção custa cerca de 1,5 ms de mediana;
+  é pouco, mas é o tipo de diferença que dezenas de requisições separam do ruído.
+- **Quem já tem conta recebe outro e-mail**, `ClinicRegistrationAccountExistsNotification`: nenhuma
+  intenção é criada, e a mensagem orienta a entrar pelo login, a usar "Esqueci a senha" e, para
+  quem quer outra clínica, a se cadastrar com outro endereço. Ela não leva nada do formulário, que
+  qualquer pessoa preenche com o e-mail de outra, e só repete o que o dono do endereço já sabe.
+- **A conta removida recebe o mesmo e-mail.** Não mandar nada deixaria quem se cadastrou esperando
+  um link que não vem; um texto próprio contaria ao titular o estado da conta. O e-mail genérico é
+  verdadeiro para os três casos — o endereço está vinculado a uma conta — e o texto inclui o caminho
+  de quem foi desativado: falar com o responsável pela clínica.
+- **Os dois e-mails passam pelo mesmo caminho**: a consulta ao `DeliverabilityGuard` (endereço
+  bloqueado não recebe nenhum dos dois) e a fila.
+- **O domínio sem MX continua recusado na validação.** A `DeliverableEmailDomain` responde pelo
+  domínio, não pela conta: dois endereços do mesmo domínio, um com conta e outro sem, recebem a
+  mesma resposta.
 
 A tela troca o token no `POST /api/v1/onboarding/session`, como faz com o convite. O
 `ClinicOnboardingService::openInvitation` pergunta primeiro ao `ClinicRegistrationService::confirm`

@@ -224,7 +224,8 @@ há como ligá-las à clínica sem guardar o e-mail em claro, que é o que o res
 então hoje essas linhas não têm descarte por idade.
 
 O mesmo vale para os endereços em `undeliverable_addresses`, tabela global, e para os payloads de
-`failed_jobs`. Também fica a intenção de cadastro (`clinic_registration_intents`), que guarda nome
+`failed_jobs` — inclusive o do `ProcessClinicRegistration`, que leva o que o formulário de cadastro
+público recebeu, com o IP do aceite. Também fica a intenção de cadastro (`clinic_registration_intents`), que guarda nome
 e e-mail de quem será o owner e o IP do aceite dos termos, sem `clinic_id`: ela ainda não tem
 descarte — apagar na confirmação e varrer as vencidas é a etapa seguinte do cadastro público. A
 lista completa do que sobra está no documento 18.

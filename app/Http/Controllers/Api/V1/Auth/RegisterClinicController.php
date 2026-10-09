@@ -21,9 +21,9 @@ class RegisterClinicController extends Controller
         private readonly ClinicRegistrationService $registration,
     ) {}
 
-    #[Endpoint('Cadastrar clínica', 'Registra a intenção de cadastro com o aceite dos termos e envia o link de confirmação. A clínica só é criada quando o link é confirmado.')]
+    #[Endpoint('Cadastrar clínica', 'Registra a intenção de cadastro com o aceite dos termos e envia o link de confirmação. A clínica só é criada quando o link é confirmado. Endereço que já tem conta recebe a mesma resposta e, no lugar do link, um e-mail orientando a entrar.')]
     #[Response(['data' => ['message' => 'Enviamos um e-mail para você confirmar o cadastro.']], status: 202)]
-    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['email' => ['Este e-mail já está em uso.']]], status: 422)]
+    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['terms_accepted' => ['O campo aceite dos termos de uso deve ser aceito.']]], status: 422)]
     public function __invoke(RegisterClinicRequest $request): JsonResponse
     {
         $this->registration->register(

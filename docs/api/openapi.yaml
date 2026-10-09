@@ -1463,7 +1463,7 @@ paths:
     post:
       summary: 'Cadastrar clínica'
       operationId: cadastrarClnica
-      description: 'Registra a intenção de cadastro com o aceite dos termos e envia o link de confirmação. A clínica só é criada quando o link é confirmado.'
+      description: 'Registra a intenção de cadastro com o aceite dos termos e envia o link de confirmação. A clínica só é criada quando o link é confirmado. Endereço que já tem conta recebe a mesma resposta e, no lugar do link, um e-mail orientando a entrar.'
       parameters: []
       responses:
         202:
@@ -1493,8 +1493,8 @@ paths:
                   code: VALIDATION_ERROR
                   message: 'Os dados fornecidos são inválidos.'
                   details:
-                    email:
-                      - 'Este e-mail já está em uso.'
+                    terms_accepted:
+                      - 'O campo aceite dos termos de uso deve ser aceito.'
                 properties:
                   error:
                     type: boolean
@@ -1508,10 +1508,10 @@ paths:
                   details:
                     type: object
                     properties:
-                      email:
+                      terms_accepted:
                         type: array
                         example:
-                          - 'Este e-mail já está em uso.'
+                          - 'O campo aceite dos termos de uso deve ser aceito.'
                         items:
                           type: string
       tags:

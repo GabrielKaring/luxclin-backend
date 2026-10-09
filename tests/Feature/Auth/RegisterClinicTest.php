@@ -2,17 +2,21 @@
 
 declare(strict_types=1);
 
+use App\Jobs\ProcessClinicRegistration;
 use App\Models\Clinic;
 use App\Models\ClinicRegistrationIntent;
 use App\Models\UndeliverableAddress;
 use App\Models\User;
+use App\Notifications\ClinicRegistrationAccountExistsNotification;
 use App\Notifications\ClinicRegistrationConfirmationNotification;
+use App\Services\Clinic\ClinicRegistrationService;
 use App\Services\Mail\Contracts\MxResolverInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
 
 uses(RefreshDatabase::class);
 
@@ -244,3 +248,102 @@ it('mostra no e-mail de confirmação o nome da clínica como foi digitado', fun
     'nome com pontuação' => ['Estética Ana & Cia. - Unidade (Centro)'],
     'nome com caracteres de marcação' => ['Studio_Bela [Centro] *VIP*'],
 ]);
+
+describe('endereço que já tem conta', function (): void {
+    beforeEach(function (): void {
+        User::factory()->create(['email' => 'ja.cliente@clinicabelapele.app.br']);
+        User::factory()->create(['email' => 'removida@clinicabelapele.app.br'])->delete();
+    });
+
+    it('responde igual ao endereço inédito, não grava intenção e envia o aviso de conta existente no lugar do link', function (string $email, string $destino): void {
+        $this->postJson(REGISTER_CLINIC_URL, registerClinicPayload(['email' => $email]))
+            ->assertStatus(202)
+            ->assertExactJson(['data' => ['message' => 'Enviamos um e-mail para você confirmar o cadastro.']]);
+
+        expect(ClinicRegistrationIntent::query()->count())->toBe(0);
+        Notification::assertSentOnDemandTimes(ClinicRegistrationAccountExistsNotification::class, 1);
+        Notification::assertSentOnDemand(
+            ClinicRegistrationAccountExistsNotification::class,
+            fn (ClinicRegistrationAccountExistsNotification $notification, array $channels, AnonymousNotifiable $notifiable): bool => ($notifiable->routes['mail'] ?? null) === $destino,
+        );
+        Notification::assertSentOnDemandTimes(ClinicRegistrationConfirmationNotification::class, 0);
+    })->with([
+        'conta ativa' => ['ja.cliente@clinicabelapele.app.br', 'ja.cliente@clinicabelapele.app.br'],
+        'conta ativa com outra caixa' => ['Ja.Cliente@ClinicaBelaPele.App.Br', 'ja.cliente@clinicabelapele.app.br'],
+        'conta removida' => ['removida@clinicabelapele.app.br', 'removida@clinicabelapele.app.br'],
+    ]);
+
+    it('aponta o aviso para a tela de entrada e não repete nada do que veio no formulário', function (): void {
+        $this->postJson(REGISTER_CLINIC_URL, registerClinicPayload([
+            'email' => 'ja.cliente@clinicabelapele.app.br',
+            'clinic_name' => 'Clínica Isca Phishing',
+            'owner_name' => 'Fulano Impostor',
+        ]))->assertStatus(202);
+
+        Notification::assertSentOnDemand(
+            ClinicRegistrationAccountExistsNotification::class,
+            function (ClinicRegistrationAccountExistsNotification $notification): bool {
+                $mail = $notification->toMail();
+                $html = (string) $mail->render();
+
+                expect((string) $mail->actionUrl)->toBe('https://app.luxclin.app.br/login')
+                    ->and($html)->not->toContain('Isca Phishing')
+                    ->and($html)->not->toContain('Impostor');
+
+                return true;
+            },
+        );
+    });
+
+    it('não envia e-mail algum quando o endereço com conta foi devolvido pelo provedor', function (): void {
+        UndeliverableAddress::factory()->create(['address' => 'ja.cliente@clinicabelapele.app.br']);
+
+        $this->postJson(REGISTER_CLINIC_URL, registerClinicPayload(['email' => 'ja.cliente@clinicabelapele.app.br']))
+            ->assertStatus(202);
+
+        expect(ClinicRegistrationIntent::query()->count())->toBe(0);
+        Notification::assertNothingSent();
+    });
+
+    it('recusa domínio sem servidor de e-mail com o mesmo erro para endereço com e sem conta', function (): void {
+        app(MxResolverInterface::class)->withoutMx('semmx.app.br');
+        User::factory()->create(['email' => 'cliente@semmx.app.br']);
+
+        $comConta = $this->postJson(REGISTER_CLINIC_URL, registerClinicPayload(['email' => 'cliente@semmx.app.br']));
+        $semConta = $this->postJson(REGISTER_CLINIC_URL, registerClinicPayload(['email' => 'outro@semmx.app.br']));
+
+        $comConta->assertUnprocessable();
+        expect($comConta->json())->toBe($semConta->json());
+        Notification::assertNothingSent();
+    });
+});
+
+describe('processamento na fila', function (): void {
+    beforeEach(function (): void {
+        Queue::fake();
+        User::factory()->create(['email' => 'ja.cliente@clinicabelapele.app.br']);
+    });
+
+    it('na requisição só enfileira o processamento, sem gravar intenção nem enviar e-mail', function (string $email): void {
+        $this->postJson(REGISTER_CLINIC_URL, registerClinicPayload(['email' => $email]))->assertStatus(202);
+
+        Queue::assertPushed(ProcessClinicRegistration::class, fn (ProcessClinicRegistration $job): bool => $job->email === $email);
+        Queue::assertCount(1);
+        expect(ClinicRegistrationIntent::query()->count())->toBe(0);
+        Notification::assertNothingSent();
+    })->with([
+        'endereço inédito' => ['maria.souza@clinicabelapele.app.br'],
+        'endereço com conta' => ['ja.cliente@clinicabelapele.app.br'],
+    ]);
+
+    it('grava o aceite com a hora da requisição mesmo quando o processamento roda depois', function (): void {
+        $this->postJson(REGISTER_CLINIC_URL, registerClinicPayload())->assertStatus(202);
+
+        Carbon::setTestNow('2026-10-09 12:30:00');
+
+        $job = Queue::pushed(ProcessClinicRegistration::class)->sole();
+        $job->handle(app(ClinicRegistrationService::class));
+
+        expect(ClinicRegistrationIntent::query()->sole()->terms_accepted_at->toDateTimeString())->toBe('2026-10-09 12:00:00');
+    });
+});

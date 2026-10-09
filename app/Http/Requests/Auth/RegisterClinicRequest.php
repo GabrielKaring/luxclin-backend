@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Http\Requests\Auth;
 
 use App\Rules\DeliverableEmailDomain;
-use App\Rules\UniqueEmail;
 use Illuminate\Foundation\Http\FormRequest;
 
 class RegisterClinicRequest extends FormRequest
@@ -20,7 +19,7 @@ class RegisterClinicRequest extends FormRequest
         return [
             'clinic_name' => ['required', 'string', 'max:255'],
             'owner_name' => ['required', 'string', 'max:255'],
-            'email' => ['bail', 'required', 'email', 'max:255', new UniqueEmail, new DeliverableEmailDomain],
+            'email' => ['bail', 'required', 'email', 'max:255', new DeliverableEmailDomain],
             'terms_accepted' => ['bail', 'required', 'boolean', 'accepted'],
         ];
     }

@@ -249,7 +249,9 @@ A eliminação apaga o que é da clínica. Quatro coisas ficam, de propósito ou
 - **`undeliverable_addresses`.** A tabela é global e guarda o endereço que devolveu, não a clínica
   ([documento 12](12-email-transacional.md)). Um owner com e-mail devolvido continua bloqueado.
 - **Os payloads de `failed_jobs`.** Job que esgotou as tentativas guarda a notificação serializada,
-  com nome da clínica e destinatário. A eliminação não toca nessa tabela.
+  com nome da clínica e destinatário. O `ProcessClinicRegistration`, que leva o cadastro público
+  para a fila, guarda o que o formulário recebeu: nome da clínica, nome e e-mail de quem será o
+  owner e o IP do aceite. A eliminação não toca nessa tabela.
 - **`clinic_registration_intents`.** A intenção de cadastro do formulário público guarda o nome da
   clínica, o nome e o e-mail de quem será o owner e o IP do aceite dos termos — dado pessoal, gravado
   antes de existir clínica e sem `clinic_id`, por isso fora do alcance da eliminação. Hoje a linha

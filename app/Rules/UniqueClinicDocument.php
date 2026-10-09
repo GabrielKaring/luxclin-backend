@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Rules;
 
+use App\Enums\ClinicDocumentRefusal;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Support\Cnpj;
 use Closure;
@@ -12,13 +13,12 @@ use Illuminate\Contracts\Validation\ValidationRule;
 /**
  * Garante que o CNPJ não pertence a outra clínica, compare com ou sem máscara.
  *
- * A mensagem não diz de quem é o documento: o passo é preenchido por quem acabou
- * de se cadastrar, e nome ou id da clínica que o detém seria dado de outro tenant.
+ * Conta também as clínicas removidas, que o índice único conta: sem isso o CNPJ
+ * delas só seria recusado na escrita, depois de os outros campos passarem, e o
+ * erro chegaria numa segunda tentativa em vez de junto com os demais.
  */
 class UniqueClinicDocument implements ValidationRule
 {
-    public const MESSAGE = 'Este CNPJ já está cadastrado em outra clínica.';
-
     /**
      * @param  string|null  $ignoreId  Clínica a desconsiderar (a própria, ao reinformar o CNPJ).
      */
@@ -34,7 +34,7 @@ class UniqueClinicDocument implements ValidationRule
             ->documentExistsIncludingTrashed(Cnpj::normalize($value), $this->ignoreId);
 
         if ($taken) {
-            $fail(self::MESSAGE);
+            $fail(ClinicDocumentRefusal::TAKEN->message());
         }
     }
 }

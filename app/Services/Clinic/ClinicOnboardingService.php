@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Clinic;
 
 use App\DTOs\Clinic\OnboardingSession;
+use App\Enums\ClinicDocumentRefusal;
 use App\Enums\InvitationContext;
 use App\Enums\OnboardingStep;
 use App\Enums\PasswordChangeOrigin;
@@ -17,7 +18,6 @@ use App\Repositories\Contracts\ClinicBusinessHourRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
-use App\Rules\UniqueClinicDocument;
 use App\Services\Auth\AuthService;
 use App\Services\Auth\PasswordAuditLog;
 use App\Services\Mail\DeliverabilityGuard;
@@ -186,7 +186,7 @@ class ClinicOnboardingService
             return $this->advance($owner, OnboardingStep::ClinicSetup, function (Clinic $clinic) use ($data, $document): array {
                 if ($clinic->document !== null && Cnpj::normalize($clinic->document) !== $document) {
                     throw ValidationException::withMessages([
-                        'document' => ['O CNPJ desta clínica já está cadastrado e não pode ser alterado aqui.'],
+                        'document' => [ClinicDocumentRefusal::LOCKED->message()],
                     ]);
                 }
 
@@ -204,7 +204,7 @@ class ClinicOnboardingService
                 ];
             });
         } catch (UniqueConstraintViolationException) {
-            throw ValidationException::withMessages(['document' => [UniqueClinicDocument::MESSAGE]]);
+            throw ValidationException::withMessages(['document' => [ClinicDocumentRefusal::TAKEN->message()]]);
         }
     }
 
