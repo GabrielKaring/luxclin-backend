@@ -186,11 +186,12 @@ class UserRepository implements UserRepositoryInterface
         return $this->withRoleInClinic($clinicId, $roles)->whereKey($userId)->exists();
     }
 
-    public function findByCpfAndClinic(string $cpf, string $clinicId): ?User
+    public function findByCpfAndClinicForUpdate(string $cpf, string $clinicId): ?User
     {
         return User::withTrashed()
             ->where('cpf', $cpf)
             ->where('clinic_id', $clinicId)
+            ->lockForUpdate()
             ->first();
     }
 }

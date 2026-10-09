@@ -364,8 +364,9 @@ A tela `/register/patient/confirm?token=` manda `token`, `password` e `password_
    (`findUnexpiredByTokenForUpdate`);
 2. confere de novo que o endereço não tem conta (`emailExistsIncludingTrashed`);
 3. confere de novo a clínica, pela mesma regra do formulário: cadastro concluído e teste gratuito válido;
-4. vincula a ficha da recepção com o CPF da intenção na mesma clínica, se ela não tem e-mail nem senha,
-   está ativa e não foi removida; sem ficha, cria o usuário com nome, e-mail, CPF e telefone da intenção.
+4. vincula a ficha da recepção com o CPF da intenção na mesma clínica, lida com trava
+   (`findByCpfAndClinicForUpdate`), se ela não tem e-mail nem senha, está ativa e não foi removida;
+   sem ficha, cria o usuário com nome, e-mail, CPF e telefone da intenção.
    Na ficha vinculada, o nome é o da recepção, e o telefone da intenção só substitui o da ficha quando
    foi informado;
 5. marca o e-mail como verificado, porque abrir o link é a prova de que a caixa é de quem se cadastrou;
@@ -387,6 +388,13 @@ token e por IP.
 link: a primeira cria a conta e apaga a intenção, e as outras não acham mais a intenção e recebem a
 recusa.
 
+**Links diferentes que disputam a mesma conta também terminam em uma só.** Duas intenções da mesma
+clínica com o mesmo CPF não se travam pela intenção, então a ficha é lida com `FOR UPDATE`: a segunda
+confirmação espera a primeira terminar e, ao ler, encontra o e-mail já gravado e recebe a recusa, em vez
+de sobrescrever o e-mail e a senha de quem acabou de reivindicar a ficha. Sem ficha, ou com o mesmo
+endereço em clínicas diferentes, quem decide é o índice único (`users.email`, ou `clinic_id` e `cpf`):
+a violação de unicidade de quem chega depois vira a mesma recusa, e não um `500`.
+
 ### Repetição, abuso e descarte
 
 - **Limite de taxa.** O limiter `portal-register` mantém 30 por minuto e 60 por hora por IP e ganha 3
@@ -403,8 +411,10 @@ recusa.
   pessoal de quem ainda não confirmou nada; apagar ao vencer é o que limita o tempo que ele fica
   guardado sem titular.
 - **A intenção tem `clinic_id`**, com chave estrangeira em cascata: a eliminação da clínica a leva
-  junto. O model usa o `HasTenantScope`, que não muda nada nos caminhos atuais (job, comando e rota
-  pública rodam sem usuário autenticado), mas impede que uma leitura futura feita com sessão de equipe
-  enxergue intenções de outra clínica.
+  junto. O model usa o `HasTenantScope`, que não muda nada nos caminhos atuais quando não há bearer (job,
+  comando e rota pública chamada sem `Authorization`), e impede que uma leitura feita com sessão de equipe
+  enxergue intenções de outra clínica. A trait lê o `Auth::guard('api')->user()`, que resolve o bearer
+  mesmo em rota sem `auth:api`: a confirmação chamada com o bearer de alguém da equipe de outra clínica
+  não acha a intenção e responde a recusa genérica em `token`.
 - **O payload da fila é cifrado.** O `ProcessPortalRegistration` implementa `ShouldBeEncrypted`, porque
   leva o CPF digitado, e o payload fica no Redis e, se o job falhar, em `failed_jobs`.

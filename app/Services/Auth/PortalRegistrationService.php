@@ -19,6 +19,7 @@ use App\Services\Clinic\ClinicTrialService;
 use App\Services\Mail\DeliverabilityGuard;
 use App\Support\Cpf;
 use App\Support\Email;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -90,35 +91,43 @@ class PortalRegistrationService
     /**
      * @return array{user: User, tokens: array<string, mixed>}
      *
+     * A violação de unicidade é a corrida com outra confirmação pelo mesmo
+     * e-mail, ou pelo mesmo CPF na clínica sem ficha: quem perde recebe a
+     * mesma recusa de qualquer link que não vira conta.
+     *
      * @throws ValidationException quando o link não pode mais virar conta
      */
     public function confirm(string $token, string $password): array
     {
-        $user = DB::transaction(function () use ($token, $password): User {
-            $intent = $this->intents->findUnexpiredByTokenForUpdate($token, now());
+        try {
+            $user = DB::transaction(function () use ($token, $password): User {
+                $intent = $this->intents->findUnexpiredByTokenForUpdate($token, now());
 
-            if ($intent === null || $this->users->emailExistsIncludingTrashed($intent->email)) {
-                $this->refuseConfirmation();
-            }
+                if ($intent === null || $this->users->emailExistsIncludingTrashed($intent->email)) {
+                    $this->refuseConfirmation();
+                }
 
-            $clinic = $this->clinics->find($intent->clinic_id);
+                $clinic = $this->clinics->find($intent->clinic_id);
 
-            if ($clinic === null || $this->clinicRefusal($clinic) !== null) {
-                $this->refuseConfirmation();
-            }
+                if ($clinic === null || $this->clinicRefusal($clinic) !== null) {
+                    $this->refuseConfirmation();
+                }
 
-            $this->permissions->setPermissionsTeamId($clinic->id);
+                $this->permissions->setPermissionsTeamId($clinic->id);
 
-            $user = $this->users->markEmailVerified($this->createOrClaimAccount($intent, $password));
+                $user = $this->users->markEmailVerified($this->createOrClaimAccount($intent, $password));
 
-            if (! $user->hasRole(self::CLIENT_ROLE)) {
-                $user->assignRole(self::CLIENT_ROLE);
-            }
+                if (! $user->hasRole(self::CLIENT_ROLE)) {
+                    $user->assignRole(self::CLIENT_ROLE);
+                }
 
-            $this->intents->delete($intent);
+                $this->intents->delete($intent);
 
-            return $user;
-        });
+                return $user;
+            });
+        } catch (UniqueConstraintViolationException) {
+            $this->refuseConfirmation();
+        }
 
         $this->audit->changed($user, PasswordChangeOrigin::PORTAL_REGISTER);
 
@@ -134,11 +143,14 @@ class PortalRegistrationService
     }
 
     /**
+     * A ficha é lida travada: outra confirmação pelo mesmo CPF espera esta
+     * transação e, ao ler, já encontra o e-mail gravado e cai na recusa.
+     *
      * @throws ValidationException quando a ficha encontrada pelo CPF não é reivindicável
      */
     private function createOrClaimAccount(PortalRegistrationIntent $intent, string $password): User
     {
-        $existing = $this->users->findByCpfAndClinic($intent->cpf, $intent->clinic_id);
+        $existing = $this->users->findByCpfAndClinicForUpdate($intent->cpf, $intent->clinic_id);
 
         if ($existing === null) {
             return $this->users->create([

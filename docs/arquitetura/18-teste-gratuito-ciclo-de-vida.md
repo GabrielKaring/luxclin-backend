@@ -149,6 +149,11 @@ o mesmo `TRIAL_EXPIRED` com o `deletion_at`.
 clínica com o cadastro pendente, antes de enfileirar qualquer coisa
 ([documento 8](08-provisionamento-clinica.md), "Autocadastro do portal").
 
+A confirmação, `POST /api/v1/portal/register/confirm`, também é pública e confere a clínica de novo,
+pela mesma regra: se o teste venceu entre o cadastro e o clique no link, a conta não é criada e a
+resposta é a recusa genérica da confirmação, **422** em `token` (`"Não foi possível concluir o cadastro
+com este link. Faça o cadastro de novo ou procure a clínica."`), e não a mensagem de `clinic_id`.
+
 ## A rotina diária
 
 `clinic:process-trials` (`ProcessTrialsCommand` sobre o `TrialRoutineService`) roda às 04:00 UTC,

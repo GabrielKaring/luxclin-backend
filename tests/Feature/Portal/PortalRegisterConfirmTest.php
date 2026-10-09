@@ -7,6 +7,10 @@ use App\Enums\OnboardingStep;
 use App\Models\Clinic;
 use App\Models\PortalRegistrationIntent;
 use App\Models\User;
+use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Repositories\Eloquent\UserRepository;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -165,6 +169,24 @@ describe('confirmação aceita', function (): void {
             ->and($fichaDeFora->password)->toBeNull()
             ->and(portalRolesOf($fichaDeFora))->toBe([]);
     });
+
+    it('lê a ficha da recepção com trava antes de vinculá-la, para que outra confirmação pelo mesmo CPF espere e encontre a ficha já reivindicada', function (): void {
+        portalReceptionRecord($this->clinic);
+        portalConfirmIntent($this->clinic);
+        $consultas = [];
+        DB::listen(function (QueryExecuted $consulta) use (&$consultas): void {
+            $consultas[] = $consulta->sql;
+        });
+
+        portalConfirm()->assertCreated();
+
+        $leiturasTravadasDaFicha = array_filter(
+            $consultas,
+            fn (string $sql): bool => preg_match('/^select .* from "users" where .*"cpf" = \?.* for update$/', $sql) === 1,
+        );
+
+        expect($leiturasTravadasDaFicha)->not->toBeEmpty();
+    });
 });
 
 describe('recusa genérica', function (): void {
@@ -235,6 +257,28 @@ describe('recusa genérica', function (): void {
         expect($segunda->json())->toBe(PORTAL_CONFIRM_REFUSAL_BODY)
             ->and(User::query()->withTrashed()->count())->toBe($usuariosDepoisDaPrimeira)
             ->and(User::query()->where('email', PORTAL_CONFIRM_EMAIL)->count())->toBe(1);
+    });
+
+    it('recusa com o corpo genérico, sem criar usuário e mantendo a intenção, quando a gravação da conta esbarra no índice único', function (): void {
+        portalConfirmIntent($this->clinic);
+        app()->instance(UserRepositoryInterface::class, new class extends UserRepository
+        {
+            /**
+             * Dublê da corrida perdida: o insert real nunca acontece, e a conta
+             * rival que teria causado a violação não existe no banco.
+             */
+            public function create(array $data): User
+            {
+                throw new UniqueConstraintViolationException('pgsql', 'insert into "users"', [], new PDOException('duplicate key value violates unique constraint "users_email_unique"'));
+            }
+        });
+        $usuariosAntes = User::query()->withTrashed()->count();
+
+        $resposta = portalConfirm()->assertUnprocessable();
+
+        expect($resposta->json())->toBe(PORTAL_CONFIRM_REFUSAL_BODY)
+            ->and(User::query()->withTrashed()->count())->toBe($usuariosAntes)
+            ->and(PortalRegistrationIntent::query()->count())->toBe(1);
     });
 });
 
