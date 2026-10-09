@@ -18,7 +18,6 @@ use App\Services\Mail\DeliverabilityGuard;
 use App\Services\Mail\MailConfigurationGuard;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -169,12 +168,6 @@ class EmailChangeService
 
     private function sendConfirmation(string $address, string $token): void
     {
-        $notification = new EmailChangeConfirmationNotification($token, $address);
-
-        if (! $this->deliverability->allows($address, $notification::class)) {
-            return;
-        }
-
-        Notification::route('mail', $address)->notify($notification);
+        $this->deliverability->notifyAddress($address, new EmailChangeConfirmationNotification($token, $address));
     }
 }

@@ -737,8 +737,13 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A(["Cliente acessa /register"]) --> B["POST /api/v1/portal/register<br/>público<br/>nome · cpf · e-mail · senha · clinic_id"]
-    B --> C{"CPF já existe<br/>nesta clínica?"}
+    A(["Cliente acessa /register/patient?clinic=uuid"]) --> B["POST /api/v1/portal/register<br/>público, sem senha<br/>nome · cpf · e-mail · telefone · clinic_id"]
+    B --> B1["202 igual para todo endereço<br/>job ProcessPortalRegistration"]
+    B1 --> B2{"E-mail já tem conta?<br/>inclui removida"}
+    B2 -->|Sim| B3(["E-mail: entre pelo login<br/>ou recupere a senha"])
+    B2 -->|Não| B4["Intenção por clínica e e-mail<br/>48h · e-mail com link<br/>/register/patient/confirm"]
+    B4 --> B5["Confirmação do link<br/>define a senha"]
+    B5 --> C{"CPF já existe<br/>nesta clínica?"}
     C -->|Sim| D["Atualiza e-mail, senha e telefone<br/>paciente já cadastrado<br/>pela recepção assume a conta"]
     C -->|Não| E["Cria usuário"]
     D --> F["assignRole('client')<br/>se ainda não tem"]

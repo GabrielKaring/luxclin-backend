@@ -181,6 +181,10 @@ própria linha da intenção e, na confirmação, passam para a clínica. E a li
 apagada na confirmação e, vencida, pela varredura diária (ver "O que a eliminação não alcança"); um log dela
 sobreviveria a esse descarte, sem `clinic_id` e fora da eliminação da clínica.
 
+A intenção de autocadastro do portal (`PortalRegistrationIntent`) também fica fora do histórico, pelo
+mesmo motivo: `token_hash` é credencial, e `name`, `email`, `cpf` e `phone` são PII de quem ainda não
+tem conta. A linha é apagada ao vencer, e um log dela sobreviveria ao descarte.
+
 A `Clinic` segue com `logFillable()`, mas com `logExcept(['terms_accepted_ip'])`. A versão e a data do aceite
 entram no log de criação da clínica do cadastro público; o IP não. A prova do aceite é a própria linha da
 clínica, que guarda os três campos, e uma cópia do IP no histórico seria dado pessoal do owner sem finalidade
@@ -237,6 +241,13 @@ IP do aceite dos termos, sem `clinic_id`, e por isso a eliminação da clínica 
 precisa: a confirmação copia o aceite para a clínica e apaga a intenção na mesma transação que cria a
 clínica, e a que vence sem confirmação é apagada pela rotina diária
 `clinic:discard-expired-registrations`. O que fica dela é, no máximo, um dia além do `expires_at`.
+
+A intenção de autocadastro do portal (`portal_registration_intents`) guarda nome, e-mail, CPF e
+telefone de quem ainda não confirmou o endereço. Ela tem `clinic_id` com chave estrangeira em cascata,
+então a eliminação da clínica a leva junto; a que vence sem confirmação é apagada pela rotina diária
+`portal:discard-expired-registrations`, com a mesma folga de no máximo um dia. O payload do
+`ProcessPortalRegistration`, que leva o CPF, é cifrado na fila (`ShouldBeEncrypted`), então o que
+sobra em `failed_jobs` não é legível sem a `APP_KEY`.
 
 ## Em uma frase
 

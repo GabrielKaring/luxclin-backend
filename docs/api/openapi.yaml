@@ -6418,10 +6418,10 @@ paths:
     post:
       summary: 'Registro do cliente'
       operationId: registroDoCliente
-      description: 'Cria conta do paciente no portal. Ficha da recepção sem e-mail e sem senha é vinculada ao CPF; havendo e-mail ou senha na ficha, o caminho é entrar ou recuperar a senha'
+      description: 'Registra a intenção de cadastro e envia o link de confirmação, onde o cliente define a senha. A conta só é criada quando o link é confirmado. Endereço que já tem conta recebe a mesma resposta e, no lugar do link, um e-mail orientando a entrar ou recuperar a senha. Repetir o cadastro com o mesmo endereço na mesma clínica reenvia o e-mail: a intenção pendente é substituída, com prazo renovado, e só o link mais recente vale.'
       parameters: []
       responses:
-        201:
+        202:
           description: ''
           content:
             application/json:
@@ -6429,20 +6429,16 @@ paths:
                 type: object
                 example:
                   data:
-                    access_token: string
-                    refresh_token: string
+                    message: 'Enviamos um e-mail para você confirmar o cadastro.'
                 properties:
                   data:
                     type: object
                     properties:
-                      access_token:
+                      message:
                         type: string
-                        example: string
-                      refresh_token:
-                        type: string
-                        example: string
+                        example: 'Enviamos um e-mail para você confirmar o cadastro.'
         422:
-          description: 'CPF pertence a conta que já tem acesso ao portal.'
+          description: 'Dados inválidos, domínio de e-mail sem servidor de e-mail, clínica inexistente, com o cadastro pendente ou com o teste gratuito vencido. Nenhum caso depende de o e-mail ou o CPF já terem conta.'
           content:
             application/json:
               schema:
@@ -6452,8 +6448,8 @@ paths:
                   code: VALIDATION_ERROR
                   message: 'Os dados fornecidos são inválidos.'
                   details:
-                    cpf:
-                      - 'Não foi possível concluir o cadastro com estes dados. Se você já tem acesso ao portal, entre com sua senha ou use a recuperação de senha.'
+                    clinic_id:
+                      - 'Esta clínica ainda não está atendendo pelo portal.'
                 properties:
                   error:
                     type: boolean
@@ -6467,12 +6463,32 @@ paths:
                   details:
                     type: object
                     properties:
-                      cpf:
+                      clinic_id:
                         type: array
                         example:
-                          - 'Não foi possível concluir o cadastro com estes dados. Se você já tem acesso ao portal, entre com sua senha ou use a recuperação de senha.'
+                          - 'Esta clínica ainda não está atendendo pelo portal.'
                         items:
                           type: string
+        429:
+          description: 'Teto de 30 por minuto e 60 por hora por IP, e de 3 por hora por endereço, o mesmo para endereço com e sem conta. O reenvio do e-mail é este mesmo POST e entra na conta. O cabeçalho Retry-After diz quantos segundos esperar.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
       tags:
         - 'Portal do Cliente'
       requestBody:
@@ -6488,15 +6504,11 @@ paths:
                   example: 'Maria Souza'
                 email:
                   type: string
-                  description: 'E-mail único do cliente para acesso ao portal. O campo value deve ser um e-mail válido. O campo value não pode ter mais de 255 caracteres.'
+                  description: 'E-mail do cliente. É para ele que vai o link de confirmação, onde a senha é definida. O campo value deve ser um e-mail válido. O campo value não pode ter mais de 255 caracteres.'
                   example: maria.souza@email.com
-                password:
-                  type: string
-                  description: 'Senha: mínimo 8 caracteres, com maiúscula, minúscula, número e símbolo.'
-                  example: Senha@2026
                 cpf:
                   type: string
-                  description: 'CPF do cliente (formato 000.000.000-00). Ficha da recepção sem e-mail e sem senha com este CPF na clínica é vinculada. O campo value não pode ter mais de 14 caracteres.'
+                  description: 'CPF do cliente (formato 000.000.000-00). Só é conferido na confirmação: ficha da recepção sem e-mail e sem senha com este CPF na clínica é vinculada ali. O campo value não pode ter mais de 14 caracteres.'
                   example: 529.982.247-25
                 phone:
                   type: string
@@ -6505,14 +6517,14 @@ paths:
                   nullable: true
                 clinic_id:
                   type: string
-                  description: 'UUID da clínica à qual o cliente pertence. O campo value deve ser um UUID válido.'
+                  description: 'UUID da clínica, vindo do link de cadastro que a clínica divulga. O campo value deve ser um UUID válido.'
                   example: 01900000-0000-7000-8000-000000000001
               required:
                 - name
                 - email
-                - password
                 - cpf
                 - clinic_id
+      security: []
   /api/v1/portal/profile:
     get:
       summary: 'Ler meu cadastro'

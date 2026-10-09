@@ -144,9 +144,10 @@ o mesmo `TRIAL_EXPIRED` com o `deletion_at`.
 ### O cadastro pelo portal
 
 `POST /api/v1/portal/register` é público, então não há usuário para o middleware inspecionar. O
-`PortalAuthService::register` recusa a clínica que não escreve com **422** em `clinic_id`,
-`"Esta clínica não está aceitando novos cadastros pelo portal."`, do mesmo jeito que já recusava a
-clínica com o cadastro pendente.
+`PortalRegistrationService::register` recusa a clínica que não escreve com **422** em `clinic_id`,
+`"Esta clínica não está aceitando novos cadastros pelo portal."`, do mesmo jeito que recusa a
+clínica com o cadastro pendente, antes de enfileirar qualquer coisa
+([documento 8](08-provisionamento-clinica.md), "Autocadastro do portal").
 
 ## A rotina diária
 

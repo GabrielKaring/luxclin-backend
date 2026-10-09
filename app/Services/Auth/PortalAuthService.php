@@ -6,9 +6,7 @@ namespace App\Services\Auth;
 
 use App\Enums\PasswordChangeOrigin;
 use App\Models\User;
-use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
-use App\Services\Clinic\ClinicTrialService;
 use App\Support\Cpf;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -19,30 +17,17 @@ class PortalAuthService
     public function __construct(
         private readonly AuthService $authService,
         private readonly UserRepositoryInterface $users,
-        private readonly ClinicRepositoryInterface $clinics,
         private readonly PasswordAuditLog $audit,
-        private readonly ClinicTrialService $trial,
     ) {}
 
     /**
-     * @throws ValidationException quando a clínica ainda não concluiu o cadastro ou está com o teste gratuito vencido
+     * Cria a conta do paciente, ou vincula a ficha da recepção com o mesmo CPF,
+     * e abre a sessão. A clínica já foi conferida por quem chama.
+     *
+     * @throws ValidationException quando a ficha encontrada pelo CPF não é reivindicável
      */
     public function register(array $data): array
     {
-        $clinic = $this->clinics->find($data['clinic_id']);
-
-        if ($clinic !== null && ! $clinic->onboarding_step->isCompleted()) {
-            throw ValidationException::withMessages([
-                'clinic_id' => ['Esta clínica ainda não está atendendo pelo portal.'],
-            ]);
-        }
-
-        if ($clinic !== null && ! $this->trial->allowsWrites($clinic)) {
-            throw ValidationException::withMessages([
-                'clinic_id' => ['Esta clínica não está aceitando novos cadastros pelo portal.'],
-            ]);
-        }
-
         $cpf = Cpf::digits($data['cpf']);
 
         $user = DB::transaction(function () use ($data, $cpf): User {

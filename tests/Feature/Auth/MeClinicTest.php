@@ -12,7 +12,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
-use Tests\Support\PassportProxyClient;
 
 uses(RefreshDatabase::class);
 
@@ -190,22 +189,4 @@ it('não inclui o bloco da clínica na listagem de usuários nem consulta clinic
     // uma por requisição. Com três usuários na listagem, qualquer consulta por
     // linha levaria o contador a quatro.
     expect($clinicQueries)->toBe(1);
-});
-
-it('não inclui o bloco da clínica no registro do portal', function (): void {
-    $clinic = Clinic::factory()->create(['onboarding_step' => OnboardingStep::Completed]);
-
-    PassportProxyClient::configure();
-
-    $response = $this->postJson('/api/v1/portal/register', [
-        'name' => 'Joana Paciente',
-        'email' => 'joana@email.com',
-        'password' => 'Senha@2026',
-        'password_confirmation' => 'Senha@2026',
-        'cpf' => '987.654.321-00',
-        'phone' => '(48) 99999-0009',
-        'clinic_id' => $clinic->id,
-    ])->assertCreated();
-
-    expect($response->json('data.user'))->not->toHaveKey('clinic');
 });

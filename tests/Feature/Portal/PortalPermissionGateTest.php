@@ -9,7 +9,6 @@ use Illuminate\Support\Carbon;
 use Laravel\Passport\Passport;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
-use Tests\Support\PassportProxyClient;
 use Tests\Support\PortalFixtures;
 
 uses(RefreshDatabase::class);
@@ -67,8 +66,6 @@ it('recusa a criação de agendamento a cliente sem a permissão do portal', fun
 // ─── Registro fora do grupo ──────────────────────────────────────────────────
 
 it('mantém o registro público mesmo com a permissão revogada do papel client', function (): void {
-    PassportProxyClient::configure();
-
     revokePortalPermission();
 
     $this->postJson('/api/v1/portal/register', [
@@ -77,11 +74,9 @@ it('mantém o registro público mesmo com a permissão revogada do papel client'
         'email' => 'carla.registro@exemplo.com',
         'cpf' => '39053344705',
         'phone' => '(11) 91111-1111',
-        'password' => 'SenhaForte#2026',
-        'password_confirmation' => 'SenhaForte#2026',
-    ])->assertCreated();
+    ])->assertStatus(202);
 
-    $this->assertDatabaseHas('users', [
+    $this->assertDatabaseHas('portal_registration_intents', [
         'email' => 'carla.registro@exemplo.com',
         'clinic_id' => $this->clinic->id,
     ]);

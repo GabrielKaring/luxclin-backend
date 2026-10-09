@@ -7,7 +7,9 @@ namespace App\Services\Mail;
 use App\Models\UndeliverableAddress;
 use App\Repositories\Contracts\UndeliverableAddressRepositoryInterface;
 use App\Support\Email;
+use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification as Notifier;
 
 class DeliverabilityGuard
 {
@@ -42,5 +44,14 @@ class DeliverabilityGuard
         ]);
 
         return false;
+    }
+
+    public function notifyAddress(string $address, Notification $notification): void
+    {
+        if (! $this->allows($address, $notification::class)) {
+            return;
+        }
+
+        Notifier::route('mail', $address)->notify($notification);
     }
 }

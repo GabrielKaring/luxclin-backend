@@ -32,3 +32,11 @@ Schedule::command('clinic:discard-expired-registrations')
     ->onFailure(function (): void {
         Log::error('O descarte das intenções de cadastro vencidas falhou.');
     });
+
+Schedule::command('portal:discard-expired-registrations')
+    ->dailyAt('04:35')
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->onFailure(function (): void {
+        Log::error('O descarte das intenções de autocadastro do portal vencidas falhou.');
+    });
