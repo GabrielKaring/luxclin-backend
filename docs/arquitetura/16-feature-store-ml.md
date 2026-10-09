@@ -689,11 +689,16 @@ direto — é o backend que conhece o endereço, guarda a credencial e decide o 
 
 ```
 front ──► GET /api/v1/analytics/...  ──► ProcedureRecommendationService ──► HttpPropensityClient
-         (permission:analytics.view)             │                               │
+         (permission:analytics.view)     NextProcedureService                HttpNextProcedureClient
+                                                 │                               │
                                        ClientService::find              GET /api/ml/procedure-propensity...
-                                        (só na rota por paciente)       Bearer <ML_SERVICE_TOKEN>
+                                        (só na rota por paciente)       GET /api/ml/next-procedure...
+                                                                        Bearer <ML_SERVICE_TOKEN>
                                                                         X-Tenant-Id: <clinic_id>
 ```
+
+Os dois clients estendem o `MlServiceClient`, que concentra a chamada (credencial, tenant, tempo
+limite, tradução de erro) e as partes do contrato de resposta comuns às duas famílias de rota.
 
 ### As rotas
 
@@ -705,8 +710,10 @@ exigem `permission:analytics.view`.
 | `GET /api/v1/analytics/age-bands` | As faixas que recebem recomendação, de `AgeBand::recommendableLabels()` | Não |
 | `GET /api/v1/analytics/procedure-propensity?age_band=25-34` | A propensão por faixa etária na clínica | Sim |
 | `GET /api/v1/analytics/procedure-propensity/clients/{client}` | A propensão para uma paciente da clínica | Sim, depois de conferir a paciente |
+| `GET /api/v1/analytics/next-procedure?procedure_id=<uuid>&age_band=25-34` | O que as pacientes da faixa costumam fazer depois do procedimento, com a janela típica em dias | Sim, depois de conferir o procedimento |
+| `GET /api/v1/analytics/next-procedure/clients/{client}` | O que a coorte da paciente costuma fazer depois do último procedimento dela, com as datas esperadas | Sim, depois de conferir a paciente |
 
-As três estão na spec OpenAPI, ao contrário das rotas internas: é contrato do frontend.
+Todas estão na spec OpenAPI, ao contrário das rotas internas: é contrato do frontend.
 
 ### A credencial
 
@@ -726,8 +733,8 @@ vira indisponibilidade.
 ### O tenant
 
 `X-Tenant-Id` sai sempre do `clinic_id` do usuário autenticado, passado pelo
-`ProcedureRecommendationService` ao `HttpPropensityClient`. Nada da requisição do front chega a esse
-header.
+`ProcedureRecommendationService` ao `HttpPropensityClient` e pelo `NextProcedureService` ao
+`HttpNextProcedureClient`. Nada da requisição do front chega a esse header.
 
 Na rota por paciente, a paciente passa por `ClientService::find` **antes** da chamada ao ML — a
 mesma conferência das rotas de cliente. Paciente de outra clínica, ou usuário que não é paciente,
@@ -735,12 +742,22 @@ responde `404` sem que o ML seja consultado. Deixar a checagem para o ML depende
 pelo header corretamente, e um erro lá viraria vazamento aqui. Na rota por faixa, a faixa é
 validada pelo `ShowAgeBandPropensityRequest`: fora da lista, `422` e nenhuma chamada.
 
+Na rota de próximos procedimentos por coorte, o `ShowProcedureRulesRequest` confere a faixa da mesma
+forma e o `procedure_id` pelo `BelongsToClinic`, que pergunta ao repositório de procedimentos se ele
+existe na clínica do usuário. Procedimento inexistente e procedimento de outra clínica respondem o
+mesmo `422`, com a mesma mensagem, sem consultar o ML: a resposta não diz se o id existe em outro
+lugar. Procedimento desativado passa, porque o histórico de quem o fez continua valendo. O id segue
+ao ML em minúsculas, a forma em que a feature store o grava; em outra caixa, o ML não acharia a
+sequência como sendo a pedida.
+
 ### A lista branca da resposta
 
-O corpo do ML não passa adiante. O `HttpPropensityClient` valida a forma, monta os DTOs de
+O corpo do ML não passa adiante. Os clients validam a forma, montam os DTOs de
 `app/DTOs/Analytics/`, e a resposta sai pelos Resources (`AgeBandRecommendationResource`,
-`ClientRecommendationResource` e `ProcedureRecommendationResource`), que listam campo a campo o que o
-front recebe. Um campo que o ML passar a mandar amanhã fica de fora até alguém o declarar aqui — a
+`ClientRecommendationResource` e `ProcedureRecommendationResource` na propensão;
+`ProcedureRulesResource`, `NextProcedureRuleResource`, `PatientNextProcedureResource` e
+`NextProcedureSuggestionResource` nos próximos procedimentos; `RecommendationEvidenceResource` nos
+dois), que listam campo a campo o que o front recebe. Um campo que o ML passar a mandar amanhã fica de fora até alguém o declarar aqui — a
 resposta da API não muda porque o outro serviço mudou.
 
 ### A tradução de erros
@@ -752,7 +769,7 @@ resposta da API não muda porque o outro serviço mudou.
 | Qualquer outro status, `3xx` e `2xx` diferente de `200` inclusive | `503` `SERVICE_UNAVAILABLE` |
 | Não respondeu no tempo limite, ou recusou a conexão | `503` `SERVICE_UNAVAILABLE` |
 | `200` com corpo fora de forma | `503` `SERVICE_UNAVAILABLE` |
-| `200` com `client_id` ou `age_band` diferentes dos pedidos | `503` `SERVICE_UNAVAILABLE` |
+| `200` com `client_id`, `procedure_id` ou `age_band` diferentes dos pedidos | `503` `SERVICE_UNAVAILABLE` |
 
 O `404` é o único que vira "não encontrado": é o ML dizendo que não tem o agregado da faixa ou a
 paciente naquela clínica. Todo o resto é a `MlServiceUnavailableException`, entregue pelo handler de
@@ -799,3 +816,25 @@ também pode esvaziá-la. Ele confere cada procedimento contra a faixa da pacien
 conhecida só recebe procedimento declarado livre para qualquer idade (`min_age` zero e `max_age`
 nulo). É o `low_confidence` que separa as recaídas do caso barrado, e `missing_age` só separa as
 duas recaídas entre si.
+
+### Os próximos procedimentos
+
+As duas rotas de `next-procedure` repassam o que o serviço de ML calcula (`get_procedure_rules` e
+`get_patient_next_procedure`, em `app/services/next_procedure_service.py` do `luxclin-ml-service`),
+sem recalcular nada. O que a API confere é a forma:
+
+- Na rota por coorte, `age_band` volta igual à pedida ou nula. Nula quer dizer que a faixa não tinha
+  sequência e a resposta veio do geral da clínica, e aí `low_confidence` vem verdadeiro.
+  `cohort_size` vem nulo quando a coorte fica abaixo do piso de divulgação do ML, e `rules` vem
+  vazia nesse caso. `lift` pode vir nulo pelo mesmo piso.
+- Na rota por paciente, `last_procedure` é nulo quando a paciente não tem histórico, e o
+  `procedure_name` dele é nulo quando o ML não tem agregado do procedimento. `window_status` é o enum
+  `NextProcedureWindowStatus`: `upcoming` antes de `expected_from`, `open` dentro da janela,
+  `overdue` depois de `expected_to`, sempre em relação à `feature_date`. Valor fora do enum é corpo
+  fora do contrato, `503`.
+- A `evidence` das duas é a mesma da propensão (`share_percent`, `sample_size`, `summary`).
+
+O `404` do ML nas duas quer dizer que a clínica não tem sequência para o procedimento, nem na faixa
+nem no geral, ou que não tem a paciente. Os demais status que o ML declara (`400`, `401`, `502`,
+`503`, `504`) seguem a tabela acima e viram `503`: `400` aqui só aparece se a faixa válida para a API
+não estiver no `ML_AGE_BANDS`, e `502`/`504` são a feature store falhando por trás do ML.

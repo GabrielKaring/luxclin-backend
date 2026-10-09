@@ -7,23 +7,15 @@ namespace App\Services\Analytics;
 use App\DTOs\Analytics\AgeBandRecommendationData;
 use App\DTOs\Analytics\ClientRecommendationData;
 use App\DTOs\Analytics\ProcedureRecommendationData;
-use App\DTOs\Analytics\RecommendationEvidenceData;
 use App\Enums\AgeBand;
-use App\Exceptions\MlServiceUnavailableException;
 use App\Services\Analytics\Contracts\PropensityClientInterface;
-use Carbon\CarbonImmutable;
-use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
-class HttpPropensityClient implements PropensityClientInterface
+class HttpPropensityClient extends MlServiceClient implements PropensityClientInterface
 {
     private const AGE_BAND_ROUTE = '/api/ml/procedure-propensity';
 
     private const CLIENT_ROUTE = '/api/ml/procedure-propensity/{client_id}';
-
-    private const FEATURE_DATE_FORMAT = 'Y-m-d';
 
     public function forAgeBand(string $clinicId, AgeBand $band): ?AgeBandRecommendationData
     {
@@ -40,7 +32,7 @@ class HttpPropensityClient implements PropensityClientInterface
 
         return new AgeBandRecommendationData(
             ageBand: $band,
-            featureDate: $this->featureDate($body),
+            featureDate: $this->date($body['feature_date']),
             featureVersion: $body['feature_version'],
             modelVersion: $body['model_version'],
             lowConfidence: $body['low_confidence'],
@@ -57,19 +49,16 @@ class HttpPropensityClient implements PropensityClientInterface
         }
 
         $this->ensureShape(self::CLIENT_ROUTE, $body, [
-            'client_id' => ['required', 'string', Rule::in([$clientId])],
-            'age_band' => ['present', 'nullable', 'string', Rule::in(AgeBand::recommendableLabels())],
-            'missing_age' => ['required', 'boolean:strict'],
-            'below_minimum_age' => ['required', 'boolean:strict'],
+            ...$this->patientRules($clientId),
             ...$this->resultRules(),
         ]);
 
         return new ClientRecommendationData(
             clientId: $clientId,
-            featureDate: $this->featureDate($body),
+            featureDate: $this->date($body['feature_date']),
             featureVersion: $body['feature_version'],
             modelVersion: $body['model_version'],
-            ageBand: $this->clientAgeBand($body['age_band']),
+            ageBand: $this->servedAgeBand($body['age_band'], self::CLIENT_ROUTE),
             missingAge: $body['missing_age'],
             belowMinimumAge: $body['below_minimum_age'],
             lowConfidence: $body['low_confidence'],
@@ -78,103 +67,19 @@ class HttpPropensityClient implements PropensityClientInterface
     }
 
     /**
-     * Corpo decodificado da resposta 200, ou `null` para o 404 do serviço de ML. A rota vai
-     * para o log como template, sem os parâmetros.
-     *
-     * @param  array<string, string>  $query
-     * @param  array<string, string>  $parameters
-     * @return array<mixed>|null
-     */
-    private function get(string $route, string $clinicId, array $query = [], array $parameters = []): ?array
-    {
-        $url = (string) config('services.ml_service.url');
-        $token = (string) config('services.ml_service.token');
-
-        if ($url === '' || $token === '') {
-            throw MlServiceUnavailableException::notConfigured($route);
-        }
-
-        $timeout = (int) config('services.ml_service.timeout');
-
-        try {
-            $response = Http::baseUrl($url)
-                ->withToken($token)
-                ->withHeaders(['X-Tenant-Id' => $clinicId])
-                ->acceptJson()
-                ->withoutRedirecting()
-                ->withUrlParameters($parameters)
-                ->connectTimeout($timeout)
-                ->timeout($timeout)
-                ->get($route, $query);
-        } catch (ConnectionException) {
-            throw MlServiceUnavailableException::unreachable($route);
-        }
-
-        if ($response->notFound()) {
-            return null;
-        }
-
-        if ($response->status() !== 200) {
-            throw MlServiceUnavailableException::respondedWith($response->status(), $route);
-        }
-
-        $body = $response->json();
-
-        if (! is_array($body)) {
-            throw MlServiceUnavailableException::malformedBody($route);
-        }
-
-        return $body;
-    }
-
-    /**
-     * @param  array<mixed>  $body
-     * @param  array<string, mixed>  $rules
-     */
-    private function ensureShape(string $route, array $body, array $rules): void
-    {
-        if (Validator::make($body, $rules)->fails()) {
-            throw MlServiceUnavailableException::malformedBody($route);
-        }
-    }
-
-    /**
      * @return array<string, mixed>
      */
     private function resultRules(): array
     {
         return [
-            'feature_date' => ['required', 'date_format:'.self::FEATURE_DATE_FORMAT],
-            'feature_version' => ['required', 'string'],
-            'model_version' => ['required', 'string'],
-            'low_confidence' => ['required', 'boolean:strict'],
+            ...$this->resultIdentityRules(),
             'recommendations' => ['present', 'list'],
             'recommendations.*' => ['array'],
             'recommendations.*.procedure_id' => ['required', 'string'],
             'recommendations.*.procedure_name' => ['required', 'string'],
             'recommendations.*.propensity_score' => ['required', 'numeric:strict', 'between:0,1'],
-            'recommendations.*.evidence' => ['required', 'array'],
-            'recommendations.*.evidence.share_percent' => ['required', 'numeric:strict', 'between:0,100'],
-            'recommendations.*.evidence.sample_size' => ['required', 'integer:strict', 'min:0'],
-            'recommendations.*.evidence.summary' => ['required', 'string'],
+            ...$this->evidenceRules('recommendations.*.evidence'),
         ];
-    }
-
-    private function clientAgeBand(?string $label): ?AgeBand
-    {
-        if ($label === null) {
-            return null;
-        }
-
-        return AgeBand::fromLabel($label) ?? throw MlServiceUnavailableException::malformedBody(self::CLIENT_ROUTE);
-    }
-
-    /**
-     * @param  array<mixed>  $body
-     */
-    private function featureDate(array $body): CarbonImmutable
-    {
-        return CarbonImmutable::createFromFormat(self::FEATURE_DATE_FORMAT, $body['feature_date'])->startOfDay();
     }
 
     /**
@@ -184,15 +89,11 @@ class HttpPropensityClient implements PropensityClientInterface
     private function recommendations(array $items): array
     {
         return array_map(
-            static fn (array $item): ProcedureRecommendationData => new ProcedureRecommendationData(
+            fn (array $item): ProcedureRecommendationData => new ProcedureRecommendationData(
                 procedureId: $item['procedure_id'],
                 procedureName: $item['procedure_name'],
                 propensityScore: (float) $item['propensity_score'],
-                evidence: new RecommendationEvidenceData(
-                    sharePercent: (float) $item['evidence']['share_percent'],
-                    sampleSize: $item['evidence']['sample_size'],
-                    summary: $item['evidence']['summary'],
-                ),
+                evidence: $this->evidence($item['evidence']),
             ),
             $items,
         );
