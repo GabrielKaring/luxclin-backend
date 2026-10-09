@@ -171,6 +171,16 @@ lê criação, mudança de status e reagendamento.
 Model novo nasce com `logFillable()`. Se ele tiver um desses campos, usa `logOnly()` e entra nesta
 lista com o motivo.
 
+A intenção de cadastro público (`ClinicRegistrationIntent`) fica fora do histórico, sem
+`LogsActivity`. Quase tudo no `fillable` dela é o que a regra acima tira do log: `token_hash` é
+credencial (quem tem o token confirma o cadastro), e `owner_name`, `email` e `terms_accepted_ip` são
+PII de alguém que ainda não é titular de conta nenhuma, então nenhum expurgo da anonimização o
+alcança. Sobraria `clinic_name`, `terms_version` e `expires_at`, que sem o resto não dizem de quem é
+o cadastro. A prova do aceite também não depende do log: data, versão do documento e IP ficam na
+própria linha da intenção. E a linha é de vida curta por desenho, com descarte na confirmação e no
+vencimento ainda por fazer (ver "O que a eliminação não alcança"); um log dela sobreviveria a esse
+descarte, sem `clinic_id` e fora da eliminação da clínica.
+
 ## A outra metade: exportação (portabilidade)
 
 O mesmo recurso atende outro direito do cliente: **receber uma cópia dos próprios dados**. Nesse
@@ -214,7 +224,10 @@ há como ligá-las à clínica sem guardar o e-mail em claro, que é o que o res
 então hoje essas linhas não têm descarte por idade.
 
 O mesmo vale para os endereços em `undeliverable_addresses`, tabela global, e para os payloads de
-`failed_jobs`. A lista completa do que sobra está no documento 18.
+`failed_jobs`. Também fica a intenção de cadastro (`clinic_registration_intents`), que guarda nome
+e e-mail de quem será o owner e o IP do aceite dos termos, sem `clinic_id`: ela ainda não tem
+descarte — apagar na confirmação e varrer as vencidas é a etapa seguinte do cadastro público. A
+lista completa do que sobra está no documento 18.
 
 ## Em uma frase
 

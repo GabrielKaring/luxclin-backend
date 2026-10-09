@@ -1459,6 +1459,92 @@ paths:
         required: true
         schema:
           type: string
+  /api/v1/auth/register-clinic:
+    post:
+      summary: 'Cadastrar clínica'
+      operationId: cadastrarClnica
+      description: 'Registra a intenção de cadastro com o aceite dos termos e envia o link de confirmação. A clínica só é criada quando o link é confirmado.'
+      parameters: []
+      responses:
+        202:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    message: 'Enviamos um e-mail para você confirmar o cadastro.'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                        example: 'Enviamos um e-mail para você confirmar o cadastro.'
+        422:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    email:
+                      - 'Este e-mail já está em uso.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      email:
+                        type: array
+                        example:
+                          - 'Este e-mail já está em uso.'
+                        items:
+                          type: string
+      tags:
+        - Autenticação
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clinic_name:
+                  type: string
+                  description: 'Nome da clínica que será criada na confirmação. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Clínica Bela Pele'
+                owner_name:
+                  type: string
+                  description: 'Nome completo de quem será o owner da clínica. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Maria Souza'
+                email:
+                  type: string
+                  description: 'E-mail de quem será o owner. É para ele que vai o link de confirmação. O campo value deve ser um e-mail válido. O campo value não pode ter mais de 255 caracteres.'
+                  example: maria.souza@clinicabelapele.com.br
+                terms_accepted:
+                  type: boolean
+                  description: 'Aceite dos termos de uso e da política de privacidade. A versão aceita é a vigente no backend. Must be accepted.'
+                  example: true
+              required:
+                - clinic_name
+                - owner_name
+                - email
+                - terms_accepted
+      security: []
   /api/v1/auth/login:
     post:
       summary: Login

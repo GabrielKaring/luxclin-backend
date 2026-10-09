@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Auth\ChangePasswordController;
 use App\Http\Controllers\Api\V1\Auth\ConfirmEmailChangeController;
 use App\Http\Controllers\Api\V1\Auth\ForgotPasswordController;
+use App\Http\Controllers\Api\V1\Auth\RegisterClinicController;
 use App\Http\Controllers\Api\V1\Auth\ResetPasswordController;
 use App\Http\Controllers\Api\V1\Auth\SecurityController;
 use App\Http\Controllers\Api\V1\Auth\SetPasswordController;
@@ -21,6 +22,10 @@ use Illuminate\Support\Facades\Route;
 |
 */
 
+// Cadastro público de clínica. Tem caminho próprio porque `/register` é uma
+// ausência deliberada: auto-cadastro de usuário sem clínica não existe e
+// responde 404. O que nasce aqui é a intenção de cadastro, não a conta.
+Route::post('/register-clinic', RegisterClinicController::class);
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
 Route::post('/refresh', [AuthController::class, 'refresh'])->middleware('throttle:token-refresh');
 Route::post('/set-password', SetPasswordController::class)->middleware('throttle:credential-exchange');

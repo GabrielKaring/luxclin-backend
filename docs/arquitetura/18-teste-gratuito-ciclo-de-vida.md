@@ -234,7 +234,7 @@ histórico e arquivos. É a prova de que a eliminação aconteceu e do que ela l
 
 ### O que sobra
 
-A eliminação apaga o que é da clínica. Três coisas ficam, de propósito ou por não serem dela:
+A eliminação apaga o que é da clínica. Quatro coisas ficam, de propósito ou por não serem dela:
 
 - **As linhas `log_name = auth` sem subject.** As recusas de login (`login.failed` e
   `login.wait_opened`) gravam o `email_fingerprint` e o IP de quem tentou (`LoginAuditLog`), sem
@@ -245,6 +245,11 @@ A eliminação apaga o que é da clínica. Três coisas ficam, de propósito ou 
   ([documento 12](12-email-transacional.md)). Um owner com e-mail devolvido continua bloqueado.
 - **Os payloads de `failed_jobs`.** Job que esgotou as tentativas guarda a notificação serializada,
   com nome da clínica e destinatário. A eliminação não toca nessa tabela.
+- **`clinic_registration_intents`.** A intenção de cadastro do formulário público guarda o nome da
+  clínica, o nome e o e-mail de quem será o owner e o IP do aceite dos termos — dado pessoal, gravado
+  antes de existir clínica e sem `clinic_id`, por isso fora do alcance da eliminação. Hoje a linha
+  não tem descarte: apagar a intenção quando ela é confirmada e varrer as vencidas pelo `expires_at`
+  é a etapa seguinte do cadastro público, ainda não implementada.
 
 ## A conversão
 
