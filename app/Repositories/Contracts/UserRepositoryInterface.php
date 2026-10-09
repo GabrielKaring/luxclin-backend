@@ -74,5 +74,9 @@ interface UserRepositoryInterface extends ScopedByClinic
      */
     public function hasRoleInClinic(string $userId, string $clinicId, array $roles): bool;
 
-    public function findByCpfAndClinic(string $cpf, string $clinicId): ?User;
+    /**
+     * Trava a ficha (FOR UPDATE) até o fim da transação, para que quem a
+     * reivindica leia o e-mail e a senha já gravados por quem chegou antes.
+     */
+    public function findByCpfAndClinicForUpdate(string $cpf, string $clinicId): ?User;
 }

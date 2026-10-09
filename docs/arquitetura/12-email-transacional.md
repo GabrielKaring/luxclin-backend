@@ -201,7 +201,8 @@ outro:
   minutos para "não tem" (é a resposta que pode virar boa, e quem publica MX depois de ser recusado
   precisa ser aceito logo), e um minuto para "não deu para consultar".
 - **O teto por IP fecha a rajada de domínios distintos**, que o cache não alcança: domínio novo é
-  chave nova e paga o prazo integral. É o `throttle:portal-register`, 30 por minuto e 60 por hora, e
+  chave nova e paga o prazo integral. É o `throttle:portal-register`, 30 por minuto e 60 por hora por
+  IP (mais 3 por hora por endereço, que protege a caixa de quem recebe a confirmação), e
   ele existe pelo mesmo motivo que o do webhook — rota pública sem limite é canal de flood. Sem ele,
   uma sequência de domínios inventados prende um worker por requisição e ainda empurra pressão de
   memória no cache, porque cada domínio inventado grava uma chave. O piso do teto por minuto não é

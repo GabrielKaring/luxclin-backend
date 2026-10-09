@@ -201,13 +201,14 @@ Em produção o worker precisa de supervisor — a [LUX-194](https://gabhenkar.a
 
 ## 10. Scheduler
 
-Três rotinas diárias estão agendadas em `routes/console.php`, todas com `withoutOverlapping()`, `onOneServer()` e `Log::error` na falha. O horário é o do fuso da aplicação, que é UTC:
+Quatro rotinas diárias estão agendadas em `routes/console.php`, todas com `withoutOverlapping()`, `onOneServer()` e `Log::error` na falha. O horário é o do fuso da aplicação, que é UTC:
 
 | Comando | UTC | Brasília | O que faz |
 |---|---|---|---|
 | `ml:build-features` | 03:10 | 00:10 | Materializa a feature store do dia anterior ([documento 16](arquitetura/16-feature-store-ml.md)) |
 | `clinic:process-trials` | 04:00 | 01:00 | Vence o teste gratuito, avisa o owner e elimina a clínica não convertida ([documento 18](arquitetura/18-teste-gratuito-ciclo-de-vida.md)) |
 | `clinic:discard-expired-registrations` | 04:30 | 01:30 | Apaga as intenções de cadastro público vencidas sem confirmação ([documento 8](arquitetura/08-provisionamento-clinica.md), "Abuso e repetição") |
+| `portal:discard-expired-registrations` | 04:35 | 01:35 | Apaga as intenções de autocadastro do portal vencidas sem confirmação, com o CPF digitado ([documento 8](arquitetura/08-provisionamento-clinica.md), "Repetição, abuso e descarte") |
 
 Quem dispara é o **cron do host**, que chama `schedule:run` a cada minuto dentro do container da aplicação. Não há container de scheduler, por causa da memória da VPS (a decisão está em [`09-fila-e-worker.md`](arquitetura/09-fila-e-worker.md), "Decisão 7"). A linha versionada é [`docker/scheduler/luxclin.cron`](../docker/scheduler/luxclin.cron).
 
@@ -241,6 +242,7 @@ Quem dispara é o **cron do host**, que chama `schedule:run` a cada minuto dentr
      10 3 * * *  php artisan ml:build-features ............ Next Due: ...
      0  4 * * *  php artisan clinic:process-trials ........ Next Due: ...
      30 4 * * *  php artisan clinic:discard-expired-registrations ... Next Due: ...
+     35 4 * * *  php artisan portal:discard-expired-registrations ... Next Due: ...
    ```
 
 ### As travas moram no cache `database`
@@ -388,7 +390,7 @@ Sem isso, estes tetos viram um balde único para a instalação inteira:
 | `POST /api/v1/onboarding/resend` | `onboarding-resend` | 5 por minuto |
 | `POST /api/v1/portal/register` | `portal-register` | 30 por minuto e 60 por hora |
 | `POST /api/v1/auth/register-clinic` | `clinic-registration` | 5 por minuto e 20 por hora |
-| `POST /api/v1/auth/set-password` e `POST /api/v1/auth/reset-password` | `credential-exchange` | piso de 30 por minuto e 200 por hora |
+| `POST /api/v1/auth/set-password`, `POST /api/v1/auth/reset-password` e `POST /api/v1/portal/register/confirm` | `credential-exchange` | piso de 30 por minuto e 200 por hora |
 
 `POST /api/v1/onboarding/session` (`credential-exchange`, piso de 30 por minuto e 200 por hora) e `POST /api/v1/auth/refresh` (`token-refresh`, piso de 600 por minuto) saem do Next sem `X-Forwarded-For` por desenho, então o piso por IP deles já é balde da instalação inteira em qualquer topologia, o que foi aceito em 06/10/2026. O teto principal desses dois é pela chave do token. Os pisos são os padrões de `credential_throttle` em `config/auth.php`, ajustáveis por variável de ambiente. O teto `authenticated` conta por usuário e não depende de nada desta subseção.
 

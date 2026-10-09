@@ -198,8 +198,8 @@ A resposta inclui `onboarding_step`, para a tela saber onde retomar sem uma segu
 
 O portal do cliente é alcançado pela mesma regra: as rotas autenticadas entram na guarda, e o
 registro — que é público e não tem usuário para o middleware inspecionar — recusa no
-`PortalAuthService` com erro em `clinic_id`. Sem isso, saber o UUID de uma clínica parada no meio do
-cadastro bastaria para criar conta de paciente nela.
+`PortalRegistrationService` com erro em `clinic_id` (seção "Autocadastro do portal"). Sem isso, saber
+o UUID de uma clínica parada no meio do cadastro bastaria para criar conta de paciente nela.
 
 A ordem dos middlewares é deliberadamente diferente nos dois lados. Nas rotas internas a guarda vem
 **antes** da permissão, porque quem está ali é da clínica e a resposta útil é "termine o cadastro". No
@@ -307,3 +307,114 @@ Token que não é de convite nem de intenção recebe a mesma recusa do convite 
   ([documento 7](07-lgpd-privacidade.md), "Quais campos cada model manda para o histórico").
 - **A vencida é apagada.** `clinic:discard-expired-registrations` roda todo dia e apaga as intenções
   com `expires_at` vencido, que ganhou índice para isso ([deploy](../deploy.md), seção "Scheduler").
+
+## Autocadastro do portal
+
+O paciente se cadastra no portal pelo link que a clínica divulga, `/register/patient?clinic=<uuid>` no
+frontend, que manda o `clinic_id` no corpo do `POST /api/v1/portal/register`. O formulário recebe
+`name`, `email`, `cpf`, `phone` (opcional) e `clinic_id`, **sem senha**, e não cria usuário: o
+`PortalRegistrationService` grava uma intenção e manda o link de confirmação. A senha é definida na
+confirmação, na tela `/register/patient/confirm?token=` do frontend, e é ali que a conta nasce. Nenhuma
+credencial fica guardada antes de o dono da caixa abrir o link, pelo mesmo critério do cadastro de
+clínica.
+
+A tela de confirmação fica fora do prefixo `/portal` de propósito: no frontend esse prefixo é privado, e
+quem chega pelo link ainda não tem sessão.
+
+### O autocadastro do portal não diz quem já é paciente
+
+O critério é o da seção "O formulário não diz quem já é cliente", aplicado ao portal:
+
+- **Mesma resposta para todo endereço.** `202` com `{"data": {"message": "Enviamos um e-mail para
+  você confirmar o cadastro."}}`, os mesmos cabeçalhos, para endereço inédito e para endereço com
+  conta ativa, desativada ou removida. O `PortalRegisterRequest` não usa o `UniqueEmail`.
+- **O tempo também não diz.** A requisição valida, confere a clínica e enfileira o
+  `ProcessPortalRegistration`. Consultar a conta (`emailExistsIncludingTrashed`), gravar a intenção e
+  escolher o e-mail acontecem no job.
+- **Dois e-mails, pelo mesmo caminho.** Endereço com conta recebe o
+  `PortalRegistrationAccountExistsNotification`, que orienta a entrar pelo login, a recuperar a senha
+  por `/forgot-password` e, se a conta foi desativada, a falar com a clínica; nenhuma intenção é criada.
+  Ele não repete nada do formulário, que qualquer um preenche com o endereço de outra pessoa. Endereço
+  sem conta recebe o `PortalRegistrationConfirmationNotification`, com o nome da clínica e o link. Os
+  dois passam pelo `DeliverabilityGuard::notifyAddress`: endereço bloqueado não recebe nenhum deles.
+- **O CPF não é consultado no formulário.** Ele vai para a intenção em dígitos e só é conferido na
+  confirmação, onde a ficha da recepção com aquele CPF é vinculada. Recusar aqui uma ficha que já tem
+  acesso diria a qualquer um que aquele CPF é paciente da clínica.
+
+### O que continua respondendo 422
+
+- **Formato** de `name`, `email`, `cpf` (`ValidCpf`) e `phone`.
+- **Domínio que não recebe e-mail** (`DeliverableEmailDomain`). Responde pelo domínio, não pela conta.
+- **Clínica inexistente** (`ClinicExists`). O `clinic_id` vem do link da clínica, é UUID v7 e não se
+  adivinha; quem tem o link é paciente que a clínica convidou. Responder "esta clínica não existe" não
+  conta nada sobre pessoa nenhuma.
+- **Clínica com o cadastro pendente** (`Esta clínica ainda não está atendendo pelo portal.`) **ou com o
+  teste gratuito vencido** (`Esta clínica não está aceitando novos cadastros pelo portal.`), as duas em
+  `clinic_id`. Também revelam o estado da clínica, e não o de uma pessoa, então ficam na requisição,
+  antes do dispatch: deixar para o job faria o paciente esperar um e-mail que não vem. A checagem é
+  regra de negócio e mora no `PortalRegistrationService`, não no Request.
+
+### A confirmação
+
+A tela `/register/patient/confirm?token=` manda `token`, `password` e `password_confirmation` para o
+`POST /api/v1/portal/register/confirm`, público. A senha segue o `Password::defaults()`, com os erros em
+`password` como em toda troca de senha. O `PortalRegistrationService::confirm` faz numa transação só:
+
+1. busca a intenção pelo hash do token, entre as ainda no prazo, e trava a linha
+   (`findUnexpiredByTokenForUpdate`);
+2. confere de novo que o endereço não tem conta (`emailExistsIncludingTrashed`);
+3. confere de novo a clínica, pela mesma regra do formulário: cadastro concluído e teste gratuito válido;
+4. vincula a ficha da recepção com o CPF da intenção na mesma clínica, lida com trava
+   (`findByCpfAndClinicForUpdate`), se ela não tem e-mail nem senha, está ativa e não foi removida;
+   sem ficha, cria o usuário com nome, e-mail, CPF e telefone da intenção.
+   Na ficha vinculada, o nome é o da recepção, e o telefone da intenção só substitui o da ficha quando
+   foi informado;
+5. marca o e-mail como verificado, porque abrir o link é a prova de que a caixa é de quem se cadastrou;
+6. atribui o papel `client` com o team da clínica e apaga a intenção.
+
+Depois do commit, a escrita de senha vai para a trilha (`password.changed`, origem `portal_register`) e
+a sessão é aberta pelo `AuthService::login`. A resposta é `201` com `{"data": {"user": ..., ...tokens}}`,
+no formato do login. A trilha fica fora da transação porque uma falha dela não pode desfazer a conta.
+
+**A recusa é uma só.** Token inexistente, vencido ou já usado, CPF cuja ficha já tem acesso, endereço
+que ganhou conta entre o cadastro e a confirmação e clínica que deixou de aceitar cadastro respondem o
+mesmo `422` `VALIDATION_ERROR`, em `token`: `Não foi possível concluir o cadastro com este link. Faça o
+cadastro de novo ou procure a clínica.` O link é tudo o que a pessoa apresenta, e dizer qual parte
+falhou contaria se aquele CPF é paciente da clínica. Só chega a essa resposta quem controla a caixa que
+recebeu o link, e sob o limiter `credential-exchange`, o mesmo do `/auth/set-password`, que conta por
+token e por IP.
+
+**Confirmar duas vezes cria uma conta só.** A trava da intenção serializa as confirmações do mesmo
+link: a primeira cria a conta e apaga a intenção, e as outras não acham mais a intenção e recebem a
+recusa.
+
+**Links diferentes que disputam a mesma conta também terminam em uma só.** Duas intenções da mesma
+clínica com o mesmo CPF não se travam pela intenção, então a ficha é lida com `FOR UPDATE`: a segunda
+confirmação espera a primeira terminar e, ao ler, encontra o e-mail já gravado e recebe a recusa, em vez
+de sobrescrever o e-mail e a senha de quem acabou de reivindicar a ficha. Sem ficha, ou com o mesmo
+endereço em clínicas diferentes, quem decide é o índice único (`users.email`, ou `clinic_id` e `cpf`):
+a violação de unicidade de quem chega depois vira a mesma recusa, e não um `500`.
+
+### Repetição, abuso e descarte
+
+- **Limite de taxa.** O limiter `portal-register` mantém 30 por minuto e 60 por hora por IP e ganha 3
+  por hora por endereço, pelo `Email::fingerprint` do que foi digitado, o mesmo teto do
+  `clinic-registration`. A chave não consulta o banco: endereço com e sem conta gastam o balde igual.
+- **Reenviar substitui.** Existe no máximo uma intenção por endereço em cada clínica (índice único em
+  `clinic_id` e `email`), e o job grava por `upsert`: nome, CPF, telefone, token e prazo são os do
+  envio mais recente, e só o link mais recente vale.
+- **A intenção vence em `AUTH_REGISTRATION_INTENT_EXPIRE_HOURS`** (48h), a mesma variável do cadastro
+  de clínica. A vencida é apagada pelo `portal:discard-expired-registrations`, todo dia às 04:35 UTC
+  ([deploy](../deploy.md), seção "Scheduler"). É um comando irmão, e não o
+  `clinic:discard-expired-registrations` generalizado: as duas intenções são de domínios diferentes,
+  com serviços diferentes, e cada falha aparece no log com o nome da rotina que falhou. O CPF é dado
+  pessoal de quem ainda não confirmou nada; apagar ao vencer é o que limita o tempo que ele fica
+  guardado sem titular.
+- **A intenção tem `clinic_id`**, com chave estrangeira em cascata: a eliminação da clínica a leva
+  junto. O model usa o `HasTenantScope`, que não muda nada nos caminhos atuais quando não há bearer (job,
+  comando e rota pública chamada sem `Authorization`), e impede que uma leitura feita com sessão de equipe
+  enxergue intenções de outra clínica. A trait lê o `Auth::guard('api')->user()`, que resolve o bearer
+  mesmo em rota sem `auth:api`: a confirmação chamada com o bearer de alguém da equipe de outra clínica
+  não acha a intenção e responde a recusa genérica em `token`.
+- **O payload da fila é cifrado.** O `ProcessPortalRegistration` implementa `ShouldBeEncrypted`, porque
+  leva o CPF digitado, e o payload fica no Redis e, se o job falhar, em `failed_jobs`.

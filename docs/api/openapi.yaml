@@ -15,7 +15,7 @@ tags:
     description: 'Alergias e ressalvas de conduta que a equipe precisa ver antes de atender'
   -
     name: Analytics
-    description: 'Recomendação de procedimentos: as faixas etárias que a recebem e a propensão calculada pelo serviço de ML'
+    description: 'Recomendação de procedimentos: as faixas etárias que a recebem, a propensão e os próximos procedimentos calculados pelo serviço de ML'
   -
     name: 'Anotações clínicas'
     description: 'Anotações livres da equipe sobre o paciente, com autoria'
@@ -1217,6 +1217,458 @@ paths:
                                 summary:
                                   type: string
                                   example: '42.3% das 52 pacientes de 25-34 anos nesta clínica realizaram Limpeza de pele.'
+        403:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        404:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+        503:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: SERVICE_UNAVAILABLE
+                  message: 'O serviço de recomendação está indisponível. Tente novamente em instantes.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: SERVICE_UNAVAILABLE
+                  message:
+                    type: string
+                    example: 'O serviço de recomendação está indisponível. Tente novamente em instantes.'
+      tags:
+        - Analytics
+    parameters:
+      -
+        in: path
+        name: client_id
+        description: 'The ID of the client.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  /api/v1/analytics/next-procedure:
+    get:
+      summary: 'Próximos procedimentos por coorte'
+      operationId: prximosProcedimentosPorCoorte
+      description: 'Procedimentos que as pacientes da faixa etária costumam fazer depois do procedimento informado, na clínica autenticada, em ordem de confiança, com a janela típica em dias. age_band é nula e low_confidence verdadeiro quando a faixa não tem sequência e a resposta vem do geral da clínica; cohort_size é nulo quando a coorte fica abaixo do piso de divulgação'
+      parameters:
+        -
+          in: query
+          name: procedure_id
+          description: 'Procedimento da clínica de que partem as sequências. O campo value deve ser um UUID válido.'
+          example: 01900000-0000-7000-8000-000000000020
+          required: true
+          schema:
+            type: string
+            description: 'Procedimento da clínica de que partem as sequências. O campo value deve ser um UUID válido.'
+            example: 01900000-0000-7000-8000-000000000020
+        -
+          in: query
+          name: age_band
+          description: 'Faixa etária, entre as listadas em /analytics/age-bands.'
+          example: 25-34
+          required: true
+          schema:
+            type: string
+            description: 'Faixa etária, entre as listadas em /analytics/age-bands.'
+            example: 25-34
+            enum:
+              - 18-24
+              - 25-34
+              - 35-44
+              - 45-54
+              - 55-64
+              - 65+
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    procedure_id: 01900000-0000-7000-8000-000000000020
+                    procedure_name: 'Limpeza de pele'
+                    age_band: 25-34
+                    feature_date: '2026-09-27'
+                    feature_version: v2
+                    model_version: next-procedure-0.1.0
+                    horizon_days: 180
+                    cohort_size: 24
+                    low_confidence: false
+                    rules:
+                      -
+                        procedure_id: 01900000-0000-7000-8000-000000000021
+                        procedure_name: Peeling
+                        support_count: 10
+                        confidence: 0.4167
+                        lift: 1.6
+                        days_p25: 21.5
+                        days_median: 30.5
+                        days_p75: 45.5
+                        evidence:
+                          share_percent: 41.7
+                          sample_size: 24
+                          summary: 'De 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica, 41.7% fizeram Peeling em cerca de 31 dias.'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      procedure_id:
+                        type: string
+                        example: 01900000-0000-7000-8000-000000000020
+                      procedure_name:
+                        type: string
+                        example: 'Limpeza de pele'
+                      age_band:
+                        type: string
+                        example: 25-34
+                      feature_date:
+                        type: string
+                        example: '2026-09-27'
+                      feature_version:
+                        type: string
+                        example: v2
+                      model_version:
+                        type: string
+                        example: next-procedure-0.1.0
+                      horizon_days:
+                        type: integer
+                        example: 180
+                      cohort_size:
+                        type: integer
+                        example: 24
+                      low_confidence:
+                        type: boolean
+                        example: false
+                      rules:
+                        type: array
+                        example:
+                          -
+                            procedure_id: 01900000-0000-7000-8000-000000000021
+                            procedure_name: Peeling
+                            support_count: 10
+                            confidence: 0.4167
+                            lift: 1.6
+                            days_p25: 21.5
+                            days_median: 30.5
+                            days_p75: 45.5
+                            evidence:
+                              share_percent: 41.7
+                              sample_size: 24
+                              summary: 'De 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica, 41.7% fizeram Peeling em cerca de 31 dias.'
+                        items:
+                          type: object
+                          properties:
+                            procedure_id:
+                              type: string
+                              example: 01900000-0000-7000-8000-000000000021
+                            procedure_name:
+                              type: string
+                              example: Peeling
+                            support_count:
+                              type: integer
+                              example: 10
+                            confidence:
+                              type: number
+                              example: 0.4167
+                            lift:
+                              type: number
+                              example: 1.6
+                            days_p25:
+                              type: number
+                              example: 21.5
+                            days_median:
+                              type: number
+                              example: 30.5
+                            days_p75:
+                              type: number
+                              example: 45.5
+                            evidence:
+                              type: object
+                              properties:
+                                share_percent:
+                                  type: number
+                                  example: 41.7
+                                sample_size:
+                                  type: integer
+                                  example: 24
+                                summary:
+                                  type: string
+                                  example: 'De 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica, 41.7% fizeram Peeling em cerca de 31 dias.'
+        403:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        404:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+        422:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    procedure_id:
+                      - 'O registro informado não pertence à sua clínica.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      procedure_id:
+                        type: array
+                        example:
+                          - 'O registro informado não pertence à sua clínica.'
+                        items:
+                          type: string
+        503:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: SERVICE_UNAVAILABLE
+                  message: 'O serviço de recomendação está indisponível. Tente novamente em instantes.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: SERVICE_UNAVAILABLE
+                  message:
+                    type: string
+                    example: 'O serviço de recomendação está indisponível. Tente novamente em instantes.'
+      tags:
+        - Analytics
+  '/api/v1/analytics/next-procedure/clients/{client_id}':
+    get:
+      summary: 'Próximos procedimentos por paciente'
+      operationId: prximosProcedimentosPorPaciente
+      description: 'Procedimentos que a coorte da paciente costuma fazer depois do último procedimento dela, com as datas esperadas e window_status (upcoming, open ou overdue) em relação à data de corte. last_procedure é nulo sem histórico, e então suggestions vem vazia; abaixo da idade mínima (below_minimum_age), suggestions também vem vazia'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    client_id: 01900000-0000-7000-8000-000000000010
+                    feature_date: '2026-09-27'
+                    feature_version: v2
+                    model_version: next-procedure-0.1.0
+                    age_band: 25-34
+                    missing_age: false
+                    below_minimum_age: false
+                    low_confidence: false
+                    last_procedure:
+                      procedure_id: 01900000-0000-7000-8000-000000000020
+                      procedure_name: 'Limpeza de pele'
+                      days_since: 25
+                    suggestions:
+                      -
+                        procedure_id: 01900000-0000-7000-8000-000000000021
+                        procedure_name: Peeling
+                        confidence: 0.4167
+                        lift: 1.6
+                        expected_from: '2026-09-24'
+                        expected_on: '2026-10-03'
+                        expected_to: '2026-10-18'
+                        window_status: open
+                        evidence:
+                          share_percent: 41.7
+                          sample_size: 24
+                          summary: 'De 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica, 41.7% fizeram Peeling em cerca de 31 dias.'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      client_id:
+                        type: string
+                        example: 01900000-0000-7000-8000-000000000010
+                      feature_date:
+                        type: string
+                        example: '2026-09-27'
+                      feature_version:
+                        type: string
+                        example: v2
+                      model_version:
+                        type: string
+                        example: next-procedure-0.1.0
+                      age_band:
+                        type: string
+                        example: 25-34
+                      missing_age:
+                        type: boolean
+                        example: false
+                      below_minimum_age:
+                        type: boolean
+                        example: false
+                      low_confidence:
+                        type: boolean
+                        example: false
+                      last_procedure:
+                        type: object
+                        properties:
+                          procedure_id:
+                            type: string
+                            example: 01900000-0000-7000-8000-000000000020
+                          procedure_name:
+                            type: string
+                            example: 'Limpeza de pele'
+                          days_since:
+                            type: integer
+                            example: 25
+                      suggestions:
+                        type: array
+                        example:
+                          -
+                            procedure_id: 01900000-0000-7000-8000-000000000021
+                            procedure_name: Peeling
+                            confidence: 0.4167
+                            lift: 1.6
+                            expected_from: '2026-09-24'
+                            expected_on: '2026-10-03'
+                            expected_to: '2026-10-18'
+                            window_status: open
+                            evidence:
+                              share_percent: 41.7
+                              sample_size: 24
+                              summary: 'De 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica, 41.7% fizeram Peeling em cerca de 31 dias.'
+                        items:
+                          type: object
+                          properties:
+                            procedure_id:
+                              type: string
+                              example: 01900000-0000-7000-8000-000000000021
+                            procedure_name:
+                              type: string
+                              example: Peeling
+                            confidence:
+                              type: number
+                              example: 0.4167
+                            lift:
+                              type: number
+                              example: 1.6
+                            expected_from:
+                              type: string
+                              example: '2026-09-24'
+                            expected_on:
+                              type: string
+                              example: '2026-10-03'
+                            expected_to:
+                              type: string
+                              example: '2026-10-18'
+                            window_status:
+                              type: string
+                              example: open
+                            evidence:
+                              type: object
+                              properties:
+                                share_percent:
+                                  type: number
+                                  example: 41.7
+                                sample_size:
+                                  type: integer
+                                  example: 24
+                                summary:
+                                  type: string
+                                  example: 'De 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica, 41.7% fizeram Peeling em cerca de 31 dias.'
         403:
           description: ''
           content:
@@ -5966,10 +6418,10 @@ paths:
     post:
       summary: 'Registro do cliente'
       operationId: registroDoCliente
-      description: 'Cria conta do paciente no portal. Ficha da recepção sem e-mail e sem senha é vinculada ao CPF; havendo e-mail ou senha na ficha, o caminho é entrar ou recuperar a senha'
+      description: 'Registra a intenção de cadastro e envia o link de confirmação, onde o cliente define a senha. A conta só é criada quando o link é confirmado. Endereço que já tem conta recebe a mesma resposta e, no lugar do link, um e-mail orientando a entrar ou recuperar a senha. Repetir o cadastro com o mesmo endereço na mesma clínica reenvia o e-mail: a intenção pendente é substituída, com prazo renovado, e só o link mais recente vale.'
       parameters: []
       responses:
-        201:
+        202:
           description: ''
           content:
             application/json:
@@ -5977,20 +6429,16 @@ paths:
                 type: object
                 example:
                   data:
-                    access_token: string
-                    refresh_token: string
+                    message: 'Enviamos um e-mail para você confirmar o cadastro.'
                 properties:
                   data:
                     type: object
                     properties:
-                      access_token:
+                      message:
                         type: string
-                        example: string
-                      refresh_token:
-                        type: string
-                        example: string
+                        example: 'Enviamos um e-mail para você confirmar o cadastro.'
         422:
-          description: 'CPF pertence a conta que já tem acesso ao portal.'
+          description: 'Dados inválidos, domínio de e-mail sem servidor de e-mail, clínica inexistente, com o cadastro pendente ou com o teste gratuito vencido. Nenhum caso depende de o e-mail ou o CPF já terem conta.'
           content:
             application/json:
               schema:
@@ -6000,8 +6448,8 @@ paths:
                   code: VALIDATION_ERROR
                   message: 'Os dados fornecidos são inválidos.'
                   details:
-                    cpf:
-                      - 'Não foi possível concluir o cadastro com estes dados. Se você já tem acesso ao portal, entre com sua senha ou use a recuperação de senha.'
+                    clinic_id:
+                      - 'Esta clínica ainda não está atendendo pelo portal.'
                 properties:
                   error:
                     type: boolean
@@ -6015,12 +6463,32 @@ paths:
                   details:
                     type: object
                     properties:
-                      cpf:
+                      clinic_id:
                         type: array
                         example:
-                          - 'Não foi possível concluir o cadastro com estes dados. Se você já tem acesso ao portal, entre com sua senha ou use a recuperação de senha.'
+                          - 'Esta clínica ainda não está atendendo pelo portal.'
                         items:
                           type: string
+        429:
+          description: 'Teto de 30 por minuto e 60 por hora por IP, e de 3 por hora por endereço, o mesmo para endereço com e sem conta. O reenvio do e-mail é este mesmo POST e entra na conta. O cabeçalho Retry-After diz quantos segundos esperar.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
       tags:
         - 'Portal do Cliente'
       requestBody:
@@ -6036,15 +6504,11 @@ paths:
                   example: 'Maria Souza'
                 email:
                   type: string
-                  description: 'E-mail único do cliente para acesso ao portal. O campo value deve ser um e-mail válido. O campo value não pode ter mais de 255 caracteres.'
+                  description: 'E-mail do cliente. É para ele que vai o link de confirmação, onde a senha é definida. O campo value deve ser um e-mail válido. O campo value não pode ter mais de 255 caracteres.'
                   example: maria.souza@email.com
-                password:
-                  type: string
-                  description: 'Senha: mínimo 8 caracteres, com maiúscula, minúscula, número e símbolo.'
-                  example: Senha@2026
                 cpf:
                   type: string
-                  description: 'CPF do cliente (formato 000.000.000-00). Ficha da recepção sem e-mail e sem senha com este CPF na clínica é vinculada. O campo value não pode ter mais de 14 caracteres.'
+                  description: 'CPF do cliente (formato 000.000.000-00). Só é conferido na confirmação: ficha da recepção sem e-mail e sem senha com este CPF na clínica é vinculada ali. O campo value não pode ter mais de 14 caracteres.'
                   example: 529.982.247-25
                 phone:
                   type: string
@@ -6053,14 +6517,142 @@ paths:
                   nullable: true
                 clinic_id:
                   type: string
-                  description: 'UUID da clínica à qual o cliente pertence. O campo value deve ser um UUID válido.'
+                  description: 'UUID da clínica, vindo do link de cadastro que a clínica divulga. O campo value deve ser um UUID válido.'
                   example: 01900000-0000-7000-8000-000000000001
               required:
                 - name
                 - email
-                - password
                 - cpf
                 - clinic_id
+      security: []
+  /api/v1/portal/register/confirm:
+    post:
+      summary: 'Confirmar registro do cliente'
+      operationId: confirmarRegistroDoCliente
+      description: 'Troca o token do link de confirmação pela conta do cliente, com a senha definida aqui, e abre a sessão. Ficha da recepção na mesma clínica, com o CPF informado no cadastro e ainda sem e-mail e sem senha, é vinculada; sem ficha, a conta é criada. O link vale uma vez só.'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    user:
+                      id: 01900000-0000-7000-8000-000000000002
+                      name: 'Maria Souza'
+                      email: maria.souza@email.com
+                    token_type: Bearer
+                    expires_in: 3600
+                    access_token: string
+                    refresh_token: string
+                    refresh_token_expires_in: 604800
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      user:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: 01900000-0000-7000-8000-000000000002
+                          name:
+                            type: string
+                            example: 'Maria Souza'
+                          email:
+                            type: string
+                            example: maria.souza@email.com
+                      token_type:
+                        type: string
+                        example: Bearer
+                      expires_in:
+                        type: integer
+                        example: 3600
+                      access_token:
+                        type: string
+                        example: string
+                      refresh_token:
+                        type: string
+                        example: string
+                      refresh_token_expires_in:
+                        type: integer
+                        example: 604800
+        422:
+          description: 'Recusa única para token inexistente, vencido ou já usado, CPF cuja ficha já tem acesso ao portal, e-mail que ganhou conta depois do cadastro e clínica que deixou de aceitar cadastro. Senha fora da política responde em details.password.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    token:
+                      - 'Não foi possível concluir o cadastro com este link. Faça o cadastro de novo ou procure a clínica.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      token:
+                        type: array
+                        example:
+                          - 'Não foi possível concluir o cadastro com este link. Faça o cadastro de novo ou procure a clínica.'
+                        items:
+                          type: string
+        429:
+          description: 'Mesmo teto de troca de credencial do /auth/set-password, por token e por IP. O cabeçalho Retry-After diz quantos segundos esperar.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+      tags:
+        - 'Portal do Cliente'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+                  description: 'Token do link de confirmação enviado por e-mail, com 64 caracteres.'
+                  example: Hn3kQ...
+                password:
+                  type: string
+                  description: 'Senha escolhida: mínimo 8 caracteres, com maiúscula, minúscula, número e símbolo.'
+                  example: SenhaNova@123
+              required:
+                - token
+                - password
+      security: []
   /api/v1/portal/profile:
     get:
       summary: 'Ler meu cadastro'

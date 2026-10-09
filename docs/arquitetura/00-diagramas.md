@@ -170,7 +170,7 @@ graph TB
         r_onb["onboarding.php<br/>session · resend<br/>password · profile<br/>clinic · preferences"]
         r_dash["dashboard.php<br/>dashboard · dashboard/activity<br/>dashboard/professional"]
         r_prof["professionals.php<br/>lookup da equipe"]
-        r_portal["portal.php<br/>register · appointments · cancel"]
+        r_portal["portal.php<br/>register · register/confirm<br/>appointments · cancel"]
         r_appt["appointments.php<br/>index · store · update<br/>confirm · cancel · check-in<br/>availability · lookups"]
         r_clients["clients.php<br/>CRUD + appointments"]
         r_clinical["clinical.php<br/>records · photos · finalize<br/>addenda · timeline · compare"]
@@ -181,7 +181,7 @@ graph TB
     end
 
     subgraph services["app/Services/"]
-        s_auth["Auth/<br/>AuthService · PortalAuthService<br/>LoginLock · LoginThrottle · LoginAudit<br/>PasswordReset · PasswordChange<br/>OAuthCleanupSignal"]
+        s_auth["Auth/<br/>AuthService · PortalRegistrationService<br/>LoginLock · LoginThrottle · LoginAudit<br/>PasswordReset · PasswordChange<br/>OAuthCleanupSignal"]
         s_onb["Clinic/<br/>ClinicProvisioningService<br/>ClinicOnboardingService<br/>OnboardingInvitationIssuer"]
         s_dash["Dashboard/<br/>DashboardService<br/>DashboardActivityService<br/>ProfessionalDashboardService"]
         s_queue["Queue/<br/>WorkerHeartbeatService"]
@@ -737,9 +737,17 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A(["Cliente acessa /register"]) --> B["POST /api/v1/portal/register<br/>público<br/>nome · cpf · e-mail · senha · clinic_id"]
-    B --> C{"CPF já existe<br/>nesta clínica?"}
-    C -->|Sim| D["Atualiza e-mail, senha e telefone<br/>paciente já cadastrado<br/>pela recepção assume a conta"]
+    A(["Cliente acessa /register/patient?clinic=uuid"]) --> B["POST /api/v1/portal/register<br/>público, sem senha<br/>nome · cpf · e-mail · telefone · clinic_id"]
+    B --> B1["202 igual para todo endereço<br/>job ProcessPortalRegistration"]
+    B1 --> B2{"E-mail já tem conta?<br/>inclui removida"}
+    B2 -->|Sim| B3(["E-mail: entre pelo login<br/>ou recupere a senha"])
+    B2 -->|Não| B4["Intenção por clínica e e-mail<br/>48h · e-mail com link<br/>/register/patient/confirm"]
+    B4 --> B5["POST /api/v1/portal/register/confirm<br/>token · senha"]
+    B5 --> B6{"Intenção no prazo, e-mail ainda sem conta<br/>e clínica aceitando cadastro?"}
+    B6 -->|Não| R(["422 em token<br/>recusa única"])
+    B6 -->|Sim| C{"CPF já existe<br/>nesta clínica?"}
+    C -->|Sim, sem acesso| D["Atualiza e-mail, senha e telefone<br/>paciente já cadastrado<br/>pela recepção assume a conta"]
+    C -->|Sim, com acesso| R
     C -->|Não| E["Cria usuário"]
     D --> F["assignRole('client')<br/>se ainda não tem"]
     E --> F

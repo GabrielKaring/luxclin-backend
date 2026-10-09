@@ -13,8 +13,6 @@ use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Mail\DeliverabilityGuard;
 use App\Support\Email;
 use Carbon\CarbonInterface;
-use Illuminate\Notifications\Notification as BaseNotification;
-use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 
 /**
@@ -42,7 +40,7 @@ class ClinicRegistrationService
         $address = Email::normalize($email);
 
         if ($this->users->emailExistsIncludingTrashed($address)) {
-            $this->send($address, new ClinicRegistrationAccountExistsNotification($address));
+            $this->deliverability->notifyAddress($address, new ClinicRegistrationAccountExistsNotification($address));
 
             return;
         }
@@ -61,7 +59,7 @@ class ClinicRegistrationService
             expiresAt: $acceptedAt->copy()->addHours($expireHours),
         ));
 
-        $this->send($address, new ClinicRegistrationConfirmationNotification($token, $clinicName, $address, $expireHours));
+        $this->deliverability->notifyAddress($address, new ClinicRegistrationConfirmationNotification($token, $clinicName, $address, $expireHours));
     }
 
     public function confirm(string $token): ?string
@@ -85,14 +83,5 @@ class ClinicRegistrationService
     public function discardExpired(): int
     {
         return $this->intents->deleteExpiredBy(now());
-    }
-
-    private function send(string $address, BaseNotification $notification): void
-    {
-        if (! $this->deliverability->allows($address, $notification::class)) {
-            return;
-        }
-
-        Notification::route('mail', $address)->notify($notification);
     }
 }

@@ -27,6 +27,7 @@ use App\Repositories\Contracts\LoginAuditLogRepositoryInterface;
 use App\Repositories\Contracts\MaintenanceWindowRepositoryInterface;
 use App\Repositories\Contracts\MedicalRecordAuditRepositoryInterface;
 use App\Repositories\Contracts\PermissionAuditRepositoryInterface;
+use App\Repositories\Contracts\PortalRegistrationIntentRepositoryInterface;
 use App\Repositories\Contracts\PrivacyAuditRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\ProcedureSequenceRepositoryInterface;
@@ -61,6 +62,7 @@ use App\Repositories\Eloquent\LoginAuditLogRepository;
 use App\Repositories\Eloquent\MaintenanceWindowRepository;
 use App\Repositories\Eloquent\MedicalRecordAuditRepository;
 use App\Repositories\Eloquent\PermissionAuditRepository;
+use App\Repositories\Eloquent\PortalRegistrationIntentRepository;
 use App\Repositories\Eloquent\PrivacyAuditRepository;
 use App\Repositories\Eloquent\ProcedureRepository;
 use App\Repositories\Eloquent\ProcedureSequenceRepository;
@@ -75,7 +77,9 @@ use App\Repositories\Eloquent\TrialAuditRepository;
 use App\Repositories\Eloquent\UndeliverableAddressRepository;
 use App\Repositories\Eloquent\UserRepository;
 use App\Rules\BcryptSafeLength;
+use App\Services\Analytics\Contracts\NextProcedureClientInterface;
 use App\Services\Analytics\Contracts\PropensityClientInterface;
+use App\Services\Analytics\HttpNextProcedureClient;
 use App\Services\Analytics\HttpPropensityClient;
 use App\Services\Mail\Contracts\MxResolverInterface;
 use App\Services\Mail\DnsMxResolver;
@@ -118,6 +122,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(ClientRepositoryInterface::class, ClientRepository::class);
         $this->app->bind(ClinicRepositoryInterface::class, ClinicRepository::class);
         $this->app->bind(ClinicRegistrationIntentRepositoryInterface::class, ClinicRegistrationIntentRepository::class);
+        $this->app->bind(PortalRegistrationIntentRepositoryInterface::class, PortalRegistrationIntentRepository::class);
         $this->app->bind(ClinicBusinessHourRepositoryInterface::class, ClinicBusinessHourRepository::class);
         $this->app->bind(ClinicPurgeRepositoryInterface::class, ClinicPurgeRepository::class);
         $this->app->bind(DataSubjectRequestRepositoryInterface::class, DataSubjectRequestRepository::class);
@@ -138,6 +143,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(MxResolverInterface::class, DnsMxResolver::class);
         $this->app->bind(PdfRendererInterface::class, DompdfRenderer::class);
         $this->app->bind(PropensityClientInterface::class, HttpPropensityClient::class);
+        $this->app->bind(NextProcedureClientInterface::class, HttpNextProcedureClient::class);
 
         $this->app->singleton(WorkerHeartbeatService::class);
     }
@@ -238,25 +244,18 @@ class AppServiceProvider extends ServiceProvider
 
     private function limitPortalRegister(): void
     {
-        RateLimiter::for('portal-register', fn (Request $request): array => [
+        RateLimiter::for('portal-register', fn (Request $request): array => self::withAddressLimit($request, 'portal-register', [
             Limit::perMinute(30)->by('portal-register:minute:'.$request->ip()),
             Limit::perHour(60)->by('portal-register:hour:'.$request->ip()),
-        ]);
+        ]));
     }
 
     private function limitClinicRegistration(): void
     {
-        RateLimiter::for('clinic-registration', function (Request $request): array {
-            $email = $request->input('email');
-
-            return array_values(array_filter([
-                Limit::perMinute(5)->by('clinic-registration:ip:minute:'.$request->ip()),
-                Limit::perHour(20)->by('clinic-registration:ip:hour:'.$request->ip()),
-                is_string($email) && $email !== ''
-                    ? Limit::perHour(3)->by('clinic-registration:email:'.Email::fingerprint($email))
-                    : null,
-            ], static fn (?Limit $limit): bool => $limit !== null));
-        });
+        RateLimiter::for('clinic-registration', fn (Request $request): array => self::withAddressLimit($request, 'clinic-registration', [
+            Limit::perMinute(5)->by('clinic-registration:ip:minute:'.$request->ip()),
+            Limit::perHour(20)->by('clinic-registration:ip:hour:'.$request->ip()),
+        ]));
     }
 
     private function limitPasswordReset(): void
@@ -373,6 +372,25 @@ class AppServiceProvider extends ServiceProvider
     private static function userKey(Request $request, string $bucket): string
     {
         return $bucket.':'.$request->user()->getAuthIdentifier();
+    }
+
+    /**
+     * Acrescenta aos tetos por IP o de 3 por hora por endereço digitado. A
+     * chave é o `Email::fingerprint`, sem consulta ao banco: endereço com e sem
+     * conta gastam o balde do mesmo jeito.
+     *
+     * @param  list<Limit>  $ipLimits
+     * @return list<Limit>
+     */
+    private static function withAddressLimit(Request $request, string $bucket, array $ipLimits): array
+    {
+        $email = $request->input('email');
+
+        if (! is_string($email) || $email === '') {
+            return $ipLimits;
+        }
+
+        return [...$ipLimits, Limit::perHour(3)->by($bucket.':email:'.Email::fingerprint($email))];
     }
 
     private static function emailKey(Request $request): string

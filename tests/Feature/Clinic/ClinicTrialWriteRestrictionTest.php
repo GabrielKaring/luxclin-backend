@@ -16,7 +16,6 @@ use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Support\FakePdfRenderer;
-use Tests\Support\PassportProxyClient;
 
 uses(RefreshDatabase::class);
 
@@ -78,13 +77,9 @@ function expectNotTrialBlocked(TestResponse $response): void
 
 function trialPortalRegister(Clinic $clinic): TestResponse
 {
-    PassportProxyClient::configure();
-
     return test()->postJson('/api/v1/portal/register', [
         'name' => 'Joana Paciente',
         'email' => 'joana@email.com',
-        'password' => 'Senha@2026',
-        'password_confirmation' => 'Senha@2026',
         'cpf' => '987.654.321-00',
         'phone' => '(48) 99999-0009',
         'clinic_id' => $clinic->id,
@@ -215,7 +210,7 @@ describe('cadastro pelo portal', function (): void {
             ->assertJsonPath('code', 'VALIDATION_ERROR')
             ->assertJsonPath('details.clinic_id', ['Esta clínica não está aceitando novos cadastros pelo portal.']);
 
-        $this->assertDatabaseMissing('users', ['email' => 'joana@email.com']);
+        $this->assertDatabaseMissing('portal_registration_intents', ['email' => 'joana@email.com']);
     })->with([
         'vencimento gravado' => [ClinicAccessStatus::TrialExpired, WRITE_EXPIRED_ENDS_AT],
         'data de fim chegou sem vencimento gravado' => [ClinicAccessStatus::Trial, WRITE_FROZEN_NOW],
@@ -224,8 +219,8 @@ describe('cadastro pelo portal', function (): void {
     it('aceita o cadastro na clínica em teste vigente', function (): void {
         $clinic = trialWriteClinic(ClinicAccessStatus::Trial, '2026-01-27 10:00:00');
 
-        trialPortalRegister($clinic)->assertCreated();
+        trialPortalRegister($clinic)->assertStatus(202);
 
-        $this->assertDatabaseHas('users', ['email' => 'joana@email.com', 'clinic_id' => $clinic->id]);
+        $this->assertDatabaseHas('portal_registration_intents', ['email' => 'joana@email.com', 'clinic_id' => $clinic->id]);
     });
 });

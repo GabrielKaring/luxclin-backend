@@ -19,11 +19,7 @@ class ProcedureRecommendationResource extends JsonResource
             'procedure_id' => $this->resource->procedureId,
             'procedure_name' => $this->resource->procedureName,
             'propensity_score' => $this->resource->propensityScore,
-            'evidence' => [
-                'share_percent' => $this->resource->evidence->sharePercent,
-                'sample_size' => $this->resource->evidence->sampleSize,
-                'summary' => $this->resource->evidence->summary,
-            ],
+            'evidence' => new RecommendationEvidenceResource($this->resource->evidence),
         ];
     }
 }
