@@ -20,7 +20,7 @@ class OnboardingSessionController extends Controller
         private readonly ClinicOnboardingService $onboarding,
     ) {}
 
-    #[Endpoint('Abrir convite', 'Troca o link do convite por uma sessão e informa o passo atual do cadastro')]
+    #[Endpoint('Abrir convite', 'Troca o link do convite, ou o da confirmação do cadastro público, por uma sessão e informa o passo atual do cadastro. Na confirmação, cria antes a clínica em teste gratuito com o owner')]
     public function __invoke(OpenInvitationRequest $request): JsonResponse
     {
         $session = $this->onboarding->openInvitation($request->validated('token'));

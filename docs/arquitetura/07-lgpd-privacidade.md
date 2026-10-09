@@ -171,6 +171,21 @@ lê criação, mudança de status e reagendamento.
 Model novo nasce com `logFillable()`. Se ele tiver um desses campos, usa `logOnly()` e entra nesta
 lista com o motivo.
 
+A intenção de cadastro público (`ClinicRegistrationIntent`) fica fora do histórico, sem
+`LogsActivity`. Quase tudo no `fillable` dela é o que a regra acima tira do log: `token_hash` é
+credencial (quem tem o token confirma o cadastro), e `owner_name`, `email` e `terms_accepted_ip` são
+PII de alguém que ainda não é titular de conta nenhuma, então nenhum expurgo da anonimização o
+alcança. Sobraria `clinic_name`, `terms_version`, `terms_accepted_at` e `expires_at`, que sem o resto
+não dizem de quem é o cadastro. A prova do aceite também não depende do log: data, versão do documento e IP ficam na
+própria linha da intenção e, na confirmação, passam para a clínica. E a linha é de vida curta por desenho: é
+apagada na confirmação e, vencida, pela varredura diária (ver "O que a eliminação não alcança"); um log dela
+sobreviveria a esse descarte, sem `clinic_id` e fora da eliminação da clínica.
+
+A `Clinic` segue com `logFillable()`, mas com `logExcept(['terms_accepted_ip'])`. A versão e a data do aceite
+entram no log de criação da clínica do cadastro público; o IP não. A prova do aceite é a própria linha da
+clínica, que guarda os três campos, e uma cópia do IP no histórico seria dado pessoal do owner sem finalidade
+nova. Os três vivem e morrem com a clínica: a eliminação do teste gratuito apaga a linha e o histórico dela.
+
 ## A outra metade: exportação (portabilidade)
 
 O mesmo recurso atende outro direito do cliente: **receber uma cópia dos próprios dados**. Nesse
@@ -214,7 +229,14 @@ há como ligá-las à clínica sem guardar o e-mail em claro, que é o que o res
 então hoje essas linhas não têm descarte por idade.
 
 O mesmo vale para os endereços em `undeliverable_addresses`, tabela global, e para os payloads de
-`failed_jobs`. A lista completa do que sobra está no documento 18.
+`failed_jobs` — inclusive o do `ProcessClinicRegistration`, que leva o que o formulário de cadastro
+público recebeu, com o IP do aceite. A lista completa do que sobra está no documento 18.
+
+A intenção de cadastro (`clinic_registration_intents`) guarda nome e e-mail de quem será o owner e o
+IP do aceite dos termos, sem `clinic_id`, e por isso a eliminação da clínica não a alcança. Ela não
+precisa: a confirmação copia o aceite para a clínica e apaga a intenção na mesma transação que cria a
+clínica, e a que vence sem confirmação é apagada pela rotina diária
+`clinic:discard-expired-registrations`. O que fica dela é, no máximo, um dia além do `expires_at`.
 
 ## Em uma frase
 

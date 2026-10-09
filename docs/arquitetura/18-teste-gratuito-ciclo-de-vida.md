@@ -20,10 +20,15 @@ O estado vive na própria clínica, na coluna `clinics.access_status`, com o enu
 | `trial_expired` | O teste terminou e a clínica não converteu | não |
 | `active` | Clínica convertida, ou que nunca esteve em teste | sim |
 
-O teste é **opt-in**: `clinic:provision ... --trial` cria a clínica em `trial` com `trial_ends_at`
-a 14 dias. Sem a flag ela nasce `active`, com `trial_ends_at` nulo. A migration
-`2026_10_08_000001_add_trial_access_to_clinics_table` criou a coluna com default `active`, então
-toda clínica que já existia ficou fora do teste.
+No `clinic:provision`, o teste é **opt-in**: `clinic:provision ... --trial` cria a clínica em
+`trial` com `trial_ends_at` a 14 dias. Sem a flag ela nasce `active`, com `trial_ends_at` nulo.
+A migration `2026_10_08_000001_add_trial_access_to_clinics_table` criou a coluna com default
+`active`, então toda clínica que já existia ficou fora do teste.
+
+A clínica que nasce pelo cadastro público sempre entra em teste, sem flag: é a confirmação do
+e-mail que a cria, e os 14 dias contam **da confirmação**, não do cadastro. O link pode ser aberto
+horas depois do formulário, e esse tempo não sai do teste de quem ainda nem tinha conta. O caminho
+está no [documento 8](08-provisionamento-clinica.md), seção "Cadastro público".
 
 A terceira coluna, `trial_deletion_warned_at`, guarda quando o owner foi avisado da eliminação.
 
@@ -244,7 +249,16 @@ A eliminação apaga o que é da clínica. Três coisas ficam, de propósito ou 
 - **`undeliverable_addresses`.** A tabela é global e guarda o endereço que devolveu, não a clínica
   ([documento 12](12-email-transacional.md)). Um owner com e-mail devolvido continua bloqueado.
 - **Os payloads de `failed_jobs`.** Job que esgotou as tentativas guarda a notificação serializada,
-  com nome da clínica e destinatário. A eliminação não toca nessa tabela.
+  com nome da clínica e destinatário. O `ProcessClinicRegistration`, que leva o cadastro público
+  para a fila, guarda o que o formulário recebeu: nome da clínica, nome e e-mail de quem será o
+  owner e o IP do aceite. A eliminação não toca nessa tabela.
+
+A intenção de cadastro (`clinic_registration_intents`) não está na lista porque não sobrevive à
+clínica: a confirmação copia o aceite dos termos (versão, data e IP) para `clinics.terms_version`,
+`terms_accepted_at` e `terms_accepted_ip` e apaga a intenção na mesma transação que cria a clínica.
+A prova do aceite passa a viver e morrer com a clínica, e sai na eliminação junto com ela. A
+intenção que vence sem confirmação, e que nunca virou clínica, é apagada pela rotina diária
+`clinic:discard-expired-registrations` ([deploy](../deploy.md), seção "Scheduler").
 
 ## A conversão
 

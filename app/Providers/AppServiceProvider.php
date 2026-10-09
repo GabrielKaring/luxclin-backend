@@ -15,6 +15,7 @@ use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use App\Repositories\Contracts\ClinicBusinessHourRepositoryInterface;
 use App\Repositories\Contracts\ClinicPurgeRepositoryInterface;
+use App\Repositories\Contracts\ClinicRegistrationIntentRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
 use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
@@ -48,6 +49,7 @@ use App\Repositories\Eloquent\ClientRepository;
 use App\Repositories\Eloquent\ClinicalRecordRepository;
 use App\Repositories\Eloquent\ClinicBusinessHourRepository;
 use App\Repositories\Eloquent\ClinicPurgeRepository;
+use App\Repositories\Eloquent\ClinicRegistrationIntentRepository;
 use App\Repositories\Eloquent\ClinicRepository;
 use App\Repositories\Eloquent\CommissionRepository;
 use App\Repositories\Eloquent\DataSubjectRequestRepository;
@@ -115,6 +117,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(CommissionRepositoryInterface::class, CommissionRepository::class);
         $this->app->bind(ClientRepositoryInterface::class, ClientRepository::class);
         $this->app->bind(ClinicRepositoryInterface::class, ClinicRepository::class);
+        $this->app->bind(ClinicRegistrationIntentRepositoryInterface::class, ClinicRegistrationIntentRepository::class);
         $this->app->bind(ClinicBusinessHourRepositoryInterface::class, ClinicBusinessHourRepository::class);
         $this->app->bind(ClinicPurgeRepositoryInterface::class, ClinicPurgeRepository::class);
         $this->app->bind(DataSubjectRequestRepositoryInterface::class, DataSubjectRequestRepository::class);
@@ -155,6 +158,7 @@ class AppServiceProvider extends ServiceProvider
         $this->limitEmailChange();
         $this->limitMailWebhook();
         $this->limitPortalRegister();
+        $this->limitClinicRegistration();
         $this->limitAuthenticatedRoutes();
         $this->limitClinicalUpload();
         $this->limitFinancialExport();
@@ -238,6 +242,21 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(30)->by('portal-register:minute:'.$request->ip()),
             Limit::perHour(60)->by('portal-register:hour:'.$request->ip()),
         ]);
+    }
+
+    private function limitClinicRegistration(): void
+    {
+        RateLimiter::for('clinic-registration', function (Request $request): array {
+            $email = $request->input('email');
+
+            return array_values(array_filter([
+                Limit::perMinute(5)->by('clinic-registration:ip:minute:'.$request->ip()),
+                Limit::perHour(20)->by('clinic-registration:ip:hour:'.$request->ip()),
+                is_string($email) && $email !== ''
+                    ? Limit::perHour(3)->by('clinic-registration:email:'.Email::fingerprint($email))
+                    : null,
+            ], static fn (?Limit $limit): bool => $limit !== null));
+        });
     }
 
     private function limitPasswordReset(): void

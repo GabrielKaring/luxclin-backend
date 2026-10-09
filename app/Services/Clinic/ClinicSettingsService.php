@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Clinic;
 
+use App\Enums\ClinicDocumentRefusal;
 use App\Enums\Weekday;
 use App\Models\Clinic;
 use App\Models\ClinicBusinessHour;
@@ -11,8 +12,11 @@ use App\Models\User;
 use App\Repositories\Contracts\ClinicBusinessHourRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Services\Appointment\AppointmentReviewFlagging;
+use App\Support\Cnpj;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class ClinicSettingsService
 {
@@ -36,6 +40,7 @@ class ClinicSettingsService
      * @param  array<string, mixed>  $data
      *
      * @throws ModelNotFoundException
+     * @throws ValidationException quando o CNPJ cadastrado viria nulo ou passa a pertencer a outra clínica antes da escrita
      */
     public function update(User $actor, array $data): ClinicSettingsUpdate
     {
@@ -43,6 +48,14 @@ class ClinicSettingsService
         $schedule = $data['business_hours'] ?? null;
 
         unset($data['business_hours']);
+
+        if (array_key_exists('document', $data) && $data['document'] === null && $clinic->document !== null) {
+            throw ValidationException::withMessages(['document' => [ClinicDocumentRefusal::REMOVAL->message()]]);
+        }
+
+        if (isset($data['document'])) {
+            $data['document'] = Cnpj::normalize($data['document']);
+        }
 
         $data = $this->flattenNotifications($this->flattenAddress($data));
 
@@ -69,10 +82,24 @@ class ClinicSettingsService
             $this->clinics->markSettingsConfirmed($clinic->id, now());
 
             return new ClinicSettingsUpdate(
-                $this->withSchedule($this->clinics->update($clinic, $data)),
+                $this->withSchedule($this->updateClinic($clinic, $data)),
                 $this->flaggedPayload($flagged),
             );
         });
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     *
+     * @throws ValidationException
+     */
+    private function updateClinic(Clinic $clinic, array $data): Clinic
+    {
+        try {
+            return $this->clinics->update($clinic, $data);
+        } catch (UniqueConstraintViolationException) {
+            throw ValidationException::withMessages(['document' => [ClinicDocumentRefusal::TAKEN->message()]]);
+        }
     }
 
     /**

@@ -38,7 +38,7 @@ class OnboardingStepController extends Controller
         );
     }
 
-    #[Endpoint('Dados da clínica', 'Terceiro passo: razão social, telefone e endereço')]
+    #[Endpoint('Dados da clínica', 'Terceiro passo: razão social, CNPJ, telefone e endereço')]
     public function clinic(SetOnboardingClinicRequest $request): JsonResponse
     {
         return $this->stepResponse(

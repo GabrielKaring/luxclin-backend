@@ -27,6 +27,20 @@ class OnboardingInvitationIssuer
 
     public function issueFor(Clinic $clinic, User $owner): string
     {
+        $token = $this->issueUnsentFor($owner);
+
+        $owner->notify(new ClinicOnboardingNotification($token, $clinic->name, $owner->email));
+
+        return ClinicOnboardingNotification::urlFor($token);
+    }
+
+    /**
+     * Emite o convite sem e-mail e devolve o token em claro, para quem vai
+     * trocá-lo por sessão na mesma requisição: um e-mail com link já gasto só
+     * confundiria o owner.
+     */
+    public function issueUnsentFor(User $owner): string
+    {
         $token = Str::random(64);
         $context = InvitationContext::CLINIC_ONBOARDING;
 
@@ -38,8 +52,6 @@ class OnboardingInvitationIssuer
             now()->addMinutes($context->expiresInMinutes()),
         );
 
-        $owner->notify(new ClinicOnboardingNotification($token, $clinic->name, $owner->email));
-
-        return ClinicOnboardingNotification::urlFor($token);
+        return $token;
     }
 }

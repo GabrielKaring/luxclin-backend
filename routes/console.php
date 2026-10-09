@@ -24,3 +24,11 @@ Schedule::command('clinic:process-trials')
     ->onFailure(function (): void {
         Log::error('A rotina do teste gratuito falhou.');
     });
+
+Schedule::command('clinic:discard-expired-registrations')
+    ->dailyAt('04:30')
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->onFailure(function (): void {
+        Log::error('O descarte das intenções de cadastro vencidas falhou.');
+    });

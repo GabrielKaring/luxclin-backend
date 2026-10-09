@@ -1459,6 +1459,112 @@ paths:
         required: true
         schema:
           type: string
+  /api/v1/auth/register-clinic:
+    post:
+      summary: 'Cadastrar clínica'
+      operationId: cadastrarClnica
+      description: 'Registra a intenção de cadastro com o aceite dos termos e envia o link de confirmação. A clínica só é criada quando o link é confirmado. Endereço que já tem conta recebe a mesma resposta e, no lugar do link, um e-mail orientando a entrar. Repetir o cadastro com o mesmo endereço reenvia o e-mail: a intenção pendente é substituída, com prazo renovado, e só o link mais recente vale.'
+      parameters: []
+      responses:
+        202:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    message: 'Enviamos um e-mail para você confirmar o cadastro.'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      message:
+                        type: string
+                        example: 'Enviamos um e-mail para você confirmar o cadastro.'
+        422:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    terms_accepted:
+                      - 'O campo aceite dos termos de uso deve ser aceito.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      terms_accepted:
+                        type: array
+                        example:
+                          - 'O campo aceite dos termos de uso deve ser aceito.'
+                        items:
+                          type: string
+        429:
+          description: 'Teto de 5 por minuto e 20 por hora por IP, e de 3 por hora por endereço, o mesmo para endereço com e sem conta. O reenvio do e-mail é este mesmo POST e entra na conta. O cabeçalho Retry-After diz quantos segundos esperar.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+      tags:
+        - Autenticação
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                clinic_name:
+                  type: string
+                  description: 'Nome da clínica que será criada na confirmação. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Clínica Bela Pele'
+                owner_name:
+                  type: string
+                  description: 'Nome completo de quem será o owner da clínica. O campo value não pode ter mais de 255 caracteres.'
+                  example: 'Maria Souza'
+                email:
+                  type: string
+                  description: 'E-mail de quem será o owner. É para ele que vai o link de confirmação. O campo value deve ser um e-mail válido. O campo value não pode ter mais de 255 caracteres.'
+                  example: maria.souza@clinicabelapele.com.br
+                terms_accepted:
+                  type: boolean
+                  description: 'Aceite dos termos de uso e da política de privacidade. A versão aceita é a vigente no backend. Must be accepted.'
+                  example: true
+              required:
+                - clinic_name
+                - owner_name
+                - email
+                - terms_accepted
+      security: []
   /api/v1/auth/login:
     post:
       summary: Login
@@ -3317,8 +3423,8 @@ paths:
                   nullable: true
                 document:
                   type: string
-                  description: 'CNPJ, com ou sem máscara. O campo value não pode ter mais de 20 caracteres.'
-                  example: 12.345.678/0001-90
+                  description: 'CNPJ, com ou sem máscara, gravado sem ela. Precisa ser válido e não pertencer a outra clínica. Pode ser trocado, mas não removido: nulo só é aceito pela clínica que ainda não tem CNPJ. O campo value não pode ter mais de 20 caracteres.'
+                  example: 11.222.333/0001-81
                   nullable: true
                 email:
                   type: string
@@ -4904,7 +5010,7 @@ paths:
     post:
       summary: 'Abrir convite'
       operationId: abrirConvite
-      description: 'Troca o link do convite por uma sessão e informa o passo atual do cadastro'
+      description: 'Troca o link do convite, ou o da confirmação do cadastro público, por uma sessão e informa o passo atual do cadastro. Na confirmação, cria antes a clínica em teste gratuito com o owner'
       parameters: []
       responses: {  }
       tags:
@@ -5004,7 +5110,7 @@ paths:
     post:
       summary: 'Dados da clínica'
       operationId: dadosDaClnica
-      description: 'Terceiro passo: razão social, telefone e endereço'
+      description: 'Terceiro passo: razão social, CNPJ, telefone e endereço'
       parameters: []
       responses: {  }
       tags:
@@ -5020,6 +5126,10 @@ paths:
                   type: string
                   description: 'Razão social da clínica. O campo value não pode ter mais de 255 caracteres.'
                   example: 'Luxclin Estética Ltda'
+                document:
+                  type: string
+                  description: 'CNPJ da clínica, numérico ou alfanumérico, com ou sem máscara. Não pode pertencer a outra clínica. A clínica que já tem CNPJ, a provisionada pela equipe Luxclin, envia o mesmo que consta em `clinic.document` do `GET /me`: ele não pode ser trocado neste passo.'
+                  example: 11.222.333/0001-81
                 phone:
                   type: string
                   description: 'Telefone da clínica. O campo value não pode ter mais de 20 caracteres.'
@@ -5055,6 +5165,7 @@ paths:
                   example: SP
               required:
                 - legal_name
+                - document
                 - phone
                 - zip_code
                 - street

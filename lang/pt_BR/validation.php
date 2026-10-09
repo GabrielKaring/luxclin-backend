@@ -221,6 +221,9 @@ return [
         'state' => 'UF',
         'uses_commission' => 'remuneração por comissão',
         'category' => 'categoria',
+        'clinic_name' => 'nome da clínica',
+        'owner_name' => 'nome do responsável',
+        'terms_accepted' => 'aceite dos termos de uso',
     ],
 
 ];

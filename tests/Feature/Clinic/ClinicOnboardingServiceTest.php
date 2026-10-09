@@ -18,6 +18,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Mockery\MockInterface;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -76,6 +77,7 @@ function onboardingClinicData(array $extra = []): array
 {
     return array_merge([
         'legal_name' => 'Bem Estar Serviços Médicos LTDA',
+        'document' => '11.222.333/0001-81',
         'phone' => '(11) 3344-5566',
         'zip_code' => '01310-100',
         'street' => 'Avenida Paulista',
@@ -156,7 +158,7 @@ describe('Passo do perfil', function (): void {
 
 describe('Passo dos dados da clínica', function (): void {
     it('grava razão social, telefone e endereço estruturado', function (): void {
-        $clinic = onboardingClinicAt(OnboardingStep::ClinicSetup);
+        $clinic = onboardingClinicAt(OnboardingStep::ClinicSetup, ['document' => null]);
         $owner = onboardingOwnerFor($clinic);
 
         onboardingService()->setClinicData($owner, onboardingClinicData());
@@ -177,7 +179,7 @@ describe('Passo dos dados da clínica', function (): void {
     });
 
     it('aceita endereço sem complemento, gravando nulo', function (): void {
-        $clinic = onboardingClinicAt(OnboardingStep::ClinicSetup);
+        $clinic = onboardingClinicAt(OnboardingStep::ClinicSetup, ['document' => null]);
         $owner = onboardingOwnerFor($clinic);
         $data = onboardingClinicData();
         unset($data['complement']);
@@ -185,6 +187,23 @@ describe('Passo dos dados da clínica', function (): void {
         onboardingService()->setClinicData($owner, $data);
 
         expect($clinic->fresh()->complement)->toBeNull();
+    });
+
+    it('recusa no campo do CNPJ o documento que outra clínica gravou depois da validação', function (): void {
+        onboardingClinicAt(OnboardingStep::Completed, ['document' => '11222333000181']);
+        $clinic = onboardingClinicAt(OnboardingStep::ClinicSetup, ['document' => null, 'legal_name' => null]);
+        $owner = onboardingOwnerFor($clinic);
+
+        try {
+            onboardingService()->setClinicData($owner, onboardingClinicData());
+            $this->fail('O CNPJ de outra clínica foi aceito.');
+        } catch (ValidationException $e) {
+            expect($e->errors())->toBe(['document' => ['Este CNPJ já está cadastrado em outra clínica.']]);
+        }
+
+        expect($clinic->fresh()->document)->toBeNull()
+            ->and($clinic->fresh()->legal_name)->toBeNull()
+            ->and($clinic->fresh()->onboarding_step)->toBe(OnboardingStep::ClinicSetup);
     });
 });
 

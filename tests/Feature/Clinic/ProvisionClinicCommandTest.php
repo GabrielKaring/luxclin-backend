@@ -57,6 +57,17 @@ it('recusa CNPJ já cadastrado apontando a clínica existente', function (): voi
         ->assertFailed();
 });
 
+it('recusa com mensagem, sem exceção, o CNPJ de clínica removida', function (): void {
+    Clinic::factory()->create(['document' => CLI_CNPJ])->delete();
+
+    provisionCommand()
+        ->expectsOutputToContain('já pertence à clínica removida')
+        ->assertFailed();
+
+    expect(Clinic::query()->withTrashed()->where('document', CLI_CNPJ)->count())->toBe(1)
+        ->and(User::query()->where('email', 'ana@clinica.com')->exists())->toBeFalse();
+});
+
 it('recusa quando faltam argumentos, dizendo quais', function (): void {
     // Uma asserção só: o helper casa por linha, e duas expectativas sobre a mesma linha não
     // resolvem as duas.

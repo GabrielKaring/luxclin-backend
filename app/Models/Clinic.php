@@ -47,6 +47,9 @@ class Clinic extends Model
         'access_status',
         'trial_ends_at',
         'trial_deletion_warned_at',
+        'terms_version',
+        'terms_accepted_at',
+        'terms_accepted_ip',
     ];
 
     protected function casts(): array
@@ -61,6 +64,7 @@ class Clinic extends Model
             'trial_deletion_warned_at' => 'datetime',
             'clinic_settings_confirmed_at' => 'datetime',
             'setup_guide_completed_at' => 'datetime',
+            'terms_accepted_at' => 'datetime',
         ];
     }
 
@@ -68,6 +72,7 @@ class Clinic extends Model
     {
         return LogOptions::defaults()
             ->logFillable()
+            ->logExcept(['terms_accepted_ip'])
             ->logOnlyDirty()
             ->dontSubmitEmptyLogs();
     }

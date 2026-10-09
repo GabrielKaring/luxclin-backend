@@ -139,6 +139,19 @@ return [
 
     'onboarding_invite_expire_hours' => (int) env('AUTH_ONBOARDING_INVITE_EXPIRE_HOURS', 24),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Validade da intenção de cadastro público
+    |--------------------------------------------------------------------------
+    |
+    | Horas que o link de confirmação do cadastro continua válido. Mais folgado
+    | que o convite de onboarding porque aqui ainda não existe clínica nem
+    | sessão a proteger: o link só confirma que o endereço recebe e-mail.
+    |
+    */
+
+    'registration_intent_expire_hours' => (int) env('AUTH_REGISTRATION_INTENT_EXPIRE_HOURS', 48),
+
     'password_reset_expire_minutes' => (int) env('AUTH_PASSWORD_RESET_EXPIRE_MINUTES', 15),
 
     'password_reset_throttle_seconds' => (int) env('AUTH_PASSWORD_RESET_THROTTLE_SECONDS', 120),

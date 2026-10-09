@@ -57,7 +57,7 @@ describe('Configurações — dados cadastrais da clínica', function (): void {
         $this->putJson(PROFILE_URL, [
             'name' => 'Clínica Aurora Centro',
             'legal_name' => 'Aurora Estética LTDA',
-            'document' => '98.765.432/0001-10',
+            'document' => '11.222.333/0001-81',
             'email' => 'oi@aurora.com.br',
             'phone' => '(47) 99999-0000',
             'address' => [
@@ -76,8 +76,63 @@ describe('Configurações — dados cadastrais da clínica', function (): void {
             ->assertJsonPath('data.address.street', 'Rua das Camélias')
             ->assertJsonPath('data.address.number', '320');
 
-        expect($this->clinic->fresh()->street)->toBe('Rua das Camélias')
+        expect($this->clinic->fresh()->document)->toBe('11222333000181')
+            ->and($this->clinic->fresh()->street)->toBe('Rua das Camélias')
             ->and($this->clinic->fresh()->zip_code)->toBe('88301-300');
+    });
+
+    it('recusa no campo do CNPJ o inválido e o de outra clínica, sem revelar a dona nem mexer no gravado', function (string $cnpj, string $mensagem): void {
+        Clinic::factory()->create(['name' => 'Clínica Vizinha Sigilosa', 'document' => '11444777000161']);
+        Clinic::factory()->create(['name' => 'Clínica Encerrada Sigilosa', 'document' => '45997418000153'])->delete();
+        Passport::actingAs($this->admin);
+
+        $resposta = $this->putJson(PROFILE_URL, [
+            'document' => $cnpj,
+            'opening_time' => '08:00',
+            'closing_time' => '18:00',
+        ])
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'VALIDATION_ERROR')
+            ->assertJsonPath('details.document', [$mensagem]);
+
+        expect($resposta->getContent())->not->toContain('Sigilosa')
+            ->and($this->clinic->fresh()->document)->toBe('12.345.678/0001-90');
+    })->with([
+        'dígito verificador errado' => ['98.765.432/0001-10', 'Informe um CNPJ válido.'],
+        'de outra clínica, com máscara' => ['11.444.777/0001-61', 'Este CNPJ já está cadastrado em outra clínica.'],
+        'de outra clínica, sem máscara' => ['11444777000161', 'Este CNPJ já está cadastrado em outra clínica.'],
+        'de clínica removida' => ['45.997.418/0001-53', 'Este CNPJ já está cadastrado em outra clínica.'],
+    ]);
+
+    it('recusa remover o CNPJ já cadastrado e o mantém', function (?string $vazio): void {
+        Passport::actingAs($this->admin);
+
+        $this->putJson(PROFILE_URL, [
+            'document' => $vazio,
+            'opening_time' => '08:00',
+            'closing_time' => '18:00',
+        ])
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'VALIDATION_ERROR')
+            ->assertJsonPath('details.document', ['O CNPJ da clínica não pode ser removido.']);
+
+        expect($this->clinic->fresh()->document)->toBe('12.345.678/0001-90');
+    })->with([
+        'nulo' => [null],
+        'texto vazio' => [''],
+    ]);
+
+    it('aceita CNPJ nulo da clínica que ainda não tem CNPJ', function (): void {
+        $this->clinic->update(['document' => null]);
+        Passport::actingAs($this->admin);
+
+        $this->putJson(PROFILE_URL, [
+            'document' => null,
+            'opening_time' => '08:00',
+            'closing_time' => '18:00',
+        ])->assertOk();
+
+        expect($this->clinic->fresh()->document)->toBeNull();
     });
 
     it('recusa nome vazio e e-mail inválido', function (): void {

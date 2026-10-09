@@ -206,7 +206,9 @@ outro:
   uma sequência de domínios inventados prende um worker por requisição e ainda empurra pressão de
   memória no cache, porque cada domínio inventado grava uma chave. O piso do teto por minuto não é
   arbitrário: o harness de contrato do frontend roda treze casos desta rota em laço sequencial e não
-  trata 429, então abaixar o número quebra o harness.
+  trata 429, então abaixar o número quebra o harness. O `POST /api/v1/auth/register-clinic` também
+  roda a `DeliverableEmailDomain` em rota pública, e o freio dele é o `throttle:clinic-registration`,
+  5 por minuto e 20 por hora por IP.
 
 O `bail` na regra do campo é parte da mesma defesa: sem ele o Laravel roda todas as regras do
 atributo, e `foo@bar` — que a regra `email` já reprovou — chegaria ao DNS com domínio `bar`.

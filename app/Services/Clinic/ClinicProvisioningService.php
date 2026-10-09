@@ -7,6 +7,9 @@ namespace App\Services\Clinic;
 use App\DTOs\Clinic\ProvisionedClinicData;
 use App\Enums\OnboardingStep;
 use App\Exceptions\ClinicProvisioningException;
+use App\Models\Clinic;
+use App\Models\ClinicRegistrationIntent;
+use App\Models\User;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\RoleRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
@@ -22,7 +25,8 @@ use Spatie\Permission\PermissionRegistrar;
  * Cria o tenant de uma clínica cliente e convida o owner a concluir o cadastro.
  *
  * Não depende de requisição HTTP nem de payload de gateway: hoje é chamado pelo comando de
- * provisionamento e, quando o checkout existir, pelo webhook de pagamento aprovado.
+ * provisionamento e pela confirmação do cadastro público e, quando o checkout existir, pelo
+ * webhook de pagamento aprovado.
  */
 class ClinicProvisioningService
 {
@@ -45,7 +49,7 @@ class ClinicProvisioningService
             throw ClinicProvisioningException::invalidDocument($document);
         }
 
-        $existing = $this->clinics->findByDocument($document);
+        $existing = $this->clinics->findByDocumentIncludingTrashed($document);
 
         if ($existing !== null) {
             throw ClinicProvisioningException::documentAlreadyUsed($existing);
@@ -57,10 +61,42 @@ class ClinicProvisioningService
 
         $this->refuseUndeliverableOwnerEmail($ownerEmail);
 
-        [$clinic, $owner] = DB::transaction(function () use ($clinicName, $document, $ownerName, $ownerEmail, $trial): array {
+        [$clinic, $owner] = $this->createTenant(['name' => $clinicName, 'document' => $document], $ownerName, $ownerEmail, $trial);
+
+        return new ProvisionedClinicData($clinic, $owner, $this->invitationIssuer->issueFor($clinic, $owner));
+    }
+
+    /**
+     * Cria a clínica em teste de um cadastro público confirmado e devolve o
+     * convite do owner em claro, sem e-mail: quem confirmou está com o link
+     * aberto e troca o convite por sessão na mesma requisição.
+     *
+     * O CNPJ fica para o onboarding, e o endereço dispensa a consulta de MX
+     * porque acabou de receber o link da confirmação. O aceite dos termos
+     * passa da intenção para a clínica, que é onde a prova dele fica.
+     */
+    public function provisionConfirmedRegistration(ClinicRegistrationIntent $intent): string
+    {
+        [, $owner] = $this->createTenant([
+            'name' => $intent->clinic_name,
+            'document' => null,
+            'terms_version' => $intent->terms_version,
+            'terms_accepted_at' => $intent->terms_accepted_at,
+            'terms_accepted_ip' => $intent->terms_accepted_ip,
+        ], $intent->owner_name, $intent->email, true);
+
+        return $this->invitationIssuer->issueUnsentFor($owner);
+    }
+
+    /**
+     * @param  array<string, mixed>  $clinicAttributes  o que distingue a clínica: nome, CNPJ e, do cadastro público, o aceite
+     * @return array{Clinic, User}
+     */
+    private function createTenant(array $clinicAttributes, string $ownerName, string $ownerEmail, bool $trial): array
+    {
+        return DB::transaction(function () use ($clinicAttributes, $ownerName, $ownerEmail, $trial): array {
             $clinic = $this->clinics->create([
-                'name' => $clinicName,
-                'document' => $document,
+                ...$clinicAttributes,
                 'is_active' => true,
                 'onboarding_step' => OnboardingStep::Registered,
             ]);
@@ -90,8 +126,6 @@ class ClinicProvisioningService
 
             return [$clinic, $owner];
         });
-
-        return new ProvisionedClinicData($clinic, $owner, $this->invitationIssuer->issueFor($clinic, $owner));
     }
 
     private function refuseUndeliverableOwnerEmail(string $ownerEmail): void
