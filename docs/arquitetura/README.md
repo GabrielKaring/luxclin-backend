@@ -26,6 +26,9 @@ ela funciona por dentro, sempre apontando para os arquivos reais do código.
 | 17 | [CI do backend: lint, fatias de teste e pisos de cobertura](17-ci-testes.md) | Por que o CI roda cada teste uma vez, em fatias paralelas, com os três pisos medidos no clover juntado e a spec dentro do lint, os tempos de cada desenho e o que pesa em cada teste |
 | 18 | [Teste gratuito: ciclo de vida da clínica em teste](18-teste-gratuito-ciclo-de-vida.md) | Estados de acesso, o bloqueio de escrita `TRIAL_EXPIRED`, a rotina que vence, avisa e elimina, e o que a eliminação apaga e deixa para trás |
 
+Os requisitos funcionais, as user stories, os requisitos não funcionais e a matriz de rastreabilidade
+estão em [`docs/requisitos/`](../requisitos/README.md).
+
 Os documentos citam caminhos reais (ex.: `app/Models/Concerns/HasTenantScope.php`) — em caso de
 divergência entre a documentação e o código, o código na `develop` é a fonte da verdade e a
 documentação deve ser atualizada.

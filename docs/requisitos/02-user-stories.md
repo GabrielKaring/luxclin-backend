@@ -1,0 +1,453 @@
+# User Stories
+
+Uma história por módulo funcional, no formato "Como… quero… para…", com os critérios de aceite e o
+histórico datado. Os requisitos funcionais de cada história estão na
+[matriz de rastreabilidade](README.md#4-matriz-de-rastreabilidade-us--rf).
+
+**Como ler o histórico:** "Criada em" é a data em que a primeira parte da história foi especificada;
+"Concluída em" é a data em que a última parte foi entregue, e só aparece quando a história inteira está
+entregue. Os marcos registram o que entrou em cada data.
+
+---
+
+## US-01 — Cadastrar a clínica e começar a usar
+
+**Como** dono de uma clínica de estética, **quero** cadastrar a minha clínica e ser guiado na
+configuração inicial, **para** começar a usar o sistema sem depender de suporte e avaliá-lo antes de
+contratar.
+
+**Critérios de aceite**
+
+1. A clínica pode nascer pelo provisionamento da operação ou pelo cadastro público; no cadastro público, a
+   clínica só é criada depois que o e-mail é confirmado, e a resposta não revela se o e-mail já tem conta.
+2. O owner recebe um convite por e-mail e conclui o cadastro em passos: senha, perfil, dados da clínica e
+   preferências. CNPJ inválido ou já usado por outra clínica é recusado.
+3. Enquanto o onboarding não termina, o restante da API responde `ONBOARDING_INCOMPLETE`.
+4. A clínica do cadastro público tem 14 dias de teste gratuito. Vencido o prazo, perde a escrita
+   (`TRIAL_EXPIRED`) e continua podendo ler; o owner é avisado antes da eliminação, e a clínica não
+   convertida é eliminada 90 dias após o fim do teste.
+5. O operador converte a clínica em teste para acesso ativo.
+6. Depois do onboarding, o owner vê o guia de configuração com o progresso de cada passo e pode fazer o
+   tour guiado das áreas.
+7. A contratação da assinatura pelo próprio sistema (checkout) ainda não existe.
+
+**Status:** Em andamento — falta o checkout e a assinatura (RF-01.09).
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 08/04/2026 | Criada: registro e configuração inicial da clínica |
+| 22/04/2026 | Registro e configuração inicial da clínica entregues |
+| 04/08/2026 | Especificados o provisionamento por convite, o onboarding em passos e o checkout com assinatura |
+| 17/08/2026 | Autocadastro público aberto removido; provisionamento transacional da clínica por comando |
+| 18/08/2026 | Onboarding em passos a partir do link do convite, na API e na tela |
+| 08/10/2026 | Guia de onboarding com o mapa das áreas; fim do teste gratuito e eliminação da conta não convertida |
+| 09/10/2026 | Cadastro público de clínica com confirmação de e-mail e teste gratuito de 14 dias |
+| Concluída em | — |
+
+---
+
+## US-02 — Entrar e manter a sessão com segurança
+
+**Como** usuário da clínica, **quero** entrar com e-mail e senha, continuar conectado enquanto trabalho e
+recuperar o acesso quando esqueço a senha, **para** usar o sistema sem interrupção e sem expor a conta.
+
+**Critérios de aceite**
+
+1. Login com e-mail e senha devolve sessão de 1 hora, renovável por 7 dias; o segredo do cliente OAuth
+   nunca chega ao navegador.
+2. Renovações simultâneas do mesmo token dentro da janela de graça recebem o mesmo par; o reuso fora da
+   janela invalida a cadeia (`REFRESH_TOKEN_REUSED`).
+3. O botão de saída encerra a sessão; o usuário pode listar as sessões abertas e encerrar uma ou todas.
+4. "Esqueci minha senha" envia um link de 15 minutos, com intervalo mínimo entre pedidos.
+5. Tentativas de login em série são limitadas; acima do limiar de travamento, a conta trava e o desbloqueio
+   chega por e-mail. O travamento vem desligado por padrão e é ligado por configuração, porque depende de
+   e-mail entregue.
+6. A troca de e-mail só é efetivada depois da confirmação no endereço novo.
+7. Indisponibilidade momentânea da API na renovação leva a uma tela de indisponibilidade, e não à tela de
+   senha.
+
+**Status:** Entregue.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 09/04/2026 | Criada: autenticação OAuth2 e tela de login |
+| 22/04/2026 | Login, renovação e encerramento de sessão, na API e na tela |
+| 10/08/2026 | Botão de saída do sistema |
+| 17/08/2026 | Validação de sessão nas rotas privadas; renovação concorrente não derruba sessão viva; indisponibilidade na renovação não leva à tela de senha |
+| 26/08/2026 | Redefinição de senha por e-mail com link curto e limite de pedidos |
+| 27/08/2026 | Proteção do login contra tentativas em série |
+| 02/09/2026 | Limpeza dos tokens revogados e expirados; troca de rota com acesso vencido renova uma vez só |
+| 07/10/2026 | Troca de e-mail com confirmação no endereço novo |
+| Concluída em | 07/10/2026 |
+
+---
+
+## US-03 — Montar a equipe e definir o que cada um pode fazer
+
+**Como** owner ou administrador, **quero** cadastrar a equipe, atribuir papéis e ajustar as permissões de
+cada papel, **para** que cada pessoa veja e faça só o que lhe cabe na clínica.
+
+**Critérios de aceite**
+
+1. O gestor convida um usuário por e-mail, com papel; o convidado define a própria senha pelo link.
+2. Os papéis administrador, profissional e recepcionista vêm com permissões padrão e podem ser ajustados
+   pela clínica numa matriz; o owner é fixo com todas as permissões.
+3. Cada permissão concedida ou revogada fica registrada com autor e data.
+4. Só o owner cria ou altera outro owner, e o papel de um owner não muda.
+5. O gestor registra a função, o registro profissional e os procedimentos de cada profissional, e as
+   ausências que bloqueiam a agenda dele.
+6. Desativar um profissional devolve para revisão os agendamentos futuros dele, com o motivo.
+
+**Status:** Entregue.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 09/04/2026 | Criada: gestão de usuários e papéis, na API e na interface de administração |
+| 18/05/2026 | Gestão de usuários e papéis por clínica, na API e na tela |
+| 27/07/2026 | Especificada a gestão de profissionais, com atributos e ausências |
+| 29/07/2026 | Especificadas as permissões configuráveis por papel |
+| 01/10/2026 | Tela de profissionais, atributos do profissional e ausências |
+| 06/10/2026 | Matriz de permissões configurável por clínica, com trilha |
+| Concluída em | 06/10/2026 |
+
+---
+
+## US-04 — Cadastrar salas, equipamentos e procedimentos
+
+**Como** gestor da clínica, **quero** cadastrar as salas, os equipamentos e os procedimentos, com os
+vínculos entre eles, **para** que a agenda só ofereça combinações que a clínica consegue atender.
+
+**Critérios de aceite**
+
+1. Salas e equipamentos são cadastrados, editados, ativados e desativados; recurso inativo não é
+   oferecido na agenda.
+2. O procedimento tem categoria, duração, preço, regra de comissão e indicação de agendamento online.
+3. O procedimento é vinculado aos profissionais que o executam, às salas onde pode ocorrer e aos
+   equipamentos que exige.
+4. Uma janela de manutenção tira a sala ou o equipamento de operação no período, e os agendamentos da sala
+   naquele período voltam para revisão.
+5. O gestor vê a ocupação das salas.
+
+**Status:** Entregue.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 09/04/2026 | Criada: recursos físicos, procedimentos e a interface de cadastro |
+| 19/05/2026 | Salas e equipamentos na API |
+| 20/05/2026 | Tela de recursos físicos e procedimentos |
+| 10/06/2026 | Procedimentos na API |
+| 23/07/2026 | Vínculos procedimento-profissional e procedimento-sala para filtrar a agenda |
+| 20/08/2026 | Validação do formulário de procedimentos corrigida |
+| 28/09/2026 | Janelas de manutenção e ocupação das salas |
+| Concluída em | 28/09/2026 |
+
+---
+
+## US-05 — Configurar o funcionamento da clínica
+
+**Como** gestor da clínica, **quero** definir os dados da clínica, os dias e horários de funcionamento, o
+fuso e se trabalho com comissão, **para** que a agenda e o financeiro reflitam como a clínica opera.
+
+**Critérios de aceite**
+
+1. Dados cadastrais (nome, razão social, CNPJ, contato e endereço) são editáveis; CNPJ inválido ou de
+   outra clínica é recusado.
+2. O horário de funcionamento é definido por dia da semana, em intervalos de 30 minutos, com pelo menos um
+   dia aberto.
+3. Dia fechado não oferece horários, e fechar um dia devolve para revisão os agendamentos futuros dele.
+4. A disponibilidade é calculada no fuso da clínica.
+5. Com a comissão desligada, o atendimento concluído não gera comissão.
+
+**Status:** Entregue.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 23/07/2026 | Criada: janela de funcionamento por clínica com fuso no cálculo de disponibilidade; entregue no mesmo dia |
+| 24/07/2026 | Configuração do horário de funcionamento na tela |
+| 05/08/2026 | Dias de atuação configuráveis por clínica |
+| 07/08/2026 | Grade semanal de dias de atuação na tela |
+| 11/08/2026 | Clínica escolhe se trabalha com comissão |
+| Concluída em | 11/08/2026 |
+
+---
+
+## US-06 — Cadastrar e acompanhar pacientes
+
+**Como** recepcionista ou profissional, **quero** cadastrar, encontrar e consultar a ficha completa dos
+pacientes, **para** atender com o histórico e os cuidados de cada um à mão.
+
+**Critérios de aceite**
+
+1. Pacientes são cadastrados, editados, excluídos e buscados por nome, telefone ou CPF.
+2. A identidade completa só aparece para quem tem a permissão de vê-la.
+3. A ficha mostra o resumo (atendimentos, "paciente desde"), o histórico de agendamentos, os alertas
+   clínicos, as notas e os documentos.
+4. O paciente pode ser marcado como VIP.
+5. O prontuário do paciente é exportado em PDF, com limite de exportações.
+
+**Status:** Entregue.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 09/04/2026 | Criada: cadastro e gestão de pacientes, na API e na tela |
+| 10/06/2026 | Cadastro e busca de pacientes, na API e na tela |
+| 16/07/2026 | Busca de pacientes no prontuário corrigida |
+| 24/09/2026 | Dados da ficha do paciente: alertas, notas, documentos e resumo |
+| 25/09/2026 | Números, VIP, "paciente desde" e exportação em PDF na ficha |
+| Concluída em | 25/09/2026 |
+
+---
+
+## US-07 — Agendar sem conflito de recursos
+
+**Como** recepcionista, **quero** agendar procedimentos com a garantia de que profissional, sala e
+equipamentos estão livres, **para** nunca marcar dois atendimentos no mesmo recurso.
+
+**Critérios de aceite**
+
+1. A criação valida ao mesmo tempo profissional, sala e equipamentos, sob bloqueio pessimista; duas
+   reservas simultâneas do mesmo recurso não passam.
+2. Em conflito, a resposta é 409 com os 3 próximos horários livres, que a tela oferece.
+3. Ao escolher o procedimento, a tela só oferece os profissionais e as salas vinculados, e os horários vêm
+   da disponibilidade real.
+4. A edição revalida os recursos sob bloqueio; sem permissão de edição, o agendamento abre só para
+   leitura.
+5. A equipe confirma, cancela, registra a chegada e marca a falta; cada status tem cor própria na grade.
+6. Agendamento em revisão aparece identificado na agenda e sai da revisão quando é confirmado, cancelado,
+   tem a chegada registrada ou a falta marcada.
+7. Toda mudança, inclusive procedimento, sala e preço, fica na trilha de auditoria.
+8. A cobertura de testes do módulo é de pelo menos 90%.
+
+**Status:** Entregue.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 09/04/2026 | Criada: agendamento com validação simultânea de recursos e agenda visual |
+| 01/07/2026 | Agendamento com validação simultânea de recursos e agenda visual |
+| 17/07/2026 | Bloqueio pessimista e cobertura de testes de 90% no módulo |
+| 23/07/2026 | Sugestão dos 3 próximos horários no conflito; encadeamento procedimento, profissional e sala; falta exibida corretamente |
+| 29/07/2026 | Edição com revalidação sob bloqueio e modo somente leitura |
+| 10/08/2026 | Confirmar agendamento e marcar falta, na API e na agenda |
+| 20/08/2026 | Agendamentos em revisão identificados na agenda e revisão encerrada nas transições que a resolvem |
+| 28/08/2026 | Trilha de auditoria completa, com procedimento, sala e preço |
+| 07/10/2026 | Reserva de múltiplos equipamentos e resolução de recursos no portal |
+| Concluída em | 07/10/2026 |
+
+---
+
+## US-08 — Registrar o atendimento no prontuário
+
+**Como** profissional, **quero** registrar a evolução de cada atendimento com produtos e fotos e consultar
+as sessões anteriores, **para** acompanhar o resultado do tratamento com segurança jurídica.
+
+**Critérios de aceite**
+
+1. O prontuário nasce em rascunho, vinculado a um atendimento, e não pode haver dois para o mesmo
+   atendimento.
+2. O rascunho é editável; finalizado, o prontuário fica imutável e só aceita adendos.
+3. Os produtos aplicados têm sugestão a partir do vocabulário da própria clínica.
+4. Fotos de antes e depois são anexadas e servidas por link temporário.
+5. A linha do tempo mostra o conteúdo clínico de cada sessão, e duas fotos podem ser comparadas lado a
+   lado.
+6. Cada criação, edição, finalização e adendo fica na trilha de auditoria.
+
+**Status:** Entregue.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 09/04/2026 | Criada: prontuário digital, linha do tempo e comparação antes e depois |
+| 17/07/2026 | Edição do rascunho e respostas com as relações carregadas |
+| 23/07/2026 | Registro de evolução clínica na API |
+| 27/07/2026 | Linha do tempo e comparação antes e depois na API |
+| 30/07/2026 | Edição do rascunho, adendos e sugestão de produtos aplicados na tela |
+| 03/08/2026 | Linha do tempo e comparação lado a lado na tela; prontuário duplicado impedido |
+| 04/08/2026 | Conteúdo clínico das sessões anteriores na linha do tempo |
+| 13/08/2026 | Vocabulário de produtos aplicados da clínica |
+| Concluída em | 13/08/2026 |
+
+---
+
+## US-09 — Atender os direitos do titular
+
+**Como** cliente da clínica, **quero** pedir uma cópia dos meus dados ou a exclusão deles, **e como**
+gestor, quero executar esses pedidos, **para** que a clínica cumpra a LGPD.
+
+**Critérios de aceite**
+
+1. O cliente pede, pelo portal, a exportação ou a exclusão e acompanha o andamento.
+2. O gestor vê as solicitações de cada paciente e executa a exportação.
+3. A exclusão anonimiza o titular, preserva o prontuário exigido por lei e não grava os dados pessoais
+   antigos no histórico de alterações.
+4. Pedido e execução funcionam mesmo com o teste gratuito vencido.
+
+**Status:** Entregue.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 17/07/2026 | Criada: exportação e exclusão de prontuários por solicitação do titular |
+| 23/07/2026 | Exportação e exclusão na API; solicitação no portal e execução no painel |
+| 01/10/2026 | Anonimização do titular sem os dados pessoais antigos no histórico de alterações |
+| Concluída em | 01/10/2026 |
+
+---
+
+## US-10 — Calcular comissões e acompanhar o faturamento
+
+**Como** gestor, **quero** que as comissões sejam calculadas a cada atendimento e acompanhar a receita da
+clínica, **para** pagar a equipe corretamente e saber como a clínica está indo; **e como** profissional,
+quero ver o que tenho a receber.
+
+**Critérios de aceite**
+
+1. O atendimento concluído gera comissão percentual ou fixa, conforme o procedimento, se a clínica usa
+   comissão.
+2. O profissional vê as próprias comissões com os totais do período e exporta o extrato em PDF.
+3. O gestor fecha o período, e as comissões fechadas ficam como pagas.
+4. O painel mostra resumo, receita diária, por procedimento e por profissional.
+5. O relatório financeiro é exportado em CSV e em PDF, também para clínica sem comissão.
+6. A cobertura de testes do módulo é de pelo menos 90%.
+
+**Status:** Entregue.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 09/04/2026 | Criada: repasses e comissões, visão de comissões e painel financeiro |
+| 11/04/2026 | Comissões e fechamento mensal na API, com cobertura de 90% |
+| 07/08/2026 | Comissões acessíveis ao profissional, com totais do período |
+| 11/08/2026 | Visão de comissões na tela |
+| 13/08/2026 | Fechamento de período na visão do gestor |
+| 18/08/2026 | Painel financeiro do administrador |
+| 20/08/2026 | Exportação do relatório financeiro em CSV |
+| 02/10/2026 | Extrato de comissões e relatório financeiro em PDF |
+| Concluída em | 02/10/2026 |
+
+---
+
+## US-11 — Agendar pelo portal do cliente
+
+**Como** cliente, **quero** agendar procedimentos e acompanhar meus horários pela internet, **para** não
+depender do horário de atendimento da recepção.
+
+**Critérios de aceite**
+
+1. O portal lista só os procedimentos liberados para agendamento online.
+2. Os horários oferecidos vêm da disponibilidade real da clínica.
+3. Ao agendar um procedimento que já tem marcado, o cliente é avisado.
+4. O cliente vê os próximos agendamentos e o histórico e cancela um agendamento.
+5. O cliente consulta e edita o próprio perfil.
+
+**Status:** Em andamento — a criação de conta pelo próprio cliente existe na API, mas a tela de cadastro
+no portal ainda não (RF-11.01).
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 09/04/2026 | Criada: autenticação e agendamento self-service do cliente |
+| 11/04/2026 | Autenticação e agendamento self-service na API |
+| 19/08/2026 | Aplicação web do portal; procedimentos agendáveis, disponibilidade e recusa de procedimento não liberado online |
+| 25/08/2026 | Aviso de procedimento repetido |
+| Concluída em | — |
+
+---
+
+## US-12 — Acompanhar o dia da clínica no painel
+
+**Como** gestor, **quero** abrir o sistema e ver os números do dia e o que mudou na agenda, **e como**
+profissional, quero ver o meu dia, **para** decidir rápido sem montar relatório.
+
+**Critérios de aceite**
+
+1. O painel do gestor mostra receita, ocupação e comparação com o período anterior.
+2. O painel lista a atividade recente da agenda, com quem fez cada ação.
+3. O profissional vê os atendimentos do dia por status, os próximos e os procedimentos concluídos no
+   período.
+
+**Status:** Entregue.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 09/04/2026 | Criada: dashboard administrativo |
+| 28/08/2026 | Listagem de profissionais e dados do painel na API |
+| 01/09/2026 | Dashboard administrativo |
+| Concluída em | 01/09/2026 |
+
+---
+
+## US-13 — Receber recomendação de procedimentos
+
+**Como** gestor, **quero** saber quais procedimentos têm mais procura por faixa etária e quais indicar a
+um paciente, **para** planejar a oferta e o atendimento com base no histórico da clínica.
+
+**Critérios de aceite**
+
+1. As features são materializadas diariamente, só de pacientes com consentimento e sem usar dado posterior
+   à data de referência.
+2. O serviço de análise lê as features, o agregado de propensão e as sequências por rotas internas
+   protegidas por token de serviço.
+3. A tela de análise mostra a recomendação por faixa etária e a recomendação para um paciente.
+4. Faixa etária sem dados suficientes é sinalizada como de baixa confiança, e não como recomendação.
+
+**Status:** Em andamento — falta exibir os próximos procedimentos por coorte etária na tela da clínica
+(RF-13.05).
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 01/07/2026 | Criada: pipeline de dados, serviço de análise, recomendação por faixa etária e próximos procedimentos |
+| 14/09/2026 | Estrutura base, CI e observabilidade do serviço de análise |
+| 16/09/2026 | Materialização das features no backend, com consentimento e sem vazamento temporal |
+| 18/09/2026 | Recomendação de procedimentos por faixa etária no serviço de análise |
+| 21/09/2026 | Agregado de propensão por faixa etária servido pelo backend |
+| 23/09/2026 | Sequências de procedimento materializadas; próximos procedimentos por coorte no serviço de análise |
+| 29/09/2026 | Painel de recomendação de procedimentos por faixa etária |
+| Concluída em | — |
+
+---
+
+## US-14 — Receber e-mails confiáveis do sistema
+
+**Como** usuário, **quero** receber os e-mails do sistema (convite, senha, confirmação) na caixa de
+entrada e com a cara do Luxclin, **para** confiar na mensagem e concluir o que ela pede.
+
+**Critérios de aceite**
+
+1. Os e-mails transacionais saem pela fila, por provedor dedicado.
+2. Todos seguem a identidade visual do Luxclin.
+3. Devolução e reclamação informadas pelo provedor suspendem o envio para o endereço.
+4. Ambiente de desenvolvimento não consegue enviar por provedor real.
+
+**Status:** Entregue.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 04/08/2026 | Criada: e-mail transacional por provedor dedicado |
+| 19/08/2026 | E-mail transacional pelo provedor dedicado |
+| 08/09/2026 | Identidade visual dos e-mails e defesa contra devolução |
+| 21/09/2026 | Envio a partir de ambiente de desenvolvimento bloqueado |
+| Concluída em | 21/09/2026 |
