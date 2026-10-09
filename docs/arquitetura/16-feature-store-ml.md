@@ -757,8 +757,8 @@ O corpo do ML não passa adiante. Os clients validam a forma, montam os DTOs de
 `ClientRecommendationResource` e `ProcedureRecommendationResource` na propensão;
 `ProcedureRulesResource`, `NextProcedureRuleResource`, `PatientNextProcedureResource` e
 `NextProcedureSuggestionResource` nos próximos procedimentos; `RecommendationEvidenceResource` nos
-dois), que listam campo a campo o que o front recebe. Um campo que o ML passar a mandar amanhã fica de fora até alguém o declarar aqui — a
-resposta da API não muda porque o outro serviço mudou.
+dois), que listam campo a campo o que o front recebe. Um campo que o ML passar a mandar amanhã fica
+de fora até alguém o declarar aqui — a resposta da API não muda porque o outro serviço mudou.
 
 ### A tradução de erros
 
@@ -836,5 +836,14 @@ sem recalcular nada. O que a API confere é a forma:
 
 O `404` do ML nas duas quer dizer que a clínica não tem sequência para o procedimento, nem na faixa
 nem no geral, ou que não tem a paciente. Os demais status que o ML declara (`400`, `401`, `502`,
-`503`, `504`) seguem a tabela acima e viram `503`: `400` aqui só aparece se a faixa válida para a API
-não estiver no `ML_AGE_BANDS`, e `502`/`504` são a feature store falhando por trás do ML.
+`503`, `504`) seguem a tabela acima e viram `503`; `502` e `504` são a feature store falhando por
+trás do ML.
+
+O ML responde `400` em quatro casos: `X-Tenant-Id` ausente ou fora de forma, `procedure_id` ou
+`client_id` fora de forma (fora de `[A-Za-z0-9._-]`, até 64 caracteres), faixa etária fora do
+`ML_AGE_BANDS` dele, e `feature_date` posterior a hoje. Na prática a API evita três deles:
+o `X-Tenant-Id` sai sempre do `clinic_id` do ator autenticado, que é UUID; o `procedure_id` passa pelo
+`ShowProcedureRulesRequest` (`uuid` e procedimento da clínica) e o `client_id` é o id de uma paciente
+já conferida pelo `ClientService::find`; e a API não manda `feature_date`. Sobra a faixa: válida para
+a API, ela pode não estar no `ML_AGE_BANDS`, que é configurável e não sincronizado com o enum
+`AgeBand`. Esse é o `400` que pode chegar, e ele sai como `503`, como na propensão.

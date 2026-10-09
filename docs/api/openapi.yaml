@@ -1337,22 +1337,22 @@ paths:
                     feature_version: v2
                     model_version: next-procedure-0.1.0
                     horizon_days: 180
-                    cohort_size: 25
+                    cohort_size: 24
                     low_confidence: false
                     rules:
                       -
                         procedure_id: 01900000-0000-7000-8000-000000000021
                         procedure_name: Peeling
                         support_count: 10
-                        confidence: 0.4
+                        confidence: 0.4167
                         lift: 1.6
-                        days_p25: 21
-                        days_median: 30
+                        days_p25: 21.5
+                        days_median: 30.5
                         days_p75: 45.5
                         evidence:
-                          share_percent: 40
-                          sample_size: 25
-                          summary: 'De 25 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica, 40.0% fizeram Peeling em cerca de 30 dias.'
+                          share_percent: 41.7
+                          sample_size: 24
+                          summary: 'De 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica, 41.7% fizeram Peeling em cerca de 31 dias.'
                 properties:
                   data:
                     type: object
@@ -1380,7 +1380,7 @@ paths:
                         example: 180
                       cohort_size:
                         type: integer
-                        example: 25
+                        example: 24
                       low_confidence:
                         type: boolean
                         example: false
@@ -1391,15 +1391,15 @@ paths:
                             procedure_id: 01900000-0000-7000-8000-000000000021
                             procedure_name: Peeling
                             support_count: 10
-                            confidence: 0.4
+                            confidence: 0.4167
                             lift: 1.6
-                            days_p25: 21
-                            days_median: 30
+                            days_p25: 21.5
+                            days_median: 30.5
                             days_p75: 45.5
                             evidence:
-                              share_percent: 40
-                              sample_size: 25
-                              summary: 'De 25 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica, 40.0% fizeram Peeling em cerca de 30 dias.'
+                              share_percent: 41.7
+                              sample_size: 24
+                              summary: 'De 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica, 41.7% fizeram Peeling em cerca de 31 dias.'
                         items:
                           type: object
                           properties:
@@ -1414,16 +1414,16 @@ paths:
                               example: 10
                             confidence:
                               type: number
-                              example: 0.4
+                              example: 0.4167
                             lift:
                               type: number
                               example: 1.6
                             days_p25:
-                              type: integer
-                              example: 21
+                              type: number
+                              example: 21.5
                             days_median:
-                              type: integer
-                              example: 30
+                              type: number
+                              example: 30.5
                             days_p75:
                               type: number
                               example: 45.5
@@ -1431,14 +1431,14 @@ paths:
                               type: object
                               properties:
                                 share_percent:
-                                  type: integer
-                                  example: 40
+                                  type: number
+                                  example: 41.7
                                 sample_size:
                                   type: integer
-                                  example: 25
+                                  example: 24
                                 summary:
                                   type: string
-                                  example: 'De 25 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica, 40.0% fizeram Peeling em cerca de 30 dias.'
+                                  example: 'De 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica, 41.7% fizeram Peeling em cerca de 31 dias.'
         403:
           description: ''
           content:
@@ -1564,16 +1564,16 @@ paths:
                       -
                         procedure_id: 01900000-0000-7000-8000-000000000021
                         procedure_name: Peeling
-                        confidence: 0.4
+                        confidence: 0.4167
                         lift: 1.6
-                        expected_from: '2026-09-23'
-                        expected_on: '2026-10-02'
-                        expected_to: '2026-10-17'
+                        expected_from: '2026-09-24'
+                        expected_on: '2026-10-03'
+                        expected_to: '2026-10-18'
                         window_status: open
                         evidence:
-                          share_percent: 40
-                          sample_size: 25
-                          summary: 'De 25 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica, 40.0% fizeram Peeling em cerca de 30 dias.'
+                          share_percent: 41.7
+                          sample_size: 24
+                          summary: 'De 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica, 41.7% fizeram Peeling em cerca de 31 dias.'
                 properties:
                   data:
                     type: object
@@ -1620,16 +1620,16 @@ paths:
                           -
                             procedure_id: 01900000-0000-7000-8000-000000000021
                             procedure_name: Peeling
-                            confidence: 0.4
+                            confidence: 0.4167
                             lift: 1.6
-                            expected_from: '2026-09-23'
-                            expected_on: '2026-10-02'
-                            expected_to: '2026-10-17'
+                            expected_from: '2026-09-24'
+                            expected_on: '2026-10-03'
+                            expected_to: '2026-10-18'
                             window_status: open
                             evidence:
-                              share_percent: 40
-                              sample_size: 25
-                              summary: 'De 25 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica, 40.0% fizeram Peeling em cerca de 30 dias.'
+                              share_percent: 41.7
+                              sample_size: 24
+                              summary: 'De 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica, 41.7% fizeram Peeling em cerca de 31 dias.'
                         items:
                           type: object
                           properties:
@@ -1641,19 +1641,19 @@ paths:
                               example: Peeling
                             confidence:
                               type: number
-                              example: 0.4
+                              example: 0.4167
                             lift:
                               type: number
                               example: 1.6
                             expected_from:
                               type: string
-                              example: '2026-09-23'
+                              example: '2026-09-24'
                             expected_on:
                               type: string
-                              example: '2026-10-02'
+                              example: '2026-10-03'
                             expected_to:
                               type: string
-                              example: '2026-10-17'
+                              example: '2026-10-18'
                             window_status:
                               type: string
                               example: open
@@ -1661,14 +1661,14 @@ paths:
                               type: object
                               properties:
                                 share_percent:
-                                  type: integer
-                                  example: 40
+                                  type: number
+                                  example: 41.7
                                 sample_size:
                                   type: integer
-                                  example: 25
+                                  example: 24
                                 summary:
                                   type: string
-                                  example: 'De 25 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica, 40.0% fizeram Peeling em cerca de 30 dias.'
+                                  example: 'De 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica, 41.7% fizeram Peeling em cerca de 31 dias.'
         403:
           description: ''
           content:
