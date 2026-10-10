@@ -269,12 +269,12 @@ Provisionar uma clínica em teste (14 dias de uso pleno, padrão de `config/tria
 docker compose exec <SERVICO_APP> php artisan clinic:provision "Nome" <cnpj> "Dono" dono@clinica.com.br --trial
 ```
 
-Sem `--trial` a clínica nasce `active`. O `--trial` não vale com `--resend`: o comando recusa os dois juntos.
+Sem `--trial` a clínica nasce `active` e o comando exige uma assinatura manual: `--plan=essencial|profissional|premium` e `--until=AAAA-MM-DD` (último dia, no fuso da clínica) ou `--indefinite`, com `--interval=monthly|annual` opcional. O `--trial` não vale com `--resend`, e as opções do plano não valem com nenhum dos dois: o comando recusa.
 
 Converter, enquanto não existe a assinatura pelo produto ([LUX-200](https://gabhenkar.atlassian.net/browse/LUX-200)):
 
 ```bash
-docker compose exec <SERVICO_APP> php artisan clinic:convert-trial <cnpj>
+docker compose exec <SERVICO_APP> php artisan clinic:convert-trial <cnpj> --plan=profissional --until=2027-01-31
 ```
 
 Vale para clínica em `trial` ou `trial_expired`, inclusive depois do aviso de eliminação, e devolve a escrita na hora sem perda de dado. Clínica já `active` ou CNPJ inexistente terminam com erro em português e código de saída 1.

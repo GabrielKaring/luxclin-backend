@@ -32,7 +32,7 @@ enum ClinicRole: string
     public function defaultPermissions(): array
     {
         return match ($this) {
-            self::Owner => PermissionName::matrix(),
+            self::Owner => [...PermissionName::matrix(), PermissionName::BillingManage],
             self::Admin => array_values(array_filter(
                 PermissionName::matrix(),
                 fn (PermissionName $permission): bool => $permission !== PermissionName::AppointmentsViewOwn,

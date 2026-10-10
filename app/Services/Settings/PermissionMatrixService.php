@@ -36,7 +36,10 @@ class PermissionMatrixService
         return array_map(
             fn (ClinicRole $role): RolePermissions => new RolePermissions(
                 $role,
-                $this->roles->permissionsOf($clinicRoles->get($role->value) ?? throw new ModelNotFoundException),
+                array_values(array_filter(
+                    $this->roles->permissionsOf($clinicRoles->get($role->value) ?? throw new ModelNotFoundException),
+                    fn (PermissionName $permission): bool => $permission->inMatrix(),
+                )),
             ),
             ClinicRole::cases(),
         );

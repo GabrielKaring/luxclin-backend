@@ -63,6 +63,8 @@ interface ClinicRepositoryInterface
      */
     public function activeIds(): array;
 
+    public function allByName(): Collection;
+
     /**
      * @param  array<string, mixed>  $data
      */

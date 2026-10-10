@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Console\Commands\Concerns\ReadsManualSubscriptionGrant;
 use App\DTOs\Clinic\ProvisionedClinicData;
 use App\Enums\ClinicAccessStatus;
 use App\Exceptions\ClinicProvisioningException;
+use App\Exceptions\ManualSubscriptionException;
+use App\Services\Billing\EffectivePlan;
+use App\Services\Billing\EntitlementService;
 use App\Services\Clinic\ClinicAccess;
 use App\Services\Clinic\ClinicProvisioningService;
 use App\Services\Clinic\ClinicTrialService;
@@ -15,20 +19,28 @@ use Illuminate\Console\Command;
 
 class ProvisionClinicCommand extends Command
 {
+    use ReadsManualSubscriptionGrant;
+
     protected $signature = 'clinic:provision
         {name? : Nome da clínica}
         {document? : CNPJ da clínica, com ou sem máscara}
         {owner-name? : Nome do dono da clínica}
         {owner-email? : E-mail do dono da clínica}
         {--resend= : CNPJ da clínica cujo convite deve ser reenviado}
-        {--trial : Provisiona a clínica em teste gratuito}';
+        {--trial : Provisiona a clínica em teste gratuito}'.self::GRANT_OPTIONS;
 
-    protected $description = 'Provisiona uma clínica cliente e convida o dono a concluir o cadastro';
+    protected $description = 'Provisiona uma clínica cliente, em teste gratuito ou com assinatura manual, e convida o dono a concluir o cadastro';
 
-    public function handle(ClinicProvisioningService $provisioning, ClinicTrialService $trial): int
+    public function handle(ClinicProvisioningService $provisioning, ClinicTrialService $trial, EntitlementService $entitlements): int
     {
         if ($this->option('resend') !== null && $this->option('trial')) {
             $this->components->error('A opção --trial não vale com --resend: o reenvio do convite não muda o acesso da clínica.');
+
+            return self::FAILURE;
+        }
+
+        if (($this->option('resend') !== null || $this->option('trial')) && $this->hasGrantOptions()) {
+            $this->components->error('As opções --plan, --interval, --until e --indefinite valem só na criação sem --trial: o teste já dá o plano dele e o reenvio não muda o plano.');
 
             return self::FAILURE;
         }
@@ -37,13 +49,17 @@ class ProvisionClinicCommand extends Command
             $result = $this->option('resend') !== null
                 ? $provisioning->resendInvitation($this->option('resend'))
                 : $this->provision($provisioning);
-        } catch (ClinicProvisioningException $e) {
+        } catch (ClinicProvisioningException|ManualSubscriptionException $e) {
             $this->components->error($e->getMessage());
 
             return self::FAILURE;
         }
 
-        return $result === null ? self::FAILURE : $this->report($result, $trial->accessOf($result->clinic));
+        if ($result === null) {
+            return self::FAILURE;
+        }
+
+        return $this->report($result, $trial->accessOf($result->clinic), $entitlements->planOf($result->clinic));
     }
 
     private function provision(ClinicProvisioningService $provisioning): ?ProvisionedClinicData
@@ -57,12 +73,20 @@ class ProvisionClinicCommand extends Command
             return null;
         }
 
+        $trial = (bool) $this->option('trial');
+        $grant = $trial ? null : $this->manualGrant();
+
+        if (! $trial && $grant === null) {
+            return null;
+        }
+
         return $provisioning->provision(
             $this->argument('name'),
             $this->argument('document'),
             $this->argument('owner-name'),
             $this->argument('owner-email'),
-            (bool) $this->option('trial'),
+            $trial,
+            $grant,
         );
     }
 
@@ -70,13 +94,14 @@ class ProvisionClinicCommand extends Command
      * A URL do convite é impressa de propósito: a notificação é enfileirada, então sem worker o
      * e-mail não sai — e este é o único caminho de recuperação sem mexer no banco.
      */
-    private function report(ProvisionedClinicData $result, ClinicAccess $access): int
+    private function report(ProvisionedClinicData $result, ClinicAccess $access, EffectivePlan $plan): int
     {
         $this->newLine();
         $this->components->twoColumnDetail('<fg=green>Clínica</>', $result->clinic->name);
         $this->components->twoColumnDetail('Id', $result->clinic->id);
         $this->components->twoColumnDetail('CNPJ', Cnpj::format($result->clinic->document));
         $this->components->twoColumnDetail('Acesso', $this->accessLabel($access));
+        $this->components->twoColumnDetail('Plano', $plan->source === null ? "{$plan->code->value} (sem assinatura)" : "{$plan->code->value} ({$plan->source->value})");
         $this->components->twoColumnDetail('Dono', "{$result->owner->name} <{$result->owner->email}>");
         $this->components->twoColumnDetail('Convite', $result->invitationUrl);
         $this->newLine();

@@ -4,16 +4,19 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
+use App\DTOs\Billing\ManualSubscriptionGrant;
 use App\Enums\ClinicRole;
+use App\Enums\PlanCode;
 use App\Models\Clinic;
 use App\Models\User;
 use App\Repositories\Contracts\RoleRepositoryInterface;
+use App\Services\Billing\ManualSubscriptionService;
 use Illuminate\Database\Seeder;
 use Spatie\Permission\PermissionRegistrar;
 
 class TestUsersSeeder extends Seeder
 {
-    public function run(RoleRepositoryInterface $roles): void
+    public function run(RoleRepositoryInterface $roles, ManualSubscriptionService $subscriptions): void
     {
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
@@ -28,6 +31,7 @@ class TestUsersSeeder extends Seeder
         );
 
         $roles->provisionClinicRoles($clinic->id);
+        $subscriptions->grantUnlessSubscribed($clinic, new ManualSubscriptionGrant(PlanCode::Premium, null, null));
 
         app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
 

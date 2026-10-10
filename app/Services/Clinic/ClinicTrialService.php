@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Clinic;
 
+use App\DTOs\Billing\ManualSubscriptionGrant;
 use App\DTOs\Clinic\DeletionWarning;
 use App\Enums\ClinicAccessStatus;
 use App\Enums\ClinicRole;
@@ -18,6 +19,7 @@ use App\Notifications\TrialDeletionWarningNotification;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\TrialAuditRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Services\Billing\ManualSubscriptionService;
 use App\Services\Mail\DeliverabilityGuard;
 use App\Services\Observability\OperatorAlerter;
 use App\Support\Cnpj;
@@ -34,6 +36,7 @@ class ClinicTrialService
         private readonly DeliverabilityGuard $deliverability,
         private readonly OperatorAlerter $alerter,
         private readonly TrialFingerprintService $fingerprints,
+        private readonly ManualSubscriptionService $manualSubscriptions,
     ) {}
 
     public function start(Clinic $clinic, string $ownerEmail): Clinic
@@ -53,7 +56,6 @@ class ClinicTrialService
     public function documentInformed(Clinic $clinic): Clinic
     {
         return DB::transaction(function () use ($clinic): Clinic {
-            $this->fingerprints->lockForTransaction(TrialFingerprintKind::Document, $clinic->document);
             $this->fingerprints->remember($clinic->id, TrialFingerprintKind::Document, $clinic->document);
 
             if (! $this->fingerprints->usedByAnotherClinic(TrialFingerprintKind::Document, $clinic->document, $clinic->id)) {
@@ -91,11 +93,11 @@ class ClinicTrialService
         ], $reused);
     }
 
-    public function convert(string $document): Clinic
+    public function convert(string $document, ManualSubscriptionGrant $grant): Clinic
     {
         $document = Cnpj::normalize($document);
 
-        return DB::transaction(function () use ($document): Clinic {
+        return DB::transaction(function () use ($document, $grant): Clinic {
             $clinic = $this->clinics->findByDocumentForUpdate($document);
 
             if ($clinic === null) {
@@ -106,10 +108,14 @@ class ClinicTrialService
                 throw ClinicTrialException::notInTrial($clinic);
             }
 
-            return $this->transition($clinic, TrialActivity::Converted, [
+            $clinic = $this->transition($clinic, TrialActivity::Converted, [
                 'access_status' => ClinicAccessStatus::Active,
                 'trial_deletion_warned_at' => null,
             ]);
+
+            $this->manualSubscriptions->grantTo($clinic, $grant);
+
+            return $clinic;
         });
     }
 

@@ -2,6 +2,11 @@
 
 declare(strict_types=1);
 
+$enforceModules = env('BILLING_ENFORCE_MODULES');
+$enforceModules = $enforceModules === null || $enforceModules === ''
+    ? null
+    : filter_var($enforceModules, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE);
+
 return [
 
     /*
@@ -15,5 +20,18 @@ return [
     |
     */
     'operator_alert_email' => env('OPERATOR_ALERT_EMAIL'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Módulos pagos limitados pelo plano
+    |--------------------------------------------------------------------------
+    |
+    | Ligada, cada clínica usa só os módulos do plano efetivo. Desligada, toda
+    | clínica tem todos os módulos. Sem valor booleano (ausente, vazio ou
+    | ilegível), liga só em produção: esquecer a variável no servidor não
+    | libera módulo pago.
+    |
+    */
+    'enforce_modules' => $enforceModules ?? env('APP_ENV', 'production') === 'production',
 
 ];

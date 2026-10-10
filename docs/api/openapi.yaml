@@ -2666,14 +2666,31 @@ paths:
                       onboarding_step: completed
                       onboarding_completed: true
                       access:
-                        status: trial_expired
-                        trial_ends_at: '2026-10-05T12:00:00.000000Z'
-                        deletion_at: '2027-01-03T12:00:00.000000Z'
+                        status: active
+                        trial_ends_at: null
+                        deletion_at: null
+                      plan:
+                        code: profissional
+                        interval: monthly
+                        source: gateway
+                        modules:
+                          - financial
+                          - client_portal
+                        founder: false
+                        scheduled_change:
+                          plan: essencial
+                          interval: monthly
+                          effective_at: '2026-11-10T12:00:00.000000Z'
+                        recommended: null
+                      billing:
+                        can_manage: true
+                        contact_name: 'Ana Lima'
                     roles:
                       - owner
                     permissions:
                       - appointments.view-all
                       - settings.manage-team
+                      - billing.manage
                     is_active: true
                     pending_activation: false
                     email_verified_at: '2026-10-01T12:00:00.000000Z'
@@ -2728,22 +2745,93 @@ paths:
                             properties:
                               status:
                                 type: string
-                                example: trial_expired
+                                example: active
                                 description: 'Acesso efetivo da clínica: trial, trial_expired ou active. O teste cuja data de fim chegou já aparece como trial_expired'
                               trial_ends_at:
                                 type: string
-                                example: '2026-10-05T12:00:00.000000Z'
+                                example: null
                                 description: 'Fim do teste gratuito, ISO 8601 UTC; null quando o status é active'
                                 nullable: true
                               deletion_at:
                                 type: string
-                                example: '2027-01-03T12:00:00.000000Z'
+                                example: null
                                 description: 'Data da eliminação definitiva, ISO 8601 UTC; preenchida só quando o status é trial_expired'
                                 nullable: true
                             required:
                               - status
                               - trial_ends_at
                               - deletion_at
+                          plan:
+                            type: object
+                            properties:
+                              code:
+                                type: string
+                                example: profissional
+                                description: 'Plano efetivo: essencial, profissional ou premium. O teste gratuito, vigente ou vencido, vale como profissional; a clínica sem assinatura vigente fica no essencial'
+                              interval:
+                                type: string
+                                example: monthly
+                                description: 'Ciclo de cobrança da assinatura: monthly ou annual; null no teste, sem assinatura e na concessão manual sem ciclo'
+                                nullable: true
+                              source:
+                                type: string
+                                example: gateway
+                                description: 'De onde vem o plano: trial (teste gratuito), gateway (assinatura paga), manual (concessão do operador) ou legacy (clínica anterior à cobrança); null sem assinatura vigente'
+                                nullable: true
+                              modules:
+                                type: array
+                                example:
+                                  - financial
+                                  - client_portal
+                                description: 'Módulos pagos que a clínica usa: financial, client_portal e predictive_analytics. O que todo plano tem não aparece. Com a limitação por plano desligada no ambiente, vêm os três'
+                                items:
+                                  type: string
+                              founder:
+                                type: boolean
+                                example: false
+                                description: 'A clínica tem o preço de fundadora'
+                              scheduled_change:
+                                type: object
+                                properties:
+                                  plan:
+                                    type: string
+                                    example: essencial
+                                  interval:
+                                    type: string
+                                    example: monthly
+                                  effective_at:
+                                    type: string
+                                    example: '2026-11-10T12:00:00.000000Z'
+                                description: 'Troca de plano agendada para o fim do período, com plan, interval e effective_at (ISO 8601 UTC); null sem troca agendada'
+                                nullable: true
+                              recommended:
+                                type: string
+                                example: null
+                                description: 'Plano a destacar no fim do teste: profissional se a clínica gerou comissão ou tem cliente com conta no portal, senão essencial; null fora do teste'
+                                nullable: true
+                            required:
+                              - code
+                              - interval
+                              - source
+                              - modules
+                              - founder
+                              - scheduled_change
+                              - recommended
+                          billing:
+                            type: object
+                            properties:
+                              can_manage:
+                                type: boolean
+                                example: true
+                                description: 'O usuário pode assinar, trocar e cancelar o plano (permissão billing.manage, só do owner)'
+                              contact_name:
+                                type: string
+                                example: 'Ana Lima'
+                                description: 'Nome do owner ativo mais antigo, a quem pedir a regularização; null se a clínica não tem owner ativo'
+                                nullable: true
+                            required:
+                              - can_manage
+                              - contact_name
                         description: 'Clínica do usuário; null para quem não tem clínica'
                         nullable: true
                       roles:
@@ -2757,6 +2845,7 @@ paths:
                         example:
                           - appointments.view-all
                           - settings.manage-team
+                          - billing.manage
                         items:
                           type: string
                       is_active:

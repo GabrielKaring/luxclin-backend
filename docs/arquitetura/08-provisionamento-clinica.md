@@ -213,10 +213,14 @@ em que passo a clínica parou.
 `trial_ends_at` a 14 dias), e a linha `Acesso` da saída mostra o estado e a data de fim. Se o e-mail
 do owner ou o CNPJ já passaram por outra clínica, mesmo eliminada, ela nasce `trial_expired`, e a
 saída avisa (seção "Um teste por e-mail e por CNPJ" do [documento 18](18-teste-gratuito-ciclo-de-vida.md)).
-Sem a flag a clínica nasce `active`. O `--trial` não vale com `--resend`: reenviar o convite não muda o acesso,
-e o comando recusa os dois juntos.
+Sem a flag a clínica nasce `active` e o comando exige o plano e o prazo de uma assinatura manual:
+`--plan=essencial|profissional|premium` e `--until=AAAA-MM-DD` (último dia, no fuso da clínica) ou
+`--indefinite`, com `--interval=monthly|annual` opcional. Sem eles nada é criado, porque clínica
+`active` sem assinatura fica no plano Essencial. O `--trial` não vale com `--resend`, e as opções do
+plano não valem com nenhum dos dois: o comando recusa.
 
-A conversão para `active` é o `clinic:convert-trial {cnpj}`, também por CNPJ. O ciclo inteiro,
+A conversão para `active` é o `clinic:convert-trial {cnpj} --plan=... --until=...|--indefinite`, também
+por CNPJ, com as mesmas opções de plano, e cria a assinatura manual na mesma transação. O ciclo inteiro,
 do bloqueio de escrita à eliminação, está no [documento 18](18-teste-gratuito-ciclo-de-vida.md).
 
 ## Cadastro público

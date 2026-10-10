@@ -130,7 +130,7 @@ it('recusa editar o owner com FORBIDDEN, sem tirar dele a gestão da equipe nem 
         ->assertJsonPath('error', true)
         ->assertJsonPath('code', 'FORBIDDEN');
 
-    expect(permissionMatrixGranted($this->clinic, 'owner'))->toBe(permissionMatrixCatalog())
+    expect(permissionMatrixGranted($this->clinic, 'owner'))->toBe(permissionMatrixSorted([...permissionMatrixCatalog(), 'billing.manage']))
         ->and(permissionMatrixTrail()->count())->toBe(0);
 
     $this->getJson('/api/v1/settings/permissions')->assertOk();
@@ -185,6 +185,7 @@ it('rejeita com VALIDATION_ERROR o conjunto que não é uma lista de permissões
 })->with([
     'permissão fora do catálogo' => [['permissions' => ['appointments.view-all', 'appointments.delete']]],
     'permissão do portal do paciente' => [['permissions' => ['patients.view-own-portal']]],
+    'permissão da assinatura, que é só do owner' => [['permissions' => ['appointments.view-all', 'billing.manage']]],
     'permissão repetida' => [['permissions' => ['appointments.edit', 'appointments.edit']]],
     'campo ausente' => [[]],
     'objeto associativo em vez de lista' => [['permissions' => ['a' => 'dashboard.view']]],

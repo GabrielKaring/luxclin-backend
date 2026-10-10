@@ -26,6 +26,8 @@ const CANON_CNPJ = '11222333000181';
 
 const CANON_CNPJ_OUTRO = '79940819000199';
 
+const CANON_MANUAL_GRANT = ['--plan' => 'profissional', '--indefinite' => true];
+
 /**
  * Token e e-mail do link de convite, lidos de onde o convidado os leria.
  *
@@ -286,6 +288,7 @@ it('provisiona o dono com o e-mail canônico mesmo recebendo caixa mista e espa�
         'document' => CANON_CNPJ,
         'owner-name' => 'Ana Dona',
         'owner-email' => '  Dona@Clinica.COM  ',
+        ...CANON_MANUAL_GRANT,
     ])
         ->expectsOutputToContain('dona@clinica.com')
         ->assertSuccessful();
@@ -304,6 +307,7 @@ it('recusa provisionar outra clínica com o e-mail do dono em caixa diferente', 
         'document' => CANON_CNPJ,
         'owner-name' => 'Ana Dona',
         'owner-email' => 'dona@clinica.com',
+        ...CANON_MANUAL_GRANT,
     ])->assertSuccessful();
 
     $this->artisan('clinic:provision', [
@@ -311,6 +315,7 @@ it('recusa provisionar outra clínica com o e-mail do dono em caixa diferente', 
         'document' => CANON_CNPJ_OUTRO,
         'owner-name' => 'Ana Dona',
         'owner-email' => 'DONA@Clinica.com',
+        ...CANON_MANUAL_GRANT,
     ])
         ->expectsOutputToContain('já está em uso por outro usuário')
         ->assertFailed();

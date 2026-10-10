@@ -32,6 +32,11 @@ class ClinicRepository implements ClinicRepositoryInterface
             ->all();
     }
 
+    public function allByName(): Collection
+    {
+        return Clinic::query()->orderBy('name')->orderBy('id')->get();
+    }
+
     public function findByDocument(string $document): ?Clinic
     {
         return Clinic::query()->where('document', $document)->first();

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Clinic;
 
+use App\DTOs\Billing\ManualSubscriptionGrant;
 use App\DTOs\Clinic\ProvisionedClinicData;
 use App\Enums\OnboardingStep;
 use App\Enums\TrialFingerprintKind;
@@ -14,9 +15,13 @@ use App\Models\User;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\RoleRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Services\Billing\ManualSubscriptionService;
 use App\Services\Mail\Contracts\MxResolverInterface;
 use App\Support\Cnpj;
 use App\Support\Email;
+use Illuminate\Database\DeadlockException;
+use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Spatie\Permission\Exceptions\PermissionDoesNotExist;
@@ -33,6 +38,9 @@ class ClinicProvisioningService
 {
     private const OWNER_ROLE = 'owner';
 
+    // Deadlock e falha de serialização: a transação foi abortada inteira e repetir pode dar certo.
+    private const CONCURRENCY_SQLSTATES = ['40P01', '40001'];
+
     public function __construct(
         private readonly ClinicRepositoryInterface $clinics,
         private readonly UserRepositoryInterface $users,
@@ -41,9 +49,10 @@ class ClinicProvisioningService
         private readonly MxResolverInterface $mx,
         private readonly ClinicTrialService $trials,
         private readonly TrialFingerprintService $fingerprints,
+        private readonly ManualSubscriptionService $manualSubscriptions,
     ) {}
 
-    public function provision(string $clinicName, string $document, string $ownerName, string $ownerEmail, bool $trial = false): ProvisionedClinicData
+    public function provision(string $clinicName, string $document, string $ownerName, string $ownerEmail, bool $trial = false, ?ManualSubscriptionGrant $grant = null): ProvisionedClinicData
     {
         $document = Cnpj::normalize($document);
 
@@ -63,7 +72,17 @@ class ClinicProvisioningService
 
         $this->refuseUndeliverableOwnerEmail($ownerEmail);
 
-        [$clinic, $owner] = $this->createTenant(['name' => $clinicName, 'document' => $document], $ownerName, $ownerEmail, $trial);
+        try {
+            [$clinic, $owner] = $this->createTenant(['name' => $clinicName, 'document' => $document], $ownerName, $ownerEmail, $trial, $grant);
+        } catch (UniqueConstraintViolationException) {
+            throw ClinicProvisioningException::createdConcurrently();
+        } catch (DeadlockException) {
+            throw ClinicProvisioningException::concurrencyConflict();
+        } catch (QueryException $e) {
+            throw in_array($e->getCode(), self::CONCURRENCY_SQLSTATES, true)
+                ? ClinicProvisioningException::concurrencyConflict()
+                : $e;
+        }
 
         return new ProvisionedClinicData($clinic, $owner, $this->invitationIssuer->issueFor($clinic, $owner));
     }
@@ -91,13 +110,12 @@ class ClinicProvisioningService
      * @param  array<string, mixed>  $clinicAttributes  o que distingue a clínica: nome, CNPJ e, do cadastro público, o aceite
      * @return array{Clinic, User}
      */
-    private function createTenant(array $clinicAttributes, string $ownerName, string $ownerEmail, bool $trial): array
+    private function createTenant(array $clinicAttributes, string $ownerName, string $ownerEmail, bool $trial, ?ManualSubscriptionGrant $grant = null): array
     {
-        return DB::transaction(function () use ($clinicAttributes, $ownerName, $ownerEmail, $trial): array {
+        return DB::transaction(function () use ($clinicAttributes, $ownerName, $ownerEmail, $trial, $grant): array {
             // Aliases do mesmo e-mail confirmados ao mesmo tempo: sem o lock, cada um confere a impressão antes de o outro gravá-la.
-            // Ordem fixa, e-mail antes de CNPJ, para duas criações nunca se travarem em cruz.
+            // O CNPJ dispensa lock: o índice único de clinics.document já impede duas criações com o mesmo.
             $this->fingerprints->lockForTransaction(TrialFingerprintKind::Email, $ownerEmail);
-            $this->fingerprints->lockForTransaction(TrialFingerprintKind::Document, $clinicAttributes['document'] ?? null);
 
             $clinic = $this->clinics->create([
                 ...$clinicAttributes,
@@ -107,6 +125,8 @@ class ClinicProvisioningService
 
             if ($trial) {
                 $clinic = $this->trials->start($clinic, $ownerEmail);
+            } elseif ($grant !== null) {
+                $this->manualSubscriptions->grantTo($clinic, $grant);
             }
 
             $this->fingerprints->remember($clinic->id, TrialFingerprintKind::Email, $ownerEmail);

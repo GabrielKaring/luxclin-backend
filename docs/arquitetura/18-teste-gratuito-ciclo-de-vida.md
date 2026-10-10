@@ -21,7 +21,8 @@ O estado vive na própria clínica, na coluna `clinics.access_status`, com o enu
 | `active` | Clínica convertida, ou que nunca esteve em teste | sim |
 
 No `clinic:provision`, o teste é **opt-in**: `clinic:provision ... --trial` cria a clínica em
-`trial` com `trial_ends_at` a 14 dias. Sem a flag ela nasce `active`, com `trial_ends_at` nulo.
+`trial` com `trial_ends_at` a 14 dias. Sem a flag ela nasce `active`, com `trial_ends_at` nulo e uma
+assinatura manual, que o comando exige (`--plan` e `--until` ou `--indefinite`).
 A migration `2026_10_08_000001_add_trial_access_to_clinics_table` criou a coluna com default
 `active`, então toda clínica que já existia ficou fora do teste.
 
@@ -108,8 +109,9 @@ Conferência e gravação de uma mesma impressão são serializadas por um advis
 PostgreSQL sobre o resumo (`TrialFingerprintRepository::lockForTransaction`), tomado antes da
 conferência e solto no commit. Sem ele, dois cadastros confirmados ao mesmo tempo com apelidos do
 mesmo e-mail (`ana+1@gmail.com` e `ana+2@gmail.com`) conferiam cada um antes de o outro gravar, e os
-dois ganhavam o teste. A criação trava o e-mail e depois o CNPJ, sempre nessa ordem, para duas
-criações nunca se esperarem em cruz.
+dois ganhavam o teste. A criação trava só o e-mail. O CNPJ dispensa o lock, porque o índice único de
+`clinics.document` já impede duas clínicas com o mesmo, e travá-lo na criação deixava um deadlock
+com o onboarding e as configurações, que gravam o CNPJ antes de conferir a impressão.
 
 O que a própria clínica já informou não conta: trocar o CNPJ nas configurações e voltar ao antigo
 não reinicia nem encerra nada. O CNPJ não é recusado por já ter tido teste. A unicidade entre
@@ -422,9 +424,10 @@ intenção que vence sem confirmação, e que nunca virou clínica, é apagada p
 ## A conversão
 
 Enquanto a assinatura pelo produto não existe ([LUX-200](https://gabhenkar.atlassian.net/browse/LUX-200)),
-converter é o comando `clinic:convert-trial {cnpj}` (`ConvertTrialCommand` sobre
-`ClinicTrialService::convert`). Ele relê a clínica com lock, aceita `trial` ou `trial_expired`,
-passa para `active`, limpa `trial_deletion_warned_at` e grava o evento `converted`. A escrita volta
+converter é o comando `clinic:convert-trial {cnpj} --plan=... --until=AAAA-MM-DD|--indefinite`
+(`ConvertTrialCommand` sobre `ClinicTrialService::convert`). Ele relê a clínica com lock, aceita
+`trial` ou `trial_expired`, passa para `active`, limpa `trial_deletion_warned_at`, grava o evento
+`converted` e cria a assinatura manual do plano, tudo na mesma transação. A escrita volta
 na hora, sem perda de dado. Clínica já `active` ou CNPJ inexistente terminam com mensagem em
 português e `FAILURE`.
 

@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Database\Factories;
 
 use App\Enums\ClinicAccessStatus;
+use App\Enums\PlanCode;
 use App\Models\Clinic;
+use App\Models\ClinicSubscription;
 use App\Repositories\Contracts\RoleRepositoryInterface;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
@@ -44,6 +46,18 @@ class ClinicFactory extends Factory
             'access_status' => ClinicAccessStatus::TrialExpired,
             'trial_ends_at' => now()->subDay(),
         ]);
+    }
+
+    public function subscribed(PlanCode $plan = PlanCode::Premium): static
+    {
+        return $this->afterCreating(
+            fn (Clinic $clinic) => ClinicSubscription::factory()->plan($plan)->create(['clinic_id' => $clinic->id])
+        );
+    }
+
+    public function founder(): static
+    {
+        return $this->state(fn (): array => ['founder_pricing' => true]);
     }
 
     public function configure(): static

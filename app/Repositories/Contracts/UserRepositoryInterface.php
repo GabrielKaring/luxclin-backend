@@ -74,6 +74,8 @@ interface UserRepositoryInterface extends ScopedByClinic
 
     public function countActiveAdmins(string $clinicId): int;
 
+    public function hasPortalAccountInClinic(string $clinicId): bool;
+
     /**
      * Indica se o usuário possui algum dos papéis informados atribuído naquela
      * clínica (teams do Spatie Permission).

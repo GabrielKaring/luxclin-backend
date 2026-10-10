@@ -23,6 +23,8 @@ class UserRepository implements UserRepositoryInterface
 
     private const PROFESSIONAL_ROLES = ['professional', 'owner'];
 
+    private const CLIENT_ROLE = 'client';
+
     public function existsInClinic(string $id, string $clinicId): bool
     {
         return $this->existsInClinicIn(User::class, $id, $clinicId);
@@ -182,6 +184,13 @@ class UserRepository implements UserRepositoryInterface
             ->where('is_active', true)
             ->whereHas('roles', fn ($q) => $q->where('name', 'admin'))
             ->count();
+    }
+
+    public function hasPortalAccountInClinic(string $clinicId): bool
+    {
+        return $this->withRoleInClinic($clinicId, [self::CLIENT_ROLE])
+            ->whereNotNull('users.password')
+            ->exists();
     }
 
     public function isProfessionalInClinic(string $userId, string $clinicId): bool

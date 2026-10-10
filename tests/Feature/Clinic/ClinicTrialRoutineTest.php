@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use App\DTOs\Billing\ManualSubscriptionGrant;
 use App\Enums\ClinicAccessStatus;
+use App\Enums\PlanCode;
 use App\Enums\TrialRoutineOutcome;
 use App\Models\Appointment;
 use App\Models\ClientDocument;
@@ -581,7 +583,7 @@ describe('aviso de eliminação', function (): void {
     it('não grava a marca da clínica convertida durante o despacho do aviso', function (): void {
         $clinic = Clinic::factory()->trial()->create();
         routineStaff($clinic, 'owner');
-        duringWarningDispatch(fn () => app(ClinicTrialService::class)->convert($clinic->document));
+        duringWarningDispatch(fn () => app(ClinicTrialService::class)->convert($clinic->document, new ManualSubscriptionGrant(PlanCode::Profissional, null, null)));
 
         $this->travelTo(routineDay(97));
         $this->artisan('clinic:process-trials')
@@ -742,7 +744,7 @@ describe('eliminação', function (): void {
         $this->travelTo(routineDay(97));
         runTrialRoutine();
         $this->travelTo(routineDay(100));
-        $this->artisan('clinic:convert-trial', ['document' => $clinic->document])->assertSuccessful();
+        $this->artisan('clinic:convert-trial', ['document' => $clinic->document, '--plan' => 'profissional', '--indefinite' => true])->assertSuccessful();
         $before = routineFootprint($clinic->id, $data);
 
         $this->travelTo(routineDay(104));
