@@ -56,7 +56,7 @@ class ClinicAccessService
     public function statusAt(Clinic $clinic, ?ClinicSubscription $subscription, CarbonInterface $now): ClinicAccessStatus
     {
         return match ($clinic->access_status) {
-            ClinicAccessStatus::Trial => $this->trials->isTrialRunning($clinic)
+            ClinicAccessStatus::Trial => $this->trials->isTrialRunning($clinic, $now)
                 ? ClinicAccessStatus::Trial
                 : ClinicAccessStatus::TrialExpired,
             ClinicAccessStatus::TrialExpired => ClinicAccessStatus::TrialExpired,

@@ -5,11 +5,13 @@ declare(strict_types=1);
 use App\Exceptions\EmailChangeException;
 use App\Exceptions\MailConfigurationException;
 use App\Exceptions\MlServiceUnavailableException;
+use App\Exceptions\PlanModuleUnavailableException;
 use App\Exceptions\ResourceConflictException;
 use App\Http\Middleware\EnsureClinicReadable;
 use App\Http\Middleware\EnsureClinicWritable;
 use App\Http\Middleware\EnsureFeatureStoreToken;
 use App\Http\Middleware\EnsureOnboardingCompleted;
+use App\Http\Middleware\EnsurePlanModule;
 use App\Http\Middleware\ForceJsonResponse;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\SetPermissionTeamId;
@@ -62,6 +64,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'onboarding.completed' => EnsureOnboardingCompleted::class,
             'clinic.readable' => EnsureClinicReadable::class,
             'clinic.writable' => EnsureClinicWritable::class,
+            'plan.module' => EnsurePlanModule::class,
             'role' => RoleMiddleware::class,
             'permission' => PermissionMiddleware::class,
             'role_or_permission' => RoleOrPermissionMiddleware::class,
@@ -73,6 +76,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->dontReport([
             ResourceConflictException::class,
             EmailChangeException::class,
+            PlanModuleUnavailableException::class,
         ]);
 
         $isApi = static fn (Request $r): bool => $r->is('api/*') || $r->expectsJson();
@@ -124,6 +128,18 @@ return Application::configure(basePath: dirname(__DIR__))
                     'code' => 'MAIL_CONFIGURATION_ERROR',
                     'message' => $e->getMessage(),
                 ], 500);
+            }
+        });
+
+        $exceptions->render(function (PlanModuleUnavailableException $e, Request $request) use ($isApi) {
+            if ($isApi($request)) {
+                return response()->json([
+                    'error' => true,
+                    'code' => 'PLAN_UPGRADE_REQUIRED',
+                    'message' => 'Este recurso não faz parte do plano atual da clínica.',
+                    'module' => $e->module->value,
+                    'required_plan' => $e->requiredPlan()->value,
+                ], 403);
             }
         });
 

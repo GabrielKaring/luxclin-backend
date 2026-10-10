@@ -80,7 +80,7 @@ Route::prefix('v1')->group(function () {
             // Profissionais da clínica (proteção professionals.* aplicada dentro do arquivo)
             require base_path('routes/api/professionals.php');
 
-            // Módulo Financeiro (proteção permission:financial.* aplicada dentro do arquivo)
+            // Módulo Financeiro (módulo financial do plano e permission:financial.* aplicados dentro do arquivo)
             require base_path('routes/api/financial.php');
 
             // Módulo de Recursos Físicos (proteção resources.manage e settings.manage-services aplicada dentro do arquivo)
@@ -101,7 +101,7 @@ Route::prefix('v1')->group(function () {
             // Módulo de Privacidade/LGPD (papel client para o titular, privacy.manage para a execução)
             require base_path('routes/api/privacy.php');
 
-            // Analytics e recomendação (proteção analytics.view aplicada dentro do arquivo)
+            // Analytics e recomendação (módulo predictive_analytics do plano e analytics.view aplicados dentro do arquivo)
             require base_path('routes/api/analytics.php');
 
             // Matriz de permissões da equipe (proteção settings.manage-team aplicada dentro do arquivo)

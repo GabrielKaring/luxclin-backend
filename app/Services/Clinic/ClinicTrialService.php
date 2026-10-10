@@ -121,10 +121,10 @@ class ClinicTrialService
         });
     }
 
-    public function isTrialRunning(Clinic $clinic): bool
+    public function isTrialRunning(Clinic $clinic, ?CarbonInterface $now = null): bool
     {
         return $clinic->access_status === ClinicAccessStatus::Trial
-            && $clinic->trial_ends_at?->isFuture() !== false;
+            && $clinic->trial_ends_at?->greaterThan($now ?? now()) !== false;
     }
 
     /**

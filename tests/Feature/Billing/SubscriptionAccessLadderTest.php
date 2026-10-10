@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\AppointmentStatus;
 use App\Enums\ClinicAccessStatus;
 use App\Enums\CommissionType;
+use App\Enums\PlanCode;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
@@ -271,6 +272,30 @@ describe('portões de escrita e de leitura', function (): void {
     })->with([
         'rotas internas' => ['owner', '/api/v1/rooms'],
         'portal do cliente' => ['client', '/api/v1/portal/profile'],
+    ]);
+
+    it('responde ao paciente do portal com texto neutro e só o status, sem as datas da régua, com o acesso da clínica decidido antes do plano', function (Closure $makeClinic, string $at, string $method, array $expected): void {
+        config(['billing.enforce_modules' => true]);
+        Passport::actingAs(ladderMember($makeClinic(), 'client'));
+        ladderTravel($at);
+
+        $body = $this->json($method, '/api/v1/portal/profile', [])->assertForbidden()->json();
+
+        expect(Arr::except($body, 'message'))->toEqual(['error' => true, ...$expected])
+            ->and($body['message'])->toBe('Portal indisponível no momento. Fale com a clínica.');
+    })->with([
+        'suspensa no Essencial' => [
+            fn () => ladderClinic(subscription: ['plan' => PlanCode::Essencial]),
+            LADDER_GRACE_ENDS_AT, 'PATCH', ['code' => 'SUBSCRIPTION_INACTIVE', 'status' => 'suspended'],
+        ],
+        'bloqueada no Essencial' => [
+            fn () => ladderClinic(subscription: ['plan' => PlanCode::Essencial]),
+            LADDER_BLOCKED_AT, 'GET', ['code' => 'CLINIC_ACCESS_BLOCKED', 'status' => 'blocked'],
+        ],
+        'com o teste vencido' => [
+            fn () => Clinic::factory()->trialExpired()->create(),
+            LADDER_NOW, 'PATCH', ['code' => 'TRIAL_EXPIRED'],
+        ],
     ]);
 
     it('deixa a clínica bloqueada levar os dados e manter os direitos do titular', function (string $role, string $method, string $uri, array $payload, int $status): void {

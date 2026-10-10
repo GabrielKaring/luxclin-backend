@@ -14,13 +14,25 @@ class UserResource extends JsonResource
 {
     private ?ClinicAccess $clinicAccess = null;
 
+    private bool $withSubscriptionDates = true;
+
     private ?EffectivePlan $clinicPlan = null;
 
     private ?ClinicBilling $clinicBilling = null;
 
-    public function withClinicAccess(?ClinicAccess $access): static
+    private ?array $visiblePermissions = null;
+
+    public function withClinicAccess(?ClinicAccess $access, bool $withSubscriptionDates = true): static
     {
         $this->clinicAccess = $access;
+        $this->withSubscriptionDates = $withSubscriptionDates;
+
+        return $this;
+    }
+
+    public function withPermissions(array $permissions): static
+    {
+        $this->visiblePermissions = $permissions;
 
         return $this;
     }
@@ -49,17 +61,24 @@ class UserResource extends JsonResource
                 'uses_commission' => $this->clinic->uses_commission,
                 'onboarding_step' => $this->clinic->onboarding_step,
                 'onboarding_completed' => $this->clinic->onboarding_step->isCompleted(),
-                'access' => $this->when($this->clinicAccess !== null, fn (): ClinicAccessResource => new ClinicAccessResource($this->clinicAccess)),
+                'access' => $this->when($this->clinicAccess !== null, fn (): ClinicAccessResource => $this->clinicAccessResource()),
                 'plan' => $this->when($this->clinicPlan !== null, fn (): ClinicPlanResource => new ClinicPlanResource($this->clinicPlan)),
                 'billing' => $this->when($this->clinicBilling !== null, fn (): ClinicBillingResource => new ClinicBillingResource($this->clinicBilling)),
             ]),
             'roles' => $this->getRoleNames(),
-            'permissions' => $this->getAllPermissions()->pluck('name'),
+            'permissions' => $this->visiblePermissions ?? $this->getAllPermissions()->pluck('name'),
             'is_active' => $this->is_active,
             'pending_activation' => is_null($this->email_verified_at),
             'email_verified_at' => $this->email_verified_at,
             'created_at' => $this->created_at,
             'setup_tour_completed_at' => $this->setup_tour_completed_at?->toISOString(),
         ];
+    }
+
+    private function clinicAccessResource(): ClinicAccessResource
+    {
+        $resource = new ClinicAccessResource($this->clinicAccess);
+
+        return $this->withSubscriptionDates ? $resource : $resource->withoutSubscriptionDates();
     }
 }

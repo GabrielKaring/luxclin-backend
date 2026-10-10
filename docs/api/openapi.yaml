@@ -2763,25 +2763,22 @@ paths:
                               current_period_end:
                                 type: string
                                 example: '2026-11-10T12:00:00.000000Z'
-                                description: 'Fim do período pago da assinatura vigente, ISO 8601 UTC; null no teste, sem assinatura e na assinatura sem data de fim'
+                                description: 'Fim do período pago da assinatura vigente, ISO 8601 UTC; null no teste, sem assinatura e na assinatura sem data de fim. Ausente para o paciente do portal (papel client)'
                                 nullable: true
                               grace_ends_at:
                                 type: string
                                 example: '2026-11-17T12:00:00.000000Z'
-                                description: 'Até quando a clínica mantém o acesso total sem o pagamento do período (fim do período mais 7 dias), ISO 8601 UTC; null sem data de fim e na assinatura cancelada, que não tem tolerância'
+                                description: 'Até quando a clínica mantém o acesso total sem o pagamento do período (fim do período mais 7 dias), ISO 8601 UTC; null sem data de fim e na assinatura cancelada, que não tem tolerância. Ausente para o paciente do portal (papel client)'
                                 nullable: true
                               blocked_at:
                                 type: string
                                 example: '2026-12-17T12:00:00.000000Z'
-                                description: 'Quando a clínica fica bloqueada se o pagamento não vier: 30 dias de consulta depois da tolerância, ou depois do fim do período na assinatura cancelada. ISO 8601 UTC; no passado quando já está bloqueada; null sem data de fim'
+                                description: 'Quando a clínica fica bloqueada se o pagamento não vier: 30 dias de consulta depois da tolerância, ou depois do fim do período na assinatura cancelada. ISO 8601 UTC; no passado quando já está bloqueada; null sem data de fim. Ausente para o paciente do portal (papel client)'
                                 nullable: true
                             required:
                               - status
                               - trial_ends_at
                               - deletion_at
-                              - current_period_end
-                              - grace_ends_at
-                              - blocked_at
                           plan:
                             type: object
                             properties:
@@ -2838,6 +2835,7 @@ paths:
                               - founder
                               - scheduled_change
                               - recommended
+                            description: 'Plano efetivo da clínica. Ausente para o paciente do portal (papel client)'
                           billing:
                             type: object
                             properties:
@@ -2853,6 +2851,7 @@ paths:
                             required:
                               - can_manage
                               - contact_name
+                            description: 'Quem gerencia a assinatura. Ausente para o paciente do portal (papel client)'
                         description: 'Clínica do usuário; null para quem não tem clínica'
                         nullable: true
                       roles:
@@ -2867,6 +2866,7 @@ paths:
                           - appointments.view-all
                           - settings.manage-team
                           - billing.manage
+                        description: 'Permissões que valem agora para o usuário. Com a limitação por plano ligada, a permissão de módulo pago fora do plano da clínica não aparece, ainda que concedida ao papel: volta sozinha quando o plano inclui o módulo'
                         items:
                           type: string
                       is_active:
@@ -2888,6 +2888,7 @@ paths:
                         nullable: true
                     required:
                       - clinic
+                      - permissions
                       - setup_tour_completed_at
       tags:
         - Autenticação
@@ -6238,7 +6239,7 @@ paths:
     get:
       summary: 'Consultar matriz de permissões'
       operationId: consultarMatrizDePermisses
-      description: 'Retorna o catálogo agrupado por módulo, na ordem de exibição, e o conjunto de permissões de cada papel de equipe da clínica: sempre owner, admin, professional e receptionist, nessa ordem. O owner traz todas as permissões do catálogo e editable false. O papel client e a permissão do portal ficam fora'
+      description: 'Retorna o catálogo agrupado por módulo, na ordem de exibição, e o conjunto de permissões de cada papel de equipe da clínica: sempre owner, admin, professional e receptionist, nessa ordem. O owner traz todas as permissões do catálogo e editable false. O papel client e a permissão do portal ficam fora. Cada módulo diz se faz parte do plano da clínica (available) e, quando não faz, o menor plano que o inclui (required_plan: profissional ou premium). Os papéis trazem o que está gravado, inclusive permissão de módulo fora do plano, que não vale enquanto o plano não incluir o módulo'
       parameters: []
       responses:
         200:
@@ -6253,6 +6254,8 @@ paths:
                       -
                         key: appointments
                         label: Agenda
+                        available: true
+                        required_plan: null
                         permissions:
                           -
                             key: appointments.view-all
@@ -6260,6 +6263,15 @@ paths:
                           -
                             key: appointments.edit
                             label: 'Editar agendamentos'
+                      -
+                        key: analytics
+                        label: Análises
+                        available: false
+                        required_plan: premium
+                        permissions:
+                          -
+                            key: analytics.view
+                            label: 'Ver análises e recomendações'
                     roles:
                       -
                         name: owner
@@ -6292,6 +6304,8 @@ paths:
                           -
                             key: appointments
                             label: Agenda
+                            available: true
+                            required_plan: null
                             permissions:
                               -
                                 key: appointments.view-all
@@ -6299,6 +6313,15 @@ paths:
                               -
                                 key: appointments.edit
                                 label: 'Editar agendamentos'
+                          -
+                            key: analytics
+                            label: Análises
+                            available: false
+                            required_plan: premium
+                            permissions:
+                              -
+                                key: analytics.view
+                                label: 'Ver análises e recomendações'
                         items:
                           type: object
                           properties:
@@ -6308,6 +6331,13 @@ paths:
                             label:
                               type: string
                               example: Agenda
+                            available:
+                              type: boolean
+                              example: true
+                            required_plan:
+                              type: string
+                              example: null
+                              nullable: true
                             permissions:
                               type: array
                               example:
@@ -6392,7 +6422,7 @@ paths:
     put:
       summary: 'Atualizar permissões do papel'
       operationId: atualizarPermissesDoPapel
-      description: 'Substitui o conjunto inteiro de permissões do papel na clínica do usuário autenticado; lista vazia deixa o papel sem permissão. Vale a partir da próxima requisição de quem tem o papel. Cada permissão concedida ou revogada fica registrada na trilha de auditoria. O owner não é editável, e papel fora dos quatro de equipe, inclusive o client, não existe nesta rota'
+      description: 'Substitui o conjunto inteiro de permissões do papel na clínica do usuário autenticado; lista vazia deixa o papel sem permissão. Vale a partir da próxima requisição de quem tem o papel. Cada permissão concedida ou revogada fica registrada na trilha de auditoria. O owner não é editável, e papel fora dos quatro de equipe, inclusive o client, não existe nesta rota. Módulo fora do plano da clínica fica congelado: conceder permissão dele responde 422, e a que o papel já tinha continua gravada mesmo ausente da lista'
       parameters: []
       responses:
         200:
@@ -6470,33 +6500,65 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                example:
-                  error: true
-                  code: VALIDATION_ERROR
-                  message: 'Os dados fornecidos são inválidos.'
-                  details:
-                    permissions.0:
-                      - 'A permissão informada não faz parte da matriz de permissões da equipe.'
-                properties:
-                  error:
-                    type: boolean
-                    example: true
-                  code:
-                    type: string
-                    example: VALIDATION_ERROR
-                  message:
-                    type: string
-                    example: 'Os dados fornecidos são inválidos.'
-                  details:
+                oneOf:
+                  -
+                    description: ''
                     type: object
-                    properties:
-                      permissions.0:
-                        type: array
-                        example:
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        permissions.0:
                           - 'A permissão informada não faz parte da matriz de permissões da equipe.'
-                        items:
-                          type: string
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          permissions.0:
+                            type: array
+                            example:
+                              - 'A permissão informada não faz parte da matriz de permissões da equipe.'
+                            items:
+                              type: string
+                  -
+                    description: 'permissão nova de módulo fora do plano da clínica'
+                    type: object
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        permissions.1:
+                          - 'A permissão informada é de um módulo que não faz parte do plano da clínica.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          permissions.1:
+                            type: array
+                            example:
+                              - 'A permissão informada é de um módulo que não faz parte do plano da clínica.'
+                            items:
+                              type: string
       tags:
         - 'Permissões da Equipe'
       requestBody:

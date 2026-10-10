@@ -120,15 +120,16 @@ class ProvisionClinicCommand extends Command
         return self::SUCCESS;
     }
 
+    // A data é a do fim do estado atual; o bloqueio não tem fim marcado.
     private function accessLabel(ClinicAccess $access): string
     {
         $until = match ($access->status) {
-            ClinicAccessStatus::Trial, ClinicAccessStatus::TrialExpired => $access->trialEndsAt,
-            ClinicAccessStatus::Active,
-            ClinicAccessStatus::PastDue,
-            ClinicAccessStatus::Suspended,
-            ClinicAccessStatus::Canceled,
-            ClinicAccessStatus::Blocked => $access->currentPeriodEnd,
+            ClinicAccessStatus::Trial => $access->trialEndsAt,
+            ClinicAccessStatus::TrialExpired => $access->deletionAt,
+            ClinicAccessStatus::Active => $access->currentPeriodEnd,
+            ClinicAccessStatus::PastDue => $access->graceEndsAt,
+            ClinicAccessStatus::Suspended, ClinicAccessStatus::Canceled => $access->blockedAt,
+            ClinicAccessStatus::Blocked => null,
         };
 
         return $until === null

@@ -11,6 +11,7 @@ use App\Services\Clinic\ClinicAccessService;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use LogicException;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -33,7 +34,7 @@ abstract class ClinicAccessGate
             return $next($request);
         }
 
-        return $this->deny($access);
+        return $this->deny($request, $access);
     }
 
     // Os dois portões rodam na mesma requisição: o acesso é calculado uma vez só.
@@ -52,12 +53,19 @@ abstract class ClinicAccessGate
         return $access;
     }
 
-    private function deny(ClinicAccess $access): JsonResponse
+    private function deny(Request $request, ClinicAccess $access): JsonResponse
     {
+        $denial = $this->denial($access);
+
+        // O paciente do portal não vê a situação comercial da clínica: nem o motivo, nem as datas.
+        if ($request->user()?->hasRole('client') === true) {
+            $denial = ['message' => 'Portal indisponível no momento. Fale com a clínica.', ...Arr::only($denial, 'status')];
+        }
+
         return response()->json([
             'error' => true,
             'code' => $access->status->denialCode(),
-            ...$this->denial($access),
+            ...$denial,
         ], 403);
     }
 
@@ -68,18 +76,14 @@ abstract class ClinicAccessGate
                 'message' => 'O período de teste terminou. Seus dados seguem disponíveis para consulta e exportação.',
                 'deletion_at' => $access->deletionAt?->toISOString(),
             ],
-            ClinicAccessStatus::Suspended => [
-                'message' => 'A assinatura da clínica está com o pagamento em atraso. Seus dados seguem disponíveis para consulta e exportação até o bloqueio.',
-                'status' => $access->status->value,
-                'blocked_at' => $access->blockedAt?->toISOString(),
-            ],
+            ClinicAccessStatus::Suspended,
             ClinicAccessStatus::Canceled => [
-                'message' => 'A assinatura da clínica foi cancelada. Seus dados seguem disponíveis para consulta e exportação até o bloqueio.',
+                'message' => 'A assinatura da clínica não está ativa. Seus dados seguem disponíveis para consulta e exportação até o bloqueio.',
                 'status' => $access->status->value,
                 'blocked_at' => $access->blockedAt?->toISOString(),
             ],
             ClinicAccessStatus::Blocked => [
-                'message' => 'O acesso da clínica está bloqueado por falta de pagamento. Os dados seguem guardados e podem ser exportados.',
+                'message' => 'O acesso da clínica está bloqueado até a assinatura ser regularizada. Os dados seguem guardados e podem ser exportados.',
                 'status' => $access->status->value,
             ],
             ClinicAccessStatus::Trial,
