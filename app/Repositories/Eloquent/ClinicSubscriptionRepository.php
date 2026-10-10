@@ -28,6 +28,11 @@ class ClinicSubscriptionRepository implements ClinicSubscriptionRepositoryInterf
             ->keyBy('clinic_id');
     }
 
+    public function existsForClinic(string $clinicId): bool
+    {
+        return ClinicSubscription::query()->where('clinic_id', $clinicId)->exists();
+    }
+
     public function create(array $data): ClinicSubscription
     {
         return ClinicSubscription::query()->create($data);

@@ -58,6 +58,8 @@ interface ClinicRepositoryInterface
      */
     public function expiredTrialIdsWarnedBy(CarbonInterface $endedBy, CarbonInterface $warnedBy): array;
 
+    public function idsFollowingSubscription(): array;
+
     /**
      * @return list<string>
      */

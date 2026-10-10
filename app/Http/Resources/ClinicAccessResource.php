@@ -19,6 +19,9 @@ class ClinicAccessResource extends JsonResource
             'status' => $this->status->value,
             'trial_ends_at' => $this->trialEndsAt?->toISOString(),
             'deletion_at' => $this->deletionAt?->toISOString(),
+            'current_period_end' => $this->currentPeriodEnd?->toISOString(),
+            'grace_ends_at' => $this->graceEndsAt?->toISOString(),
+            'blocked_at' => $this->blockedAt?->toISOString(),
         ];
     }
 }

@@ -6,6 +6,7 @@ use App\Exceptions\EmailChangeException;
 use App\Exceptions\MailConfigurationException;
 use App\Exceptions\MlServiceUnavailableException;
 use App\Exceptions\ResourceConflictException;
+use App\Http\Middleware\EnsureClinicReadable;
 use App\Http\Middleware\EnsureClinicWritable;
 use App\Http\Middleware\EnsureFeatureStoreToken;
 use App\Http\Middleware\EnsureOnboardingCompleted;
@@ -59,6 +60,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'feature-store.token' => EnsureFeatureStoreToken::class,
             'onboarding.completed' => EnsureOnboardingCompleted::class,
+            'clinic.readable' => EnsureClinicReadable::class,
             'clinic.writable' => EnsureClinicWritable::class,
             'role' => RoleMiddleware::class,
             'permission' => PermissionMiddleware::class,

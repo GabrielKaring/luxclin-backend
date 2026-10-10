@@ -34,4 +34,19 @@ return [
     */
     'enforce_modules' => $enforceModules ?? env('APP_ENV', 'production') === 'production',
 
+    /*
+    |--------------------------------------------------------------------------
+    | Régua de acesso depois do fim do período pago (dias)
+    |--------------------------------------------------------------------------
+    |
+    | Sem pagamento, a clínica mantém o acesso total por `grace_days` (past_due)
+    | e depois só consulta por `read_only_days` (suspended), até o bloqueio. A
+    | assinatura cancelada não tem tolerância: fica `read_only_days` em consulta
+    | (canceled) a partir do fim do período e então é bloqueada.
+    |
+    */
+    'grace_days' => 7,
+
+    'read_only_days' => 30,
+
 ];

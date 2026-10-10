@@ -17,6 +17,7 @@ use App\Models\Clinic;
 use App\Models\User;
 use App\Notifications\TrialDeletionWarningNotification;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
+use App\Repositories\Contracts\ClinicSubscriptionRepositoryInterface;
 use App\Repositories\Contracts\TrialAuditRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Billing\ManualSubscriptionService;
@@ -37,6 +38,7 @@ class ClinicTrialService
         private readonly OperatorAlerter $alerter,
         private readonly TrialFingerprintService $fingerprints,
         private readonly ManualSubscriptionService $manualSubscriptions,
+        private readonly ClinicSubscriptionRepositoryInterface $subscriptions,
     ) {}
 
     public function start(Clinic $clinic, string $ownerEmail): Clinic
@@ -64,7 +66,7 @@ class ClinicTrialService
 
             $locked = $this->clinics->findForUpdate($clinic->id);
 
-            if ($locked === null || $this->effectiveStatus($locked) !== ClinicAccessStatus::Trial) {
+            if ($locked === null || ! $this->isTrialRunning($locked)) {
                 return $clinic;
             }
 
@@ -119,30 +121,10 @@ class ClinicTrialService
         });
     }
 
-    public function accessOf(Clinic $clinic): ClinicAccess
+    public function isTrialRunning(Clinic $clinic): bool
     {
-        $status = $this->effectiveStatus($clinic);
-
-        return match ($status) {
-            ClinicAccessStatus::Trial => new ClinicAccess($status, $clinic->trial_ends_at, null),
-            ClinicAccessStatus::TrialExpired => new ClinicAccess($status, $clinic->trial_ends_at, $this->deletionAt($clinic)),
-            ClinicAccessStatus::Active => new ClinicAccess($status, null, null),
-        };
-    }
-
-    public function allowsWrites(Clinic $clinic): bool
-    {
-        return $this->effectiveStatus($clinic)->allowsWrites();
-    }
-
-    private function effectiveStatus(Clinic $clinic): ClinicAccessStatus
-    {
-        return match ($clinic->access_status) {
-            ClinicAccessStatus::Trial => $clinic->trial_ends_at?->isFuture() === false
-                ? ClinicAccessStatus::TrialExpired
-                : ClinicAccessStatus::Trial,
-            ClinicAccessStatus::TrialExpired, ClinicAccessStatus::Active => $clinic->access_status,
-        };
+        return $clinic->access_status === ClinicAccessStatus::Trial
+            && $clinic->trial_ends_at?->isFuture() !== false;
     }
 
     /**
@@ -357,7 +339,8 @@ class ClinicTrialService
         return $clinic->access_status === ClinicAccessStatus::TrialExpired
             && $clinic->trial_deletion_warned_at !== null
             && $deletionAt !== null
-            && $deletionAt->lessThanOrEqualTo($now);
+            && $deletionAt->lessThanOrEqualTo($now)
+            && ! $this->subscriptions->existsForClinic($clinic->id);
     }
 
     private function isDueForExpiration(Clinic $clinic, CarbonInterface $now): bool
@@ -376,7 +359,7 @@ class ClinicTrialService
             && $deletionAt->copy()->subDays($this->warningDays())->lessThanOrEqualTo($now);
     }
 
-    private function deletionAt(Clinic $clinic): ?CarbonInterface
+    public function deletionAt(Clinic $clinic): ?CarbonInterface
     {
         return $this->deletionDate($clinic->trial_ends_at, $clinic->trial_deletion_warned_at);
     }

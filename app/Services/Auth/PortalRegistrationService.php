@@ -15,7 +15,7 @@ use App\Notifications\PortalRegistrationConfirmationNotification;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\PortalRegistrationIntentRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
-use App\Services\Clinic\ClinicTrialService;
+use App\Services\Clinic\ClinicAccessService;
 use App\Services\Mail\DeliverabilityGuard;
 use App\Support\Cpf;
 use App\Support\Email;
@@ -35,7 +35,7 @@ class PortalRegistrationService
         private readonly PortalRegistrationIntentRepositoryInterface $intents,
         private readonly UserRepositoryInterface $users,
         private readonly ClinicRepositoryInterface $clinics,
-        private readonly ClinicTrialService $trial,
+        private readonly ClinicAccessService $access,
         private readonly DeliverabilityGuard $deliverability,
         private readonly AuthService $auth,
         private readonly PasswordAuditLog $audit,
@@ -47,7 +47,7 @@ class PortalRegistrationService
      * clínica, igual para qualquer pessoa. O que depende do endereço vai para o
      * job, para a resposta não mudar com ele.
      *
-     * @throws ValidationException quando a clínica ainda não concluiu o cadastro ou está com o teste gratuito vencido
+     * @throws ValidationException quando a clínica ainda não concluiu o cadastro ou não aceita escrita (teste vencido, assinatura suspensa, cancelada ou bloqueada)
      */
     public function register(string $clinicId, string $name, string $email, string $cpf, ?string $phone): void
     {
@@ -193,7 +193,7 @@ class PortalRegistrationService
             return 'Esta clínica ainda não está atendendo pelo portal.';
         }
 
-        if (! $this->trial->allowsWrites($clinic)) {
+        if (! $this->access->allowsWrites($clinic)) {
             return 'Esta clínica não está aceitando novos cadastros pelo portal.';
         }
 

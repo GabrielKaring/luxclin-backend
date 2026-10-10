@@ -12,8 +12,8 @@ use App\Exceptions\ManualSubscriptionException;
 use App\Services\Billing\EffectivePlan;
 use App\Services\Billing\EntitlementService;
 use App\Services\Clinic\ClinicAccess;
+use App\Services\Clinic\ClinicAccessService;
 use App\Services\Clinic\ClinicProvisioningService;
-use App\Services\Clinic\ClinicTrialService;
 use App\Support\Cnpj;
 use Illuminate\Console\Command;
 
@@ -31,7 +31,7 @@ class ProvisionClinicCommand extends Command
 
     protected $description = 'Provisiona uma clínica cliente, em teste gratuito ou com assinatura manual, e convida o dono a concluir o cadastro';
 
-    public function handle(ClinicProvisioningService $provisioning, ClinicTrialService $trial, EntitlementService $entitlements): int
+    public function handle(ClinicProvisioningService $provisioning, ClinicAccessService $access, EntitlementService $entitlements): int
     {
         $conflict = $this->optionConflict();
 
@@ -53,7 +53,7 @@ class ProvisionClinicCommand extends Command
 
         return $result === null
             ? self::FAILURE
-            : $this->report($result, $trial->accessOf($result->clinic), $entitlements->planOf($result->clinic));
+            : $this->report($result, $access->accessOf($result->clinic), $entitlements->planOf($result->clinic));
     }
 
     private function optionConflict(): ?string
@@ -122,8 +122,17 @@ class ProvisionClinicCommand extends Command
 
     private function accessLabel(ClinicAccess $access): string
     {
-        return $access->trialEndsAt === null
+        $until = match ($access->status) {
+            ClinicAccessStatus::Trial, ClinicAccessStatus::TrialExpired => $access->trialEndsAt,
+            ClinicAccessStatus::Active,
+            ClinicAccessStatus::PastDue,
+            ClinicAccessStatus::Suspended,
+            ClinicAccessStatus::Canceled,
+            ClinicAccessStatus::Blocked => $access->currentPeriodEnd,
+        };
+
+        return $until === null
             ? $access->status->value
-            : "{$access->status->value} até {$access->trialEndsAt->toISOString()}";
+            : "{$access->status->value} até {$until->toISOString()}";
     }
 }

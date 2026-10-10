@@ -1,0 +1,44 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Console\Commands;
+
+use App\DTOs\Billing\BillingRoutineEntry;
+use App\Services\Billing\BillingRoutineService;
+use Illuminate\Console\Command;
+
+class ProcessBillingCommand extends Command
+{
+    protected $signature = 'billing:process';
+
+    protected $description = 'Grava a régua de acesso das clínicas com assinatura (past_due, suspended, canceled, blocked e a volta para active) e tira o preço de fundadora de quem passou da tolerância';
+
+    public function handle(BillingRoutineService $routine): int
+    {
+        $report = $routine->run();
+
+        foreach ($report->entries as $entry) {
+            $this->components->twoColumnDetail($entry->clinicId, $this->label($entry));
+        }
+
+        if ($report->failedClinicIds !== []) {
+            $this->components->error(sprintf('A rotina falhou em %d clínica(s), ver log.', count($report->failedClinicIds)));
+
+            return self::FAILURE;
+        }
+
+        $this->components->info(sprintf('%d clínica(s) atualizada(s).', count($report->entries)));
+
+        return self::SUCCESS;
+    }
+
+    private function label(BillingRoutineEntry $entry): string
+    {
+        $label = $entry->from === $entry->to
+            ? $entry->to->value
+            : "{$entry->from->value} → {$entry->to->value}";
+
+        return $entry->founderPricingRemoved ? "{$label}, preço de fundadora removido" : $label;
+    }
+}
