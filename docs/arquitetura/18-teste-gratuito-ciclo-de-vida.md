@@ -25,8 +25,8 @@ No `clinic:provision`, o teste é **opt-in**: `clinic:provision ... --trial` cri
 A migration `2026_10_08_000001_add_trial_access_to_clinics_table` criou a coluna com default
 `active`, então toda clínica que já existia ficou fora do teste.
 
-A clínica que nasce pelo cadastro público sempre entra em teste, sem flag: é a confirmação do
-e-mail que a cria, e os 14 dias contam **da confirmação**, não do cadastro. O link pode ser aberto
+A clínica que nasce pelo cadastro público entra em teste sem flag, a menos que o e-mail já tenha
+tido um (seção "Um teste por e-mail e por CNPJ"): é a confirmação do e-mail que a cria, e os 14 dias contam **da confirmação**, não do cadastro. O link pode ser aberto
 horas depois do formulário, e esse tempo não sai do teste de quem ainda nem tinha conta. O caminho
 está no [documento 8](08-provisionamento-clinica.md), seção "Cadastro público".
 
@@ -58,6 +58,75 @@ O bloco `clinic` do `GET /api/v1/me` ganhou `access`, montado por `ClinicTrialSe
 - `trial_expired`: as duas datas.
 - `active`: as duas nulas, **mesmo que a coluna `trial_ends_at` ainda guarde a data do teste
   antigo**. A conversão não apaga essa coluna, e o frontend não precisa saber dela.
+
+## Um teste por e-mail e por CNPJ
+
+O teste sai uma vez por e-mail de owner e uma vez por CNPJ, inclusive depois de a clínica que o
+usou ser eliminada. A eliminação apaga a clínica e o usuário de vez, o que libera o CNPJ e o e-mail
+para as conferências de unicidade do `clinic:provision` e do cadastro público. O que fica para
+reconhecê-los é a **impressão**, na tabela global `trial_fingerprints`.
+
+### A impressão
+
+Cada linha guarda o tipo (`email` ou `document`, enum `TrialFingerprintKind`), o resumo, a clínica
+que informou o dado (`origin_clinic_id`) e a data. O resumo é um HMAC-SHA256
+(`TrialFingerprintDigest`) com a chave `trial.fingerprint_key`, que é a `TRIAL_FINGERPRINT_KEY` ou,
+sem ela, a `APP_KEY`. Hash sem chave não serviria: o espaço de CNPJs é pequeno o bastante para um
+dicionário. A troca da chave em uso faz o sistema esquecer quem já teve teste, e é por isso que a
+chave própria existe: com ela, a `APP_KEY` pode ser rotacionada sem levar a antifraude junto. A
+condição é a `TRIAL_FINGERPRINT_KEY` estar preenchida **antes** da primeira impressão gravada, ou
+seja, antes da primeira clínica criada no ambiente. Preenchê-la depois equivale a trocar a chave em
+uso: as impressões gravadas com a `APP_KEY` deixam de casar, e a antifraude recomeça do zero
+([deploy](../deploy.md), seção "Variáveis relevantes só em produção").
+
+Antes do resumo, o CNPJ perde a máscara (`Cnpj::normalize`). O e-mail vai para minúsculas, sem
+espaços nas pontas, e a parte local perde o `+sufixo` em **qualquer** domínio, não só no Gmail. No `gmail.com` e no `googlemail.com`, que
+entregam na mesma caixa, a parte local também perde os pontos e o domínio vira `gmail.com`:
+`Ana.Paula+promo@googlemail.com` e `anapaula@gmail.com` têm a mesma impressão. Essa normalização é
+só daqui; o `Email::normalize`, que serve para enviar e autenticar, continua só em minúsculas.
+
+A tabela não tem `clinic_id` nem chave estrangeira para `clinics`, de propósito: a eliminação apaga
+toda linha com `clinic_id` da clínica, e a impressão precisa ficar. O `origin_clinic_id` serve só
+para tirar da conferência o que a própria clínica já informou.
+
+### Quando ela é gravada e conferida
+
+A impressão é gravada **sempre que o dado é informado**, mesmo que nada mude no teste:
+
+| Onde | Grava | Confere e, se outra clínica já informou o dado |
+|---|---|---|
+| Criação da clínica (`clinic:provision` e confirmação do cadastro público) | e-mail do owner e CNPJ, se houver | com `--trial` ou no cadastro público, a clínica nasce `trial_expired`, com `trial_ends_at` no instante da criação |
+| Passo de dados do onboarding (`POST /onboarding/clinic`) | CNPJ | o teste que estiver correndo termina na hora |
+| Configurações da clínica (`PUT /clinic/settings` com `document`) | CNPJ | o teste que estiver correndo termina na hora |
+
+Só o e-mail do owner que criou a clínica ganha impressão. Owner convidado depois e troca de e-mail
+de usuário não gravam nada. Como a criação grava também a clínica sem `--trial`, o e-mail ou o CNPJ de
+uma clínica que nunca esteve em teste também tira o teste de uma clínica nova: a regra é "já passou
+pelo Luxclin", não "já teve teste".
+
+Conferência e gravação de uma mesma impressão são serializadas por um advisory lock de transação do
+PostgreSQL sobre o resumo (`TrialFingerprintRepository::lockForTransaction`), tomado antes da
+conferência e solto no commit. Sem ele, dois cadastros confirmados ao mesmo tempo com apelidos do
+mesmo e-mail (`ana+1@gmail.com` e `ana+2@gmail.com`) conferiam cada um antes de o outro gravar, e os
+dois ganhavam o teste. A criação trava o e-mail e depois o CNPJ, sempre nessa ordem, para duas
+criações nunca se esperarem em cruz.
+
+O que a própria clínica já informou não conta: trocar o CNPJ nas configurações e voltar ao antigo
+não reinicia nem encerra nada. O CNPJ não é recusado por já ter tido teste. A unicidade entre
+clínicas que existem continua sendo a única recusa. A clínica sem os 14 dias existe, termina o
+onboarding (que fica fora do bloqueio de escrita) e pode converter.
+
+O teste negado entra na trilha como `denied`, com o motivo em `reused` (`email` ou `document`). A
+clínica que nasce sem teste tem `old = active`, o default da coluna antes da primeira transição,
+como no `started`. Daí em diante ela segue o ciclo de qualquer `trial_expired`: aviso e eliminação
+contam a partir do `trial_ends_at`.
+
+A resposta do `POST /auth/register-clinic` continua cega: é a mesma para e-mail novo e para e-mail
+que já passou por outra clínica. Quem descobre é o dono do endereço, no e-mail de confirmação, que
+avisa que o endereço já passou por outra clínica no Luxclin e que a conta será criada sem um novo
+período de teste. O `clinic:provision --trial` avisa o operador na saída.
+
+Telefone e IP não entram na conferência.
 
 ## As datas
 
@@ -304,8 +373,9 @@ continua só no disco.
 
 ### O evento `purged`
 
-A trilha do teste (`log_name = trial`, enum `TrialActivity`) registra `started`, `converted`,
-`expired`, `deletion_warned` e `purged`, sem dado pessoal: só status de origem e destino e datas. O
+A trilha do teste (`log_name = trial`, enum `TrialActivity`) registra `started`, `denied`,
+`converted`, `expired`, `deletion_warned` e `purged`, sem dado pessoal: só status de origem e
+destino, datas e, no `denied`, o tipo do dado que já tinha tido teste. O
 `purged` é o único que sobrevive à eliminação, e por isso não tem subject (a clínica não existe mais
 para ser apontada). Ele leva nas propriedades o `clinic_id`, o status de origem, `trial_ends_at`,
 `trial_deletion_warned_at` e as contagens: usuários, agendamentos, prontuários, entradas de
@@ -321,7 +391,7 @@ termina com `FAILURE`; na queda do processo não há linha nenhuma. Nesses casos
 
 ### O que sobra
 
-A eliminação apaga o que é da clínica. Quatro coisas ficam, de propósito ou por não serem dela:
+A eliminação apaga o que é da clínica. Cinco coisas ficam, de propósito ou por não serem dela:
 
 - **As linhas `log_name = auth` sem subject.** As recusas de login (`login.failed` e
   `login.wait_opened`) gravam o `email_fingerprint` e o IP de quem tentou (`LoginAuditLog`), sem
@@ -333,6 +403,10 @@ A eliminação apaga o que é da clínica. Quatro coisas ficam, de propósito ou
 - **As linhas de `pending_file_deletions`** dos arquivos que o storage recusou. A tabela é global, sem
   `clinic_id`, e guarda só disco e caminho; cada linha sai quando o arquivo some do disco, numa
   execução seguinte da rotina (seção "Arquivos que não saem do storage").
+- **As linhas de `trial_fingerprints`** da clínica: o resumo do e-mail do owner que criou a clínica e de
+  cada CNPJ que ela informou. Owner convidado depois e troca de e-mail não gravam impressão. Ficam de propósito, para que a mesma pessoa ou empresa não ganhe outro teste
+  (seção "Um teste por e-mail e por CNPJ"). Guardam só o HMAC, nunca o dado em claro; a base legal e a
+  retenção estão no [documento 7](07-lgpd-privacidade.md).
 - **Os payloads de `failed_jobs`.** Job que esgotou as tentativas guarda a notificação serializada,
   com nome da clínica e destinatário. O `ProcessClinicRegistration`, que leva o cadastro público
   para a fila, guarda o que o formulário recebeu: nome da clínica, nome e e-mail de quem será o
@@ -371,6 +445,8 @@ e `app/Console/Commands/ProcessTrialsCommand.php`, retidas em
 `app/Console/Commands/ListRetainedTrialsCommand.php`, alerta em
 `app/Services/Observability/OperatorAlerter.php`, eliminação em
 `app/Services/Clinic/ClinicPurgeService.php` e `app/Repositories/Eloquent/ClinicPurgeRepository.php`,
+impressões em `app/Services/Clinic/TrialFingerprintService.php`, `app/Support/TrialFingerprintDigest.php`
+e `app/Repositories/Eloquent/TrialFingerprintRepository.php`,
 arquivos pendentes em `app/Services/Storage/PendingFileDeletionService.php`,
 trilha em `app/Repositories/Eloquent/TrialAuditRepository.php`, bloqueio em
 `app/Http/Middleware/EnsureClinicWritable.php`, aviso em

@@ -8,6 +8,8 @@ enum TrialActivity: string
 {
     case Started = 'started';
 
+    case Denied = 'denied';
+
     case Converted = 'converted';
 
     case Expired = 'expired';

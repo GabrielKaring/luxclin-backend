@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\DTOs\Clinic\ProvisionedClinicData;
+use App\Enums\ClinicAccessStatus;
 use App\Exceptions\ClinicProvisioningException;
 use App\Services\Clinic\ClinicAccess;
 use App\Services\Clinic\ClinicProvisioningService;
@@ -79,6 +80,11 @@ class ProvisionClinicCommand extends Command
         $this->components->twoColumnDetail('Dono', "{$result->owner->name} <{$result->owner->email}>");
         $this->components->twoColumnDetail('Convite', $result->invitationUrl);
         $this->newLine();
+
+        if ($this->option('trial') && $access->status !== ClinicAccessStatus::Trial) {
+            $this->components->warn('O e-mail do dono ou o CNPJ já passou por outra clínica: a clínica foi criada sem o teste gratuito.');
+        }
+
         $this->components->info('E-mail de onboarding enfileirado. Sem worker de fila ativo ele não sai — use a URL acima.');
 
         return self::SUCCESS;

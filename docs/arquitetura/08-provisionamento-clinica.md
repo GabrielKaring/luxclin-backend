@@ -210,8 +210,10 @@ em que passo a clínica parou.
 ## Clínica em teste gratuito
 
 `clinic:provision ... --trial` cria a clínica em teste gratuito (`access_status = trial`, com
-`trial_ends_at` a 14 dias), e a linha `Acesso` da saída mostra o estado e a data de fim. Sem a flag
-a clínica nasce `active`. O `--trial` não vale com `--resend`: reenviar o convite não muda o acesso,
+`trial_ends_at` a 14 dias), e a linha `Acesso` da saída mostra o estado e a data de fim. Se o e-mail
+do owner ou o CNPJ já passaram por outra clínica, mesmo eliminada, ela nasce `trial_expired`, e a
+saída avisa (seção "Um teste por e-mail e por CNPJ" do [documento 18](18-teste-gratuito-ciclo-de-vida.md)).
+Sem a flag a clínica nasce `active`. O `--trial` não vale com `--resend`: reenviar o convite não muda o acesso,
 e o comando recusa os dois juntos.
 
 A conversão para `active` é o `clinic:convert-trial {cnpj}`, também por CNPJ. O ciclo inteiro,
@@ -256,8 +258,8 @@ A tela troca o token no `POST /api/v1/onboarding/session`, como faz com o convit
 se o token é de uma intenção; se for, o tenant nasce ali, e o resto segue o caminho do convite:
 
 1. `ClinicProvisioningService::provisionConfirmedRegistration` cria clínica, papéis e owner pela
-   mesma transação do `provision`, com o nome da clínica, o nome e o e-mail da intenção, sempre em
-   teste gratuito, e emite o convite de onboarding **sem e-mail**
+   mesma transação do `provision`, com o nome da clínica, o nome e o e-mail da intenção, em teste
+   gratuito (ou já `trial_expired`, se o e-mail teve teste em outra clínica), e emite o convite de onboarding **sem e-mail**
    (`OnboardingInvitationIssuer::issueUnsentFor`). Quem confirmou já está com o link aberto, e um
    segundo e-mail traria um link que a própria confirmação gasta em seguida.
 2. A abertura avança o passo de `registered` para `setting_password` e troca o convite pelo grant

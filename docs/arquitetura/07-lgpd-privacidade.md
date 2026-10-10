@@ -236,6 +236,19 @@ O mesmo vale para os endereços em `undeliverable_addresses`, tabela global, e p
 `failed_jobs` — inclusive o do `ProcessClinicRegistration`, que leva o que o formulário de cadastro
 público recebeu, com o IP do aceite. A lista completa do que sobra está no documento 18.
 
+As impressões de quem já teve teste (`trial_fingerprints`) também ficam, de propósito. Cada linha é
+o HMAC-SHA256 do e-mail do owner que criou a clínica ou do CNPJ informado, com chave própria
+(`TRIAL_FINGERPRINT_KEY`, ou a `APP_KEY` sem ela), mais o tipo, a clínica de origem e a data. O dado em
+claro não é guardado, e a chave impede o dicionário, que sobre CNPJ seria viável com hash puro. O e-mail
+é normalizado antes do resumo, sem `+sufixo` em qualquer domínio e, só no Gmail, também sem pontos, e isso só serve para reconhecer
+o mesmo endereço por trás de um apelido. A finalidade é impedir que a mesma pessoa ou empresa ganhe um
+teste gratuito novo depois da eliminação do anterior, e a base é a prevenção a fraude, por legítimo
+interesse (art. 7º, IX, da LGPD). O resumo continua sendo dado pessoal pseudonimizado: quem tem a chave
+e o e-mail consegue conferir se ele já teve teste. Hoje a tabela não tem descarte, e as linhas ficam
+por tempo indeterminado. ⚖️ **O prazo de retenção precisa de validação jurídica**, junto da ressalva
+da eliminação acima, e o descarte por idade entra quando o prazo for definido. O desenho está no
+[documento 18](18-teste-gratuito-ciclo-de-vida.md), seção "Um teste por e-mail e por CNPJ".
+
 A intenção de cadastro (`clinic_registration_intents`) guarda nome e e-mail de quem será o owner e o
 IP do aceite dos termos, sem `clinic_id`, e por isso a eliminação da clínica não a alcança. Ela não
 precisa: a confirmação copia o aceite para a clínica e apaga a intenção na mesma transação que cria a

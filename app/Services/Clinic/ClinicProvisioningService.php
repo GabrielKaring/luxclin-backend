@@ -6,6 +6,7 @@ namespace App\Services\Clinic;
 
 use App\DTOs\Clinic\ProvisionedClinicData;
 use App\Enums\OnboardingStep;
+use App\Enums\TrialFingerprintKind;
 use App\Exceptions\ClinicProvisioningException;
 use App\Models\Clinic;
 use App\Models\ClinicRegistrationIntent;
@@ -39,6 +40,7 @@ class ClinicProvisioningService
         private readonly OnboardingInvitationIssuer $invitationIssuer,
         private readonly MxResolverInterface $mx,
         private readonly ClinicTrialService $trials,
+        private readonly TrialFingerprintService $fingerprints,
     ) {}
 
     public function provision(string $clinicName, string $document, string $ownerName, string $ownerEmail, bool $trial = false): ProvisionedClinicData
@@ -67,13 +69,10 @@ class ClinicProvisioningService
     }
 
     /**
-     * Cria a clínica em teste de um cadastro público confirmado e devolve o
-     * convite do owner em claro, sem e-mail: quem confirmou está com o link
-     * aberto e troca o convite por sessão na mesma requisição.
-     *
-     * O CNPJ fica para o onboarding, e o endereço dispensa a consulta de MX
-     * porque acabou de receber o link da confirmação. O aceite dos termos
-     * passa da intenção para a clínica, que é onde a prova dele fica.
+     * Cria a clínica de um cadastro público confirmado, em teste se o e-mail
+     * ainda não teve um, e devolve o convite do owner em claro, sem e-mail:
+     * quem confirmou está com o link aberto e troca o convite por sessão na
+     * mesma requisição.
      */
     public function provisionConfirmedRegistration(ClinicRegistrationIntent $intent): string
     {
@@ -95,6 +94,11 @@ class ClinicProvisioningService
     private function createTenant(array $clinicAttributes, string $ownerName, string $ownerEmail, bool $trial): array
     {
         return DB::transaction(function () use ($clinicAttributes, $ownerName, $ownerEmail, $trial): array {
+            // Aliases do mesmo e-mail confirmados ao mesmo tempo: sem o lock, cada um confere a impressão antes de o outro gravá-la.
+            // Ordem fixa, e-mail antes de CNPJ, para duas criações nunca se travarem em cruz.
+            $this->fingerprints->lockForTransaction(TrialFingerprintKind::Email, $ownerEmail);
+            $this->fingerprints->lockForTransaction(TrialFingerprintKind::Document, $clinicAttributes['document'] ?? null);
+
             $clinic = $this->clinics->create([
                 ...$clinicAttributes,
                 'is_active' => true,
@@ -102,8 +106,11 @@ class ClinicProvisioningService
             ]);
 
             if ($trial) {
-                $clinic = $this->trials->start($clinic);
+                $clinic = $this->trials->start($clinic, $ownerEmail);
             }
+
+            $this->fingerprints->remember($clinic->id, TrialFingerprintKind::Email, $ownerEmail);
+            $this->fingerprints->remember($clinic->id, TrialFingerprintKind::Document, $clinic->document);
 
             try {
                 $this->roles->provisionClinicRoles($clinic->id);

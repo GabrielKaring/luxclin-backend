@@ -29,4 +29,18 @@ return [
     */
     'warning_days' => (int) env('TRIAL_WARNING_DAYS', 7),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Chave das impressões de e-mail e CNPJ que já passaram por uma clínica
+    |--------------------------------------------------------------------------
+    |
+    | Sem chave própria, vale a APP_KEY. Trocar a chave em uso faz o sistema
+    | esquecer quem já teve teste: as impressões antigas deixam de casar. Por
+    | isso a chave própria existe, para a APP_KEY poder ser rotacionada sem
+    | levar a antifraude junto, desde que ela seja preenchida antes da
+    | primeira impressão gravada: preenchê-la depois também é trocar a chave.
+    |
+    */
+    'fingerprint_key' => env('TRIAL_FINGERPRINT_KEY') ?: env('APP_KEY'),
+
 ];

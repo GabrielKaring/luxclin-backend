@@ -9,6 +9,7 @@ use App\Enums\ClinicAccessStatus;
 use App\Enums\ClinicRole;
 use App\Enums\OperatorAlertType;
 use App\Enums\TrialActivity;
+use App\Enums\TrialFingerprintKind;
 use App\Enums\TrialRoutineOutcome;
 use App\Exceptions\ClinicTrialException;
 use App\Models\Clinic;
@@ -32,14 +33,62 @@ class ClinicTrialService
         private readonly UserRepositoryInterface $users,
         private readonly DeliverabilityGuard $deliverability,
         private readonly OperatorAlerter $alerter,
+        private readonly TrialFingerprintService $fingerprints,
     ) {}
 
-    public function start(Clinic $clinic): Clinic
+    public function start(Clinic $clinic, string $ownerEmail): Clinic
     {
+        $reused = $this->reusedFingerprint($clinic, $ownerEmail);
+
+        if ($reused !== null) {
+            return $this->deny($clinic, $reused);
+        }
+
         return $this->transition($clinic, TrialActivity::Started, [
             'access_status' => ClinicAccessStatus::Trial,
             'trial_ends_at' => now()->addDays((int) config('trial.duration_days')),
         ]);
+    }
+
+    public function documentInformed(Clinic $clinic): Clinic
+    {
+        return DB::transaction(function () use ($clinic): Clinic {
+            $this->fingerprints->lockForTransaction(TrialFingerprintKind::Document, $clinic->document);
+            $this->fingerprints->remember($clinic->id, TrialFingerprintKind::Document, $clinic->document);
+
+            if (! $this->fingerprints->usedByAnotherClinic(TrialFingerprintKind::Document, $clinic->document, $clinic->id)) {
+                return $clinic;
+            }
+
+            $locked = $this->clinics->findForUpdate($clinic->id);
+
+            if ($locked === null || $this->effectiveStatus($locked) !== ClinicAccessStatus::Trial) {
+                return $clinic;
+            }
+
+            return $this->deny($locked, TrialFingerprintKind::Document);
+        });
+    }
+
+    private function reusedFingerprint(Clinic $clinic, string $ownerEmail): ?TrialFingerprintKind
+    {
+        if ($this->fingerprints->usedByAnotherClinic(TrialFingerprintKind::Email, $ownerEmail, $clinic->id)) {
+            return TrialFingerprintKind::Email;
+        }
+
+        if ($this->fingerprints->usedByAnotherClinic(TrialFingerprintKind::Document, $clinic->document, $clinic->id)) {
+            return TrialFingerprintKind::Document;
+        }
+
+        return null;
+    }
+
+    private function deny(Clinic $clinic, TrialFingerprintKind $reused): Clinic
+    {
+        return $this->transition($clinic, TrialActivity::Denied, [
+            'access_status' => ClinicAccessStatus::TrialExpired,
+            'trial_ends_at' => now(),
+        ], $reused);
     }
 
     public function convert(string $document): Clinic
@@ -353,12 +402,12 @@ class ClinicTrialService
     /**
      * @param  array<string, mixed>  $data
      */
-    private function transition(Clinic $clinic, TrialActivity $activity, array $data): Clinic
+    private function transition(Clinic $clinic, TrialActivity $activity, array $data, ?TrialFingerprintKind $reused = null): Clinic
     {
         $from = $clinic->access_status;
         $clinic = $this->clinics->update($clinic, $data);
 
-        $this->audit->recordTransition($clinic, $activity, $from);
+        $this->audit->recordTransition($clinic, $activity, $from, $reused);
 
         return $clinic;
     }
