@@ -2,12 +2,17 @@
 
 declare(strict_types=1);
 
+use App\Enums\AppointmentStatus;
 use App\Enums\ClinicAccessStatus;
+use App\Enums\CommissionType;
 use App\Enums\DataSubjectRequestType;
 use App\Enums\OnboardingStep;
+use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\ClinicalRecord;
+use App\Models\Commission;
 use App\Models\DataSubjectRequest;
+use App\Models\Procedure;
 use App\Models\User;
 use App\Services\Pdf\Contracts\PdfRendererInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -50,6 +55,35 @@ function trialWriteMember(Clinic $clinic, string $role): User
     $user->assignRole($role);
 
     return $user;
+}
+
+function trialWriteCommissionedSale(Clinic $clinic, User $patient, User $professional): void
+{
+    $startsAt = Carbon::parse('2026-01-12 15:00:00', 'UTC');
+    $procedure = Procedure::factory()->create(['clinic_id' => $clinic->id]);
+
+    $appointment = Appointment::factory()->create([
+        'clinic_id' => $clinic->id,
+        'client_id' => $patient->id,
+        'professional_id' => $professional->id,
+        'procedure_id' => $procedure->id,
+        'starts_at' => $startsAt,
+        'ends_at' => $startsAt->copy()->addHour(),
+        'status' => AppointmentStatus::Completed,
+        'price' => 150,
+    ]);
+
+    Commission::factory()->create([
+        'clinic_id' => $clinic->id,
+        'appointment_id' => $appointment->id,
+        'professional_id' => $professional->id,
+        'procedure_id' => $procedure->id,
+        'commission_type' => CommissionType::Percentage,
+        'commission_value' => 10,
+        'price' => 150,
+        'amount' => 15,
+        'period' => '2026-01',
+    ]);
 }
 
 function trialWriteRoom(): TestResponse
@@ -132,20 +166,66 @@ describe('teste vencido', function (): void {
         expectTrialExpired(trialWriteRoom(), '2026-01-25 13:30:00');
     });
 
-    it('mantém a consulta e as exportações abertas', function (string $role, string $uri): void {
+    it('entrega a consulta e as exportações com o conteúdo do período', function (string $uri, string $contentType, string $expected): void {
         $this->app->instance(PdfRendererInterface::class, new FakePdfRenderer);
         $clinic = trialExpiredClinic();
         $patient = trialWriteMember($clinic, 'client');
+        $professional = trialWriteMember($clinic, 'professional');
+        trialWriteCommissionedSale($clinic, $patient, $professional);
+        $placeholders = ['{client}' => $patient->id, '{professional}' => $professional->id];
 
-        Passport::actingAs(trialWriteMember($clinic, $role));
+        Passport::actingAs(trialWriteMember($clinic, 'owner'));
 
-        expectNotTrialBlocked($this->get(str_replace('{client}', $patient->id, $uri)));
+        $response = $this->get(strtr($uri, $placeholders))->assertOk();
+
+        expect($response->headers->get('Content-Type'))->toStartWith($contentType)
+            ->and((string) $response->getContent())->toContain(strtr($expected, $placeholders));
     })->with([
-        'lista de clientes' => ['owner', '/api/v1/clients'],
-        'exportação financeira' => ['owner', '/api/v1/financial/export?period=2026-01'],
-        'prontuário em PDF' => ['owner', '/api/v1/clients/{client}/medical-record.pdf'],
-        'extrato de comissões' => ['professional', '/api/v1/commissions/export?period=2026-01'],
+        'lista de clientes' => ['/api/v1/clients', 'application/json', '{client}'],
+        'exportação financeira' => ['/api/v1/financial/export?period=2026-01', 'text/csv', 'Faturamento bruto;150,00'],
+        'prontuário em PDF' => ['/api/v1/clients/{client}/medical-record.pdf', 'application/pdf', FakePdfRenderer::CONTENTS],
+        'extrato de comissões' => ['/api/v1/commissions/export?period=2026-01&professional_id={professional}', 'application/pdf', FakePdfRenderer::CONTENTS],
     ]);
+
+    it('deixa o owner com o cadastro incompleto gravar todos os passos do cadastro', function (): void {
+        $clinic = trialWriteClinic(ClinicAccessStatus::TrialExpired, WRITE_EXPIRED_ENDS_AT, [
+            'document' => null,
+            'onboarding_step' => OnboardingStep::SettingPassword,
+            'onboarding_completed_at' => null,
+        ]);
+
+        Passport::actingAs(trialWriteMember($clinic, 'owner'));
+
+        $this->postJson('/api/v1/onboarding/password', [
+            'password' => 'S3nhaF0rte#2026',
+            'password_confirmation' => 'S3nhaF0rte#2026',
+        ])->assertOk()->assertJsonPath('data.step', OnboardingStep::ProfileSetup->value);
+        $this->postJson('/api/v1/onboarding/profile', [
+            'name' => 'Ana Carolina Dona',
+            'cpf' => '529.982.247-25',
+            'phone' => '(11) 98888-7777',
+        ])->assertOk()->assertJsonPath('data.step', OnboardingStep::ClinicSetup->value);
+        $this->postJson('/api/v1/onboarding/clinic', [
+            'legal_name' => 'Bem Estar Serviços Médicos LTDA',
+            'document' => '11.222.333/0001-81',
+            'phone' => '(11) 3344-5566',
+            'zip_code' => '01310-100',
+            'street' => 'Avenida Paulista',
+            'number' => '1000',
+            'district' => 'Bela Vista',
+            'city' => 'São Paulo',
+            'state' => 'SP',
+        ])->assertOk()->assertJsonPath('data.step', OnboardingStep::Preferences->value);
+        $this->postJson('/api/v1/onboarding/preferences', [
+            'timezone' => 'America/Sao_Paulo',
+            'opening_time' => '08:00',
+            'closing_time' => '18:00',
+            'uses_commission' => false,
+        ])->assertOk()->assertJsonPath('data.completed', true);
+
+        expect($clinic->fresh()->document)->toBe('11222333000181')
+            ->and($clinic->fresh()->onboarding_completed_at)->not->toBeNull();
+    });
 
     it('mantém sessão, troca de e-mail e direitos do titular fora do bloqueio', function (string $role, string $uri, ?DataSubjectRequestType $dsr): void {
         $clinic = trialExpiredClinic();

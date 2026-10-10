@@ -9,6 +9,7 @@ use App\Models\Clinic;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 
 class ClinicRepository implements ClinicRepositoryInterface
 {
@@ -68,10 +69,12 @@ class ClinicRepository implements ClinicRepositoryInterface
 
     public function expiredTrialIdsAwaitingWarning(CarbonInterface $endedBy): array
     {
-        return $this->idsOf(Clinic::query()
-            ->where('access_status', ClinicAccessStatus::TrialExpired)
-            ->whereNull('trial_deletion_warned_at')
-            ->where('trial_ends_at', '<=', $endedBy));
+        return $this->idsOf($this->awaitingWarning($endedBy));
+    }
+
+    public function expiredTrialsAwaitingWarning(CarbonInterface $endedBy): Collection
+    {
+        return $this->awaitingWarning($endedBy)->orderBy('trial_ends_at')->orderBy('id')->get();
     }
 
     public function expiredTrialIdsWarnedBy(CarbonInterface $endedBy, CarbonInterface $warnedBy): array
@@ -110,6 +113,17 @@ class ClinicRepository implements ClinicRepositoryInterface
             ->update(['setup_guide_completed_at' => $at]);
 
         return Clinic::query()->find($id, ['id', 'setup_guide_completed_at'])?->setup_guide_completed_at;
+    }
+
+    /**
+     * @return Builder<Clinic>
+     */
+    private function awaitingWarning(CarbonInterface $endedBy): Builder
+    {
+        return Clinic::query()
+            ->where('access_status', ClinicAccessStatus::TrialExpired)
+            ->whereNull('trial_deletion_warned_at')
+            ->where('trial_ends_at', '<=', $endedBy);
     }
 
     /**

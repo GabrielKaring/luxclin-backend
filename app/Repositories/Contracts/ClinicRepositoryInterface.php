@@ -6,6 +6,7 @@ namespace App\Repositories\Contracts;
 
 use App\Models\Clinic;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Collection;
 
 interface ClinicRepositoryInterface
 {
@@ -44,6 +45,13 @@ interface ClinicRepositoryInterface
      * @return list<string>
      */
     public function expiredTrialIdsAwaitingWarning(CarbonInterface $endedBy): array;
+
+    /**
+     * Mesma seleção de `expiredTrialIdsAwaitingWarning`, com as clínicas inteiras.
+     *
+     * @return Collection<int, Clinic>
+     */
+    public function expiredTrialsAwaitingWarning(CarbonInterface $endedBy): Collection;
 
     /**
      * @return list<string>

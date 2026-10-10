@@ -30,7 +30,8 @@ e-mail que a cria, e os 14 dias contam **da confirmação**, não do cadastro. O
 horas depois do formulário, e esse tempo não sai do teste de quem ainda nem tinha conta. O caminho
 está no [documento 8](08-provisionamento-clinica.md), seção "Cadastro público".
 
-A terceira coluna, `trial_deletion_warned_at`, guarda quando o owner foi avisado da eliminação.
+A terceira coluna, `trial_deletion_warned_at`, guarda quando a clínica foi avisada da eliminação, no
+e-mail de um owner ou, sem owner que receba, de um admin.
 
 ### O status efetivo
 
@@ -133,7 +134,8 @@ antes de descobrir que o teste da clínica venceu.
 |---|---|
 | `routes/api/auth.php` inteiro (login, refresh, logout, troca de senha) | Fora do grupo. Quem está com o teste vencido precisa entrar para exportar |
 | `GET /api/v1/me` e `POST /api/v1/me/email-change*` | Fora do grupo. O `/me` é por onde o frontend descobre o estado |
-| `routes/api/onboarding.php` | Fora do grupo |
+| `routes/api/onboarding.php` | Fora do grupo **de propósito**: owner de clínica vencida com o cadastro incompleto continua gravando os passos (senha, perfil, dados da clínica e preferências). A clínica do cadastro público nasce sem CNPJ, e é o passo de dados da clínica que o grava; sem ele, a clínica vencida não teria como chegar à assinatura. Os passos só gravam o cadastro e a configuração da própria clínica e do owner: senha, perfil, dados da clínica e, nas preferências, fuso, `opening_time`, `closing_time` e `uses_commission` na clínica e a janela de
+funcionamento em `clinic_business_hours`. Nenhum deles toca agenda, cliente, prontuário ou financeiro |
 | `POST /api/v1/privacy/requests` | Direito do titular não para com o teste vencido. `withoutMiddleware('clinic.writable')` em `routes/api/privacy.php` |
 | `POST /api/v1/privacy/requests/{id}/export` e `/anonymize` | A execução do pedido do titular é obrigação da clínica. Mesma exceção |
 | `GET /api/v1/clients/{client}/medical-record.pdf`, `GET /api/v1/financial/export`, `GET /api/v1/commissions/export` | São GET, e nenhuma das três grava. É a exportação que a clínica tem até a eliminação |
@@ -157,14 +159,16 @@ com este link. Faça o cadastro de novo ou procure a clínica."`), e não a mens
 ## A rotina diária
 
 `clinic:process-trials` (`ProcessTrialsCommand` sobre o `TrialRoutineService`) roda às 04:00 UTC,
-agendado em `routes/console.php` com `withoutOverlapping()` e `onOneServer()`. Cada execução faz
-três passos, nesta ordem:
+agendado em `routes/console.php` com `withoutOverlapping()` e `onOneServer()`. Cada execução
+começa tentando de novo os arquivos que ficaram no storage em eliminações anteriores (seção "Arquivos
+que não saem do storage") e depois faz três passos, nesta ordem:
 
 1. **Vence.** Clínica `trial` com `trial_ends_at <= agora` passa a `trial_expired`, com o evento
    `expired` na trilha.
 2. **Avisa.** Clínica `trial_expired`, sem aviso e com `agora >= deletion_at - warning_days`
-   recebe o `TrialDeletionWarningNotification` no e-mail do owner, com a data da eliminação no fuso
-   da clínica e a orientação de exportar ou assinar. Grava `trial_deletion_warned_at` e o evento
+   recebe o `TrialDeletionWarningNotification` no e-mail de um owner ativo (ou, sem owner ativo que
+   receba, de um admin ativo), com a data da eliminação no fuso da clínica e a orientação de exportar
+   ou assinar. Só com o e-mail já na fila grava, juntos, `trial_deletion_warned_at` e o evento
    `deletion_warned`.
 3. **Elimina.** Clínica `trial_expired`, avisada, com `agora >= deletion_at` (já com o `max` da
    seção anterior), é apagada pelo `ClinicPurgeService`.
@@ -180,25 +184,74 @@ Cada clínica roda isolada:
 
 - **Relê com lock.** Entre a seleção e a gravação, a clínica é relida com `lockForUpdate` e a
   condição é conferida de novo. Uma conversão que chegue no meio vence, e a linha da saída diz
-  `estado mudou antes do processamento, nada feito`.
+  `estado mudou antes do processamento, nada feito`. No aviso a releitura acontece duas vezes: ao
+  escolher o destinatário e de novo, depois do despacho, antes de gravar a marca. Uma conversão entre
+  o despacho e a gravação vence também: o e-mail já saiu, mas a clínica convertida não recebe marca
+  de eliminação (seção "O e-mail sai antes da marca").
 - **Falha numa não para as outras.** A exceção é logada com o `clinic_id` e o passo, a clínica sai
   como `falhou, ver log`, e o comando termina com `FAILURE` depois de processar o resto.
 
-### Owner ausente ou e-mail bloqueado
+### Quem recebe o aviso, e a clínica retida
 
-O owner é achado por `UserRepository::findByRoleInClinic`, com o `setPermissionsTeamId` da clínica
-antes, porque em comando artisan o middleware do Spatie não roda ([documento 8](08-provisionamento-clinica.md)).
+O aviso vai para o primeiro destinatário que recebe e-mail, nesta ordem:
 
-- **Sem owner** (`TrialRoutineOutcome::WarningSkipped`): nada é enviado nem gravado, e sai um
-  `warning` no log.
-- **E-mail do owner bloqueado** (`TrialRoutineOutcome::WarningUndelivered`): a guarda de
-  entregabilidade descarta o despacho ([documento 12](12-email-transacional.md)), o `notify`
-  devolve falso e, de novo, nada é gravado.
+1. **Os owners ativos**, do mais antigo para o mais novo (`TrialRoutineOutcome::Warned`).
+2. **Os admins ativos**, na mesma ordem, quando não há owner ativo ou nenhum deles recebe
+   (`TrialRoutineOutcome::WarnedAdmin`).
 
-Nos dois casos `trial_deletion_warned_at` continua nulo, então a clínica é selecionada de novo no
-dia seguinte, com outra linha na saída e outro `warning`, e **nunca é eliminada**: eliminar sem o
-aviso despachado é exatamente o que a regra existe para impedir. A clínica fica em `trial_expired`, só
-leitura, até alguém agir. As saídas estão no runbook do `deploy.md`.
+Owner ou admin desativado fica de fora, e não toma a vez de ninguém: não consegue entrar para
+exportar o que o aviso pede, e avisá-lo deixaria a clínica dada como avisada sem que nenhuma pessoa
+ativa soubesse da eliminação.
+
+"Recebe e-mail" é não estar bloqueado em `undeliverable_addresses`
+([documento 12](12-email-transacional.md)): o destinatário é escolhido sob o lock, sem gravar
+nada, e o `notify` confere a guarda de novo na hora do despacho. A busca é pelo pivô de papéis com o `clinic_id`
+explícito (`UserRepository::allByRoleInClinic`), que não depende do team corrente do Spatie, e por
+isso funciona no comando artisan sem `setPermissionsTeamId`.
+
+**Sem nenhum destinatário a clínica fica retida** (`TrialRoutineOutcome::Retained`): nada é gravado,
+`trial_deletion_warned_at` continua nulo e sai um `warning` no log. A clínica é selecionada de novo no
+dia seguinte e **nunca é eliminada**, porque eliminar sem o aviso despachado é exatamente o que a regra
+existe para impedir. Ela fica em `trial_expired`, só leitura, até alguém agir, e:
+
+- **O operador é alertado** pelo `OperatorAlerter` (`app/Services/Observability/`): `error` no log, que
+  sobe ao Sentry, e e-mail para `billing.operator_alert_email` (`OPERATOR_ALERT_EMAIL`), sem dado
+  pessoal, só o `clinic_id` e as datas. O mesmo alerta sobre a mesma clínica sai no máximo uma vez a
+  cada 20 horas (`OperatorAlertType::throttleMinutes`, janela em cache): uma vez por execução diária,
+  sem repetir em reexecução manual no mesmo dia. Sem e-mail configurado, só o log. Falha do próprio
+  alerta, inclusive do cache, não derruba a rotina.
+- **`clinic:retained-trials` lista as retidas:** as clínicas cujo aviso já devia ter saído e que não
+  têm owner nem admin ativo com e-mail que receba.
+
+As saídas e o que fazer com cada uma estão no runbook do `deploy.md`.
+
+### O e-mail sai antes da marca
+
+As filas têm `after_commit = false`: notificação despachada dentro de uma transação vai para o Redis
+na hora, e uma transação revertida depois disso deixaria o e-mail saindo sem nada gravado. E a marca
+gravada antes do e-mail é pior, porque marca sem e-mail leva à eliminação de quem nunca foi avisado,
+prontuário incluso. Por isso o aviso tem três passos, e nenhum deles põe e-mail dentro de transação:
+
+1. **Escolhe, sob lock, sem gravar nada:** relê a clínica, confere a condição e escolhe o destinatário.
+2. **Despacha fora de transação** o `TrialDeletionWarningNotification`.
+3. **Grava, numa transação nova e sob lock:** relê a clínica, confere a condição de novo e só então
+   grava **juntos** `trial_deletion_warned_at` e o evento `deletion_warned`. Se a clínica mudou no
+   meio (convertida, por exemplo), não grava nada e a linha diz `estado mudou antes do processamento,
+   nada feito`.
+
+A data prometida no e-mail e a marca saem do mesmo instante da execução, então o `deletion_at` que a
+clínica passa a ter é exatamente o que o e-mail diz.
+
+Toda falha deixa, no máximo, **e-mail sem marca**, e a clínica volta a ser selecionada no dia seguinte:
+
+- o despacho lança exceção (fila fora, configuração de e-mail recusada): nada gravado, `falhou, ver log`;
+- a guarda descarta o endereço entre a escolha e o despacho: nada sai e nada é gravado, `estado mudou
+  antes do processamento, nada feito`;
+- o passo 3 falha, ou o processo cai entre o despacho e o passo 3: o e-mail já saiu e nada foi gravado.
+
+O risco que sobra é um **e-mail de aviso repetido** no dia seguinte, com a data recalculada a partir
+do novo aviso, que nunca é anterior à do primeiro. Eliminar sem aviso despachado não acontece por
+esse caminho.
 
 ## A eliminação
 
@@ -226,13 +279,28 @@ Dentro de uma transação, com a clínica relida sob lock e a condição conferi
    `NO ACTION` e a cascata da clínica não decidiria a ordem entre agendamento e equipamento.
 6. **Apaga os usuários** e, por último, **a clínica**, os dois com `forceDelete`. As tabelas com
    `clinic_id` em cascata vão junto.
-7. **Grava o evento `purged`**, ainda dentro da transação.
+7. **Registra os arquivos coletados como pendentes** em `pending_file_deletions`.
 
-Depois do commit: `Log::info` com o `clinic_id` e as contagens, limpeza do cache de permissões do
-Spatie e, por último, os arquivos no storage, agrupados por disco. Arquivo que não sai não desfaz
-nada, porque o banco já foi: a falha vai para o log com o disco e os caminhos, que não identificam
-ninguém. O arquivo órfão não expõe dado de outra clínica. É o mesmo desenho da anonimização
-([documento 7](07-lgpd-privacidade.md)).
+Depois do commit: limpeza do cache de permissões do Spatie, os arquivos no storage, um por um, o
+evento `purged` e o `Log::info` com o `clinic_id` e as contagens. Arquivo que sai do storage sai
+também da tabela de pendências; o que não sai não desfaz nada, porque o banco já foi.
+
+### Arquivos que não saem do storage
+
+`pending_file_deletions` guarda disco, caminho, número de tentativas e a última tentativa. É global,
+sem `clinic_id`: sobrevive à eliminação da clínica que tinha o arquivo, e caminho de arquivo não
+identifica ninguém. O registro entra **dentro da transação** que apaga o banco, então nem uma queda
+do processo entre o commit e o storage deixa arquivo sem rastro.
+
+O `PendingFileDeletionService` faz as duas pontas: apaga logo depois do commit e, no começo de cada
+execução da rotina, tenta de novo até 500 pendências, as menos tentadas primeiro. Arquivo que já não
+existe conta como apagado. Cada falha soma uma tentativa e sobe um `error` no log por disco, com os
+caminhos. A nova tentativa roda **antes** da eliminação do dia, então o que falhou hoje só é tentado
+na execução seguinte. O arquivo órfão não expõe dado de outra clínica.
+
+A anonimização do titular ([documento 7](07-lgpd-privacidade.md)) também apaga o storage depois do
+commit, mas **não** usa esta tabela: lá não há pendência nem nova tentativa, e o arquivo que falha
+continua só no disco.
 
 ### O evento `purged`
 
@@ -241,11 +309,19 @@ A trilha do teste (`log_name = trial`, enum `TrialActivity`) registra `started`,
 `purged` é o único que sobrevive à eliminação, e por isso não tem subject (a clínica não existe mais
 para ser apontada). Ele leva nas propriedades o `clinic_id`, o status de origem, `trial_ends_at`,
 `trial_deletion_warned_at` e as contagens: usuários, agendamentos, prontuários, entradas de
-histórico e arquivos. É a prova de que a eliminação aconteceu e do que ela levou.
+histórico, arquivos apagados do storage (`files`) e arquivos que ficaram pendentes (`files_pending`).
+Por contar o que saiu de fato do storage, ele é gravado **depois do commit**, e não dentro da
+transação, e por isso não é prova incondicional de que a eliminação aconteceu. Se o processo cair
+durante a remoção dos arquivos, ou se o banco falhar ao tirar ou marcar uma pendência (`remove` ou
+`recordFailedAttempt`), a clínica já foi apagada e o `purged` não é gravado. Na falha do banco, a
+linha da clínica na saída é `falhou, ver log`, com a exceção e o `clinic_id` no log, e o comando
+termina com `FAILURE`; na queda do processo não há linha nenhuma. Nesses casos o rastro da eliminação
+é o log, a ausência da clínica no banco e as pendências que tiverem ficado em
+`pending_file_deletions`.
 
 ### O que sobra
 
-A eliminação apaga o que é da clínica. Três coisas ficam, de propósito ou por não serem dela:
+A eliminação apaga o que é da clínica. Quatro coisas ficam, de propósito ou por não serem dela:
 
 - **As linhas `log_name = auth` sem subject.** As recusas de login (`login.failed` e
   `login.wait_opened`) gravam o `email_fingerprint` e o IP de quem tentou (`LoginAuditLog`), sem
@@ -254,6 +330,9 @@ A eliminação apaga o que é da clínica. Três coisas ficam, de propósito ou 
   O IP é dado pessoal; a exceção está registrada no [documento 7](07-lgpd-privacidade.md).
 - **`undeliverable_addresses`.** A tabela é global e guarda o endereço que devolveu, não a clínica
   ([documento 12](12-email-transacional.md)). Um owner com e-mail devolvido continua bloqueado.
+- **As linhas de `pending_file_deletions`** dos arquivos que o storage recusou. A tabela é global, sem
+  `clinic_id`, e guarda só disco e caminho; cada linha sai quando o arquivo some do disco, numa
+  execução seguinte da rotina (seção "Arquivos que não saem do storage").
 - **Os payloads de `failed_jobs`.** Job que esgotou as tentativas guarda a notificação serializada,
   com nome da clínica e destinatário. O `ProcessClinicRegistration`, que leva o cadastro público
   para a fila, guarda o que o formulário recebeu: nome da clínica, nome e e-mail de quem será o
@@ -288,8 +367,11 @@ jurídica precisa acontecer antes de o primeiro teste real chegar a 90 dias venc
 *Referência de implementação: estado em `app/Enums/ClinicAccessStatus.php` e na migration
 `2026_10_08_000001_add_trial_access_to_clinics_table`, regra em
 `app/Services/Clinic/ClinicTrialService.php`, rotina em `app/Services/Clinic/TrialRoutineService.php`
-e `app/Console/Commands/ProcessTrialsCommand.php`, eliminação em
+e `app/Console/Commands/ProcessTrialsCommand.php`, retidas em
+`app/Console/Commands/ListRetainedTrialsCommand.php`, alerta em
+`app/Services/Observability/OperatorAlerter.php`, eliminação em
 `app/Services/Clinic/ClinicPurgeService.php` e `app/Repositories/Eloquent/ClinicPurgeRepository.php`,
+arquivos pendentes em `app/Services/Storage/PendingFileDeletionService.php`,
 trilha em `app/Repositories/Eloquent/TrialAuditRepository.php`, bloqueio em
 `app/Http/Middleware/EnsureClinicWritable.php`, aviso em
 `app/Notifications/TrialDeletionWarningNotification.php`. Testes em

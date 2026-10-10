@@ -10,9 +10,9 @@ enum TrialRoutineOutcome: string
 
     case Warned = 'warned';
 
-    case WarningSkipped = 'warning_skipped';
+    case WarnedAdmin = 'warned_admin';
 
-    case WarningUndelivered = 'warning_undelivered';
+    case Retained = 'retained';
 
     case Purged = 'purged';
 
@@ -25,8 +25,8 @@ enum TrialRoutineOutcome: string
         return match ($this) {
             self::Expired => 'teste vencido',
             self::Warned => 'owner avisado da eliminação',
-            self::WarningSkipped => 'sem owner, aviso não enviado',
-            self::WarningUndelivered => 'aviso não entregue, e-mail do owner bloqueado',
+            self::WarnedAdmin => 'nenhum owner ativo recebe e-mail, admin avisado da eliminação',
+            self::Retained => 'aviso não entregue, nenhum owner ou admin ativo recebe e-mail: clínica retida; alerta ao operador, um por janela',
             self::Purged => 'eliminada',
             self::Unchanged => 'estado mudou antes do processamento, nada feito',
             self::Failed => 'falhou, ver log',

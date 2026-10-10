@@ -57,6 +57,14 @@ class UserRepository implements UserRepositoryInterface
             ->first();
     }
 
+    public function allByRoleInClinic(string $clinicId, string $role): Collection
+    {
+        return $this->withRoleInClinic($clinicId, [$role])
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get();
+    }
+
     public function professionalsForClinic(string $clinicId): Collection
     {
         return $this->withRoleInClinic($clinicId, self::PROFESSIONAL_ROLES)

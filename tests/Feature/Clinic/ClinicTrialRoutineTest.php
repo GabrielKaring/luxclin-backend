@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\ClinicAccessStatus;
+use App\Enums\TrialRoutineOutcome;
 use App\Models\Appointment;
 use App\Models\ClientDocument;
 use App\Models\Clinic;
@@ -10,17 +11,29 @@ use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordPhoto;
 use App\Models\Commission;
 use App\Models\Equipment;
+use App\Models\PendingFileDeletion;
 use App\Models\Procedure;
 use App\Models\ProfessionalAbsence;
 use App\Models\UndeliverableAddress;
 use App\Models\User;
+use App\Notifications\OperatorAlertNotification;
 use App\Notifications\TrialDeletionWarningNotification;
 use App\Repositories\Contracts\ClinicPurgeRepositoryInterface;
+use App\Repositories\Contracts\ClinicRepositoryInterface;
+use App\Repositories\Contracts\PendingFileDeletionRepositoryInterface;
+use App\Repositories\Contracts\UndeliverableAddressRepositoryInterface;
 use App\Repositories\Eloquent\ClinicPurgeRepository;
+use App\Repositories\Eloquent\ClinicRepository;
+use App\Repositories\Eloquent\PendingFileDeletionRepository;
+use App\Services\Clinic\ClinicTrialService;
+use App\Services\Mail\DeliverabilityGuard;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Notifications\AnonymousNotifiable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
@@ -33,6 +46,8 @@ use Spatie\Permission\PermissionRegistrar;
 uses(RefreshDatabase::class);
 
 const ROUTINE_START = '2027-01-04 10:00:00';
+
+const ROUTINE_OPERATOR_EMAIL = 'operacao@luxclin.test';
 
 beforeEach(function (): void {
     Notification::fake();
@@ -264,6 +279,109 @@ function clinicDueForPurge(): Clinic
     ]);
 }
 
+function clinicAwaitingWarning(int $daysSinceTrialEnded): Clinic
+{
+    return Clinic::factory()->create([
+        'access_status' => ClinicAccessStatus::TrialExpired,
+        'trial_ends_at' => now()->subDays($daysSinceTrialEnded),
+    ]);
+}
+
+function routineUnreachable(User $user): User
+{
+    UndeliverableAddress::factory()->create(['address' => $user->email]);
+
+    return $user;
+}
+
+function failFirstWarningMarkWrite(): void
+{
+    app()->instance(ClinicRepositoryInterface::class, new class extends ClinicRepository
+    {
+        // Lança uma única vez, logo depois de gravar a marca do aviso e antes do evento na trilha, como um erro no meio da transação; não reproduz o commit que falha nem a conexão que cai.
+        private bool $failed = false;
+
+        public function update(Clinic $clinic, array $data): Clinic
+        {
+            $updated = parent::update($clinic, $data);
+
+            if (! $this->failed && ($data['trial_deletion_warned_at'] ?? null) !== null) {
+                $this->failed = true;
+
+                throw new RuntimeException('falha ao gravar a marca do aviso');
+            }
+
+            return $updated;
+        }
+    });
+}
+
+function duringWarningDispatch(Closure $interruption): void
+{
+    app()->bind(DeliverabilityGuard::class, fn () => new class(app(UndeliverableAddressRepositoryInterface::class), $interruption) extends DeliverabilityGuard
+    {
+        // Age quando o despacho do aviso confere o endereço: depois da escolha do destinatário, antes de o e-mail entrar na fila. Não reproduz outro processo concorrendo; o fato intercalado cai nesse ponto por construção.
+        public function __construct(UndeliverableAddressRepositoryInterface $addresses, private readonly Closure $interruption)
+        {
+            parent::__construct($addresses);
+        }
+
+        public function allows(string $address, string $notification): bool
+        {
+            if ($notification === TrialDeletionWarningNotification::class) {
+                ($this->interruption)();
+            }
+
+            return parent::allows($address, $notification);
+        }
+    });
+}
+
+function refuseWarningMailDispatch(): void
+{
+    config([
+        'mail.default' => 'smtp',
+        'mail.mailers.smtp.url' => null,
+        'mail.mailers.smtp.host' => 'smtp.resend.com',
+        'app.frontend_url' => 'http://localhost:3000',
+    ]);
+}
+
+function refusingClinicalDisk(): FilesystemAdapter
+{
+    $name = config('clinical.disk');
+    $fake = Storage::disk($name);
+
+    $disk = new class($fake->getDriver(), $fake->getAdapter(), $fake->getConfig()) extends FilesystemAdapter
+    {
+        // Recusa como o disco real com `throw` desligado: apaga os outros caminhos e devolve falso. Não reproduz o disco que lança exceção.
+        public array $refused = [];
+
+        public function delete($paths)
+        {
+            $paths = is_array($paths) ? $paths : func_get_args();
+            $accepted = array_values(array_diff($paths, $this->refused));
+
+            $deleted = $accepted === [] || parent::delete($accepted);
+
+            return $deleted && count($accepted) === count($paths);
+        }
+    };
+
+    Storage::set($name, $disk);
+
+    return $disk;
+}
+
+function routinePurgedCounts(): array
+{
+    return Activity::query()
+        ->where('log_name', 'trial')
+        ->where('description', 'purged')
+        ->sole()
+        ->properties['counts'];
+}
+
 describe('vencimento', function (): void {
     it('vence o teste no fim do prazo e registra a transição, sem mexer antes disso', function (): void {
         $clinic = Clinic::factory()->trial()->create();
@@ -284,6 +402,7 @@ describe('aviso de eliminação', function (): void {
     it('avisa só o owner, sete dias antes da eliminação e uma única vez, com a data da eliminação', function (): void {
         $clinic = Clinic::factory()->trial()->create();
         $owner = routineStaff($clinic, 'owner');
+        $admin = routineStaff($clinic, 'admin');
         $professional = routineStaff($clinic, 'professional');
 
         $this->travelTo(routineDay(97)->subMinute());
@@ -296,6 +415,7 @@ describe('aviso de eliminação', function (): void {
         runTrialRoutine();
 
         Notification::assertSentToTimes($owner, TrialDeletionWarningNotification::class, 1);
+        Notification::assertNotSentTo($admin, TrialDeletionWarningNotification::class);
         Notification::assertNotSentTo($professional, TrialDeletionWarningNotification::class);
         Notification::assertSentTo(
             $owner,
@@ -306,34 +426,169 @@ describe('aviso de eliminação', function (): void {
             ->and(routineTrialLog($clinic, 'deletion_warned'))->toBe(1);
     });
 
-    it('não avisa nem elimina a clínica sem owner', function (): void {
+    it('pula o owner desativado, mesmo o mais antigo, e avisa o owner ativo', function (): void {
         $clinic = Clinic::factory()->trial()->create();
-        routineStaff($clinic, 'professional');
+        routineStaff($clinic, 'owner', ['is_active' => false, 'created_at' => routineDay(-30)]);
+        $activeOwner = routineStaff($clinic, 'owner');
+        routineStaff($clinic, 'admin');
 
         $this->travelTo(routineDay(97));
+        runTrialRoutine();
+
+        Notification::assertSentTimes(TrialDeletionWarningNotification::class, 1);
+        Notification::assertSentTo($activeOwner, TrialDeletionWarningNotification::class);
+    });
+
+    it('avisa um admin ativo quando nenhum owner ativo recebe e-mail, e elimina na data avisada', function (Closure $owners): void {
+        $clinic = Clinic::factory()->trial()->create();
+        $owners($clinic);
+        $admin = routineStaff($clinic, 'admin');
+
+        $this->travelTo(routineDay(97));
+        $this->artisan('clinic:process-trials')
+            ->expectsOutputToContain(TrialRoutineOutcome::WarnedAdmin->label())
+            ->assertSuccessful();
+
+        Notification::assertSentTimes(TrialDeletionWarningNotification::class, 1);
+        Notification::assertSentTo(
+            $admin,
+            TrialDeletionWarningNotification::class,
+            fn (TrialDeletionWarningNotification $notification): bool => str_contains($notification->toMail()->subject, '18/04/2027'),
+        );
+        expect($clinic->fresh()->trial_deletion_warned_at->equalTo(routineDay(97)))->toBeTrue();
+
+        $this->travelTo(routineDay(104));
+        runTrialRoutine();
+
+        expect(Clinic::withTrashed()->whereKey($clinic->id)->exists())->toBeFalse();
+    })->with([
+        'sem owner' => [fn (Clinic $clinic) => routineStaff($clinic, 'professional')],
+        'owner com e-mail bloqueado' => [fn (Clinic $clinic) => routineUnreachable(routineStaff($clinic, 'owner'))],
+        'só owner desativado' => [fn (Clinic $clinic) => routineStaff($clinic, 'owner', ['is_active' => false])],
+    ]);
+
+    it('retém sem avisar nem eliminar a clínica sem owner ou admin ativo que receba e-mail, e alerta o operador uma vez por dia', function (Closure $staff): void {
+        config(['billing.operator_alert_email' => ROUTINE_OPERATOR_EMAIL]);
+        $clinic = Clinic::factory()->trial()->create();
+        $staff($clinic);
+        $neighbour = Clinic::factory()->create();
+        routineStaff($neighbour, 'owner');
+        routineStaff($neighbour, 'admin');
+
+        $this->travelTo(routineDay(97));
+        $this->artisan('clinic:process-trials')
+            ->expectsOutputToContain(TrialRoutineOutcome::Retained->label())
+            ->assertSuccessful();
         runTrialRoutine();
         $this->travelTo(routineDay(300));
         runTrialRoutine();
 
-        Notification::assertNothingSent();
-        expect($clinic->fresh())->not->toBeNull()
-            ->and($clinic->fresh()->trial_deletion_warned_at)->toBeNull();
+        $personalData = [
+            $clinic->name, $clinic->document, $clinic->email,
+            ...User::withTrashed()->where('clinic_id', $clinic->id)->pluck('email')->all(),
+        ];
+
+        Notification::assertSentTimes(TrialDeletionWarningNotification::class, 0);
+        Notification::assertSentOnDemandTimes(OperatorAlertNotification::class, 2);
+        Notification::assertSentOnDemand(
+            OperatorAlertNotification::class,
+            function (OperatorAlertNotification $notification, array $channels, AnonymousNotifiable $notifiable) use ($clinic, $personalData): bool {
+                $mail = json_encode($notification->toMail()->toArray(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+                return $notifiable->routes['mail'] === ROUTINE_OPERATOR_EMAIL
+                    && str_contains($mail, $clinic->id)
+                    && collect($personalData)->filter()->every(fn (string $data): bool => ! str_contains($mail, $data));
+            },
+        );
+        expect(Clinic::query()->whereKey($clinic->id)->exists())->toBeTrue()
+            ->and($clinic->fresh()->trial_deletion_warned_at)->toBeNull()
+            ->and(routineTrialLog($clinic, 'deletion_warned'))->toBe(0);
+    })->with([
+        'sem owner nem admin' => [fn (Clinic $clinic) => routineStaff($clinic, 'professional')],
+        'owner com e-mail bloqueado e sem admin' => [fn (Clinic $clinic) => routineUnreachable(routineStaff($clinic, 'owner'))],
+        'só admin desativado' => [fn (Clinic $clinic) => routineStaff($clinic, 'admin', ['is_active' => false])],
+    ]);
+
+    it('lista como retida só a clínica com o aviso devido e ninguém que o receba', function (): void {
+        $retained = clinicAwaitingWarning(100);
+        routineUnreachable(routineStaff($retained, 'owner'));
+        routineStaff($retained, 'owner', ['is_active' => false]);
+        routineStaff($retained, 'admin', ['is_active' => false]);
+        $reachable = clinicAwaitingWarning(100);
+        routineUnreachable(routineStaff($reachable, 'owner'));
+        routineStaff($reachable, 'admin');
+        $notDue = clinicAwaitingWarning(10);
+        routineStaff($notDue, 'professional');
+
+        $this->artisan('clinic:retained-trials')
+            ->expectsOutputToContain($retained->id)
+            ->doesntExpectOutputToContain($reachable->id)
+            ->doesntExpectOutputToContain($notDue->id)
+            ->assertSuccessful();
     });
 
-    it('não marca como avisada nem elimina a clínica cujo owner tem o e-mail bloqueado', function (): void {
+    it('com o e-mail já despachado e a gravação da marca falhando, termina com falha sem marca e repete e grava o aviso no dia seguinte', function (): void {
         $clinic = Clinic::factory()->trial()->create();
         $owner = routineStaff($clinic, 'owner');
-        UndeliverableAddress::factory()->create(['address' => $owner->email]);
+        failFirstWarningMarkWrite();
 
         $this->travelTo(routineDay(97));
         $this->artisan('clinic:process-trials')
-            ->expectsOutputToContain('aviso não entregue')
-            ->assertSuccessful();
-        $this->travelTo(routineDay(120));
+            ->expectsOutputToContain(TrialRoutineOutcome::Failed->label())
+            ->assertFailed();
+
+        Notification::assertSentToTimes($owner, TrialDeletionWarningNotification::class, 1);
+        expect($clinic->fresh()->trial_deletion_warned_at)->toBeNull()
+            ->and(routineTrialLog($clinic, 'deletion_warned'))->toBe(0);
+
+        $this->travelTo(routineDay(98));
         runTrialRoutine();
 
-        Notification::assertNothingSent();
-        expect(Clinic::query()->whereKey($clinic->id)->exists())->toBeTrue()
+        Notification::assertSentToTimes($owner, TrialDeletionWarningNotification::class, 2);
+        expect($clinic->fresh()->trial_deletion_warned_at->equalTo(routineDay(98)))->toBeTrue()
+            ->and(routineTrialLog($clinic, 'deletion_warned'))->toBe(1);
+    });
+
+    it('não grava a marca nem registra o aviso na trilha quando o despacho do e-mail falha', function (): void {
+        $clinic = Clinic::factory()->trial()->create();
+        routineStaff($clinic, 'owner');
+        refuseWarningMailDispatch();
+
+        $this->travelTo(routineDay(97));
+        $this->artisan('clinic:process-trials')
+            ->expectsOutputToContain(TrialRoutineOutcome::Failed->label())
+            ->assertFailed();
+
+        expect($clinic->fresh()->trial_deletion_warned_at)->toBeNull()
+            ->and(routineTrialLog($clinic, 'deletion_warned'))->toBe(0);
+    });
+
+    it('não despacha nem grava a marca quando o endereço escolhido é bloqueado antes do despacho', function (): void {
+        $clinic = Clinic::factory()->trial()->create();
+        $owner = routineStaff($clinic, 'owner');
+        duringWarningDispatch(fn () => routineUnreachable($owner));
+
+        $this->travelTo(routineDay(97));
+        $this->artisan('clinic:process-trials')
+            ->expectsOutputToContain(TrialRoutineOutcome::Unchanged->label())
+            ->assertSuccessful();
+
+        Notification::assertSentTimes(TrialDeletionWarningNotification::class, 0);
+        expect($clinic->fresh()->trial_deletion_warned_at)->toBeNull()
+            ->and(routineTrialLog($clinic, 'deletion_warned'))->toBe(0);
+    });
+
+    it('não grava a marca da clínica convertida durante o despacho do aviso', function (): void {
+        $clinic = Clinic::factory()->trial()->create();
+        routineStaff($clinic, 'owner');
+        duringWarningDispatch(fn () => app(ClinicTrialService::class)->convert($clinic->document));
+
+        $this->travelTo(routineDay(97));
+        $this->artisan('clinic:process-trials')
+            ->expectsOutputToContain(TrialRoutineOutcome::Unchanged->label())
+            ->assertSuccessful();
+
+        expect($clinic->fresh()->access_status)->toBe(ClinicAccessStatus::Active)
             ->and($clinic->fresh()->trial_deletion_warned_at)->toBeNull()
             ->and(routineTrialLog($clinic, 'deletion_warned'))->toBe(0);
     });
@@ -452,6 +707,34 @@ describe('eliminação', function (): void {
         }
     });
 
+    it('deixa pendente o arquivo que o storage recusa, conta no evento só o que saiu e o apaga na rodada em que o storage aceita', function (): void {
+        $clinic = clinicDueForPurge();
+        [$photo, $thumbnail, $refused] = populateClinicForPurge($clinic)['files'];
+        $disk = refusingClinicalDisk();
+        $disk->refused = [$refused];
+
+        runTrialRoutine();
+
+        expect(routinePurgedCounts())->toMatchArray(['files' => 2, 'files_pending' => 1])
+            ->and(PendingFileDeletion::query()->pluck('path')->all())->toBe([$refused]);
+        $disk->assertMissing([$photo, $thumbnail]);
+        $disk->assertExists($refused);
+        $attemptsAfterPurge = PendingFileDeletion::query()->sole()->attempts;
+
+        $this->travelTo(routineDay(1));
+        runTrialRoutine();
+
+        expect(PendingFileDeletion::query()->sole()->attempts)->toBeGreaterThan($attemptsAfterPurge);
+        $disk->assertExists($refused);
+
+        $disk->refused = [];
+        $this->travelTo(routineDay(2));
+        runTrialRoutine();
+
+        $disk->assertMissing($refused);
+        expect(PendingFileDeletion::query()->exists())->toBeFalse();
+    });
+
     it('não elimina a clínica convertida depois do aviso e mantém todos os dados', function (): void {
         $clinic = Clinic::factory()->trial()->create();
         $data = populateClinicForPurge($clinic);
@@ -501,6 +784,28 @@ describe('eliminação', function (): void {
             ->and(Clinic::query()->whereKey($failing->id)->exists())->toBeTrue()
             ->and(User::query()->where('clinic_id', $failing->id)->count())->toBe(1);
     });
+});
+
+it('segue com a rotina do dia e termina com falha atribuída aos arquivos pendentes quando só a nova tentativa deles falha', function (): void {
+    $clinic = Clinic::factory()->create([
+        'access_status' => ClinicAccessStatus::Trial,
+        'trial_ends_at' => now()->subMinute(),
+    ]);
+    app()->bind(PendingFileDeletionRepositoryInterface::class, fn () => new class extends PendingFileDeletionRepository
+    {
+        // Falha na leitura das pendências, como o banco recusando a consulta; não reproduz a falha no meio do lote.
+        public function nextBatch(int $limit): Collection
+        {
+            throw new RuntimeException('consulta recusada');
+        }
+    });
+
+    $this->artisan('clinic:process-trials')
+        ->expectsOutputToContain('arquivos pendentes')
+        ->doesntExpectOutputToContain('0 clínica(s)')
+        ->assertFailed();
+
+    expect($clinic->fresh()->access_status)->toBe(ClinicAccessStatus::TrialExpired);
 });
 
 it('agenda a rotina do teste gratuito para todo dia às 4h', function (): void {
