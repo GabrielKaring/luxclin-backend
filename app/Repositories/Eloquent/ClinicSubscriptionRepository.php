@@ -12,9 +12,12 @@ use Illuminate\Support\Collection;
 
 class ClinicSubscriptionRepository implements ClinicSubscriptionRepositoryInterface
 {
+    // Sem o escopo do autenticado: no portal público, um bearer de outra clínica faria a
+    // consulta voltar vazia, e a clínica pedida pareceria ativa e sem assinatura.
     public function currentFor(string $clinicId): ?ClinicSubscription
     {
         return ClinicSubscription::query()
+            ->withoutGlobalScope('tenant')
             ->where('clinic_id', $clinicId)
             ->where('status', SubscriptionStatus::Active)
             ->first();

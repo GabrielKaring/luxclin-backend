@@ -111,6 +111,13 @@ class ClinicRepository implements ClinicRepositoryInterface
         return $clinic->fresh();
     }
 
+    public function setFinancialModuleSince(Clinic $clinic, ?CarbonInterface $since): Clinic
+    {
+        $clinic->forceFill(['financial_module_since' => $since])->save();
+
+        return $clinic;
+    }
+
     public function markSettingsConfirmed(string $id, CarbonInterface $at): void
     {
         Clinic::query()

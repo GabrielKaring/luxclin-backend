@@ -290,12 +290,17 @@ failed`), payload podado após 90 dias (tem dado pessoal).
 | 53 | Preço muda | preço travado na assinatura | 3, 9 |
 | 54 | Owner de outra clínica vê assinatura alheia | `HasTenantScope`; rotas pela clínica do usuário | 3, 7 |
 | 55 | Chave de API com permissão demais | `deploy.md` lista só as permissões necessárias | 12 |
+| 56 | Clínica em teste "queima" CNPJ de terceiros trocando o CNPJ em settings, e a empresa dona perde o teste | **Risco aceito** (humano, 09/10/2026). A empresa pode assinar normalmente; o operador pode conceder um período manual (`clinic:convert-trial --plan --until` para clínica em teste; `billing:grant --until` para as demais — desvio do CP3) | 2, 3 |
+| 57 | Oráculo "este CNPJ/e-mail já passou pelo Luxclin" (uma resposta por clínica em teste) | **Risco aceito**: soma pouco ao oráculo que já existe (`TAKEN`) | 2 |
+| 58 | Dois cadastros simultâneos com aliases do mesmo e-mail ganham os dois o teste | Serialização por impressão (lock) na conferência e na gravação | 2 |
 
 ## Pré-requisito do CP7: validação em Dev Mode (fora da máquina de checkpoints)
 
 Humano + Planner, antes do CP7, porque a documentação se contradiz. Precisa de chave de API de Dev Mode e endpoint
 HTTPS público (túnel ou `webhook.site`). Payloads reais salvos em `.claude/state/abacatepay-devmode/` (fixture do
-QA); respostas registradas no `plan.md` (Contexto verificado):
+QA); respostas registradas no `plan.md` (Contexto verificado). **Roteiro pronto, com os comandos `curl` e as
+novidades da doc de 10/10/2026 (`retryPolicy` padrão 3/1, `subscription.trial_started`, status `EXPIRED`):**
+`.claude/state/abacatepay-devmode/roteiro.md`.
 1. Assinatura aceita PIX? Como a renovação por PIX chega ao cliente?
 2. Nome real do ciclo anual e status reais da assinatura; o que `GET /subscriptions/get` devolve (há data de período?).
 3. A renovação paga numa retentativa mantém a âncora do ciclo ou reancora na data do pagamento?
@@ -320,6 +325,10 @@ QA); respostas registradas no `plan.md` (Contexto verificado):
 | CP10 | Mudanças imediatas | upgrade proporcional, abaixo do mínimo na renovação, mensal→anual | nada libera antes de pagar; mensal cancelada só após anual confirmada; desfaz downgrade pendente |
 | CP11 | Mudanças no fim do período | downgrade agendado, cancelamento, reativação | downgrade e cancelamento valem no fim; nenhuma cobrança após cancelar; aviso a todos os owners; reativação credita dias |
 | CP12 | E-mails e documentação | e-mails da régua e de fim de teste; docs, spec, `CLAUDE.md` | cada e-mail uma vez por marco; review dos docs |
+
+**Regra do humano para todo CP (09/10/2026): nada de docblock novo** (classe, método, migration). Comentário só
+quando a regra não for óbvia pelo código, e em linha. Docblock ausente ou removido não é achado de review: o
+humano os remove à mão.
 
 **Regra para todo CP que mexe em rota ou no `/me`:** regenerar `docs/api/openapi.yaml` (o CI falha com deriva) e
 ajustar as tabelas dos testes de arquitetura de rota (`RoutePermissionMatrixTest`, `RouteAuthorizationArchitectureTest`).
@@ -369,6 +378,59 @@ nos models de billing).
   (owner explícito); comandos; `MeController`/`UserResource`; seeder de preços; factories `ClinicSubscription`/`BillingPrice`
   e estado `subscribed()` na `ClinicFactory`. Testes afetados: `PermissionMatrixTest.php:73` (11 → 12 módulos).
 - **Fica de fora:** gates (CP4–6); gateway (CP7+).
+- **Herdados do CP2 (decisão do humano, 10/10/2026):**
+  1. **Deadlock teórico.** `ClinicProvisioningService.php` ~`:100` toma o lock de CNPJ antes de inserir a clínica,
+     enquanto o onboarding (`ClinicOnboardingService` ~`:187`) e as settings (`ClinicSettingsService` ~`:86-88`)
+     gravam o CNPJ antes de pedir o lock em `documentInformed`. Com o `clinic:provision` e um owner gravando o
+     mesmo CNPJ ao mesmo tempo, o Postgres aborta um com 40P01. O lock de CNPJ é redundante com o índice único de
+     `clinics.document` (`probe-race-cnpj`): **remova o lock de CNPJ** em `createTenant` e em `documentInformed`,
+     mantendo o de e-mail. Ajuste no doc 18 a frase "A criação trava o e-mail e depois o CNPJ".
+  2. **Pré-existente.** O `clinic:provision` não trata `QueryException` (violação de unicidade ou deadlock) e quebra
+     com erro cru. Trate com mensagem clara e código de saída de falha, no mesmo CP em que o comando passa a
+     exigir `--plan`.
+- **Implementado em 10/10/2026, ainda sem gates.** O humano pediu só a implementação nesta sessão; review e QA
+  ficam para outra sessão. Desvios que o implementador relatou e que os gates precisam validar:
+  1. **A matriz fica com 11 módulos.** `billing` não entra em `/settings/permissions` (`PermissionModule::matrix()`
+     novo); o owner tem `billing.manage` no banco, mas a matriz não mostra; dar `billing.manage` ao admin pela
+     matriz devolve 422. A `PermissionMatrixTest.php:73` **não** muda (o plano previa 11 → 12).
+  2. **`plan.source` é `null`** na clínica sem assinatura (Essencial). O contrato do front não previa esse caso.
+  3. **`billing:grant` recusa clínica em teste** e manda usar `clinic:convert-trial --plan --until`: conceder sem
+     converter deixaria um `trial_expired` com assinatura, e a FK `restrict` quebraria a eliminação.
+  4. **`--interval` é opcional** em todos os comandos: assinatura manual pode ter `interval: null`.
+  5. **`recommended`**: `profissional` se a clínica gerou comissão ou tem cliente com conta no portal (`client` com
+     senha), senão `essencial`; fora do teste, `null`.
+  6. **Spec:** `scheduled_change` sai tipado como `string` no `openapi.yaml`, porque o Scribe infere pelo exemplo
+     `null`. A descrição diz que é objeto. É candidato a achado de review.
+  7. **Status da assinatura** é enum próprio (`SubscriptionStatus`: `active`, `ended`), com índice único parcial de
+     uma `active` por clínica. O CP4 amplia.
+  8. Docs além da frase pedida: doc 08 (seção "Clínica em teste gratuito"), doc 18 (linha 23 e conversão) e o
+     runbook do `deploy.md`, com as opções novas dos comandos.
+  9. Banco de dev: migrations do CP2 e do CP3 aplicadas (backfill de 11 `legacy`); seeders `RolesAndPermissions`,
+     `BillingPrice` e `TestUsers` rodados.
+  - **Testes que mudam de sentido (lista do implementador, para o QA):** `ClinicRolesTest.php:79,140,152`;
+    `PermissionMatrixTest.php:133`; `MeClinicTest.php:98`; `ClinicTrialCommandsTest.php` (8 casos: helper `:27`,
+    `:80`, `:104`, `:134`, `:136`); `ProvisionClinicCommandTest.php` (5 casos, helper `:23`);
+    `EmailCanonicalizationTest.php:284,302,309`; `ClinicTrialRoutineTest.php:584,745`. Sem prova: outra clínica
+    no `/me`, corrida real do `QueryException`, duas concessões simultâneas contra o índice parcial e o fim do
+    deadlock com o lock de CNPJ removido (ver `.claude/state/cp3/axes.md`).
+- **Gates, rodada 1 (10/10/2026):** review FAIL por um IMPORTANTE: o `catch (QueryException)` genérico do
+  `clinic:provision` engole todo erro de banco sem `report()` e diz "nada foi criado" depois do commit do tenant.
+  Junto, 7 MENORES: doc 04, `scheduled_change` tipado `string` na spec, `enforce_modules` sem padrão fechado no
+  `config()`, `grantUnlessSubscribed` sem a guarda de teste, `billing:status` (UTC, status gravado, `recommended`
+  calculado à toa), `PlanCode::label` sem leitor e o nome da clínica na mensagem do grant. QA PASS com 134 casos
+  e 2 mutações mortas. Os oito itens voltaram ao implementador.
+- **Decisão em aberto para o humano:** o `/me` do papel `client` (paciente do portal) recebe `clinic.plan`
+  (`founder`, `recommended`) e `clinic.billing.contact_name` (nome do owner). O review sugere omitir. Contra:
+  o portal pode precisar de `plan.modules` para avisar "portal indisponível" a partir do CP5. Pré-existente: o
+  `/me` já expõe ao `client` o CNPJ, o `uses_commission` e o `access` da clínica.
+- **Gates, rodada 2 (10/10/2026):** review PASS (os 8 achados resolvidos, sem regressão) e QA PASS (139 casos em
+  12 arquivos). O fix tirou o `catch` do comando e classificou as falhas no `ClinicProvisioningService` em volta só
+  do `createTenant`; a guarda de clínica em teste foi para o `grantTo`. Os 4 MENORES que sobraram foram distribuídos
+  no CP5, CP7, CP11 e CP12. CP3 fechado e commitado pelo humano (`b05f5d1`).
+- **Ao fechar o CP3 (pedido do humano, 09/10/2026):** o Planner atualiza `.claude/state/frontend-brief-lux-200.md`
+  com o contrato real do `/me`: um JSON tirado de resposta de verdade (trial, manual e sem assinatura), os valores
+  possíveis de cada campo e o que divergiu do planejado. A atualização entra como seção "Atualização do CP3" e é
+  entregue ao humano junto com o relatório de fechamento, pronta para mandar ao front.
 
 ### CP4 — Régua de acesso por assinatura
 
@@ -385,6 +447,31 @@ nos models de billing).
   `ProvisionClinicCommand::accessLabel`, `MeController` (descrições do Scribe), `routes/console.php`, `CLAUDE.md`
   (códigos). Testes afetados: `ClinicTrialWriteRestrictionTest` (datasets), `MeClinicAccessTest`.
 - **Fica de fora:** e-mails (CP12); gateway.
+- **Implementado em 10/10/2026 (sessão v9).** Desvios relatados, para os gates validarem:
+  1. `canceled` é alcançável por dado via `clinic_subscriptions.canceled_at` na assinatura vigente (status
+     `active`); o `SubscriptionStatus` não foi ampliado, para não mexer no índice parcial. CP9/CP11 podem rever.
+  2. `billing:revoke` numa clínica bloqueada deixa a clínica sem assinatura, logo `active` no Essencial: o operador
+     consegue liberar uma bloqueada revogando a assinatura. **Decisão do humano em aberto.**
+  3. A fundadora só sai pela rotina; com a rotina parada a flag fica, sem efeito até o checkout.
+  4. O gate de acesso roda antes do `permission:` (na bloqueada, quem não tem a permissão recebe
+     `CLINIC_ACCESS_BLOCKED`, não `FORBIDDEN`).
+  5. A "lista mínima de clientes" é o `GET /clients` existente, sem mudar o formato.
+  6. `clinic:provision --until` mostra "active até <fim>".
+  - **Não entregue (falta), vai para o CP7/CP8:** o purge recusar clínica com pagamento ou checkout pendente e a
+    rotina apagar checkouts pendentes de clínica eliminável, porque `billing_checkouts` (CP7) e `billing_payments`
+    (CP8) ainda não existem.
+- **Gates, rodada 1 (10/10/2026):** review PASS (nenhum crítico ou importante; os 6 desvios aceitos). Menores
+  distribuídos no CP5, CP6 e CP12. **Decisões do humano pedidas pelo review:**
+  1. `billing:revoke` em clínica com status efetivo diferente de `active` libera a clínica (sem assinatura =
+     `active` no Essencial). Recomendação: o `revoke` recusar (ou exigir confirmação) quando o status efetivo não
+     for `active`.
+  2. `GET /clients` na bloqueada devolve o `ClientResource` inteiro (não é "mínima"). A favor: portabilidade do
+     cadastro, sem endpoint novo. Contra: a bloqueada consulta o cadastro de pacientes de graça.
+  3. Observação de produto (matriz #22 parcial): a bloqueada não leva documentos clínicos nem fotos (o PDF não os
+     inclui; `/clients/{c}/documents` e a timeline ficam atrás do gate).
+  - Ressalva para CP9/CP11: se o cancelamento passar a gravar `status=ended`, o `currentFor` devolve nulo e a
+    clínica cai em `active`/Essencial em vez de `canceled`. O cancelamento precisa manter a assinatura `active`
+    com `canceled_at` até o fim do período (ou o `ClinicAccessService` precisa ler a encerrada).
 
 ### CP5 — Gate de módulo nas rotas
 
@@ -395,6 +482,42 @@ nos models de billing).
 - **Onde, provavelmente:** middleware + alias, `routes/api/{financial,analytics,portal}.php`, `bootstrap/app.php`,
   `app/Models/User.php`, `MeController`, `PermissionMatrixResource:30`, `Rules/MatrixPermission.php:17`.
 - **Fica de fora:** superfícies sem rota (CP6).
+- **Herdado do CP3:** o mapa `PermissionName` → `PlanModule` (`patients.view-own-portal` → `client_portal`) nasce
+  aqui; o CP3 não o criou porque ficaria sem leitor.
+- **Herdado do CP3 (decisão do humano, 10/10/2026):** o `/me` do papel `client` **omite** `clinic.plan` e
+  `clinic.billing`, junto com a máscara de permissões do `/me`. O portal não depende desses blocos, porque reage aos
+  códigos de erro (brief do front, seção 4.5). Atualize a seção "Ainda não definido" do brief do front numa
+  "Atualização do CP5".
+- **Herdados do review do CP4 (menores, sem nova rodada no CP4):**
+  1. Estender a omissão do `client` às datas novas de `access` (`current_period_end`, `grace_ends_at`,
+     `blocked_at`): elas mostram ao paciente a situação comercial da clínica.
+  2. `ClinicAccessGate::denial`: as mensagens chegam ao paciente no portal ("pagamento em atraso"); para o `client`,
+     usar texto neutro ("Portal indisponível no momento. Fale com a clínica."). A mensagem do `Blocked` diz "por
+     falta de pagamento" também para quem chegou ao bloqueio por cancelamento: texto que sirva aos dois. Os braços
+     `Suspended`/`Canceled` quase idênticos podem se juntar.
+  3. `ClinicAccessStatus::followsSubscription()` é exatamente `! isConvertible()`: uma fonte só.
+  4. `ClinicAccessService::statusAt` recebe `$now`, mas o ramo `Trial` usa `isTrialRunning` (relógio real): passar
+     o `$now` adiante.
+  5. `ProvisionClinicCommand::accessLabel` no `--resend` de clínica bloqueada mostra "blocked até <data passada>".
+- **Implementado em 10/10/2026 (sessão v9).** Desvios relatados, para os gates validarem:
+  1. Ordem do grupo do portal: `role:client` → `onboarding.completed` → `clinic.readable` → `clinic.writable` →
+     `plan.module` → `permission:` (antes o `permission:` vinha logo depois do `role:client`), para o paciente de
+     clínica bloqueada receber `CLINIC_ACCESS_BLOCKED`, não `PLAN_UPGRADE_REQUIRED`.
+  2. A matriz recusa módulo fora do plano com **422 `VALIDATION_ERROR`** em `details.permissions.N`, não 403.
+  3. **Congelamento na matriz:** a permissão de módulo fora do plano que o papel já tinha fica gravada mesmo quando
+     o pedido a omite (o front reenviaria a matriz sem os itens travados e revogaria tudo). Contrato novo para o
+     front.
+  4. Para o `client`, os gates de acesso tiram `blocked_at`/`deletion_at` (ficam `status` e o texto neutro).
+  5. `PLAN_UPGRADE_REQUIRED` do `client` é igual ao da equipe (`module`, `required_plan`): mostra ao paciente o plano
+     da clínica. **Decisão aberta para o humano** (o front não exibe isso ao paciente).
+  6. `accessLabel` corrigido em todos os estados (não só no `blocked`).
+  - Matriz: cada módulo ganha `available` e `required_plan` no GET.
+  - Pré-existente: o portal devolve ao paciente `ONBOARDING_INCOMPLETE` com texto para a equipe.
+- **Gates, rodada 1 (10/10/2026):** review PASS (nenhum crítico ou importante; desvios 1, 2, 3, 4 e 6 aceitos; o 5
+  vai ao humano). Efeito colateral do congelamento (desvio 3), para o humano saber: enquanto o módulo está fora do
+  plano, a permissão congelada não pode ser revogada e volta a valer no instante do upgrade. No desvio 5, o paciente
+  também recebe `required_plan` nas rotas internas (`/commissions`, `/analytics`) no Essencial. Menores
+  distribuídos no CP6 e no CP12.
 
 ### CP6 — Gate de módulo no domínio
 
@@ -406,6 +529,23 @@ nos models de billing).
   `DashboardService` (`:89-103`), `PortalRegistrationService` (`:54`, `:112`, `:180-201`) + `ProcessPortalRegistration`,
   `FeatureStoreBuildService::resolveClinics` (`:42-53`) + query no `ClinicRepository`.
 - **Fica de fora:** rota interna do feature store (quem chama é só o serviço de ML com token; o build já filtra).
+- **Herdado do CP3:** a migration de `clinics.financial_module_since` nasce aqui, junto com quem mantém o marco.
+- **Herdado do review do CP4:** num endpoint público (`POST /portal/register`, `/register/confirm`), um bearer token
+  de outra clínica aplica o `HasTenantScope` dessa outra clínica à consulta da `ClinicSubscription`: volta vazia,
+  dá `Active` e contorna a recusa por suspensão. O CP6 usa o mesmo caminho para o plano: ler a assinatura sem o
+  escopo do usuário autenticado (por `clinic_id` explícito) no portal público.
+- **Herdados do review do CP5:**
+  1. O override do `hasPermissionTo` (CP5) já esconde o faturamento do painel no Essencial com a chave ligada
+     (`DashboardService:91`): o CP6 confere e não duplica.
+  2. Performance: com a chave ligada, cada `can()` de permissão paga concedida custa 2 consultas (`clinics->find` +
+     `currentFor`), sem memória na requisição, e o `app(EntitlementService::class)` é resolvido a cada `can()`
+     verdadeiro (inclusive no `seesFullPatientIdentity()` por item do `ClientResource`). Checar o `planModule()`
+     antes de resolver o service e guardar os módulos da clínica por requisição.
+  3. `EntitlementService`: `allowsPermission` lê a clínica pelo repositório e `visiblePermissions` pela relação;
+     um caminho só.
+  4. `PlanModule::requiredPlan()` depende da ordem de `PlanCode::cases()`: tornar explícito.
+  5. `UserResource` (parâmetro bool `withSubscriptionDates`) × `ClinicAccessResource::withoutSubscriptionDates()`
+     (fluente): o mesmo interruptor em dois estilos.
 
 ### CP7 — Checkout AbacatePay
 
@@ -420,6 +560,49 @@ nos models de billing).
   `config/services.php` + `.env.example`, migration `billing_checkouts`, `routes/api/billing.php` (no grupo de
   `routes/api.php:57`, fora do de `:67`), controllers/requests/resources em `Api/V1/Billing`, `CheckoutService`,
   limiter `billing-checkout`, binding no `AppServiceProvider`, `UpdateClinicSettingsRequest`/Rule do CNPJ.
+- **Contrato combinado com o frontend** (`.claude/state/frontend-brief-lux-200.md`, v1, 09/10/2026):
+  - `completionUrl` e `returnUrl` do checkout = `config('app.frontend_url')` + **`/billing/return`** (a sessão do
+    frontend trocou o `/assinatura/retorno` em 10/10/2026: o front usa rotas em inglês, `/billing`,
+    `/billing/plans` e `/billing/return`), com o caminho em `config/billing.php`;
+  - `POST /billing/checkout` → **201** `{"data": {"checkout_url": ...}}`; sem CNPJ → **422** com `details.document`;
+  - `GET /billing/plans` → lista com `code`, `name`, `modules`, `recommended` e `prices[{interval, amount_cents}]`,
+    já com o preço de fundadora quando couber;
+  - `GET /billing/subscription` → plano, intervalo, estado, `current_period_end`, `cancel_at_period_end`,
+    `scheduled_change`, `payments[{paid_at, amount_cents, method, receipt_url}]` e o checkout pendente.
+  Se algum nome mudar, atualize o brief do frontend numa seção "Atualização do CP7".
+- **Respostas à sessão do frontend (10/10/2026), que viraram contrato** (o front já mocka por elas; mudar
+  qualquer uma exige avisar o front):
+  - **CP5, `PLAN_UPGRADE_REQUIRED`:** `module` com os valores de `PlanModule` (`financial`, `client_portal`,
+    `predictive_analytics`); `required_plan` é o **code** (`profissional`, `premium`), nunca o nome.
+  - **CP4:** `SUBSCRIPTION_INACTIVE` traz no topo `status` (o `access.status`: `suspended` ou `canceled`) e
+    `blocked_at`; `CLINIC_ACCESS_BLOCKED` traz só `status` (`blocked`); o `TRIAL_EXPIRED` de hoje já traz
+    `deletion_at` no topo.
+  - **CP6, painel:** `GET /api/v1/dashboard` continua 200; sem o módulo `financial`, `data.today.revenue` vem
+    `null` (a chave fica), igual ao que já acontece sem `financial.view-reports`.
+  - **CP7, `GET /billing/subscription`:** `{"data": {plan, interval, status, current_period_end,
+    cancel_at_period_end, scheduled_change, payments: [{paid_at, amount_cents, method, receipt_url}],
+    pending_checkout: {checkout_url, plan, interval, created_at} | null}}`; `method` é enum minúsculo `card` |
+    `pix` (`pix` só se a validação em Dev Mode confirmar); clínica sem assinatura nenhuma → **200 com
+    `data: null`** (nunca 404).
+  - **CP7, semântica das datas (segunda pergunta do front, 10/10/2026):** `current_period_end` é sempre o fim do
+    período pago e não muda ao longo da escada (no passado em `past_due`/`suspended`/`canceled`/`blocked`; null em
+    manual sem fim); `cancel_at_period_end` = `canceled_at` preenchido, e **continua true depois do fim** (só a
+    reativação, que é assinatura nova, zera).
+  - **CP7, `GET /billing/plans`:** só os planos vendáveis; o Premium **não** vem, e o front monta o "em breve".
+  - **CP9, `POST /billing/checkout/verify`:** corpo vazio (age sobre o checkout pendente da clínica); responde 200
+    com o mesmo corpo do `GET /billing/subscription`; 429 `TOO_MANY_REQUESTS` com `Retry-After`.
+  - **CP10/CP11, `POST /billing/subscription/change`:** upgrade → **201** `{"data": {checkout_url, amount_cents}}`;
+    downgrade e upgrade abaixo do mínimo → **200** `{"data": {scheduled_change, lost_modules}}` (`lost_modules`
+    com valores de `PlanModule`, vazio no upgrade).
+  - **CP11, `POST /billing/subscription/cancel`:** responde 200 com o corpo do `GET /billing/subscription`. Lista
+    de `reason` **provisória** (fecha no CP11): `too_expensive`, `missing_features`, `not_using`,
+    `switching_provider`, `closing_business`, `other`.
+- **Herdados do CP4:** (1) o checkout confere o status efetivo antes de usar o preço de fundadora
+  (`ClinicAccessStatus::losesFounderPricing`), porque a flag só sai pela rotina; (2) com `billing_checkouts`
+  criada, `isDueForPurge` passa a recusar clínica com checkout pendente e o `billing:process` apaga os checkouts
+  pendentes de clínica eliminável (o CP8 faz o mesmo para `billing_payments`).
+- **Herdado do CP3:** `PlanCode::isSellable()` ainda não tem leitor. Ganha leitor aqui, no `GET /billing/plans` e na
+  recusa de plano não vendável no checkout.
 - **Fica de fora:** webhook (CP8); trocas (CP10–11).
 
 ### CP8 — Webhook: ativação e conversão
@@ -458,6 +641,8 @@ nos models de billing).
   (downgrade), `DELETE /billing/subscription/scheduled-change`, `POST /billing/subscription/cancel`; aplicação no
   fim do período pela rotina; aviso a todos os owners.
 - **Onde, provavelmente:** `PlanChangeService`, `CancellationService`, enum `CancellationReason`, `billing:process`.
+- **Herdado do CP3:** na spec e no Scribe do `MeController`, `scheduled_change.interval` deve ser `nullable` e as
+  subpropriedades (`plan`, `interval`, `effective_at`) precisam de descrição.
 
 ### CP12 — E-mails e documentação
 
@@ -468,6 +653,45 @@ nos models de billing).
   e eventos, permissões mínimas da chave, `catalog-sync`, chave de módulos, scheduler, segredo fora do access log
   do proxy); `CLAUDE.md` (códigos, rotas, billing, corrigir "não há cadastro público"); spec.
 - **Onde, provavelmente:** `app/Notifications/Billing*`, `billing:process`, `TrialRoutineService` (lembretes).
+- **Herdados do CP1 (decisão do humano em 2026-10-09: corrigir aqui, sem nova rodada no CP1):**
+  1. `docs/arquitetura/18-teste-gratuito-ciclo-de-vida.md` ~`:137-138`: a célula do onboarding está quebrada em
+     duas linhas; no GFM a segunda vira uma linha nova da tabela. Junte a célula numa linha só.
+  2. Doc 18 ~`:33-34`: "de um owner ou ... de um admin" precisa de "ativo".
+  3. Doc 18 ("Relê com lock", "O e-mail sai antes da marca") e linha `estado mudou…` do runbook no `deploy.md`:
+     completar o risco residual. Uma execução manual simultânea à do agendador pode mandar 2 e-mails no mesmo
+     dia, e a conversão entre a escolha e o despacho também deixa o e-mail enviado sem marca.
+  4. `app/Services/Clinic/ClinicTrialService.php` ~`:149-153` (docblock): a falha no despacho não deixa nem
+     e-mail nem marca; o "qualquer falha deixa e-mail sem marca" está errado.
+  5. `TrialRoutineOutcome::Unchanged` na conversão durante o despacho: o comando mostra "estado mudou antes do
+     processamento, nada feito", mas o e-mail já saiu. Use um rótulo/resultado verdadeiro para quem opera.
+  6. Atualize a cópia versionada `docs/planejamento/lux-200-assinatura-e-checkout.md` para a versão corrente
+     deste `plan.md`.
+- **Herdados do CP2 (decisão do humano, 10/10/2026):**
+  1. `docs/arquitetura/07-lgpd-privacidade.md` ("As impressões de quem já teve teste", "conferir se ele já teve
+     teste", "depois da eliminação do anterior") e o docblock de `ClinicProvisioningService` ~`:72-73` ("em teste se
+     o e-mail ainda não teve um") ainda dizem "já teve teste". A regra é "já passou pelo Luxclin", como diz o doc 18.
+  2. E-mail de confirmação: "sem um **novo** período de teste" soa estranho para quem veio de um `provision` sem
+     `--trial`. Use um texto neutro. A resposta HTTP continua cega, e o QA afirma "sem um novo período de teste" no
+     `ClinicTrialReuseTest`: se mudar, avise o QA.
+  3. `docs/deploy.md`, linha da `TRIAL_FINGERPRINT_KEY`: "antes da primeira clínica criada no ambiente" só vale
+     para ambiente novo. Troque pela instrução robusta "preencha antes de subir esta versão".
+  4. Docs 07/18: as clínicas anteriores ao deploy não têm impressão, porque não há preenchimento retroativo. Diga isso.
+- **Herdados do CP3:** `docs/deploy.md` precisa dizer que, em ambiente existente, o `db:seed
+  --class=RolesAndPermissionsSeeder` roda de novo (sem `billing.manage` no catálogo o `clinic:provision` falha com
+  `permissionCatalogMissing`), documentar o `BillingPriceSeeder` e a `BILLING_ENFORCE_MODULES` (comentada no
+  `.env.example` de propósito: declarada vazia, desligaria a chave em produção).
+  Também: no doc 04 (`:69-70`), quebrar a linha larga e corrigir "é assim que permissão nova do catálogo chega ao
+  dono", que agora só vale para a matriz ou para o que entra explicitamente nos defaults do owner. No
+  `DemoAgendaSeeder` (`:73`), trocar a exceção crua em clínica em teste por `$this->command->error(...)`, como o
+  ramo "nenhuma clínica" já faz.
+- **Herdados do review do CP4:** doc 18 cita `ClinicTrialService::allowsWrites` como fonte única (agora é o
+  `ClinicAccessService`) e diz "método seguro passa sem consultar o banco" (o `clinic.readable` consulta);
+  `deploy.md`, tabela do scheduler sem o `billing:process` (04:15); `docs/arquitetura/README.md:40` sem
+  `SUBSCRIPTION_INACTIVE`/`CLINIC_ACCESS_BLOCKED`; descrição do Scribe para `blocked` no `MeController` sem o
+  `GET /clients` (regenerar a spec).
+- **Herdado do review do CP5:** a lista de códigos do `docs/arquitetura/README.md` ganha `PLAN_UPGRADE_REQUIRED`.
+  A spec por endpoint não documenta `PLAN_UPGRADE_REQUIRED` (nem `TRIAL_EXPIRED`/`SUBSCRIPTION_INACTIVE`/
+  `ONBOARDING_INCOMPLETE`): decidir se o doc 14 explica os 403 transversais num lugar só.
 - **Fica de fora:** WhatsApp; mensagens de reativação pós-cancelamento (E4).
 
 ## Riscos e decisões em aberto
@@ -525,6 +749,29 @@ nos models de billing).
   cancelamento conferidos no dashboard da AbacatePay.
 
 ## Histórico de versões
+
+- **v1.6 (2026-10-12):** CP4 (`b3e7f5d`) e CP5 (`b7ff86e`) fechados; CP6 implementado e commitado como WIP, sem
+  gates, para o humano trocar de computador. Cópia em `docs/planejamento/` sincronizada com esta versão e handoff
+  versionado em `docs/planejamento/lux-200-handoff.md`.
+
+- **v1.5 (2026-10-10):** CP3 commitado (`b05f5d1`). Decisões do humano: o `/me` do `client` omite `plan`/`billing`
+  no CP5; não haverá card de frontend separado, e tudo fica na mesma branch da LUX-200.
+
+- **v1.4 (2026-10-10):** CP3 fechado depois de 2 rodadas de gates. O IMPORTANTE do `catch` genérico foi corrigido.
+  Os menores restantes foram para o CP5 (o `/me` do `client`, que depende da decisão do humano), o CP7
+  (`isSellable`), o CP11 (o `interval` nullable na spec) e o CP12 (doc 04 e `DemoAgendaSeeder`). O brief do front
+  ganhou a "Atualização do CP3".
+
+- **v1.3 (2026-10-10):** CP3 implementado, **sem gates** (pedido do humano). Os desvios do implementador estão
+  na seção do CP3, o mapa permissão → módulo passou ao CP5, `financial_module_since` ao CP6 e o deploy do
+  catálogo ao CP12.
+
+- **v1.2 (2026-10-10):** CP1 (`705fded`) e CP2 (`5dbbf69`) commitados. Os herdados do CP2 entraram no CP3
+  (deadlock do lock de CNPJ, erro cru do `clinic:provision`) e no CP12 (textos). Riscos 56–58 na matriz. Regra do
+  humano: nada de docblock novo. Contrato do CP7 combinado com o brief do frontend. Pausa antes do CP3.
+
+- **v1.1 (2026-10-09):** CP1 fechado após 3 rodadas; 5 menores de texto do CP1 levados ao CP12 (seção "Herdados
+  do CP1"); a cópia em `docs/planejamento/` é atualizada no CP12.
 
 - **v1 (2026-10-09):** intake, decisões do humano, documentação da AbacatePay, 4 investigadores, red team de
   monetização e revisão do corte (12 CPs).

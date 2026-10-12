@@ -107,8 +107,13 @@ class User extends Authenticatable
     // aqui. A permissão gravada fica intacta; só o plano da clínica a desliga enquanto o módulo estiver fora.
     public function hasPermissionTo($permission, $guardName = null): bool
     {
-        return $this->hasPermissionToIgnoringPlan($permission, $guardName)
-            && app(EntitlementService::class)->allowsPermission($this, $this->filterPermission($permission, $guardName)->name);
+        if (! $this->hasPermissionToIgnoringPlan($permission, $guardName)) {
+            return false;
+        }
+
+        $module = PermissionName::tryFrom($this->filterPermission($permission, $guardName)->name)?->planModule();
+
+        return $module === null || app(EntitlementService::class)->hasModuleInClinic($this->clinic_id, $module);
     }
 
     public function notify($instance): bool

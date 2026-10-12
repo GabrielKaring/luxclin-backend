@@ -77,6 +77,8 @@ interface ClinicRepositoryInterface
      */
     public function update(Clinic $clinic, array $data): Clinic;
 
+    public function setFinancialModuleSince(Clinic $clinic, ?CarbonInterface $since): Clinic;
+
     /**
      * Grava só o primeiro salvamento: a marca nunca é sobrescrita.
      */

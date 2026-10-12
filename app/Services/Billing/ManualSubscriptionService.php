@@ -22,6 +22,7 @@ class ManualSubscriptionService
     public function __construct(
         private readonly ClinicRepositoryInterface $clinics,
         private readonly ClinicSubscriptionRepositoryInterface $subscriptions,
+        private readonly EntitlementService $entitlements,
     ) {}
 
     public function grant(string $document, ManualSubscriptionGrant $grant): Clinic
@@ -53,7 +54,7 @@ class ManualSubscriptionService
             $this->subscriptions->end($current, $now);
         }
 
-        return $this->subscriptions->create([
+        $subscription = $this->subscriptions->create([
             'clinic_id' => $clinic->id,
             'plan' => $grant->plan,
             'interval' => $grant->interval,
@@ -62,6 +63,10 @@ class ManualSubscriptionService
             'current_period_start' => $now,
             'current_period_end' => $periodEnd,
         ]);
+
+        $this->entitlements->refreshFinancialModuleSince($clinic);
+
+        return $subscription;
     }
 
     public function grantUnlessSubscribed(Clinic $clinic, ManualSubscriptionGrant $grant): void
@@ -81,7 +86,10 @@ class ManualSubscriptionService
                 throw ManualSubscriptionException::noManualSubscription($clinic);
             }
 
-            return $this->subscriptions->end($current, now());
+            $ended = $this->subscriptions->end($current, now());
+            $this->entitlements->refreshFinancialModuleSince($clinic);
+
+            return $ended;
         });
     }
 

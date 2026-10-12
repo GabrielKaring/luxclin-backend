@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Models\Clinic;
+use App\Models\ClinicSubscription;
 use App\OAuth\Grants\ClinicOnboardingGrant;
 use App\Policies\ProfessionalPolicy;
 use App\Repositories\Contracts\AppointmentActivityRepositoryInterface;
@@ -89,6 +91,7 @@ use App\Services\Analytics\Contracts\NextProcedureClientInterface;
 use App\Services\Analytics\Contracts\PropensityClientInterface;
 use App\Services\Analytics\HttpNextProcedureClient;
 use App\Services\Analytics\HttpPropensityClient;
+use App\Services\Billing\EntitlementService;
 use App\Services\Mail\Contracts\MxResolverInterface;
 use App\Services\Mail\DnsMxResolver;
 use App\Services\Pdf\Contracts\PdfRendererInterface;
@@ -158,6 +161,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(NextProcedureClientInterface::class, HttpNextProcedureClient::class);
 
         $this->app->singleton(WorkerHeartbeatService::class);
+        $this->app->scoped(EntitlementService::class);
     }
 
     public function boot(): void
@@ -187,6 +191,7 @@ class AppServiceProvider extends ServiceProvider
         $this->definePasswordPolicy();
         $this->defineAbilities();
         $this->recordWorkerHeartbeat();
+        $this->forgetPlanModulesOnWrite();
     }
 
     private function defineAbilities(): void
@@ -205,6 +210,22 @@ class AppServiceProvider extends ServiceProvider
     private function recordWorkerHeartbeat(): void
     {
         Queue::looping(fn () => app(WorkerHeartbeatService::class)->beat());
+    }
+
+    // Os módulos que o EntitlementService guarda por clínica valem até a próxima gravação da clínica
+    // ou da assinatura dela, inclusive dentro da mesma requisição, do mesmo job ou do mesmo comando.
+    private function forgetPlanModulesOnWrite(): void
+    {
+        $forget = function (?string $clinicId): void {
+            if ($clinicId !== null && $this->app->resolved(EntitlementService::class)) {
+                $this->app->make(EntitlementService::class)->forget($clinicId);
+            }
+        };
+
+        Clinic::saved(fn (Clinic $clinic) => $forget($clinic->id));
+        Clinic::deleted(fn (Clinic $clinic) => $forget($clinic->id));
+        ClinicSubscription::saved(fn (ClinicSubscription $subscription) => $forget($subscription->clinic_id));
+        ClinicSubscription::deleted(fn (ClinicSubscription $subscription) => $forget($subscription->clinic_id));
     }
 
     private function definePasswordPolicy(): void

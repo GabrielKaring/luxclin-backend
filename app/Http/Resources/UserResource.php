@@ -22,10 +22,16 @@ class UserResource extends JsonResource
 
     private ?array $visiblePermissions = null;
 
-    public function withClinicAccess(?ClinicAccess $access, bool $withSubscriptionDates = true): static
+    public function withClinicAccess(?ClinicAccess $access): static
     {
         $this->clinicAccess = $access;
-        $this->withSubscriptionDates = $withSubscriptionDates;
+
+        return $this;
+    }
+
+    public function withoutSubscriptionDates(): static
+    {
+        $this->withSubscriptionDates = false;
 
         return $this;
     }

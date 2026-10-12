@@ -108,7 +108,7 @@ class MeController extends Controller
 
         // O paciente do portal não vê a situação comercial da clínica: nem plano, nem cobrança, nem a régua.
         if ($user->hasRole('client')) {
-            return $resource->withClinicAccess($access, withSubscriptionDates: false);
+            return $resource->withClinicAccess($access)->withoutSubscriptionDates();
         }
 
         return $resource

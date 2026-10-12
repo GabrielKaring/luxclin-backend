@@ -15,12 +15,17 @@ use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\ClinicSubscriptionRepositoryInterface;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use Carbon\CarbonInterface;
+use Closure;
 
 class EntitlementService
 {
     private const TRIAL_PLAN = PlanCode::Profissional;
 
     private const UNSUBSCRIBED_PLAN = PlanCode::Essencial;
+
+    // Módulos do plano por clínica, válidos até a próxima gravação da clínica ou da assinatura dela.
+    private array $plannedModules = [];
 
     public function __construct(
         private readonly ClinicRepositoryInterface $clinics,
@@ -36,17 +41,7 @@ class EntitlementService
 
     public function modulesOf(?Clinic $clinic): array
     {
-        if (! $this->enforcesModules()) {
-            return PlanModule::cases();
-        }
-
-        if ($clinic === null) {
-            return [];
-        }
-
-        $subscription = $clinic->access_status->isConvertible() ? null : $this->subscriptions->currentFor($clinic->id);
-
-        return $this->resolve($clinic, $subscription, withRecommendation: false)->modules;
+        return $this->enforcedModules($clinic?->id, fn (): ?Clinic => $clinic);
     }
 
     public function hasModule(?Clinic $clinic, PlanModule $module): bool
@@ -54,29 +49,53 @@ class EntitlementService
         return in_array($module, $this->modulesOf($clinic), true);
     }
 
-    // Só a permissão de módulo pago custa consulta: as demais não dependem do plano.
-    public function allowsPermission(User $user, string $permission): bool
+    public function hasModuleInClinic(?string $clinicId, PlanModule $module): bool
     {
-        $module = PermissionName::tryFrom($permission)?->planModule();
-
-        if ($module === null || ! $this->enforcesModules()) {
-            return true;
-        }
-
-        $clinic = $user->clinic_id === null ? null : $this->clinics->find($user->clinic_id);
-
-        return $this->hasModule($clinic, $module);
+        return in_array($module, $this->modulesOfClinicId($clinicId), true);
     }
 
     public function visiblePermissions(User $user): array
     {
-        $modules = $this->modulesOf($user->clinic);
+        $modules = $this->modulesOfClinicId($user->clinic_id);
 
         return $user->getAllPermissions()
             ->pluck('name')
             ->filter(fn (string $name): bool => PermissionName::tryFrom($name)?->isCoveredBy($modules) ?? true)
             ->values()
             ->all();
+    }
+
+    // Com a chave desligada a marca não restringe: a comissão nasce como sempre nasceu.
+    public function financialModuleCovers(Clinic $clinic, CarbonInterface $moment): bool
+    {
+        if (! $this->enforcesModules()) {
+            return true;
+        }
+
+        $since = $clinic->financial_module_since;
+
+        return $since !== null
+            && $moment->greaterThanOrEqualTo($since)
+            && $this->hasModule($clinic, PlanModule::Financial);
+    }
+
+    // A marca segue o plano, não a chave: ligar a chave depois não pode abrir comissão para o passado.
+    public function refreshFinancialModuleSince(Clinic $clinic): Clinic
+    {
+        $this->forget($clinic->id);
+
+        $hasFinancial = in_array(PlanModule::Financial, $this->plannedModulesOf($clinic), true);
+
+        if ($hasFinancial === ($clinic->financial_module_since !== null)) {
+            return $clinic;
+        }
+
+        return $this->clinics->setFinancialModuleSince($clinic, $hasFinancial ? now() : null);
+    }
+
+    public function forget(string $clinicId): void
+    {
+        unset($this->plannedModules[$clinicId]);
     }
 
     public function overview(): array
@@ -90,6 +109,35 @@ class EntitlementService
         }
 
         return $overview;
+    }
+
+    private function modulesOfClinicId(?string $clinicId): array
+    {
+        return $this->enforcedModules($clinicId, fn (): ?Clinic => $this->clinics->find($clinicId));
+    }
+
+    private function enforcedModules(?string $clinicId, Closure $clinic): array
+    {
+        if (! $this->enforcesModules()) {
+            return PlanModule::cases();
+        }
+
+        if ($clinicId === null) {
+            return [];
+        }
+
+        return $this->plannedModules[$clinicId] ??= $this->plannedModulesOf($clinic());
+    }
+
+    private function plannedModulesOf(?Clinic $clinic): array
+    {
+        if ($clinic === null) {
+            return [];
+        }
+
+        $subscription = $clinic->access_status->isConvertible() ? null : $this->subscriptions->currentFor($clinic->id);
+
+        return $this->resolve($clinic, $subscription, withRecommendation: false)->code->modules();
     }
 
     private function resolve(Clinic $clinic, ?ClinicSubscription $subscription, bool $withRecommendation): EffectivePlan

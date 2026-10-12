@@ -20,6 +20,7 @@ use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\ClinicSubscriptionRepositoryInterface;
 use App\Repositories\Contracts\TrialAuditRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Services\Billing\EntitlementService;
 use App\Services\Billing\ManualSubscriptionService;
 use App\Services\Mail\DeliverabilityGuard;
 use App\Services\Observability\OperatorAlerter;
@@ -39,6 +40,7 @@ class ClinicTrialService
         private readonly TrialFingerprintService $fingerprints,
         private readonly ManualSubscriptionService $manualSubscriptions,
         private readonly ClinicSubscriptionRepositoryInterface $subscriptions,
+        private readonly EntitlementService $entitlements,
     ) {}
 
     public function start(Clinic $clinic, string $ownerEmail): Clinic
@@ -49,10 +51,12 @@ class ClinicTrialService
             return $this->deny($clinic, $reused);
         }
 
-        return $this->transition($clinic, TrialActivity::Started, [
+        $clinic = $this->transition($clinic, TrialActivity::Started, [
             'access_status' => ClinicAccessStatus::Trial,
             'trial_ends_at' => now()->addDays((int) config('trial.duration_days')),
         ]);
+
+        return $this->entitlements->refreshFinancialModuleSince($clinic);
     }
 
     public function documentInformed(Clinic $clinic): Clinic
@@ -89,10 +93,12 @@ class ClinicTrialService
 
     private function deny(Clinic $clinic, TrialFingerprintKind $reused): Clinic
     {
-        return $this->transition($clinic, TrialActivity::Denied, [
+        $clinic = $this->transition($clinic, TrialActivity::Denied, [
             'access_status' => ClinicAccessStatus::TrialExpired,
             'trial_ends_at' => now(),
         ], $reused);
+
+        return $this->entitlements->refreshFinancialModuleSince($clinic);
     }
 
     public function convert(string $document, ManualSubscriptionGrant $grant): Clinic

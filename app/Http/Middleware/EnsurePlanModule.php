@@ -6,7 +6,6 @@ namespace App\Http\Middleware;
 
 use App\Enums\PlanModule;
 use App\Exceptions\PlanModuleUnavailableException;
-use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Services\Billing\EntitlementService;
 use Closure;
 use Illuminate\Http\Request;
@@ -15,7 +14,6 @@ use Symfony\Component\HttpFoundation\Response;
 class EnsurePlanModule
 {
     public function __construct(
-        private readonly ClinicRepositoryInterface $clinics,
         private readonly EntitlementService $entitlements,
     ) {}
 
@@ -29,7 +27,7 @@ class EnsurePlanModule
             return $next($request);
         }
 
-        if (! $this->entitlements->hasModule($this->clinics->find($clinicId), $planModule)) {
+        if (! $this->entitlements->hasModuleInClinic($clinicId, $planModule)) {
             throw new PlanModuleUnavailableException($planModule);
         }
 
