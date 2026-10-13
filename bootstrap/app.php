@@ -80,7 +80,7 @@ return Application::configure(basePath: dirname(__DIR__))
             PlanModuleUnavailableException::class,
         ]);
 
-        $exceptions->dontReportWhen(static fn (Throwable $e): bool => $e instanceof PaymentGatewayUnavailableException && $e->concurrent);
+        $exceptions->dontReportWhen(static fn (Throwable $e): bool => $e instanceof PaymentGatewayUnavailableException && ($e->concurrent || $e->awaitingConfirmation));
 
         $isApi = static fn (Request $r): bool => $r->is('api/*') || $r->expectsJson();
 

@@ -17,6 +17,7 @@ class PaymentGatewayUnavailableException extends RuntimeException
         public readonly ?int $status = null,
         public readonly ?string $gatewayError = null,
         public readonly bool $concurrent = false,
+        public readonly bool $awaitingConfirmation = false,
     ) {
         parent::__construct("Gateway de pagamento indisponível em {$route}: {$reason}.");
     }
@@ -41,6 +42,11 @@ class PaymentGatewayUnavailableException extends RuntimeException
         return new self('corpo fora do contrato', $route, 200);
     }
 
+    public static function unexpectedPage(string $route): self
+    {
+        return new self('lista com mais de uma página, que a leitura não percorre', $route, 200);
+    }
+
     public static function wrongEnvironment(string $route): self
     {
         return new self('resposta de outro ambiente (Dev Mode trocado com produção)', $route, 200);
@@ -61,6 +67,16 @@ class PaymentGatewayUnavailableException extends RuntimeException
     public static function checkoutInProgress(string $clinicId): self
     {
         return new self("outro checkout da clínica {$clinicId} ainda em andamento", 'checkout', concurrent: true);
+    }
+
+    public static function notConfirmedYet(string $checkoutId): self
+    {
+        return new self("checkout {$checkoutId} ainda sem pagamento confirmado", 'sync', awaitingConfirmation: true);
+    }
+
+    public static function paidWithoutSubscription(string $checkoutId): self
+    {
+        return new self("checkout {$checkoutId} pago sem assinatura na lista do gateway", 'sync');
     }
 
     public function context(): array

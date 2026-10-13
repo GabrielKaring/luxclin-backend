@@ -15,5 +15,13 @@ interface BillingCheckoutRepositoryInterface
 
     public function create(array $data): BillingCheckout;
 
-    public function discard(BillingCheckout $checkout, CarbonInterface $at): BillingCheckout;
+    public function discard(BillingCheckout $checkout, CarbonInterface $at): bool;
+
+    public function findByGatewayId(string $gatewayCheckoutId): ?BillingCheckout;
+
+    public function findByGatewayIdForUpdate(string $gatewayCheckoutId): ?BillingCheckout;
+
+    public function markPaid(BillingCheckout $checkout): BillingCheckout;
+
+    public function markRejected(BillingCheckout $checkout): bool;
 }

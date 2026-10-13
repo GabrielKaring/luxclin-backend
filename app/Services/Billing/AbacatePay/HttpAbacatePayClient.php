@@ -8,10 +8,14 @@ use App\DTOs\Billing\GatewayCheckout;
 use App\DTOs\Billing\GatewayCustomerData;
 use App\DTOs\Billing\GatewayProduct;
 use App\DTOs\Billing\GatewayProductData;
+use App\DTOs\Billing\GatewaySubscription;
+use App\DTOs\Billing\GatewaySubscriptionCheckout;
 use App\DTOs\Billing\SubscriptionCheckoutData;
 use App\Enums\BillingInterval;
+use App\Enums\PaymentMethod;
 use App\Exceptions\PaymentGatewayUnavailableException;
 use App\Services\Billing\Contracts\PaymentGatewayInterface;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
@@ -31,11 +35,21 @@ class HttpAbacatePayClient implements PaymentGatewayInterface
 
     private const SUBSCRIPTION_CHECKOUT_DELETE = '/subscriptions/checkouts/delete';
 
+    private const SUBSCRIPTION_CHECKOUT_GET = '/subscriptions/checkouts/get';
+
+    private const SUBSCRIPTION_LIST = '/subscriptions/list';
+
+    private const SUBSCRIPTION_CANCEL = '/subscriptions/cancel';
+
     private const CURRENCY = 'BRL';
 
     private const CARD = 'CARD';
 
     private const PENDING = 'PENDING';
+
+    private const PAID = 'PAID';
+
+    private const ACTIVE = 'ACTIVE';
 
     private const PRODUCT_NOT_FOUND = 'Product not found';
 
@@ -115,6 +129,83 @@ class HttpAbacatePayClient implements PaymentGatewayInterface
         $this->data($response, self::SUBSCRIPTION_CHECKOUT_DELETE);
     }
 
+    public function subscriptionCheckout(string $checkoutId): GatewaySubscriptionCheckout
+    {
+        $response = $this->send(fn (PendingRequest $request): Response => $request->get(self::SUBSCRIPTION_CHECKOUT_GET, ['id' => $checkoutId]), self::SUBSCRIPTION_CHECKOUT_GET);
+
+        $data = $this->data($response, self::SUBSCRIPTION_CHECKOUT_GET);
+        $this->ensureShape(self::SUBSCRIPTION_CHECKOUT_GET, $data, [
+            'id' => ['required', Rule::in([$checkoutId])],
+            'status' => ['required', 'string'],
+            'amount' => ['required', 'integer:strict'],
+            'paidAmount' => ['present', 'nullable', 'integer:strict'],
+            'customerId' => ['required', 'string'],
+            'items' => ['required', 'array', 'list'],
+            'items.*.id' => ['required', 'string'],
+            'receiptUrl' => ['nullable', 'string'],
+        ]);
+
+        return new GatewaySubscriptionCheckout(
+            $data['id'],
+            $data['status'] === self::PAID,
+            $data['status'] === self::PENDING,
+            $data['amount'],
+            $data['paidAmount'],
+            $data['customerId'],
+            array_column($data['items'], 'id'),
+            $data['receiptUrl'] ?? null,
+        );
+    }
+
+    public function subscriptionsOfCheckout(string $checkoutId): array
+    {
+        $response = $this->send(fn (PendingRequest $request): Response => $request->get(self::SUBSCRIPTION_LIST, ['checkoutId' => $checkoutId]), self::SUBSCRIPTION_LIST);
+
+        if ($response->successful() && $response->json('pagination.hasMore') === true) {
+            throw PaymentGatewayUnavailableException::unexpectedPage(self::SUBSCRIPTION_LIST);
+        }
+
+        $subscriptions = [];
+
+        foreach ($this->items($response, self::SUBSCRIPTION_LIST) as $data) {
+            $this->ensureShape(self::SUBSCRIPTION_LIST, $data, [
+                'id' => ['required', 'string'],
+                'checkoutId' => ['required', 'string'],
+                'customerId' => ['required', 'string'],
+                'amount' => ['required', 'integer:strict'],
+                'status' => ['required', 'string'],
+                'method' => ['nullable', 'string'],
+                'createdAt' => ['required', 'date'],
+            ]);
+
+            if ($data['checkoutId'] !== $checkoutId) {
+                continue;
+            }
+
+            $subscriptions[] = new GatewaySubscription(
+                $data['id'],
+                $data['checkoutId'],
+                $data['customerId'],
+                $data['amount'],
+                $data['status'] === self::ACTIVE,
+                PaymentMethod::tryFrom(strtolower((string) ($data['method'] ?? ''))),
+                CarbonImmutable::parse($data['createdAt'])->utc(),
+            );
+        }
+
+        return $subscriptions;
+    }
+
+    public function cancelSubscription(string $subscriptionId): void
+    {
+        $response = $this->send(
+            fn (PendingRequest $request): Response => $request->post(self::SUBSCRIPTION_CANCEL, ['id' => $subscriptionId]),
+            self::SUBSCRIPTION_CANCEL,
+        );
+
+        $this->body($response, self::SUBSCRIPTION_CANCEL);
+    }
+
     private function send(callable $call, string $route): Response
     {
         $key = (string) config('services.abacatepay.key');
@@ -140,6 +231,33 @@ class HttpAbacatePayClient implements PaymentGatewayInterface
 
     private function data(Response $response, string $route): array
     {
+        $data = $this->body($response, $route);
+        $this->ensureEnvironment($data, $route);
+
+        return $data;
+    }
+
+    private function items(Response $response, string $route): array
+    {
+        $items = $this->body($response, $route);
+
+        if (! array_is_list($items)) {
+            throw PaymentGatewayUnavailableException::malformedBody($route);
+        }
+
+        foreach ($items as $item) {
+            if (! is_array($item)) {
+                throw PaymentGatewayUnavailableException::malformedBody($route);
+            }
+
+            $this->ensureEnvironment($item, $route);
+        }
+
+        return $items;
+    }
+
+    private function body(Response $response, string $route): array
+    {
         $body = $response->json();
         $error = is_array($body) ? ($body['error'] ?? null) : null;
 
@@ -151,11 +269,14 @@ class HttpAbacatePayClient implements PaymentGatewayInterface
             throw PaymentGatewayUnavailableException::malformedBody($route);
         }
 
-        if (($body['data']['devMode'] ?? null) !== (bool) config('services.abacatepay.dev_mode')) {
+        return $body['data'];
+    }
+
+    private function ensureEnvironment(array $data, string $route): void
+    {
+        if (($data['devMode'] ?? null) !== (bool) config('services.abacatepay.dev_mode')) {
             throw PaymentGatewayUnavailableException::wrongEnvironment($route);
         }
-
-        return $body['data'];
     }
 
     private function productMissing(Response $response): bool

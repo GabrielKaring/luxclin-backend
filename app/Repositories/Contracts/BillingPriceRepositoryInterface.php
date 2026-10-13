@@ -11,6 +11,8 @@ use Illuminate\Support\Collection;
 
 interface BillingPriceRepositoryInterface
 {
+    public function find(string $id): ?BillingPrice;
+
     public function activeFor(PlanCode $plan, BillingInterval $interval, bool $founder): ?BillingPrice;
 
     public function activeWithoutGatewayProduct(): Collection;

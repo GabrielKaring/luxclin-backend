@@ -9,4 +9,8 @@ enum CheckoutStatus: string
     case Pending = 'pending';
 
     case Discarded = 'discarded';
+
+    case Paid = 'paid';
+
+    case Rejected = 'rejected';
 }

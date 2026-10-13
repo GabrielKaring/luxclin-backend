@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repositories\Eloquent;
 
 use App\Enums\SubscriptionStatus;
+use App\Models\BillingPayment;
 use App\Models\ClinicSubscription;
 use App\Repositories\Contracts\ClinicSubscriptionRepositoryInterface;
 use Carbon\CarbonInterface;
@@ -12,8 +13,6 @@ use Illuminate\Support\Collection;
 
 class ClinicSubscriptionRepository implements ClinicSubscriptionRepositoryInterface
 {
-    // Sem o escopo do autenticado: no portal público, um bearer de outra clínica faria a
-    // consulta voltar vazia, e a clínica pedida pareceria ativa e sem assinatura.
     public function currentFor(string $clinicId): ?ClinicSubscription
     {
         return ClinicSubscription::query()
@@ -34,6 +33,25 @@ class ClinicSubscriptionRepository implements ClinicSubscriptionRepositoryInterf
     public function existsForClinic(string $clinicId): bool
     {
         return ClinicSubscription::query()->where('clinic_id', $clinicId)->exists();
+    }
+
+    public function findByGatewayId(string $gatewaySubscriptionId): ?ClinicSubscription
+    {
+        return ClinicSubscription::query()
+            ->withoutGlobalScope('tenant')
+            ->where('gateway_subscription_id', $gatewaySubscriptionId)
+            ->first();
+    }
+
+    public function findActivatedBy(string $gatewayCheckoutId): ?ClinicSubscription
+    {
+        return ClinicSubscription::query()
+            ->withoutGlobalScope('tenant')
+            ->whereIn('id', BillingPayment::query()
+                ->withoutGlobalScope('tenant')
+                ->select('clinic_subscription_id')
+                ->where('gateway_checkout_id', $gatewayCheckoutId))
+            ->first();
     }
 
     public function create(array $data): ClinicSubscription

@@ -12,6 +12,11 @@ use Illuminate\Support\Collection;
 
 class BillingPriceRepository implements BillingPriceRepositoryInterface
 {
+    public function find(string $id): ?BillingPrice
+    {
+        return BillingPrice::query()->find($id);
+    }
+
     public function activeFor(PlanCode $plan, BillingInterval $interval, bool $founder): ?BillingPrice
     {
         return BillingPrice::query()

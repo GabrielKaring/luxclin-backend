@@ -8,6 +8,7 @@ use App\DTOs\Billing\GatewayCheckout;
 use App\DTOs\Billing\GatewayCustomerData;
 use App\DTOs\Billing\GatewayProduct;
 use App\DTOs\Billing\GatewayProductData;
+use App\DTOs\Billing\GatewaySubscriptionCheckout;
 use App\DTOs\Billing\SubscriptionCheckoutData;
 
 interface PaymentGatewayInterface
@@ -21,4 +22,10 @@ interface PaymentGatewayInterface
     public function createSubscriptionCheckout(SubscriptionCheckoutData $checkout): GatewayCheckout;
 
     public function deleteSubscriptionCheckout(string $checkoutId): void;
+
+    public function subscriptionCheckout(string $checkoutId): GatewaySubscriptionCheckout;
+
+    public function subscriptionsOfCheckout(string $checkoutId): array;
+
+    public function cancelSubscription(string $subscriptionId): void;
 }

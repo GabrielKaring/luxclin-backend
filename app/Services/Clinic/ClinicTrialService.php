@@ -17,6 +17,7 @@ use App\Models\Clinic;
 use App\Models\User;
 use App\Notifications\TrialDeletionWarningNotification;
 use App\Repositories\Contracts\BillingCheckoutRepositoryInterface;
+use App\Repositories\Contracts\BillingPaymentRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\ClinicSubscriptionRepositoryInterface;
 use App\Repositories\Contracts\TrialAuditRepositoryInterface;
@@ -27,6 +28,7 @@ use App\Services\Mail\DeliverabilityGuard;
 use App\Services\Observability\OperatorAlerter;
 use App\Support\Cnpj;
 use Carbon\CarbonInterface;
+use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -43,6 +45,7 @@ class ClinicTrialService
         private readonly ClinicSubscriptionRepositoryInterface $subscriptions,
         private readonly EntitlementService $entitlements,
         private readonly BillingCheckoutRepositoryInterface $checkouts,
+        private readonly BillingPaymentRepositoryInterface $payments,
     ) {}
 
     public function start(Clinic $clinic, string $ownerEmail): Clinic
@@ -110,20 +113,28 @@ class ClinicTrialService
                 throw ClinicTrialException::clinicNotFound($document);
             }
 
-            if (! $clinic->access_status->isConvertible()) {
-                throw ClinicTrialException::notInTrial($clinic);
-            }
+            return $this->convertLocked(
+                $clinic,
+                fn (Clinic $converted): mixed => $this->manualSubscriptions->grantTo($converted, $grant),
+            );
+        });
+    }
 
-            return $this->entitlements->trackFinancialModuleSince($clinic, function () use ($clinic, $grant): Clinic {
-                $converted = $this->transition($clinic, TrialActivity::Converted, [
-                    'access_status' => ClinicAccessStatus::Active,
-                    'trial_deletion_warned_at' => null,
-                ]);
+    public function convertLocked(Clinic $clinic, Closure $subscribe): Clinic
+    {
+        if (! $clinic->access_status->isConvertible()) {
+            throw ClinicTrialException::notInTrial($clinic);
+        }
 
-                $this->manualSubscriptions->grantTo($converted, $grant);
+        return $this->entitlements->trackFinancialModuleSince($clinic, function () use ($clinic, $subscribe): Clinic {
+            $converted = $this->transition($clinic, TrialActivity::Converted, [
+                'access_status' => ClinicAccessStatus::Active,
+                'trial_deletion_warned_at' => null,
+            ]);
 
-                return $converted;
-            });
+            $subscribe($converted);
+
+            return $converted;
         });
     }
 
@@ -336,7 +347,9 @@ class ClinicTrialService
 
     public function isDueForPurge(Clinic $clinic, CarbonInterface $now): bool
     {
-        return $this->awaitsPurge($clinic, $now) && ! $this->checkouts->hasPendingFor($clinic->id);
+        return $this->awaitsPurge($clinic, $now)
+            && ! $this->checkouts->hasPendingFor($clinic->id)
+            && ! $this->payments->existsForClinic($clinic->id);
     }
 
     /**

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 use App\Enums\ClinicAccessStatus;
 use App\Models\BillingCheckout;
+use App\Models\BillingPayment;
 use App\Models\Clinic;
+use App\Models\ClinicSubscription;
 use App\Models\User;
 use App\Services\Clinic\ClinicPurgeService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -12,6 +14,7 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\CheckoutSettledAfterRead;
 use Tests\Support\FakeAbacatePay;
 
 uses(RefreshDatabase::class);
@@ -69,6 +72,17 @@ it('mantém o checkout pendente e falha a rotina quando o gateway não confirma 
         ->and(Clinic::query()->whereKey($due->id)->exists())->toBeTrue();
 });
 
+it('não apaga no gateway o checkout da clínica a eliminar que é pago entre a leitura e o descarte', function (): void {
+    $due = purgeTrialExpiredClinic(90, 7);
+    $pending = BillingCheckout::factory()->create(['clinic_id' => $due->id]);
+    CheckoutSettledAfterRead::bind(['status' => 'paid']);
+
+    $this->artisan('billing:process')->assertSuccessful();
+
+    expect(FakeAbacatePay::calls())->toBe([])
+        ->and($pending->fresh()->status->value)->toBe('paid');
+});
+
 it('segura a eliminação da clínica com checkout pendente mesmo com usuário de outra clínica autenticado', function (): void {
     $due = purgeTrialExpiredClinic(90, 7);
     BillingCheckout::factory()->create(['clinic_id' => $due->id]);
@@ -76,4 +90,15 @@ it('segura a eliminação da clínica com checkout pendente mesmo com usuário d
 
     expect(app(ClinicPurgeService::class)->purgeIfDue($due->id, now()))->toBeFalse()
         ->and(Clinic::query()->whereKey($due->id)->exists())->toBeTrue();
+});
+
+it('não elimina a clínica em teste vencida que já pagou, mesmo com usuário de outra clínica autenticado', function (): void {
+    $due = purgeTrialExpiredClinic(90, 7);
+    BillingPayment::factory()->create([
+        'clinic_subscription_id' => ClinicSubscription::factory()->gateway()->ended()->create(['clinic_id' => $due->id])->id,
+    ]);
+    Passport::actingAs(User::factory()->create(['clinic_id' => Clinic::factory()->create()->id]));
+
+    expect(app(ClinicPurgeService::class)->purgeIfDue($due->id, now()))->toBeFalse()
+        ->and(Clinic::query()->withoutGlobalScopes()->whereKey($due->id)->exists())->toBeTrue();
 });

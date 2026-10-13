@@ -27,14 +27,51 @@ class BillingCheckoutRepository implements BillingCheckoutRepositoryInterface
         return BillingCheckout::query()->create($data);
     }
 
-    public function discard(BillingCheckout $checkout, CarbonInterface $at): BillingCheckout
+    public function discard(BillingCheckout $checkout, CarbonInterface $at): bool
     {
-        $checkout->update([
-            'status' => CheckoutStatus::Discarded,
-            'discarded_at' => $at,
-        ]);
+        return $this->settle($checkout, ['status' => CheckoutStatus::Discarded, 'discarded_at' => $at]);
+    }
+
+    public function findByGatewayId(string $gatewayCheckoutId): ?BillingCheckout
+    {
+        return $this->byGatewayId($gatewayCheckoutId)->first();
+    }
+
+    public function findByGatewayIdForUpdate(string $gatewayCheckoutId): ?BillingCheckout
+    {
+        return $this->byGatewayId($gatewayCheckoutId)->lockForUpdate()->first();
+    }
+
+    public function markPaid(BillingCheckout $checkout): BillingCheckout
+    {
+        $checkout->update(['status' => CheckoutStatus::Paid]);
 
         return $checkout;
+    }
+
+    public function markRejected(BillingCheckout $checkout): bool
+    {
+        return $this->settle($checkout, ['status' => CheckoutStatus::Rejected]);
+    }
+
+    private function settle(BillingCheckout $checkout, array $attributes): bool
+    {
+        $settled = $this->byGatewayId($checkout->gateway_checkout_id)
+            ->where('status', CheckoutStatus::Pending)
+            ->update($attributes) === 1;
+
+        if ($settled) {
+            $checkout->forceFill($attributes)->syncOriginal();
+        }
+
+        return $settled;
+    }
+
+    private function byGatewayId(string $gatewayCheckoutId): Builder
+    {
+        return BillingCheckout::query()
+            ->withoutGlobalScope('tenant')
+            ->where('gateway_checkout_id', $gatewayCheckoutId);
     }
 
     private function pending(string $clinicId): Builder

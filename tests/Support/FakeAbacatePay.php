@@ -11,7 +11,9 @@ use Illuminate\Support\Facades\Http;
 // Limites em relação ao gateway real: não modela o cache de leitura de 60 s; o status HTTP da recusa de
 // externalId repetido não foi registrado em Dev Mode (aqui 400, com o corpo real); a exclusão do checkout
 // não muda nada que o dublê devolva depois (no real ela é lógica e o GET por id segue PENDING); o valor do
-// checkout é o preço do produto pedido, sem cupom nem taxa.
+// checkout é o preço do produto pedido, sem cupom nem taxa. A leitura do checkout de assinatura e a lista de
+// assinaturas respondem na hora o estado montado pelo teste, sem o atraso do cache; a lista vem numa página só,
+// salvo quando o teste força `hasMore`, e aí `next` é o id do último item, como no real; o corpo de `subscriptions/cancel` não foi registrado em Dev Mode e aqui devolve a assinatura já cancelada.
 final class FakeAbacatePay
 {
     public const BASE_URL = 'https://api.abacatepay.test/v2';
@@ -29,6 +31,12 @@ final class FakeAbacatePay
     private bool $otherEnvironment = false;
 
     private ?array $productLookupFailure = null;
+
+    private array $subscriptionCheckouts = [];
+
+    private array $subscriptions = [];
+
+    private bool $moreSubscriptionPages = false;
 
     public static function install(): self
     {
@@ -62,9 +70,45 @@ final class FakeAbacatePay
         return $id;
     }
 
+    public function withSubscriptionCheckout(string $id, array $overrides = []): void
+    {
+        $this->subscriptionCheckouts[$id] = [
+            ...self::fixture('subscription-checkout-paid.json')['data'],
+            'id' => $id,
+            'url' => "https://app.abacatepay.com/pay/{$id}",
+            ...$overrides,
+        ];
+    }
+
+    public function withSubscription(string $checkoutId, string $id, array $overrides = []): void
+    {
+        $this->subscriptions[$id] = [
+            ...self::fixture('subscriptions-list.json')['data'][0],
+            'id' => $id,
+            'checkoutId' => $checkoutId,
+            ...$overrides,
+        ];
+    }
+
+    public function subscriptionStatus(string $id): ?string
+    {
+        return $this->subscriptions[$id]['status'] ?? null;
+    }
+
     public function failWith(int $status): void
     {
         $this->failingStatus = $status;
+    }
+
+    public function recover(): void
+    {
+        $this->failingStatus = null;
+        $this->moreSubscriptionPages = false;
+    }
+
+    public function listSubscriptionsWithMorePages(): void
+    {
+        $this->moreSubscriptionPages = true;
     }
 
     public function failProductLookupWith(string $error): void
@@ -113,10 +157,10 @@ final class FakeAbacatePay
                 'name' => $data['name'],
             ]),
             '/subscriptions/create' => $this->createCheckout($data),
-            '/subscriptions/checkouts/delete' => $this->ok([
-                ...self::fixture('subscription-checkout-deleted.json')['data'],
-                'id' => $data['id'] ?? null,
-            ]),
+            '/subscriptions/checkouts/get' => $this->findSubscriptionCheckout((string) ($data['id'] ?? '')),
+            '/subscriptions/list' => $this->listSubscriptions((string) ($data['checkoutId'] ?? '')),
+            '/subscriptions/cancel' => $this->cancelSubscription((string) ($data['id'] ?? '')),
+            '/subscriptions/checkouts/delete' => $this->deleteCheckout((string) ($data['id'] ?? '')),
         };
     }
 
@@ -165,6 +209,50 @@ final class FakeAbacatePay
             'completionUrl' => $data['completionUrl'],
             'metadata' => $data['metadata'],
         ]);
+    }
+
+    private function findSubscriptionCheckout(string $id): PromiseInterface
+    {
+        if (! isset($this->subscriptionCheckouts[$id])) {
+            return Http::response(['success' => false, 'data' => null, 'error' => 'Checkout not found'], 404);
+        }
+
+        return $this->ok($this->subscriptionCheckouts[$id]);
+    }
+
+    private function listSubscriptions(string $checkoutId): PromiseInterface
+    {
+        $items = array_values(array_filter($this->subscriptions, fn (array $subscription): bool => $subscription['checkoutId'] === $checkoutId));
+
+        return Http::response([
+            'success' => true,
+            'data' => array_map(fn (array $item): array => [...$item, 'devMode' => ! $this->otherEnvironment], $items),
+            'error' => null,
+            'pagination' => [
+                'hasMore' => $this->moreSubscriptionPages,
+                'next' => $this->moreSubscriptionPages && $items !== [] ? end($items)['id'] : null,
+                'before' => null,
+            ],
+        ]);
+    }
+
+    private function deleteCheckout(string $id): PromiseInterface
+    {
+        return $this->ok([
+            ...self::fixture('subscription-checkout-deleted.json')['data'],
+            'id' => $id,
+        ]);
+    }
+
+    private function cancelSubscription(string $id): PromiseInterface
+    {
+        if (! isset($this->subscriptions[$id])) {
+            return Http::response(['success' => false, 'data' => null, 'error' => 'Subscription not found'], 404);
+        }
+
+        $this->subscriptions[$id]['status'] = 'CANCELLED';
+
+        return $this->ok($this->subscriptions[$id]);
     }
 
     private function ok(array $data): PromiseInterface

@@ -22,7 +22,7 @@ class BillingSubscriptionResource extends JsonResource
             'scheduled_change' => $this->scheduledChange === null
                 ? null
                 : (new ScheduledPlanChangeResource($this->scheduledChange))->resolve($request),
-            'payments' => [],
+            'payments' => BillingPaymentResource::collection($this->payments)->resolve($request),
             'pending_checkout' => $pending === null ? null : [
                 'checkout_url' => $pending->url,
                 'plan' => $pending->plan->value,

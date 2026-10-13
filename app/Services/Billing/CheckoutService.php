@@ -27,13 +27,13 @@ use Closure;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class CheckoutService
 {
     private const LOCK_PREFIX = 'billing-checkout:';
 
-    // Cobre as quatro chamadas ao gateway de um checkout, cada uma com o seu tempo limite.
     private const LOCK_SECONDS = 120;
 
     private const LOCK_WAIT_SECONDS = 15;
@@ -47,7 +47,6 @@ class CheckoutService
         private readonly PaymentGatewayInterface $gateway,
     ) {}
 
-    // Voltar do gateway não ativa nada: quem ativa é o pagamento confirmado no gateway.
     public function start(User $owner, PlanCode $plan, BillingInterval $interval): BillingCheckout
     {
         $clinic = $this->clinics->find($owner->clinic_id) ?? throw new ModelNotFoundException;
@@ -68,9 +67,7 @@ class CheckoutService
                 return false;
             }
 
-            $this->discard($pending);
-
-            return true;
+            return $this->discard($pending);
         });
     }
 
@@ -90,9 +87,10 @@ class CheckoutService
             return $pending;
         }
 
-        // Um link pago a mais vira uma segunda assinatura: o pendente sai do gateway antes de nascer outro.
-        if ($pending !== null) {
-            $this->discard($pending);
+        if ($pending !== null
+            && ! $this->discard($pending)
+            && $this->checkouts->findByGatewayId($pending->gateway_checkout_id)?->status !== CheckoutStatus::Rejected) {
+            throw new ResourceConflictException('O checkout aberto acabou de ser concluído no gateway. Confira a assinatura antes de abrir outro.');
         }
 
         $customerId = $this->gateway->customerId(new GatewayCustomerData(
@@ -125,7 +123,6 @@ class CheckoutService
         ]);
     }
 
-    // Com o cancelamento agendado a assinatura já morreu no gateway: assinar de novo é reativar.
     private function purposeFor(?ClinicSubscription $subscription): CheckoutPurpose
     {
         if ($subscription?->source !== SubscriptionSource::Gateway) {
@@ -139,10 +136,17 @@ class CheckoutService
         return CheckoutPurpose::Reactivation;
     }
 
-    private function discard(BillingCheckout $checkout): void
+    private function discard(BillingCheckout $checkout): bool
     {
-        $this->gateway->deleteSubscriptionCheckout($checkout->gateway_checkout_id);
-        $this->checkouts->discard($checkout, now());
+        return DB::transaction(function () use ($checkout): bool {
+            if (! $this->checkouts->discard($checkout, now())) {
+                return false;
+            }
+
+            $this->gateway->deleteSubscriptionCheckout($checkout->gateway_checkout_id);
+
+            return true;
+        });
     }
 
     private function returnUrl(): string

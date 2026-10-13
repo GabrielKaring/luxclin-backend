@@ -8,6 +8,7 @@ use App\DTOs\Billing\BillingSubscriptionOverview;
 use App\Enums\SubscriptionSource;
 use App\Models\User;
 use App\Repositories\Contracts\BillingCheckoutRepositoryInterface;
+use App\Repositories\Contracts\BillingPaymentRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\ClinicSubscriptionRepositoryInterface;
 use App\Services\Clinic\ClinicAccessService;
@@ -20,6 +21,7 @@ class BillingSubscriptionService
         private readonly ClinicRepositoryInterface $clinics,
         private readonly ClinicSubscriptionRepositoryInterface $subscriptions,
         private readonly BillingCheckoutRepositoryInterface $checkouts,
+        private readonly BillingPaymentRepositoryInterface $payments,
         private readonly ClinicAccessService $access,
         private readonly EntitlementService $entitlements,
     ) {}
@@ -45,6 +47,7 @@ class BillingSubscriptionService
             $subscription?->canceled_at !== null,
             $plan->scheduledChange,
             $pending,
+            $this->payments->latestForClinic($clinic->id),
         );
     }
 

@@ -10,6 +10,7 @@ use App\Enums\PlanCode;
 use App\Models\BillingCheckout;
 use App\Services\Billing\ScheduledPlanChange;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Collection;
 
 readonly class BillingSubscriptionOverview
 {
@@ -21,5 +22,6 @@ readonly class BillingSubscriptionOverview
         public bool $cancelAtPeriodEnd,
         public ?ScheduledPlanChange $scheduledChange,
         public ?BillingCheckout $pendingCheckout,
+        public Collection $payments,
     ) {}
 }

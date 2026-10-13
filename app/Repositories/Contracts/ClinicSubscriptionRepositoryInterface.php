@@ -16,6 +16,10 @@ interface ClinicSubscriptionRepositoryInterface
 
     public function existsForClinic(string $clinicId): bool;
 
+    public function findByGatewayId(string $gatewaySubscriptionId): ?ClinicSubscription;
+
+    public function findActivatedBy(string $gatewayCheckoutId): ?ClinicSubscription;
+
     public function create(array $data): ClinicSubscription;
 
     public function end(ClinicSubscription $subscription, CarbonInterface $at): ClinicSubscription;

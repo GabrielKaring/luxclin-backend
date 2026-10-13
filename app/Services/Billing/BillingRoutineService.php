@@ -7,6 +7,7 @@ namespace App\Services\Billing;
 use App\DTOs\Billing\BillingRoutineEntry;
 use App\DTOs\Billing\BillingRoutineReport;
 use App\Repositories\Contracts\BillingAuditRepositoryInterface;
+use App\Repositories\Contracts\BillingWebhookEventRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Services\Clinic\ClinicAccessService;
 use App\Services\Clinic\ClinicTrialService;
@@ -24,6 +25,7 @@ class BillingRoutineService
         private readonly BillingAuditRepositoryInterface $audit,
         private readonly ClinicTrialService $trials,
         private readonly CheckoutService $checkouts,
+        private readonly BillingWebhookEventRepositoryInterface $webhookEvents,
     ) {}
 
     public function run(): BillingRoutineReport
@@ -68,11 +70,13 @@ class BillingRoutineService
             }
         }
 
-        return new BillingRoutineReport($entries, $failed, $discarded);
+        $pruned = $this->webhookEvents->prunePayloadsReceivedBefore(
+            $now->subDays((int) config('billing.webhook.payload_retention_days')),
+        );
+
+        return new BillingRoutineReport($entries, $failed, $discarded, $pruned);
     }
 
-    // Relê a clínica com lock: uma concessão ou um pagamento entre a seleção e a
-    // gravação vence, porque o status sai da assinatura lida dentro do lock.
     private function process(string $clinicId, CarbonInterface $now): ?BillingRoutineEntry
     {
         return DB::transaction(function () use ($clinicId, $now): ?BillingRoutineEntry {

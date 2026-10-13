@@ -12,7 +12,7 @@ class ProcessBillingCommand extends Command
 {
     protected $signature = 'billing:process';
 
-    protected $description = 'Grava a régua de acesso das clínicas com assinatura (past_due, suspended, canceled, blocked e a volta para active), tira o preço de fundadora de quem passou da tolerância e descarta o checkout pendente da clínica em teste que já devia ter sido eliminada';
+    protected $description = 'Grava a régua de acesso das clínicas com assinatura (past_due, suspended, canceled, blocked e a volta para active), tira o preço de fundadora de quem passou da tolerância, descarta o checkout pendente da clínica em teste que já devia ter sido eliminada e apaga o corpo dos eventos antigos do webhook do gateway';
 
     public function handle(BillingRoutineService $routine): int
     {
@@ -24,6 +24,10 @@ class ProcessBillingCommand extends Command
 
         foreach ($report->discardedCheckoutClinicIds as $clinicId) {
             $this->components->twoColumnDetail($clinicId, 'checkout pendente descartado, eliminação liberada');
+        }
+
+        if ($report->prunedWebhookPayloads > 0) {
+            $this->components->info(sprintf('%d evento(s) antigo(s) do webhook sem o corpo.', $report->prunedWebhookPayloads));
         }
 
         if ($report->failedClinicIds !== []) {

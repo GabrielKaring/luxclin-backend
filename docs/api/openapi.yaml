@@ -2123,7 +2123,7 @@ paths:
                             amount_cents: 24700
                             method: card
                             receipt_url: 'https://app.abacatepay.com/receipt/bill_3nd6qP0D6W1XT4S3pMWC2MeG'
-                        description: 'Pagamentos confirmados da assinatura, do mais recente para o mais antigo, com paid_at, amount_cents, method (card ou pix) e receipt_url (null quando o gateway não emite recibo)'
+                        description: 'Pagamentos confirmados da clínica, do mais recente para o mais antigo, com paid_at (ISO 8601 UTC), amount_cents, method (card ou pix; null quando o gateway não informa) e receipt_url (null quando o gateway não emite recibo, como no cartão); lista vazia sem pagamento'
                         items:
                           type: object
                           properties:
@@ -2235,7 +2235,7 @@ paths:
                     type: string
                     example: 'Acesso negado.'
         409:
-          description: 'assinatura paga ativa e sem cancelamento agendado'
+          description: 'assinatura paga ativa e sem cancelamento agendado, ou o checkout aberto acabou de ser concluído no gateway'
           content:
             application/json:
               schema:
@@ -10583,6 +10583,174 @@ paths:
                   example: architecto
               required:
                 - type
+  /api/webhooks/abacatepay:
+    post:
+      summary: 'Webhook do gateway de pagamento'
+      operationId: webhookDoGatewayDePagamento
+      description: 'Recebe os eventos da AbacatePay. O segredo na query prova a origem e a assinatura HMAC-SHA256 do corpo bruto prova a integridade. Nenhum evento ativa nada sozinho: o pagamento é conferido no gateway antes de qualquer efeito. Cada evento é guardado uma vez pelo id; status diz o que foi feito com ele (processed, ignored, unmatched, rejected). Tipos não tratados respondem 200 ignored. 503 pede ao gateway que reentregue: segredo não configurado, gateway fora do ar ou pagamento ainda não confirmado na leitura do gateway'
+      parameters:
+        -
+          in: query
+          name: webhookSecret
+          description: 'Segredo do webhook cadastrado no gateway.'
+          example: segredo-do-webhook
+          required: true
+          schema:
+            type: string
+            description: 'Segredo do webhook cadastrado no gateway.'
+            example: segredo-do-webhook
+        -
+          in: header
+          name: X-Webhook-Signature
+          description: ''
+          example: mNvmGy0ezNYaJrbF3CQDXdCPwDKLBM/EGhxQAmgTvYk=
+          schema:
+            type: string
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  received: true
+                  status: processed
+                properties:
+                  received:
+                    type: boolean
+                    example: true
+                  status:
+                    type: string
+                    example: processed
+        401:
+          description: 'segredo ou assinatura do corpo inválidos'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: INVALID_SIGNATURE
+                  message: 'Assinatura do webhook inválida.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: INVALID_SIGNATURE
+                  message:
+                    type: string
+                    example: 'Assinatura do webhook inválida.'
+        422:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    event:
+                      - 'O campo event é obrigatório.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      event:
+                        type: array
+                        example:
+                          - 'O campo event é obrigatório.'
+                        items:
+                          type: string
+        429:
+          description: 'Teto de 120 por minuto por IP.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+        503:
+          description: 'segredo não configurado, gateway fora do ar ou pagamento ainda não confirmado pelo gateway'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: SERVICE_UNAVAILABLE
+                  message: 'O pagamento está indisponível no momento. Tente novamente em instantes.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: SERVICE_UNAVAILABLE
+                  message:
+                    type: string
+                    example: 'O pagamento está indisponível no momento. Tente novamente em instantes.'
+      tags:
+        - Sistema
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id:
+                  type: string
+                  description: 'Id do evento no gateway.'
+                  example: log_DbkDeR52yn0JNFMbaQFPD0sN
+                event:
+                  type: string
+                  description: 'Tipo do evento.'
+                  example: subscription.completed
+                devMode:
+                  type: boolean
+                  description: 'Evento do ambiente de testes do gateway.'
+                  example: false
+                data:
+                  type: object
+                  description: 'Objetos do evento (checkout, subscription, customer, payment).'
+                  example:
+                    checkout:
+                      id: bill_3nd6qP0D6W1XT4S3pMWC2MeG
+                    subscription:
+                      id: subs_CG3AfeTHwpng5X6mGjhjRM3Q
+                  properties: {  }
+              required:
+                - id
+                - event
+                - devMode
+                - data
+      security: []
   /api/v1/users:
     get:
       summary: 'Listar usuários'

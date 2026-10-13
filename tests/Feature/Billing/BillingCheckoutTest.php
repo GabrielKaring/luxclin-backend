@@ -7,6 +7,7 @@ use App\Enums\OnboardingStep;
 use App\Enums\PlanCode;
 use App\Exceptions\PaymentGatewayUnavailableException;
 use App\Models\BillingCheckout;
+use App\Models\BillingPayment;
 use App\Models\BillingPrice;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
@@ -17,6 +18,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\CheckoutSettledAfterRead;
 use Tests\Support\FakeAbacatePay;
 
 uses(RefreshDatabase::class);
@@ -186,6 +188,39 @@ describe('abertura do checkout', function (): void {
             ->assertJsonPath('data.pending_checkout.interval', 'annual');
     });
 
+    it('decide pela situação nova do pendente que o webhook concluiu entre a leitura e o descarte, sem apagá-lo no gateway', function (array $settledAs, int $status, int $created): void {
+        $clinic = Clinic::factory()->trial()->create();
+        $pending = checkoutPendingFor($clinic, 'luxclin-profissional-anual-v1');
+        checkoutActingAsOwnerOf($clinic);
+        CheckoutSettledAfterRead::bind($settledAs);
+
+        $this->postJson('/api/v1/billing/checkout', ['plan' => 'profissional', 'interval' => 'monthly'])->assertStatus($status);
+
+        expect($pending->fresh()->status->value)->toBe($settledAs['status'])
+            ->and(checkoutGatewayBodies('/subscriptions/checkouts/delete'))->toBe([])
+            ->and(checkoutGatewayBodies('/subscriptions/create'))->toHaveCount($created);
+    })->with([
+        'pago: conflito sem checkout novo' => [['status' => 'paid'], 409, 0],
+        'descartado: conflito sem checkout novo' => [['status' => 'discarded', 'discarded_at' => CHECKOUT_NOW], 409, 0],
+        'recusado: abre o checkout novo' => [['status' => 'rejected'], 201, 1],
+    ]);
+
+    it('responde indisponível e mantém o pendente aberto, sem criar outro, quando o gateway falha ao apagá-lo na troca de ciclo', function (): void {
+        $clinic = Clinic::factory()->trial()->create();
+        $pending = checkoutPendingFor($clinic, 'luxclin-profissional-anual-v1');
+        checkoutActingAsOwnerOf($clinic);
+        $this->gateway->failWith(500);
+
+        $this->postJson('/api/v1/billing/checkout', ['plan' => 'profissional', 'interval' => 'monthly'])
+            ->assertStatus(503)
+            ->assertJsonPath('code', 'SERVICE_UNAVAILABLE');
+
+        expect($pending->fresh()->status->value)->toBe('pending')
+            ->and($pending->fresh()->discarded_at)->toBeNull()
+            ->and(checkoutGatewayBodies('/subscriptions/checkouts/delete'))->toBe([['id' => $pending->gateway_checkout_id]])
+            ->and(checkoutGatewayBodies('/subscriptions/create'))->toBe([]);
+    });
+
     it('recusa com conflito, sem chamar o gateway, a clínica com assinatura paga ativa e sem cancelamento agendado', function (): void {
         $clinic = Clinic::factory()->create();
         checkoutGatewaySubscription($clinic);
@@ -319,6 +354,22 @@ describe('situação da assinatura', function (): void {
             'pending_checkout' => null,
         ]],
     ]);
+
+    it('lista os pagamentos da clínica do mais recente para o mais antigo, sem os de outra clínica', function (): void {
+        $clinic = Clinic::factory()->create();
+        $subscription = checkoutGatewaySubscription($clinic);
+        BillingPayment::factory()->create(['clinic_subscription_id' => $subscription->id, 'paid_at' => now()->subMonths(2), 'amount_cents' => 14700]);
+        BillingPayment::factory()->create(['clinic_subscription_id' => $subscription->id, 'paid_at' => now()->subMonth(), 'receipt_url' => 'https://app.abacatepay.com/receipt/rcpt_0001']);
+        BillingPayment::factory()->create(['clinic_subscription_id' => checkoutGatewaySubscription(Clinic::factory()->create())->id, 'paid_at' => now()->subDays(5)]);
+        checkoutActingAsOwnerOf($clinic);
+
+        $this->getJson('/api/v1/billing/subscription')
+            ->assertOk()
+            ->assertJsonPath('data.payments', [
+                ['paid_at' => now()->subMonth()->toISOString(), 'amount_cents' => 24700, 'method' => 'card', 'receipt_url' => 'https://app.abacatepay.com/receipt/rcpt_0001'],
+                ['paid_at' => now()->subMonths(2)->toISOString(), 'amount_cents' => 14700, 'method' => 'card', 'receipt_url' => null],
+            ]);
+    });
 
     it('mostra a assinatura paga com cancelamento agendado ainda ativa e com o checkout de reativação pendente', function (): void {
         $clinic = Clinic::factory()->create();

@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\Client\ClientDocumentFileController;
 use App\Http\Controllers\Api\V1\Clinical\ClinicalPhotoController;
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\UserController;
+use App\Http\Controllers\Api\Webhooks\AbacatePayWebhookController;
 use App\Http\Controllers\Api\Webhooks\ResendWebhookController;
 use Illuminate\Support\Facades\Route;
 
@@ -30,6 +31,11 @@ Route::get('/health', HealthController::class);
 // porque a versão do payload é do provedor, não do contrato desta API.
 Route::post('/webhooks/resend', ResendWebhookController::class)
     ->middleware('throttle:mail-webhook');
+
+// Webhook do gateway de pagamento. Público pelo mesmo motivo: o segredo na query
+// prova a origem, e o pagamento é conferido no gateway antes de qualquer efeito.
+Route::post('/webhooks/abacatepay', AbacatePayWebhookController::class)
+    ->middleware('throttle:billing-webhook');
 
 Route::prefix('v1')->group(function () {
     // Autenticação (pública)

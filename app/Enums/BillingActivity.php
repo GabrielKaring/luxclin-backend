@@ -9,4 +9,6 @@ enum BillingActivity: string
     case AccessChanged = 'access_changed';
 
     case FounderPricingRemoved = 'founder_pricing_removed';
+
+    case SubscriptionActivated = 'subscription_activated';
 }

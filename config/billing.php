@@ -67,4 +67,18 @@ return [
         'retry_every_days' => 2,
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Eventos do webhook do gateway
+    |--------------------------------------------------------------------------
+    |
+    | Cada evento recebido fica registrado pelo id. O corpo dele traz nome,
+    | e-mail e documento do pagador: depois de `payload_retention_days` dias a
+    | rotina da assinatura apaga o corpo e mantém só o registro.
+    |
+    */
+    'webhook' => [
+        'payload_retention_days' => 90,
+    ],
+
 ];
