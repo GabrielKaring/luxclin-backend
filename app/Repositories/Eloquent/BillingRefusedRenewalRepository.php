@@ -7,17 +7,23 @@ namespace App\Repositories\Eloquent;
 use App\Models\BillingPayment;
 use App\Models\BillingRefusedRenewal;
 use App\Repositories\Contracts\BillingRefusedRenewalRepositoryInterface;
+use Illuminate\Support\Str;
 
 class BillingRefusedRenewalRepository implements BillingRefusedRenewalRepositoryInterface
 {
+    // A reentrega simultânea do mesmo aviso grava uma vez só, sem erro: o índice único decide.
     public function record(string $clinicId, string $clinicSubscriptionId, string $gatewayCheckoutId): void
     {
-        BillingRefusedRenewal::query()
-            ->withoutGlobalScope('tenant')
-            ->firstOrCreate(
-                ['gateway_checkout_id' => $gatewayCheckoutId],
-                ['clinic_id' => $clinicId, 'clinic_subscription_id' => $clinicSubscriptionId],
-            );
+        $now = now();
+
+        BillingRefusedRenewal::query()->withoutGlobalScope('tenant')->insertOrIgnore([
+            'id' => (string) Str::uuid7(),
+            'clinic_id' => $clinicId,
+            'clinic_subscription_id' => $clinicSubscriptionId,
+            'gateway_checkout_id' => $gatewayCheckoutId,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
     }
 
     // A recusada que depois virou pagamento já é contada como renovação.

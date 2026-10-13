@@ -10,6 +10,7 @@ use App\Models\BillingPayment;
 use App\Models\BillingPrice;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
+use App\Models\User;
 use Carbon\CarbonInterface;
 
 interface BillingAuditRepositoryInterface
@@ -29,6 +30,8 @@ interface BillingAuditRepositoryInterface
     public function paymentFailureRecordedForEvent(string $clinicId, string $eventId): bool;
 
     public function recordSubscriptionCanceled(Clinic $clinic, ClinicAccessStatus $from, ClinicSubscription $subscription, ?string $reportedReason): void;
+
+    public function recordCancellationRequested(Clinic $clinic, ClinicAccessStatus $from, ClinicSubscription $subscription, User $requester, ?PlanCode $undonePlan): void;
 
     public function recordPaymentReversed(Clinic $clinic, ClinicAccessStatus $from, ?ClinicSubscription $subscription, BillingPayment $payment, CarbonInterface $previousPeriodEnd): void;
 

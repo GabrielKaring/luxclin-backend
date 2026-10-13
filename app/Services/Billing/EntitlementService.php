@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Billing;
 
+use App\Enums\BillingInterval;
 use App\Enums\PermissionName;
 use App\Enums\PlanCode;
 use App\Enums\PlanModule;
@@ -24,7 +25,8 @@ class EntitlementService
 
     private const UNSUBSCRIBED_PLAN = PlanCode::Essencial;
 
-    // Módulos do plano por clínica, válidos até a próxima gravação da clínica ou da assinatura dela.
+    // Módulos do plano por clínica, com o instante em que o plano menor já cobrado passa a valer: válidos
+    // até ele ou até a próxima gravação da clínica ou da assinatura dela.
     private array $plannedModules = [];
 
     private array $trackedClinics = [];
@@ -56,6 +58,26 @@ class EntitlementService
         return in_array($module, $this->modulesOfClinicId($clinicId), true);
     }
 
+    // Cobrado o plano menor na renovação, a troca não guarda mais o preço a pedir ao gateway e só espera o
+    // fim do período pago no maior.
+    public function awaitsPeriodEnd(ClinicSubscription $subscription): bool
+    {
+        return $subscription->scheduled_plan !== null
+            && $subscription->gateway_plan_change_price_id === null
+            && $subscription->plan->isAbove($subscription->scheduled_plan);
+    }
+
+    // O plano menor já cobrado vale a partir do fim do período pago no maior, antes de a rotina gravá-lo.
+    public function downgradeDueAt(ClinicSubscription $subscription, CarbonInterface $at): bool
+    {
+        return $this->awaitsPeriodEnd($subscription) && $subscription->scheduled_change_at?->lessThanOrEqualTo($at) === true;
+    }
+
+    public function planAt(ClinicSubscription $subscription, CarbonInterface $at): PlanCode
+    {
+        return $this->downgradeDueAt($subscription, $at) ? $subscription->scheduled_plan : $subscription->plan;
+    }
+
     public function visiblePermissions(User $user): array
     {
         $modules = $this->modulesOfClinicId($user->clinic_id);
@@ -85,18 +107,19 @@ class EntitlementService
     }
 
     // A marca segue o plano, não a chave: ligar a chave depois não pode abrir comissão para o passado.
-    // Uma mudança dentro de outra (a conversão que concede o plano) conta uma vez só, pela de fora.
+    // Uma mudança dentro de outra (a conversão que concede o plano) conta uma vez só, pela de fora. Contam
+    // o plano que vale e o gravado, que divergem enquanto o menor já cobrado vale sem a rotina tê-lo gravado.
     public function trackFinancialModuleSince(Clinic $clinic, Closure $change): mixed
     {
         if (isset($this->trackedClinics[$clinic->id])) {
             return $change();
         }
 
-        $had = $this->plansFinancialModule($clinic);
+        $had = $this->financialModuleState($clinic);
         $result = $this->whileTracking($clinic->id, $change);
         $current = $this->clinics->find($clinic->id) ?? $clinic;
 
-        if ($this->plansFinancialModule($current) !== $had) {
+        if ($this->financialModuleState($current) !== $had) {
             $this->clinics->setFinancialModuleSince($current, now());
         }
 
@@ -108,7 +131,7 @@ class EntitlementService
     {
         $clinic = $this->whileTracking($clinic->id, $setup);
 
-        return $this->clinics->setFinancialModuleSince($clinic, $this->plansFinancialModule($clinic) ? null : now());
+        return $this->clinics->setFinancialModuleSince($clinic, $this->financialModuleState($clinic)[0] ? null : now());
     }
 
     public function forget(string $clinicId): void
@@ -141,9 +164,16 @@ class EntitlementService
         }
     }
 
-    private function plansFinancialModule(Clinic $clinic): bool
+    private function financialModuleState(Clinic $clinic): array
     {
-        return in_array(PlanModule::Financial, $this->plannedModulesOf($clinic), true);
+        $subscription = $this->subscriptionFor($clinic);
+        $effective = $this->resolve($clinic, $subscription, withRecommendation: false)->code;
+        $recorded = $subscription !== null && $this->downgradeDueAt($subscription, now()) ? $subscription->plan : $effective;
+
+        return [
+            in_array(PlanModule::Financial, $effective->modules(), true),
+            in_array(PlanModule::Financial, $recorded->modules(), true),
+        ];
     }
 
     private function modulesOfClinicId(?string $clinicId): array
@@ -161,18 +191,32 @@ class EntitlementService
             return [];
         }
 
-        return $this->plannedModules[$clinicId] ??= $this->plannedModulesOf($clinic());
+        [$modules, $until] = $this->plannedModules[$clinicId] ?? [null, null];
+
+        if ($modules !== null && ($until === null || now()->lessThan($until))) {
+            return $modules;
+        }
+
+        return ($this->plannedModules[$clinicId] = $this->plannedModulesOf($clinic()))[0];
     }
 
     private function plannedModulesOf(?Clinic $clinic): array
     {
         if ($clinic === null) {
-            return [];
+            return [[], null];
         }
 
-        $subscription = $clinic->access_status->isConvertible() ? null : $this->subscriptions->currentFor($clinic->id);
+        $subscription = $this->subscriptionFor($clinic);
+        $until = $subscription !== null && $this->awaitsPeriodEnd($subscription) && $subscription->scheduled_change_at?->isFuture() === true
+            ? $subscription->scheduled_change_at
+            : null;
 
-        return $this->resolve($clinic, $subscription, withRecommendation: false)->code->modules();
+        return [$this->resolve($clinic, $subscription, withRecommendation: false)->code->modules(), $until];
+    }
+
+    private function subscriptionFor(Clinic $clinic): ?ClinicSubscription
+    {
+        return $clinic->access_status->isConvertible() ? null : $this->subscriptions->currentFor($clinic->id);
     }
 
     private function resolve(Clinic $clinic, ?ClinicSubscription $subscription, bool $withRecommendation): EffectivePlan
@@ -185,23 +229,33 @@ class EntitlementService
             return $this->plan($clinic, self::UNSUBSCRIBED_PLAN, null);
         }
 
+        if ($this->downgradeDueAt($subscription, now())) {
+            return $this->plan(
+                $clinic,
+                $subscription->scheduled_plan,
+                $subscription->source->planSource(),
+                $subscription->scheduled_interval ?? $subscription->interval,
+            );
+        }
+
         return $this->plan(
             $clinic,
             $subscription->plan,
             $subscription->source->planSource(),
-            $subscription,
+            $subscription->interval,
+            $this->scheduledChange($subscription),
         );
     }
 
-    private function plan(Clinic $clinic, PlanCode $code, ?PlanSource $source, ?ClinicSubscription $subscription = null, ?PlanCode $recommended = null): EffectivePlan
+    private function plan(Clinic $clinic, PlanCode $code, ?PlanSource $source, ?BillingInterval $interval = null, ?ScheduledPlanChange $scheduledChange = null, ?PlanCode $recommended = null): EffectivePlan
     {
         return new EffectivePlan(
             $code,
-            $subscription?->interval,
+            $interval,
             $source,
             $this->enforcesModules() ? $code->modules() : PlanModule::cases(),
             $clinic->founder_pricing === true,
-            $this->scheduledChange($subscription),
+            $scheduledChange,
             $recommended,
         );
     }
@@ -211,9 +265,9 @@ class EntitlementService
         return (bool) config('billing.enforce_modules', true);
     }
 
-    private function scheduledChange(?ClinicSubscription $subscription): ?ScheduledPlanChange
+    private function scheduledChange(ClinicSubscription $subscription): ?ScheduledPlanChange
     {
-        if ($subscription?->scheduled_plan === null || $subscription->scheduled_change_at === null) {
+        if ($subscription->scheduled_plan === null || $subscription->scheduled_change_at === null) {
             return null;
         }
 

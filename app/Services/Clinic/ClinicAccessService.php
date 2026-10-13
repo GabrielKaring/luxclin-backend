@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Clinic;
 
 use App\Enums\ClinicAccessStatus;
+use App\Enums\GatewayCancellationReason;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
@@ -80,11 +81,13 @@ class ClinicAccessService
             : $this->clinics->update($clinic, ['access_status' => $status]);
     }
 
-    // Cancelada já em atraso (o gateway desiste depois das tentativas) segue a régua do atraso: o
-    // cancelamento não encurta a tolerância nem a leitura de quem já devia.
+    // Cancelada já em atraso segue a régua do atraso: o cancelamento não encurta a tolerância nem a
+    // leitura de quem já devia. O gateway que desiste depois das tentativas cancela por falta de
+    // pagamento mesmo antes do fim local, que fica à frente da cobrança dele pelos dias creditados.
     public function canceledWithinPeriod(ClinicSubscription $subscription): bool
     {
         return $subscription->canceled_at !== null
+            && $subscription->gateway_cancel_reason !== GatewayCancellationReason::PaymentRetriesExhausted->value
             && ($subscription->current_period_end === null
                 || $subscription->canceled_at->lessThanOrEqualTo($subscription->current_period_end));
     }

@@ -25,4 +25,8 @@ Route::middleware(['onboarding.completed', 'permission:billing.manage'])->group(
         ->middleware('throttle:billing-verify');
     Route::post('/billing/subscription/change', [BillingController::class, 'change'])
         ->middleware('throttle:billing-checkout');
+    Route::delete('/billing/subscription/scheduled-change', [BillingController::class, 'undoScheduledChange'])
+        ->middleware('throttle:billing-checkout');
+    Route::post('/billing/subscription/cancel', [BillingController::class, 'cancel'])
+        ->middleware('throttle:billing-checkout');
 });

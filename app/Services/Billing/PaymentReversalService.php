@@ -17,7 +17,6 @@ use App\Repositories\Contracts\BillingCheckoutRepositoryInterface;
 use App\Repositories\Contracts\BillingPaymentRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\ClinicSubscriptionRepositoryInterface;
-use App\Services\Billing\Contracts\PaymentGatewayInterface;
 use App\Services\Clinic\ClinicAccessService;
 use App\Services\Observability\OperatorAlerter;
 use App\Support\Cnpj;
@@ -33,7 +32,7 @@ class PaymentReversalService
         private readonly BillingPaymentRepositoryInterface $payments,
         private readonly BillingAuditRepositoryInterface $audit,
         private readonly ClinicAccessService $access,
-        private readonly PaymentGatewayInterface $gateway,
+        private readonly GatewayCancellationService $gatewayCancellations,
         private readonly OperatorAlerter $alerter,
         private readonly BillingCheckoutRepositoryInterface $checkouts,
     ) {}
@@ -102,7 +101,9 @@ class PaymentReversalService
 
             $clinic = $this->access->refreshStatus($this->clinics->find($clinic->id) ?? $clinic, $current);
             $this->audit->recordPaymentReversed($clinic, $from, $current, $payment, $previousEnd);
-            $this->cancelInGateway($current);
+
+            // Dentro da transação: o gateway fora desfaz o registro, e o operador roda de novo.
+            $this->gatewayCancellations->cancelIfActive((string) $current->gateway_subscription_id);
 
             return new PaymentReversalResult($payment, true);
         });
@@ -159,15 +160,5 @@ class PaymentReversalService
             'current_period_end' => $previousEnd->min($now->subDays((int) config('billing.grace_days'))),
             'canceled_at' => $subscription->canceled_at ?? $now,
         ]);
-    }
-
-    // Dentro da transação: o gateway fora desfaz o registro, e o operador roda de novo.
-    private function cancelInGateway(ClinicSubscription $subscription): void
-    {
-        $subscriptionId = (string) $subscription->gateway_subscription_id;
-
-        if ($this->gateway->subscription($subscriptionId)?->active === true) {
-            $this->gateway->cancelSubscription($subscriptionId);
-        }
     }
 }

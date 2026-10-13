@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Repositories\Contracts;
 
+use App\Enums\BillingInterval;
 use App\Enums\PaymentReversal;
+use App\Enums\PlanCode;
 use App\Models\BillingPayment;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
@@ -26,6 +28,8 @@ interface BillingPaymentRepositoryInterface
     public function countRenewalsOfSubscription(string $clinicSubscriptionId): int;
 
     public function latestOfSubscriptionForUpdate(string $clinicSubscriptionId): ?BillingPayment;
+
+    public function latestPeriodAmountInPlan(string $clinicSubscriptionId, PlanCode $plan, BillingInterval $interval): ?int;
 
     public function findOfClinicForUpdate(string $clinicId, string $gatewayCheckoutId): ?BillingPayment;
 

@@ -2083,7 +2083,7 @@ paths:
                       plan:
                         type: string
                         example: profissional
-                        description: 'Plano efetivo, o mesmo do plan.code do /me: essencial, profissional ou premium'
+                        description: 'Plano efetivo, o mesmo do plan.code do /me: essencial, profissional ou premium. O plano menor que a renovação já cobrou vale a partir de scheduled_change.effective_at'
                       interval:
                         type: string
                         example: monthly
@@ -2101,20 +2101,28 @@ paths:
                       cancel_at_period_end:
                         type: boolean
                         example: true
-                        description: 'A assinatura foi cancelada antes do fim do período pago e vale até current_period_end; continua true depois do fim. false quando o gateway desistiu da cobrança depois do fim (a clínica segue a régua do atraso: past_due, suspended, blocked)'
+                        description: 'A assinatura foi cancelada antes do fim do período pago e vale até current_period_end; continua true depois do fim. false quando o gateway desistiu da cobrança depois das tentativas (a clínica segue a régua do atraso: past_due, suspended, blocked)'
                       scheduled_change:
                         type: object
                         properties:
                           plan:
                             type: string
                             example: essencial
+                            description: 'Plano que passa a valer: essencial, profissional ou premium'
                           interval:
                             type: string
                             example: monthly
+                            description: 'Ciclo da assinatura depois da troca: monthly ou annual; null sem ciclo'
+                            nullable: true
                           effective_at:
                             type: string
                             example: '2026-11-13T12:00:00.000000Z'
-                        description: 'Troca de plano agendada, com plan, interval (null sem ciclo) e effective_at (ISO 8601 UTC): a data da próxima cobrança do gateway, que vem antes de current_period_end quando a assinatura tem dias creditados; null sem troca agendada'
+                            description: 'Quando a troca vale, ISO 8601 UTC. Plano menor: o fim do período pago no plano atual (current_period_end); depois que a renovação já cobrou o plano menor, current_period_end passa a ser o fim do período seguinte e effective_at fica no fim do anterior. Plano maior abaixo do mínimo: a próxima cobrança do gateway, que vem antes de current_period_end quando a assinatura tem dias creditados'
+                        required:
+                          - plan
+                          - interval
+                          - effective_at
+                        description: 'Troca de plano agendada, com plan, interval e effective_at; null sem troca agendada e depois que o plano menor já cobrado passa a valer'
                         nullable: true
                       payments:
                         type: array
@@ -2575,11 +2583,11 @@ paths:
     post:
       summary: 'Trocar plano ou ciclo da assinatura'
       operationId: trocarPlanoOuCicloDaAssinatura
-      description: 'Troca o plano ou o ciclo da assinatura paga, em dia e sem cancelamento. Upgrade no mesmo ciclo: devolve 201 com o checkout da diferença proporcional aos dias que faltam do período (cartão em uma parcela ou PIX); o plano novo só vale depois que o gateway confirma o pagamento, e a renovação seguinte já sai pelo preço dele. Diferença abaixo de R$ 5: nada é cobrado agora, o upgrade fica agendado para a próxima cobrança do gateway e a resposta é 200 com scheduled_change; effective_at é a data dessa cobrança, que vem antes de current_period_end quando a assinatura tem dias creditados (do teste gratuito ou da troca de ciclo). Mensal para anual: devolve 201 com o checkout do anual, pago na hora; os dias pagos que faltam da mensal são somados ao período anual, e a mensal só é cancelada no gateway depois do anual pago. A troca agendada fica só no Luxclin até a véspera da cobrança (até 36 horas antes), quando é registrada no gateway. Até lá, pedir o plano e o ciclo atuais desfaz a troca, sem cobrança (200 com scheduled_change null); depois, o desfazer é recusado (409). Com um upgrade pago ainda não cobrado numa renovação, outra troca de plano é recusada (409) até a renovação. Com a cobrança da renovação vencida e ainda não confirmada pelo gateway (retentativa ou aviso atrasado), o upgrade é recusado (409) até ela ser confirmada ou recusada, ou até passar o prazo das retentativas do gateway. A troca agendada que não chegou ao gateway antes da cobrança fica para a cobrança seguinte, e effective_at passa a ser a data dela. Anual para mensal não existe: o caminho é cancelar e assinar o mensal depois. O checkout aberto ocupa o lugar do checkout pendente da clínica: pedir outra troca descarta o anterior'
+      description: 'Troca o plano ou o ciclo da assinatura paga, em dia e sem cancelamento. Upgrade no mesmo ciclo: devolve 201 com o checkout da diferença proporcional aos dias que faltam do período (cartão em uma parcela ou PIX); o plano novo só vale depois que o gateway confirma o pagamento, e a renovação seguinte já sai pelo preço dele. Diferença abaixo de R$ 5: nada é cobrado agora, o upgrade fica agendado para a próxima cobrança do gateway e a resposta é 200 com scheduled_change; effective_at é a data dessa cobrança, que vem antes de current_period_end quando a assinatura tem dias creditados (do teste gratuito ou da troca de ciclo). Plano menor no mesmo ciclo (downgrade): nada é cobrado nem devolvido agora; a resposta é 200 com scheduled_change e lost_modules, os módulos pagos que deixam de valer, para o owner exportar o que precisar antes. O plano menor vale no fim do período pago (effective_at = current_period_end); a cobrança do gateway que paga o período seguinte já sai pelo preço dele, e nenhum dado é apagado. Plano menor com outro ciclo é recusado (422): troque o plano no ciclo atual e o ciclo depois. Mensal para anual: devolve 201 com o checkout do anual, pago na hora; os dias pagos que faltam da mensal são somados ao período anual, e a mensal só é cancelada no gateway depois do anual pago. A troca agendada fica só no Luxclin até a véspera da cobrança do gateway (até 36 horas antes), quando é registrada lá. Até lá, pedir o plano e o ciclo atuais (ou o DELETE /billing/subscription/scheduled-change) desfaz a troca, sem cobrança (200 com scheduled_change null); depois de registrada, e depois de cobrada, o desfazer é recusado (409). Pedir de novo a troca já agendada devolve o mesmo agendamento. Com o plano menor já cobrado à espera do fim do período, qualquer outra troca, inclusive a do mensal para o anual, é recusada (409) até ele valer. Com um upgrade pago ainda não cobrado numa renovação, outra troca de plano é recusada (409) até a renovação. Com a cobrança da renovação vencida e ainda não confirmada pelo gateway (retentativa ou aviso atrasado), a troca para outro plano é recusada (409) até ela ser confirmada ou recusada, ou até passar o prazo das retentativas do gateway. A troca agendada que não chegou ao gateway antes da cobrança fica para depois: o upgrade para a cobrança seguinte e o downgrade para o fim do período que essa cobrança pagou, e effective_at muda junto. Anual para mensal não existe: o caminho é cancelar e assinar o mensal depois. O checkout aberto ocupa o lugar do checkout pendente da clínica: pedir outra troca descarta o anterior'
       parameters: []
       responses:
         200:
-          description: 'upgrade com diferença abaixo de R$ 5, agendado para a renovação; scheduled_change null quando a troca agendada foi desfeita'
+          description: 'downgrade ou upgrade com diferença abaixo de R$ 5, agendados (lost_modules vazio no upgrade); scheduled_change null e lost_modules vazio quando a troca agendada foi desfeita'
           content:
             application/json:
               schema:
@@ -2587,10 +2595,12 @@ paths:
                 example:
                   data:
                     scheduled_change:
-                      plan: profissional
+                      plan: essencial
                       interval: monthly
                       effective_at: '2026-11-13T12:00:00.000000Z'
-                    lost_modules: []
+                    lost_modules:
+                      - financial
+                      - client_portal
                 properties:
                   data:
                     type: object
@@ -2600,19 +2610,31 @@ paths:
                         properties:
                           plan:
                             type: string
-                            example: profissional
+                            example: essencial
+                            description: 'Plano que passa a valer'
                           interval:
                             type: string
                             example: monthly
+                            description: 'Ciclo depois da troca: o mesmo da assinatura'
+                            nullable: true
                           effective_at:
                             type: string
                             example: '2026-11-13T12:00:00.000000Z'
-                        description: 'Só no 200: troca agendada para a próxima cobrança do gateway, com plan, interval e effective_at (ISO 8601 UTC, a data dessa cobrança); null quando a troca agendada foi desfeita'
+                            description: 'Quando a troca vale, ISO 8601 UTC: o fim do período pago no downgrade; a próxima cobrança do gateway no upgrade abaixo do mínimo'
+                        required:
+                          - plan
+                          - interval
+                          - effective_at
+                        description: 'Só no 200: troca agendada, com plan, interval e effective_at; null quando a troca agendada foi desfeita'
                         nullable: true
                       lost_modules:
                         type: array
-                        example: []
-                        description: 'Só no 200: módulos pagos que deixam de valer com a troca (financial, client_portal, predictive_analytics); vazio no upgrade'
+                        example:
+                          - financial
+                          - client_portal
+                        description: 'Só no 200: módulos pagos que deixam de valer com a troca (financial, client_portal, predictive_analytics); vazio no upgrade e no desfazer'
+                        items:
+                          type: string
                     required:
                       - scheduled_change
                       - lost_modules
@@ -2662,7 +2684,7 @@ paths:
                     type: string
                     example: 'Acesso negado.'
         409:
-          description: 'sem assinatura paga pelo gateway, assinatura cancelada ou em atraso, troca para plano menor (ainda indisponível), outra troca já agendada, troca agendada já registrada no gateway (véspera da cobrança), upgrade pago que ainda não passou por uma renovação, upgrade pedido com a cobrança da renovação vencida e ainda não confirmada pelo gateway, ou o checkout aberto acabou de ser concluído no gateway'
+          description: 'sem assinatura paga pelo gateway, assinatura cancelada ou em atraso, outra troca já agendada, troca agendada já registrada no gateway (véspera da cobrança) ou já cobrada, upgrade pago que ainda não passou por uma renovação, troca pedida com a cobrança da renovação vencida e ainda não confirmada pelo gateway, ou o checkout aberto acabou de ser concluído no gateway'
           content:
             application/json:
               schema:
@@ -2686,7 +2708,7 @@ paths:
                     type: array
                     example: []
         422:
-          description: 'anual para mensal (details.interval), o plano e o ciclo atuais sem troca agendada (details.plan), plano fora de venda (premium), plano ou ciclo inválido'
+          description: 'anual para mensal ou plano menor com outro ciclo (details.interval), o plano e o ciclo atuais sem troca agendada (details.plan), plano fora de venda (premium), plano ou ciclo inválido'
           content:
             application/json:
               schema:
@@ -2784,6 +2806,497 @@ paths:
               required:
                 - plan
                 - interval
+  /api/v1/billing/subscription/scheduled-change:
+    delete:
+      summary: 'Desfazer a troca de plano agendada'
+      operationId: desfazerATrocaDePlanoAgendada
+      description: 'Desfaz o downgrade ou o upgrade abaixo do mínimo que está agendado, sem cobrança, e devolve o mesmo corpo do GET /billing/subscription, com scheduled_change null. O mesmo que reenviar o plano e o ciclo atuais no POST /billing/subscription/change. Vale até a véspera da cobrança do gateway (36 horas antes), quando a troca é registrada lá; registrada ou já cobrada, não se desfaz mais (409). Sem corpo'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    plan: profissional
+                    interval: monthly
+                    status: active
+                    current_period_end: '2026-11-13T12:00:00.000000Z'
+                    cancel_at_period_end: false
+                    scheduled_change: null
+                    payments:
+                      -
+                        paid_at: '2026-10-13T12:16:09.000000Z'
+                        amount_cents: 24700
+                        method: card
+                        receipt_url: null
+                        reversal: null
+                    pending_checkout:
+                      checkout_url: 'https://app.abacatepay.com/pay/bill_YtbD6MYD2SxbRFqkDGWEwwbZ'
+                      plan: profissional
+                      interval: annual
+                      created_at: '2026-10-20T12:17:17.000000Z'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      plan:
+                        type: string
+                        example: profissional
+                        description: 'Plano efetivo, o mesmo do plan.code do /me: essencial, profissional ou premium. O plano menor que a renovação já cobrou vale a partir de scheduled_change.effective_at'
+                      interval:
+                        type: string
+                        example: monthly
+                        description: 'Ciclo da assinatura: monthly ou annual; null sem assinatura e na concessão manual sem ciclo'
+                        nullable: true
+                      status:
+                        type: string
+                        example: active
+                        description: 'O mesmo access.status do /me: trial, trial_expired, active, past_due, suspended, canceled ou blocked'
+                      current_period_end:
+                        type: string
+                        example: '2026-11-13T12:00:00.000000Z'
+                        description: 'Fim do período pago, ISO 8601 UTC. Não muda ao longo da régua: fica no passado em past_due, suspended, canceled e blocked. null sem assinatura e na assinatura sem data de fim'
+                        nullable: true
+                      cancel_at_period_end:
+                        type: boolean
+                        example: false
+                        description: 'A assinatura foi cancelada antes do fim do período pago e vale até current_period_end; continua true depois do fim. false quando o gateway desistiu da cobrança depois das tentativas (a clínica segue a régua do atraso: past_due, suspended, blocked)'
+                      scheduled_change:
+                        type: object
+                        example: null
+                        description: 'Troca de plano agendada, com plan, interval e effective_at; null sem troca agendada e depois que o plano menor já cobrado passa a valer'
+                        nullable: true
+                      payments:
+                        type: array
+                        example:
+                          -
+                            paid_at: '2026-10-13T12:16:09.000000Z'
+                            amount_cents: 24700
+                            method: card
+                            receipt_url: null
+                            reversal: null
+                        description: 'Pagamentos confirmados da clínica, do mais recente para o mais antigo, com paid_at (ISO 8601 UTC), amount_cents, method (card ou pix; null quando o gateway não informa), receipt_url (null quando o gateway não emite recibo, como no cartão) e reversal (null, refund quando foi reembolsado ou chargeback quando foi contestado); lista vazia sem pagamento'
+                        items:
+                          type: object
+                          properties:
+                            paid_at:
+                              type: string
+                              example: '2026-10-13T12:16:09.000000Z'
+                            amount_cents:
+                              type: integer
+                              example: 24700
+                            method:
+                              type: string
+                              example: card
+                            receipt_url:
+                              type: string
+                              example: null
+                              nullable: true
+                            reversal:
+                              type: string
+                              example: null
+                              nullable: true
+                      pending_checkout:
+                        type: object
+                        properties:
+                          checkout_url:
+                            type: string
+                            example: 'https://app.abacatepay.com/pay/bill_YtbD6MYD2SxbRFqkDGWEwwbZ'
+                          plan:
+                            type: string
+                            example: profissional
+                          interval:
+                            type: string
+                            example: annual
+                          created_at:
+                            type: string
+                            example: '2026-10-20T12:17:17.000000Z'
+                        description: 'Checkout aberto e ainda não pago, com checkout_url, plan, interval e created_at (ISO 8601 UTC); null sem checkout pendente'
+                        nullable: true
+                    required:
+                      - plan
+                      - interval
+                      - status
+                      - current_period_end
+                      - cancel_at_period_end
+                      - scheduled_change
+                      - payments
+                      - pending_checkout
+                    description: 'O mesmo corpo do GET /billing/subscription'
+                required:
+                  - data
+        403:
+          description: 'sem billing.manage'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        409:
+          description: 'sem troca agendada, troca já registrada no gateway (véspera da cobrança) ou já cobrada, sem assinatura paga pelo gateway, assinatura cancelada ou em atraso'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                  message: 'A assinatura não tem troca de plano agendada.'
+                  suggestions: []
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+                  message:
+                    type: string
+                    example: 'A assinatura não tem troca de plano agendada.'
+                  suggestions:
+                    type: array
+                    example: []
+        429:
+          description: 'O mesmo teto do checkout, somado com ele: 5 por minuto e 30 por hora por usuário. O cabeçalho Retry-After diz quantos segundos esperar.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+        503:
+          description: 'outro checkout ou troca da clínica em andamento'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: SERVICE_UNAVAILABLE
+                  message: 'O pagamento está indisponível no momento. Tente novamente em instantes.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: SERVICE_UNAVAILABLE
+                  message:
+                    type: string
+                    example: 'O pagamento está indisponível no momento. Tente novamente em instantes.'
+      tags:
+        - Assinatura
+  /api/v1/billing/subscription/cancel:
+    post:
+      summary: 'Cancelar a assinatura'
+      operationId: cancelarAAssinatura
+      description: 'Cancela a assinatura paga pelo gateway: o gateway para de cobrar na hora, e a clínica segue com acesso total até o fim do período pago (current_period_end); depois fica canceled (só consulta por 30 dias) e então blocked. Nada é devolvido nem apagado. Responde com o mesmo corpo do GET /billing/subscription, com cancel_at_period_end true. A troca agendada é desfeita, salvo o plano menor que a renovação já cobrou, que vale no fim do período como previsto. O checkout aberto (upgrade, troca de ciclo ou regularização) é descartado. Cancelada em atraso (past_due, suspended ou blocked), a clínica segue a régua do atraso e o cancelamento só para as retentativas de cobrança (cancel_at_period_end false). Para voltar, é um checkout novo, com os dias pagos que faltarem creditados. Grava quem pediu, o motivo e o comentário'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    plan: profissional
+                    interval: monthly
+                    status: active
+                    current_period_end: '2026-12-27T12:00:00.000000Z'
+                    cancel_at_period_end: true
+                    scheduled_change:
+                      plan: essencial
+                      interval: monthly
+                      effective_at: '2026-11-27T12:00:00.000000Z'
+                    payments:
+                      -
+                        paid_at: '2026-11-13T12:00:04.000000Z'
+                        amount_cents: 14700
+                        method: card
+                        receipt_url: null
+                        reversal: null
+                      -
+                        paid_at: '2026-10-13T12:16:09.000000Z'
+                        amount_cents: 24700
+                        method: card
+                        receipt_url: null
+                        reversal: null
+                    pending_checkout: null
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      plan:
+                        type: string
+                        example: profissional
+                        description: 'Plano efetivo, o mesmo do plan.code do /me: essencial, profissional ou premium. O plano menor que a renovação já cobrou vale a partir de scheduled_change.effective_at'
+                      interval:
+                        type: string
+                        example: monthly
+                        description: 'Ciclo da assinatura: monthly ou annual; null sem assinatura e na concessão manual sem ciclo'
+                        nullable: true
+                      status:
+                        type: string
+                        example: active
+                        description: 'O mesmo access.status do /me: trial, trial_expired, active, past_due, suspended, canceled ou blocked'
+                      current_period_end:
+                        type: string
+                        example: '2026-12-27T12:00:00.000000Z'
+                        description: 'Fim do período pago, ISO 8601 UTC. Não muda ao longo da régua: fica no passado em past_due, suspended, canceled e blocked. null sem assinatura e na assinatura sem data de fim'
+                        nullable: true
+                      cancel_at_period_end:
+                        type: boolean
+                        example: true
+                        description: 'A assinatura foi cancelada antes do fim do período pago e vale até current_period_end; continua true depois do fim. false quando o gateway desistiu da cobrança depois das tentativas (a clínica segue a régua do atraso: past_due, suspended, blocked)'
+                      scheduled_change:
+                        type: object
+                        properties:
+                          plan:
+                            type: string
+                            example: essencial
+                            description: 'Plano que passa a valer: essencial, profissional ou premium'
+                          interval:
+                            type: string
+                            example: monthly
+                            description: 'Ciclo da assinatura depois da troca: monthly ou annual; null sem ciclo'
+                            nullable: true
+                          effective_at:
+                            type: string
+                            example: '2026-11-27T12:00:00.000000Z'
+                            description: 'Quando a troca vale, ISO 8601 UTC. Plano menor: o fim do período pago no plano atual (current_period_end); depois que a renovação já cobrou o plano menor, current_period_end passa a ser o fim do período seguinte e effective_at fica no fim do anterior. Plano maior abaixo do mínimo: a próxima cobrança do gateway, que vem antes de current_period_end quando a assinatura tem dias creditados'
+                        required:
+                          - plan
+                          - interval
+                          - effective_at
+                        description: 'Troca de plano agendada, com plan, interval e effective_at; null sem troca agendada e depois que o plano menor já cobrado passa a valer'
+                        nullable: true
+                      payments:
+                        type: array
+                        example:
+                          -
+                            paid_at: '2026-11-13T12:00:04.000000Z'
+                            amount_cents: 14700
+                            method: card
+                            receipt_url: null
+                            reversal: null
+                          -
+                            paid_at: '2026-10-13T12:16:09.000000Z'
+                            amount_cents: 24700
+                            method: card
+                            receipt_url: null
+                            reversal: null
+                        description: 'Pagamentos confirmados da clínica, do mais recente para o mais antigo, com paid_at (ISO 8601 UTC), amount_cents, method (card ou pix; null quando o gateway não informa), receipt_url (null quando o gateway não emite recibo, como no cartão) e reversal (null, refund quando foi reembolsado ou chargeback quando foi contestado); lista vazia sem pagamento'
+                        items:
+                          type: object
+                          properties:
+                            paid_at:
+                              type: string
+                              example: '2026-11-13T12:00:04.000000Z'
+                            amount_cents:
+                              type: integer
+                              example: 14700
+                            method:
+                              type: string
+                              example: card
+                            receipt_url:
+                              type: string
+                              example: null
+                              nullable: true
+                            reversal:
+                              type: string
+                              example: null
+                              nullable: true
+                      pending_checkout:
+                        type: object
+                        example: null
+                        description: 'Checkout aberto e ainda não pago, com checkout_url, plan, interval e created_at (ISO 8601 UTC); null sem checkout pendente'
+                        nullable: true
+                    required:
+                      - plan
+                      - interval
+                      - status
+                      - current_period_end
+                      - cancel_at_period_end
+                      - scheduled_change
+                      - payments
+                      - pending_checkout
+                    description: 'O mesmo corpo do GET /billing/subscription'
+                required:
+                  - data
+        403:
+          description: 'sem billing.manage'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        409:
+          description: 'assinatura já cancelada, clínica sem assinatura paga pelo gateway (teste gratuito, concessão manual ou legado), ou o checkout aberto acabou de ser concluído no gateway'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                  message: 'A assinatura já está cancelada.'
+                  suggestions: []
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+                  message:
+                    type: string
+                    example: 'A assinatura já está cancelada.'
+                  suggestions:
+                    type: array
+                    example: []
+        422:
+          description: 'motivo ausente ou fora da lista, comentário com mais de 1000 caracteres'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    reason:
+                      - 'O campo motivo é obrigatório.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      reason:
+                        type: array
+                        example:
+                          - 'O campo motivo é obrigatório.'
+                        items:
+                          type: string
+        429:
+          description: 'O mesmo teto do checkout, somado com ele: 5 por minuto e 30 por hora por usuário. O cabeçalho Retry-After diz quantos segundos esperar.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+        503:
+          description: 'gateway fora do ar (nada é cancelado) ou outro checkout ou troca da clínica em andamento'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: SERVICE_UNAVAILABLE
+                  message: 'O pagamento está indisponível no momento. Tente novamente em instantes.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: SERVICE_UNAVAILABLE
+                  message:
+                    type: string
+                    example: 'O pagamento está indisponível no momento. Tente novamente em instantes.'
+      tags:
+        - Assinatura
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  description: 'Motivo do cancelamento: too_expensive, missing_features, not_using, switching_provider, closing_business ou other.'
+                  example: too_expensive
+                  enum:
+                    - too_expensive
+                    - missing_features
+                    - not_using
+                    - switching_provider
+                    - closing_business
+                    - other
+                comment:
+                  type: string
+                  description: 'Comentário livre do owner, até 1000 caracteres. Opcional: ausente, null ou vazio fica sem comentário. O campo value não pode ter mais de 1000 caracteres.'
+                  example: 'Vamos voltar depois da reforma da clínica.'
+                  nullable: true
+              required:
+                - reason
   /api/v1/auth/register-clinic:
     post:
       summary: 'Cadastrar clínica'
@@ -3658,7 +4171,7 @@ paths:
                               code:
                                 type: string
                                 example: profissional
-                                description: 'Plano efetivo: essencial, profissional ou premium. O teste gratuito, vigente ou vencido, vale como profissional; a clínica sem assinatura vigente fica no essencial'
+                                description: 'Plano efetivo: essencial, profissional ou premium. O teste gratuito, vigente ou vencido, vale como profissional; a clínica sem assinatura vigente fica no essencial. O plano menor que a renovação já cobrou vale a partir de scheduled_change.effective_at'
                               interval:
                                 type: string
                                 example: monthly
@@ -3687,13 +4200,21 @@ paths:
                                   plan:
                                     type: string
                                     example: essencial
+                                    description: 'Plano que passa a valer: essencial, profissional ou premium'
                                   interval:
                                     type: string
                                     example: monthly
+                                    description: 'Ciclo da assinatura depois da troca: monthly ou annual; null sem ciclo'
+                                    nullable: true
                                   effective_at:
                                     type: string
                                     example: '2026-11-10T12:00:00.000000Z'
-                                description: 'Troca de plano agendada, com plan, interval (null sem ciclo) e effective_at (ISO 8601 UTC): a data da próxima cobrança do gateway, que vem antes de current_period_end quando a assinatura tem dias creditados; null sem troca agendada'
+                                    description: 'Quando a troca vale, ISO 8601 UTC. Plano menor: o fim do período pago no plano atual; depois que a renovação já cobrou o plano menor, current_period_end passa a ser o fim do período seguinte e effective_at fica no fim do anterior. Plano maior abaixo do mínimo: a próxima cobrança do gateway, que vem antes de current_period_end quando a assinatura tem dias creditados'
+                                required:
+                                  - plan
+                                  - interval
+                                  - effective_at
+                                description: 'Troca de plano agendada, com plan, interval e effective_at; null sem troca agendada e depois que o plano menor já cobrado passa a valer'
                                 nullable: true
                               recommended:
                                 type: string

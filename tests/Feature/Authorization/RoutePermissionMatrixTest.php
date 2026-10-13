@@ -127,6 +127,8 @@ const ROUTE_MATRIX_ROUTES_CREATED_WITH_PERMISSIONS = [
     'POST api/v1/billing/checkout' => ['owner'],
     'POST api/v1/billing/checkout/verify' => ['owner'],
     'POST api/v1/billing/subscription/change' => ['owner'],
+    'DELETE api/v1/billing/subscription/scheduled-change' => ['owner'],
+    'POST api/v1/billing/subscription/cancel' => ['owner'],
 ];
 
 /**

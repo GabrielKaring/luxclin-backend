@@ -14,6 +14,7 @@ use App\Models\BillingPrice;
 use App\Models\BillingWebhookEvent;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
+use App\Models\User;
 use App\Services\Clinic\ClinicAccessService;
 use Database\Seeders\BillingPriceSeeder;
 use Illuminate\Console\Scheduling\Event;
@@ -330,9 +331,42 @@ describe('cancelamento no gateway', function (): void {
             'provisorias/provisoria-subscription.cancelled-manual.json', '2026-11-20 12:00:00', ClinicAccessStatus::Active,
             ClinicAccessStatus::Active, '2026-11-20 12:00:00', [ClinicAccessStatus::Canceled, '2026-12-20 12:00:00'],
         ],
+        'tentativas esgotadas antes do fim local, com dias creditados' => [
+            'provisorias/provisoria-subscription.cancelled-tentativas.json', '2026-11-20 12:00:00', ClinicAccessStatus::Active,
+            ClinicAccessStatus::Active, '2026-11-21 12:00:00', [ClinicAccessStatus::PastDue, '2026-12-27 12:00:00'],
+        ],
         'tentativas esgotadas, já em atraso' => [
             'provisorias/provisoria-subscription.cancelled-tentativas.json', '2026-11-10 12:00:00', ClinicAccessStatus::PastDue,
             ClinicAccessStatus::PastDue, '2026-11-17 12:00:00', [ClinicAccessStatus::Suspended, '2026-12-17 12:00:00'],
+        ],
+    ]);
+
+    it('completa com o motivo do evento o cancelamento que a reconciliação descobriu antes, uma vez só, e não toca no cancelado pelo owner', function (Closure $canceledFirst, ?string $storedReason, int $canceledTrails, array $expectedLater): void {
+        $clinic = lifecycleSubscribedClinic('2026-11-20 12:00:00');
+        $this->gateway->withSubscription(LIFECYCLE_ACTIVATION_CHECKOUT, LIFECYCLE_SUBSCRIPTION, ['status' => 'CANCELLED']);
+        $canceledFirst($clinic);
+        $canceledAt = lifecycleSubscription()->canceled_at?->toISOString();
+
+        $this->travelTo(Carbon::parse('2026-11-14 12:00:00', 'UTC'));
+        lifecyclePost(lifecycleEvent('provisorias/provisoria-subscription.cancelled-tentativas.json'))->assertOk();
+        lifecyclePost(lifecycleEvent('provisorias/provisoria-subscription.cancelled-tentativas.json'))->assertOk();
+
+        expect(lifecycleSubscription()->gateway_cancel_reason)->toBe($storedReason)
+            ->and(lifecycleSubscription()->canceled_at?->toISOString())->toBe($canceledAt)
+            ->and(lifecycleActivities($clinic, 'subscription_canceled'))->toBe($canceledTrails)
+            ->and(lifecycleAccessAt($clinic, '2026-11-21 12:00:00'))->toBe($expectedLater);
+    })->with([
+        'descoberto antes pela reconciliação, sem motivo' => [
+            fn () => test()->artisan('billing:reconcile')->assertSuccessful(),
+            'max_payment_retries_exceeded', 2, [ClinicAccessStatus::PastDue, '2026-12-27 12:00:00'],
+        ],
+        'cancelado antes pelo owner' => [
+            fn (Clinic $clinic) => lifecycleSubscription()->update([
+                'canceled_at' => now(),
+                'canceled_by_user_id' => User::factory()->create(['clinic_id' => $clinic->id])->id,
+                'cancellation_reason' => 'too_expensive',
+            ]),
+            null, 0, [ClinicAccessStatus::Canceled, '2026-12-20 12:00:00'],
         ],
     ]);
 

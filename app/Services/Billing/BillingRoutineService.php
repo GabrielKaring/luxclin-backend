@@ -26,6 +26,7 @@ class BillingRoutineService
         private readonly ClinicTrialService $trials,
         private readonly CheckoutService $checkouts,
         private readonly BillingWebhookEventRepositoryInterface $webhookEvents,
+        private readonly ScheduledPlanChangeService $scheduledChanges,
     ) {}
 
     public function run(): BillingRoutineReport
@@ -87,11 +88,14 @@ class BillingRoutineService
             }
 
             $subscription = $this->access->subscriptionOf($clinic);
+            $downgraded = $subscription === null ? null : $this->scheduledChanges->applyIfDue($clinic, $subscription, $now);
+            $subscription = $downgraded ?? $subscription;
+            $clinic = $downgraded === null ? $clinic : ($this->clinics->find($clinicId) ?? $clinic);
             $from = $clinic->access_status;
             $to = $this->access->statusAt($clinic, $subscription, $now);
             $removeFounderPricing = $clinic->founder_pricing === true && $to->losesFounderPricing();
 
-            if ($from === $to && ! $removeFounderPricing) {
+            if ($from === $to && ! $removeFounderPricing && $downgraded === null) {
                 return null;
             }
 
@@ -105,7 +109,7 @@ class BillingRoutineService
                 $this->audit->recordFounderPricingRemoved($clinic, $subscription);
             }
 
-            return new BillingRoutineEntry($clinicId, $from, $to, $removeFounderPricing);
+            return new BillingRoutineEntry($clinicId, $from, $to, $removeFounderPricing, $downgraded?->plan);
         });
     }
 }

@@ -12,7 +12,7 @@ class ProcessBillingCommand extends Command
 {
     protected $signature = 'billing:process';
 
-    protected $description = 'Grava a régua de acesso das clínicas com assinatura (past_due, suspended, canceled, blocked e a volta para active), tira o preço de fundadora de quem passou da tolerância, descarta o checkout pendente da clínica em teste que já devia ter sido eliminada e apaga o corpo dos eventos antigos do webhook do gateway';
+    protected $description = 'Grava a régua de acesso das clínicas com assinatura (past_due, suspended, canceled, blocked e a volta para active), aplica o plano menor agendado que já foi cobrado quando o período pago no plano maior termina, tira o preço de fundadora de quem passou da tolerância, descarta o checkout pendente da clínica em teste que já devia ter sido eliminada e apaga o corpo dos eventos antigos do webhook do gateway';
 
     public function handle(BillingRoutineService $routine): int
     {
@@ -46,6 +46,10 @@ class ProcessBillingCommand extends Command
         $label = $entry->from === $entry->to
             ? $entry->to->value
             : "{$entry->from->value} → {$entry->to->value}";
+
+        if ($entry->planChangedTo !== null) {
+            $label .= ", plano agendado aplicado ({$entry->planChangedTo->value})";
+        }
 
         return $entry->founderPricingRemoved ? "{$label}, preço de fundadora removido" : $label;
     }

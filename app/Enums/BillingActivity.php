@@ -18,6 +18,8 @@ enum BillingActivity: string
 
     case SubscriptionCanceled = 'subscription_canceled';
 
+    case CancellationRequested = 'cancellation_requested';
+
     case PaymentRefunded = 'payment_refunded';
 
     case PaymentChargedBack = 'payment_charged_back';

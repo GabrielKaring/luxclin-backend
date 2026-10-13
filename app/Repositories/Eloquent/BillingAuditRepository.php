@@ -13,6 +13,7 @@ use App\Models\BillingPayment;
 use App\Models\BillingPrice;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
+use App\Models\User;
 use App\Repositories\Contracts\BillingAuditRepositoryInterface;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -96,6 +97,18 @@ class BillingAuditRepository implements BillingAuditRepositoryInterface
             'new' => $clinic->access_status->value,
             'gateway_subscription_id' => $subscription->gateway_subscription_id,
             'reported_reason' => $reportedReason,
+        ]);
+    }
+
+    public function recordCancellationRequested(Clinic $clinic, ClinicAccessStatus $from, ClinicSubscription $subscription, User $requester, ?PlanCode $undonePlan): void
+    {
+        $this->record($clinic, BillingActivity::CancellationRequested, $subscription, [
+            'old' => $from->value,
+            'new' => $clinic->access_status->value,
+            'gateway_subscription_id' => $subscription->gateway_subscription_id,
+            'requested_by' => $requester->id,
+            'reason' => $subscription->cancellation_reason?->value,
+            'undone_plan' => $undonePlan?->value,
         ]);
     }
 

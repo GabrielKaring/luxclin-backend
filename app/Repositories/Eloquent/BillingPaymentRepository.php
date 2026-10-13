@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Repositories\Eloquent;
 
+use App\Enums\BillingInterval;
 use App\Enums\CheckoutPurpose;
 use App\Enums\PaymentReversal;
+use App\Enums\PlanCode;
 use App\Models\BillingCheckout;
 use App\Models\BillingPayment;
+use App\Models\BillingPrice;
 use App\Repositories\Contracts\BillingPaymentRepositoryInterface;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -69,18 +72,27 @@ class BillingPaymentRepository implements BillingPaymentRepositoryInterface
     // A diferença do upgrade não é cobrança do período: fica de fora.
     public function latestOfSubscriptionForUpdate(string $clinicSubscriptionId): ?BillingPayment
     {
-        return $this->unscoped()
-            ->where('clinic_subscription_id', $clinicSubscriptionId)
-            ->where(fn (Builder $query): Builder => $query
-                ->whereNull('billing_checkout_id')
-                ->orWhereNotIn('billing_checkout_id', BillingCheckout::query()
-                    ->withoutGlobalScope('tenant')
-                    ->select('id')
-                    ->where('purpose', CheckoutPurpose::UpgradeCharge)))
+        return $this->periodPaymentsOf($clinicSubscriptionId)
             ->orderByDesc('paid_at')
             ->orderByDesc('id')
             ->lockForUpdate()
             ->first();
+    }
+
+    // O pagamento não guarda o preço: é do plano o que foi pago pelo valor de um preço dele no ciclo, ativo ou não.
+    public function latestPeriodAmountInPlan(string $clinicSubscriptionId, PlanCode $plan, BillingInterval $interval): ?int
+    {
+        $amount = $this->periodPaymentsOf($clinicSubscriptionId)
+            ->whereNull('reversal')
+            ->whereIn('amount_cents', BillingPrice::query()
+                ->select('amount_cents')
+                ->where('plan', $plan)
+                ->where('interval', $interval))
+            ->orderByDesc('paid_at')
+            ->orderByDesc('id')
+            ->value('amount_cents');
+
+        return $amount === null ? null : (int) $amount;
     }
 
     public function findOfClinicForUpdate(string $clinicId, string $gatewayCheckoutId): ?BillingPayment
@@ -97,6 +109,18 @@ class BillingPaymentRepository implements BillingPaymentRepositoryInterface
         $payment->update(['reversal' => $reversal, 'reversed_at' => $at]);
 
         return $payment;
+    }
+
+    private function periodPaymentsOf(string $clinicSubscriptionId): Builder
+    {
+        return $this->unscoped()
+            ->where('clinic_subscription_id', $clinicSubscriptionId)
+            ->where(fn (Builder $query): Builder => $query
+                ->whereNull('billing_checkout_id')
+                ->orWhereNotIn('billing_checkout_id', BillingCheckout::query()
+                    ->withoutGlobalScope('tenant')
+                    ->select('id')
+                    ->where('purpose', CheckoutPurpose::UpgradeCharge)));
     }
 
     private function unscoped(): Builder

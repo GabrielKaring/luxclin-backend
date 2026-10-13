@@ -14,6 +14,7 @@ use App\Enums\SubscriptionSource;
 use App\Exceptions\PaymentGatewayUnavailableException;
 use App\Exceptions\ResourceConflictException;
 use App\Jobs\RequestGatewayPlanChange;
+use App\Models\BillingPrice;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
 use App\Models\User;
@@ -30,6 +31,8 @@ class PlanChangeService
 {
     private const SECONDS_PER_DAY = 86400;
 
+    private const CHARGED_DOWNGRADE = 'A troca de plano agendada já foi cobrada na renovação e vale a partir do fim do período pago. Peça outra troca depois que ela valer.';
+
     public function __construct(
         private readonly ClinicRepositoryInterface $clinics,
         private readonly ClinicSubscriptionRepositoryInterface $subscriptions,
@@ -37,7 +40,9 @@ class PlanChangeService
         private readonly BillingCatalogService $catalog,
         private readonly CheckoutService $checkouts,
         private readonly ClinicAccessService $access,
+        private readonly EntitlementService $entitlements,
         private readonly GatewayPlanChangeService $gatewayPlanChanges,
+        private readonly ScheduledPlanChangeService $scheduledChanges,
     ) {}
 
     // Sob o mesmo lock do checkout: a cobrança avulsa e o checkout anual ocupam o único pendente da clínica.
@@ -46,20 +51,49 @@ class PlanChangeService
         $clinicId = $owner->clinic_id ?? throw new ModelNotFoundException;
 
         return $this->checkouts->underClinicLock($clinicId, function () use ($clinicId, $owner, $plan, $interval): PlanChangeResult {
-            $clinic = $this->clinics->find($clinicId) ?? throw new ModelNotFoundException;
-            $subscription = $this->changeableSubscription($clinic);
+            [$clinic, $subscription] = $this->settledSubscription($clinicId);
 
             return match ($this->kindOf($subscription, $plan, $interval)) {
                 PlanChangeKind::Upgrade => $this->upgrade($clinic, $subscription, $plan),
-                PlanChangeKind::IntervalSwitch => new PlanChangeResult($this->checkouts->openIntervalSwitch($clinic, $owner->email, $plan)),
+                PlanChangeKind::IntervalSwitch => $this->switchInterval($clinic, $subscription, $owner, $plan),
                 PlanChangeKind::UndoScheduledChange => $this->undoScheduledChange($clinic, $subscription),
-                PlanChangeKind::Downgrade => throw new ResourceConflictException('A troca para um plano menor ainda não está disponível.'),
+                PlanChangeKind::Downgrade => $this->downgrade($clinic, $subscription, $plan, $interval),
                 PlanChangeKind::AnnualToMonthly => throw ValidationException::withMessages(['interval' => [
                     'O plano anual não troca para o mensal. Cancele a assinatura, que segue valendo até o fim do período pago, e assine o mensal depois.',
                 ]]),
                 PlanChangeKind::Unchanged => throw ValidationException::withMessages(['plan' => ['A clínica já está neste plano e ciclo.']]),
             };
         });
+    }
+
+    public function undoScheduled(User $owner): void
+    {
+        $clinicId = $owner->clinic_id ?? throw new ModelNotFoundException;
+
+        $this->checkouts->underClinicLock($clinicId, function () use ($clinicId): void {
+            [$clinic, $subscription] = $this->settledSubscription($clinicId);
+
+            if ($subscription->scheduled_plan === null) {
+                throw new ResourceConflictException('A assinatura não tem troca de plano agendada.');
+            }
+
+            $this->undoScheduledChange($clinic, $subscription);
+        });
+    }
+
+    // A troca decide sobre o plano que a clínica vê: o menor já cobrado que passou do fim do período é
+    // gravado antes, como na rotina, para o pedido não ser julgado pelo plano maior que já não vale.
+    private function settledSubscription(string $clinicId): array
+    {
+        $clinic = $this->clinics->find($clinicId) ?? throw new ModelNotFoundException;
+        $subscription = $this->changeableSubscription($clinic);
+        $applied = $this->scheduledChanges->applyDue($clinic, $subscription);
+
+        if ($applied === null) {
+            return [$clinic, $subscription];
+        }
+
+        return [$this->clinics->find($clinicId) ?? $clinic, $applied];
     }
 
     // Só a assinatura paga pelo gateway, em dia e sem cancelamento troca de plano: as outras situações
@@ -109,6 +143,49 @@ class PlanChangeService
 
     private function upgrade(Clinic $clinic, ClinicSubscription $subscription, PlanCode $plan): PlanChangeResult
     {
+        $scheduled = $this->pendingChangeOf($subscription, $plan);
+
+        if ($scheduled !== null) {
+            return $scheduled;
+        }
+
+        $target = $this->targetPrice($clinic, $plan, $subscription->interval);
+        $amount = $this->prorated($subscription, $target->amount_cents, now());
+
+        if ($amount < (int) config('billing.min_proration_cents')) {
+            return $this->schedule($clinic, $subscription, $target->id, $plan);
+        }
+
+        return new PlanChangeResult($this->checkouts->openUpgradeCharge($clinic, $subscription, $target, $amount));
+    }
+
+    // Com o plano menor já cobrado à espera do fim do período, o anual misturaria os dois planos nos dias
+    // creditados: a troca de ciclo espera o plano menor valer, como qualquer outra troca.
+    private function switchInterval(Clinic $clinic, ClinicSubscription $subscription, User $owner, PlanCode $plan): PlanChangeResult
+    {
+        if ($this->entitlements->awaitsPeriodEnd($subscription)) {
+            throw new ResourceConflictException(self::CHARGED_DOWNGRADE);
+        }
+
+        return new PlanChangeResult($this->checkouts->openIntervalSwitch($clinic, $owner->email, $plan));
+    }
+
+    // O plano menor vale no fim do período pago, sem cobrança agora. O ciclo fica: a troca registrada no
+    // gateway mudaria a cadência das cobranças dele, que o Luxclin acompanha pela âncora da assinatura.
+    private function downgrade(Clinic $clinic, ClinicSubscription $subscription, PlanCode $plan, BillingInterval $interval): PlanChangeResult
+    {
+        if ($interval !== $subscription->interval) {
+            throw ValidationException::withMessages(['interval' => [
+                'A troca para um plano menor mantém o ciclo da assinatura. Peça o plano menor no ciclo atual e troque o ciclo depois.',
+            ]]);
+        }
+
+        return $this->pendingChangeOf($subscription, $plan)
+            ?? $this->schedule($clinic, $subscription, $this->targetPrice($clinic, $plan, $subscription->interval)->id, $plan);
+    }
+
+    private function pendingChangeOf(ClinicSubscription $subscription, PlanCode $plan): ?PlanChangeResult
+    {
         if ($subscription->scheduled_plan !== null) {
             return $this->alreadyScheduled($subscription, $plan);
         }
@@ -124,29 +201,33 @@ class PlanChangeService
             throw new ResourceConflictException('A cobrança da renovação ainda não foi confirmada pelo gateway. Peça a troca de plano depois que ela for confirmada.');
         }
 
-        $target = $this->catalog->priceFor($clinic, $plan, $subscription->interval);
+        return null;
+    }
+
+    private function targetPrice(Clinic $clinic, PlanCode $plan, BillingInterval $interval): BillingPrice
+    {
+        $target = $this->catalog->priceFor($clinic, $plan, $interval);
 
         if ($target->gateway_product_id === null) {
             throw PaymentGatewayUnavailableException::productNotSynced($target->external_id);
         }
 
-        $amount = $this->prorated($subscription, $target->amount_cents, now());
-
-        if ($amount < (int) config('billing.min_proration_cents')) {
-            return $this->scheduleAtRenewal($clinic, $subscription, $target->id, $plan);
-        }
-
-        return new PlanChangeResult($this->checkouts->openUpgradeCharge($clinic, $subscription, $target, $amount));
+        return $target;
     }
 
-    // Pedir de novo o upgrade já agendado devolve o agendamento; qualquer outra troca espera ele ser desfeito.
+    // Pedir de novo a troca já agendada devolve o agendamento; qualquer outra troca espera ele ser desfeito.
     private function alreadyScheduled(ClinicSubscription $subscription, PlanCode $plan): PlanChangeResult
     {
         if ($subscription->scheduled_plan !== $plan || $subscription->scheduled_interval !== $subscription->interval) {
-            throw new ResourceConflictException('A assinatura já tem uma troca de plano agendada. Desfaça a troca agendada antes de pedir outra.');
+            throw new ResourceConflictException($this->entitlements->awaitsPeriodEnd($subscription)
+                ? self::CHARGED_DOWNGRADE
+                : 'A assinatura já tem uma troca de plano agendada. Desfaça a troca agendada antes de pedir outra.');
         }
 
-        return new PlanChangeResult(scheduledChange: $this->scheduledChangeOf($subscription));
+        return new PlanChangeResult(
+            scheduledChange: $this->scheduledChangeOf($subscription),
+            lostModules: $this->lostModules($subscription->plan, $plan),
+        );
     }
 
     // A diferença entre o preço novo e o travado na assinatura, pelos dias que faltam do período, contados
@@ -166,9 +247,9 @@ class PlanChangeService
         return intdiv($difference * $remainingDays + $cycleDays - 1, $cycleDays);
     }
 
-    // Abaixo do mínimo a cobrança avulsa não compensa: o plano novo vale na próxima cobrança do gateway,
-    // já pelo preço dele, e o plano atual segue até lá. O pedido ao gateway espera a véspera dela.
-    private function scheduleAtRenewal(Clinic $clinic, ClinicSubscription $subscription, string $targetPriceId, PlanCode $plan): PlanChangeResult
+    // O upgrade abaixo do mínimo vale na próxima cobrança do gateway, já pelo preço dele; o downgrade, no
+    // fim do período pago. O pedido ao gateway espera a véspera da cobrança, e até lá a troca se desfaz.
+    private function schedule(Clinic $clinic, ClinicSubscription $subscription, string $targetPriceId, PlanCode $plan): PlanChangeResult
     {
         $this->checkouts->discardPendingOf($clinic->id);
 
@@ -179,7 +260,7 @@ class PlanChangeService
             $locked = $this->subscriptions->update($locked, [
                 'scheduled_plan' => $plan,
                 'scheduled_interval' => $locked->interval,
-                'scheduled_change_at' => $this->gatewayPlanChanges->nextChargeAt($locked, now()) ?? $locked->current_period_end,
+                'scheduled_change_at' => $this->scheduledChanges->effectiveAt($locked, $plan, now()),
                 'gateway_plan_change_price_id' => $targetPriceId,
             ]);
 
@@ -209,6 +290,10 @@ class PlanChangeService
 
             if ($locked->gateway_plan_change_id !== null) {
                 throw new ResourceConflictException('A troca agendada já foi registrada na cobrança da renovação, que está próxima: ela não pode ser desfeita agora.');
+            }
+
+            if ($this->entitlements->awaitsPeriodEnd($locked)) {
+                throw new ResourceConflictException('A troca agendada já foi cobrada na renovação e vale a partir do fim do período pago: ela não pode ser desfeita.');
             }
 
             $undone = $locked->scheduled_plan;

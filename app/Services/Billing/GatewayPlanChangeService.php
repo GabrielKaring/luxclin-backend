@@ -68,7 +68,8 @@ class GatewayPlanChangeService
     // A cobrança do gateway ancora na criação da assinatura lá e não no fim local, que fica à frente dele
     // pelos dias creditados. Cada cobrança sai da anterior, como a renovação local, e a pendente é a que
     // segue as já cobradas (renovação aceita ou recusada): a que o gateway ainda retenta continua sendo a
-    // próxima, mesmo vencida. Passadas as retentativas sem aviso dela, o gateway já a encerrou.
+    // próxima, mesmo vencida. Passadas as retentativas sem aviso dela, o gateway já a encerrou; o prazo
+    // ganha mais um intervalo de retentativa, porque a última cai no limite e o aviso dela pode atrasar.
     public function nextChargeAt(ClinicSubscription $subscription, CarbonInterface $now): ?CarbonInterface
     {
         $charge = $subscription->gateway_anchored_at;
@@ -79,7 +80,7 @@ class GatewayPlanChangeService
 
         $charged = $this->payments->countRenewalsOfSubscription($subscription->id)
             + $this->refusedRenewals->countUnpaidOfSubscription($subscription->id);
-        $retriesEndedBefore = $now->copy()->subDays((int) config('billing.checkout.retry_attempts') * (int) config('billing.checkout.retry_every_days'));
+        $retriesEndedBefore = $now->copy()->subDays(((int) config('billing.checkout.retry_attempts') + 1) * (int) config('billing.checkout.retry_every_days'));
         $charge = $subscription->interval->after($charge);
 
         for ($skipped = 0; $skipped < $charged || $charge->lessThan($retriesEndedBefore); $skipped++) {

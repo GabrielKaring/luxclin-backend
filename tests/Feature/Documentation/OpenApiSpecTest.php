@@ -131,3 +131,14 @@ describe('respostas documentadas das rotas autorizadas por permissão', function
         'troca de permissões do papel' => ['/api/v1/settings/permissions/{role}', 'put', [200, 403, 404, 422]],
     ]);
 });
+
+describe('objeto que pode vir null na resposta documentada', function (): void {
+    it('documenta como objeto anulável, e não como string, o campo que sai null no exemplo', function (string $path, string $method, string $field): void {
+        $schema = openApiSpec()['paths'][$path][$method]['responses'][200]['content']['application/json']['schema']['properties']['data']['properties'][$field];
+
+        expect($schema)->toMatchArray(['type' => 'object', 'nullable' => true]);
+    })->with([
+        'troca agendada depois de desfeita' => ['/api/v1/billing/subscription/scheduled-change', 'delete', 'scheduled_change'],
+        'checkout pendente depois do cancelamento' => ['/api/v1/billing/subscription/cancel', 'post', 'pending_checkout'],
+    ]);
+});

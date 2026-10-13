@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api\V1\Billing;
 
 use App\Enums\PlanModule;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Billing\CancelSubscriptionRequest;
 use App\Http\Requests\Billing\ChangeSubscriptionPlanRequest;
 use App\Http\Requests\Billing\StartCheckoutRequest;
 use App\Http\Resources\BillingSubscriptionResource;
@@ -15,6 +16,7 @@ use App\Services\Billing\BillingCatalogService;
 use App\Services\Billing\BillingSubscriptionService;
 use App\Services\Billing\CheckoutService;
 use App\Services\Billing\PlanChangeService;
+use App\Services\Billing\SubscriptionCancellationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Knuckles\Scribe\Attributes\Endpoint;
@@ -40,11 +42,59 @@ class BillingController extends Controller
         'pending_checkout' => ['checkout_url' => 'https://app.abacatepay.com/pay/bill_YtbD6MYD2SxbRFqkDGWEwwbZ', 'plan' => 'profissional', 'interval' => 'annual', 'created_at' => '2026-10-13T12:17:17.000000Z'],
     ]];
 
+    private const SCHEDULED_CHANGE_UNDONE = ['data' => [
+        'plan' => 'profissional',
+        'interval' => 'monthly',
+        'status' => 'active',
+        'current_period_end' => '2026-11-13T12:00:00.000000Z',
+        'cancel_at_period_end' => false,
+        'scheduled_change' => null,
+        'payments' => [['paid_at' => '2026-10-13T12:16:09.000000Z', 'amount_cents' => 24700, 'method' => 'card', 'receipt_url' => null, 'reversal' => null]],
+        'pending_checkout' => ['checkout_url' => 'https://app.abacatepay.com/pay/bill_YtbD6MYD2SxbRFqkDGWEwwbZ', 'plan' => 'profissional', 'interval' => 'annual', 'created_at' => '2026-10-20T12:17:17.000000Z'],
+    ]];
+
+    private const CANCELED = ['data' => [
+        'plan' => 'profissional',
+        'interval' => 'monthly',
+        'status' => 'active',
+        'current_period_end' => '2026-12-27T12:00:00.000000Z',
+        'cancel_at_period_end' => true,
+        'scheduled_change' => ['plan' => 'essencial', 'interval' => 'monthly', 'effective_at' => '2026-11-27T12:00:00.000000Z'],
+        'payments' => [
+            ['paid_at' => '2026-11-13T12:00:04.000000Z', 'amount_cents' => 14700, 'method' => 'card', 'receipt_url' => null, 'reversal' => null],
+            ['paid_at' => '2026-10-13T12:16:09.000000Z', 'amount_cents' => 24700, 'method' => 'card', 'receipt_url' => null, 'reversal' => null],
+        ],
+        'pending_checkout' => null,
+    ]];
+
+    private const FIELD_PLAN = 'Plano efetivo, o mesmo do plan.code do /me: essencial, profissional ou premium. O plano menor que a renovação já cobrou vale a partir de scheduled_change.effective_at';
+
+    private const FIELD_INTERVAL = 'Ciclo da assinatura: monthly ou annual; null sem assinatura e na concessão manual sem ciclo';
+
+    private const FIELD_STATUS = 'O mesmo access.status do /me: trial, trial_expired, active, past_due, suspended, canceled ou blocked';
+
+    private const FIELD_PERIOD_END = 'Fim do período pago, ISO 8601 UTC. Não muda ao longo da régua: fica no passado em past_due, suspended, canceled e blocked. null sem assinatura e na assinatura sem data de fim';
+
+    private const FIELD_CANCEL_AT_PERIOD_END = 'A assinatura foi cancelada antes do fim do período pago e vale até current_period_end; continua true depois do fim. false quando o gateway desistiu da cobrança depois das tentativas (a clínica segue a régua do atraso: past_due, suspended, blocked)';
+
+    private const FIELD_SCHEDULED_CHANGE = 'Troca de plano agendada, com plan, interval e effective_at; null sem troca agendada e depois que o plano menor já cobrado passa a valer';
+
+    private const FIELD_SCHEDULED_PLAN = 'Plano que passa a valer: essencial, profissional ou premium';
+
+    private const FIELD_SCHEDULED_INTERVAL = 'Ciclo da assinatura depois da troca: monthly ou annual; null sem ciclo';
+
+    private const FIELD_SCHEDULED_EFFECTIVE_AT = 'Quando a troca vale, ISO 8601 UTC. Plano menor: o fim do período pago no plano atual (current_period_end); depois que a renovação já cobrou o plano menor, current_period_end passa a ser o fim do período seguinte e effective_at fica no fim do anterior. Plano maior abaixo do mínimo: a próxima cobrança do gateway, que vem antes de current_period_end quando a assinatura tem dias creditados';
+
+    private const FIELD_PAYMENTS = 'Pagamentos confirmados da clínica, do mais recente para o mais antigo, com paid_at (ISO 8601 UTC), amount_cents, method (card ou pix; null quando o gateway não informa), receipt_url (null quando o gateway não emite recibo, como no cartão) e reversal (null, refund quando foi reembolsado ou chargeback quando foi contestado); lista vazia sem pagamento';
+
+    private const FIELD_PENDING_CHECKOUT = 'Checkout aberto e ainda não pago, com checkout_url, plan, interval e created_at (ISO 8601 UTC); null sem checkout pendente';
+
     public function __construct(
         private readonly BillingCatalogService $catalog,
         private readonly CheckoutService $checkouts,
         private readonly BillingSubscriptionService $subscriptions,
         private readonly PlanChangeService $planChanges,
+        private readonly SubscriptionCancellationService $cancellations,
     ) {}
 
     #[Endpoint('Listar planos à venda', 'Planos que a clínica pode assinar, com os módulos pagos de cada um e os preços por ciclo em centavos. O premium ainda não está à venda e não aparece. Com o preço de fundadora concedido à clínica, os preços já vêm com ele, salvo quando a clínica está suspensa, cancelada ou bloqueada. recommended marca o plano destacado no fim do teste gratuito, pelo mesmo critério do /me; fora do teste, todos vêm false')]
@@ -85,14 +135,17 @@ class BillingController extends Controller
     #[Response(self::SUBSCRIPTION, status: 200)]
     #[Response(self::FORBIDDEN, status: 403, description: 'sem billing.manage')]
     #[ResponseField('data', 'object', 'Assinatura da clínica; null sem assinatura e sem checkout pendente', nullable: true)]
-    #[ResponseField('data.plan', 'string', 'Plano efetivo, o mesmo do plan.code do /me: essencial, profissional ou premium')]
-    #[ResponseField('data.interval', 'string', 'Ciclo da assinatura: monthly ou annual; null sem assinatura e na concessão manual sem ciclo', nullable: true)]
-    #[ResponseField('data.status', 'string', 'O mesmo access.status do /me: trial, trial_expired, active, past_due, suspended, canceled ou blocked')]
-    #[ResponseField('data.current_period_end', 'string', 'Fim do período pago, ISO 8601 UTC. Não muda ao longo da régua: fica no passado em past_due, suspended, canceled e blocked. null sem assinatura e na assinatura sem data de fim', nullable: true)]
-    #[ResponseField('data.cancel_at_period_end', 'boolean', 'A assinatura foi cancelada antes do fim do período pago e vale até current_period_end; continua true depois do fim. false quando o gateway desistiu da cobrança depois do fim (a clínica segue a régua do atraso: past_due, suspended, blocked)')]
-    #[ResponseField('data.scheduled_change', 'object', 'Troca de plano agendada, com plan, interval (null sem ciclo) e effective_at (ISO 8601 UTC): a data da próxima cobrança do gateway, que vem antes de current_period_end quando a assinatura tem dias creditados; null sem troca agendada', nullable: true)]
-    #[ResponseField('data.payments', 'object[]', 'Pagamentos confirmados da clínica, do mais recente para o mais antigo, com paid_at (ISO 8601 UTC), amount_cents, method (card ou pix; null quando o gateway não informa), receipt_url (null quando o gateway não emite recibo, como no cartão) e reversal (null, refund quando foi reembolsado ou chargeback quando foi contestado); lista vazia sem pagamento')]
-    #[ResponseField('data.pending_checkout', 'object', 'Checkout aberto e ainda não pago, com checkout_url, plan, interval e created_at (ISO 8601 UTC); null sem checkout pendente', nullable: true)]
+    #[ResponseField('data.plan', 'string', self::FIELD_PLAN)]
+    #[ResponseField('data.interval', 'string', self::FIELD_INTERVAL, nullable: true)]
+    #[ResponseField('data.status', 'string', self::FIELD_STATUS)]
+    #[ResponseField('data.current_period_end', 'string', self::FIELD_PERIOD_END, nullable: true)]
+    #[ResponseField('data.cancel_at_period_end', 'boolean', self::FIELD_CANCEL_AT_PERIOD_END)]
+    #[ResponseField('data.scheduled_change', 'object', self::FIELD_SCHEDULED_CHANGE, nullable: true)]
+    #[ResponseField('data.scheduled_change.plan', 'string', self::FIELD_SCHEDULED_PLAN)]
+    #[ResponseField('data.scheduled_change.interval', 'string', self::FIELD_SCHEDULED_INTERVAL, nullable: true)]
+    #[ResponseField('data.scheduled_change.effective_at', 'string', self::FIELD_SCHEDULED_EFFECTIVE_AT)]
+    #[ResponseField('data.payments', 'object[]', self::FIELD_PAYMENTS)]
+    #[ResponseField('data.pending_checkout', 'object', self::FIELD_PENDING_CHECKOUT, nullable: true)]
     public function subscription(Request $request): JsonResponse
     {
         return $this->overview($request);
@@ -111,18 +164,21 @@ class BillingController extends Controller
         return $this->overview($request);
     }
 
-    #[Endpoint('Trocar plano ou ciclo da assinatura', 'Troca o plano ou o ciclo da assinatura paga, em dia e sem cancelamento. Upgrade no mesmo ciclo: devolve 201 com o checkout da diferença proporcional aos dias que faltam do período (cartão em uma parcela ou PIX); o plano novo só vale depois que o gateway confirma o pagamento, e a renovação seguinte já sai pelo preço dele. Diferença abaixo de R$ 5: nada é cobrado agora, o upgrade fica agendado para a próxima cobrança do gateway e a resposta é 200 com scheduled_change; effective_at é a data dessa cobrança, que vem antes de current_period_end quando a assinatura tem dias creditados (do teste gratuito ou da troca de ciclo). Mensal para anual: devolve 201 com o checkout do anual, pago na hora; os dias pagos que faltam da mensal são somados ao período anual, e a mensal só é cancelada no gateway depois do anual pago. A troca agendada fica só no Luxclin até a véspera da cobrança (até 36 horas antes), quando é registrada no gateway. Até lá, pedir o plano e o ciclo atuais desfaz a troca, sem cobrança (200 com scheduled_change null); depois, o desfazer é recusado (409). Com um upgrade pago ainda não cobrado numa renovação, outra troca de plano é recusada (409) até a renovação. Com a cobrança da renovação vencida e ainda não confirmada pelo gateway (retentativa ou aviso atrasado), o upgrade é recusado (409) até ela ser confirmada ou recusada, ou até passar o prazo das retentativas do gateway. A troca agendada que não chegou ao gateway antes da cobrança fica para a cobrança seguinte, e effective_at passa a ser a data dela. Anual para mensal não existe: o caminho é cancelar e assinar o mensal depois. O checkout aberto ocupa o lugar do checkout pendente da clínica: pedir outra troca descarta o anterior')]
+    #[Endpoint('Trocar plano ou ciclo da assinatura', 'Troca o plano ou o ciclo da assinatura paga, em dia e sem cancelamento. Upgrade no mesmo ciclo: devolve 201 com o checkout da diferença proporcional aos dias que faltam do período (cartão em uma parcela ou PIX); o plano novo só vale depois que o gateway confirma o pagamento, e a renovação seguinte já sai pelo preço dele. Diferença abaixo de R$ 5: nada é cobrado agora, o upgrade fica agendado para a próxima cobrança do gateway e a resposta é 200 com scheduled_change; effective_at é a data dessa cobrança, que vem antes de current_period_end quando a assinatura tem dias creditados (do teste gratuito ou da troca de ciclo). Plano menor no mesmo ciclo (downgrade): nada é cobrado nem devolvido agora; a resposta é 200 com scheduled_change e lost_modules, os módulos pagos que deixam de valer, para o owner exportar o que precisar antes. O plano menor vale no fim do período pago (effective_at = current_period_end); a cobrança do gateway que paga o período seguinte já sai pelo preço dele, e nenhum dado é apagado. Plano menor com outro ciclo é recusado (422): troque o plano no ciclo atual e o ciclo depois. Mensal para anual: devolve 201 com o checkout do anual, pago na hora; os dias pagos que faltam da mensal são somados ao período anual, e a mensal só é cancelada no gateway depois do anual pago. A troca agendada fica só no Luxclin até a véspera da cobrança do gateway (até 36 horas antes), quando é registrada lá. Até lá, pedir o plano e o ciclo atuais (ou o DELETE /billing/subscription/scheduled-change) desfaz a troca, sem cobrança (200 com scheduled_change null); depois de registrada, e depois de cobrada, o desfazer é recusado (409). Pedir de novo a troca já agendada devolve o mesmo agendamento. Com o plano menor já cobrado à espera do fim do período, qualquer outra troca, inclusive a do mensal para o anual, é recusada (409) até ele valer. Com um upgrade pago ainda não cobrado numa renovação, outra troca de plano é recusada (409) até a renovação. Com a cobrança da renovação vencida e ainda não confirmada pelo gateway (retentativa ou aviso atrasado), a troca para outro plano é recusada (409) até ela ser confirmada ou recusada, ou até passar o prazo das retentativas do gateway. A troca agendada que não chegou ao gateway antes da cobrança fica para depois: o upgrade para a cobrança seguinte e o downgrade para o fim do período que essa cobrança pagou, e effective_at muda junto. Anual para mensal não existe: o caminho é cancelar e assinar o mensal depois. O checkout aberto ocupa o lugar do checkout pendente da clínica: pedir outra troca descarta o anterior')]
     #[Response(['data' => ['checkout_url' => 'https://app.abacatepay.com/pay/bill_cPDWBhntMscejexBTgu2ZKjk', 'amount_cents' => 3450]], status: 201, description: 'upgrade com cobrança da diferença, ou mensal para anual (amount_cents é o preço do anual)')]
-    #[Response(['data' => ['scheduled_change' => ['plan' => 'profissional', 'interval' => 'monthly', 'effective_at' => '2026-11-13T12:00:00.000000Z'], 'lost_modules' => []]], status: 200, description: 'upgrade com diferença abaixo de R$ 5, agendado para a renovação; scheduled_change null quando a troca agendada foi desfeita')]
+    #[Response(['data' => ['scheduled_change' => ['plan' => 'essencial', 'interval' => 'monthly', 'effective_at' => '2026-11-13T12:00:00.000000Z'], 'lost_modules' => ['financial', 'client_portal']]], status: 200, description: 'downgrade ou upgrade com diferença abaixo de R$ 5, agendados (lost_modules vazio no upgrade); scheduled_change null e lost_modules vazio quando a troca agendada foi desfeita')]
     #[Response(self::FORBIDDEN, status: 403, description: 'sem billing.manage')]
-    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'A clínica não tem assinatura paga para trocar de plano. Para assinar, use o checkout.', 'suggestions' => []], status: 409, description: 'sem assinatura paga pelo gateway, assinatura cancelada ou em atraso, troca para plano menor (ainda indisponível), outra troca já agendada, troca agendada já registrada no gateway (véspera da cobrança), upgrade pago que ainda não passou por uma renovação, upgrade pedido com a cobrança da renovação vencida e ainda não confirmada pelo gateway, ou o checkout aberto acabou de ser concluído no gateway')]
-    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['interval' => ['O plano anual não troca para o mensal. Cancele a assinatura, que segue valendo até o fim do período pago, e assine o mensal depois.']]], status: 422, description: 'anual para mensal (details.interval), o plano e o ciclo atuais sem troca agendada (details.plan), plano fora de venda (premium), plano ou ciclo inválido')]
+    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'A clínica não tem assinatura paga para trocar de plano. Para assinar, use o checkout.', 'suggestions' => []], status: 409, description: 'sem assinatura paga pelo gateway, assinatura cancelada ou em atraso, outra troca já agendada, troca agendada já registrada no gateway (véspera da cobrança) ou já cobrada, upgrade pago que ainda não passou por uma renovação, troca pedida com a cobrança da renovação vencida e ainda não confirmada pelo gateway, ou o checkout aberto acabou de ser concluído no gateway')]
+    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['interval' => ['O plano anual não troca para o mensal. Cancele a assinatura, que segue valendo até o fim do período pago, e assine o mensal depois.']]], status: 422, description: 'anual para mensal ou plano menor com outro ciclo (details.interval), o plano e o ciclo atuais sem troca agendada (details.plan), plano fora de venda (premium), plano ou ciclo inválido')]
     #[Response(['error' => true, 'code' => 'TOO_MANY_REQUESTS', 'message' => 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'], status: 429, description: 'O mesmo teto do checkout, somado com ele: 5 por minuto e 30 por hora por usuário. O cabeçalho Retry-After diz quantos segundos esperar.')]
     #[Response(self::UNAVAILABLE, status: 503, description: 'gateway fora do ar, catálogo sem o produto no gateway ou outro checkout da clínica em andamento')]
     #[ResponseField('data.checkout_url', 'string', 'Só no 201: página de pagamento do gateway, para onde o frontend redireciona o owner')]
     #[ResponseField('data.amount_cents', 'integer', 'Só no 201: valor cobrado agora, em centavos (a diferença do upgrade ou o preço do anual)')]
-    #[ResponseField('data.scheduled_change', 'object', 'Só no 200: troca agendada para a próxima cobrança do gateway, com plan, interval e effective_at (ISO 8601 UTC, a data dessa cobrança); null quando a troca agendada foi desfeita', nullable: true)]
-    #[ResponseField('data.lost_modules', 'string[]', 'Só no 200: módulos pagos que deixam de valer com a troca (financial, client_portal, predictive_analytics); vazio no upgrade')]
+    #[ResponseField('data.scheduled_change', 'object', 'Só no 200: troca agendada, com plan, interval e effective_at; null quando a troca agendada foi desfeita', nullable: true)]
+    #[ResponseField('data.scheduled_change.plan', 'string', 'Plano que passa a valer')]
+    #[ResponseField('data.scheduled_change.interval', 'string', 'Ciclo depois da troca: o mesmo da assinatura', nullable: true)]
+    #[ResponseField('data.scheduled_change.effective_at', 'string', 'Quando a troca vale, ISO 8601 UTC: o fim do período pago no downgrade; a próxima cobrança do gateway no upgrade abaixo do mínimo')]
+    #[ResponseField('data.lost_modules', 'string[]', 'Só no 200: módulos pagos que deixam de valer com a troca (financial, client_portal, predictive_analytics); vazio no upgrade e no desfazer')]
     public function change(ChangeSubscriptionPlanRequest $request): JsonResponse
     {
         $result = $this->planChanges->change($request->user(), $request->planCode(), $request->billingInterval());
@@ -140,6 +196,57 @@ class BillingController extends Controller
                 : (new ScheduledPlanChangeResource($result->scheduledChange))->resolve($request),
             'lost_modules' => array_map(fn (PlanModule $module): string => $module->value, $result->lostModules),
         ]]);
+    }
+
+    #[Endpoint('Desfazer a troca de plano agendada', 'Desfaz o downgrade ou o upgrade abaixo do mínimo que está agendado, sem cobrança, e devolve o mesmo corpo do GET /billing/subscription, com scheduled_change null. O mesmo que reenviar o plano e o ciclo atuais no POST /billing/subscription/change. Vale até a véspera da cobrança do gateway (36 horas antes), quando a troca é registrada lá; registrada ou já cobrada, não se desfaz mais (409). Sem corpo')]
+    #[Response(self::SCHEDULED_CHANGE_UNDONE, status: 200)]
+    #[Response(self::FORBIDDEN, status: 403, description: 'sem billing.manage')]
+    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'A assinatura não tem troca de plano agendada.', 'suggestions' => []], status: 409, description: 'sem troca agendada, troca já registrada no gateway (véspera da cobrança) ou já cobrada, sem assinatura paga pelo gateway, assinatura cancelada ou em atraso')]
+    #[Response(['error' => true, 'code' => 'TOO_MANY_REQUESTS', 'message' => 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'], status: 429, description: 'O mesmo teto do checkout, somado com ele: 5 por minuto e 30 por hora por usuário. O cabeçalho Retry-After diz quantos segundos esperar.')]
+    #[Response(self::UNAVAILABLE, status: 503, description: 'outro checkout ou troca da clínica em andamento')]
+    #[ResponseField('data', 'object', 'O mesmo corpo do GET /billing/subscription')]
+    #[ResponseField('data.plan', 'string', self::FIELD_PLAN)]
+    #[ResponseField('data.interval', 'string', self::FIELD_INTERVAL, nullable: true)]
+    #[ResponseField('data.status', 'string', self::FIELD_STATUS)]
+    #[ResponseField('data.current_period_end', 'string', self::FIELD_PERIOD_END, nullable: true)]
+    #[ResponseField('data.cancel_at_period_end', 'boolean', self::FIELD_CANCEL_AT_PERIOD_END)]
+    #[ResponseField('data.scheduled_change', 'object', self::FIELD_SCHEDULED_CHANGE, nullable: true)]
+    #[ResponseField('data.scheduled_change.plan', 'string', self::FIELD_SCHEDULED_PLAN)]
+    #[ResponseField('data.scheduled_change.interval', 'string', self::FIELD_SCHEDULED_INTERVAL, nullable: true)]
+    #[ResponseField('data.scheduled_change.effective_at', 'string', self::FIELD_SCHEDULED_EFFECTIVE_AT)]
+    #[ResponseField('data.payments', 'object[]', self::FIELD_PAYMENTS)]
+    #[ResponseField('data.pending_checkout', 'object', self::FIELD_PENDING_CHECKOUT, nullable: true)]
+    public function undoScheduledChange(Request $request): JsonResponse
+    {
+        $this->planChanges->undoScheduled($request->user());
+
+        return $this->overview($request);
+    }
+
+    #[Endpoint('Cancelar a assinatura', 'Cancela a assinatura paga pelo gateway: o gateway para de cobrar na hora, e a clínica segue com acesso total até o fim do período pago (current_period_end); depois fica canceled (só consulta por 30 dias) e então blocked. Nada é devolvido nem apagado. Responde com o mesmo corpo do GET /billing/subscription, com cancel_at_period_end true. A troca agendada é desfeita, salvo o plano menor que a renovação já cobrou, que vale no fim do período como previsto. O checkout aberto (upgrade, troca de ciclo ou regularização) é descartado. Cancelada em atraso (past_due, suspended ou blocked), a clínica segue a régua do atraso e o cancelamento só para as retentativas de cobrança (cancel_at_period_end false). Para voltar, é um checkout novo, com os dias pagos que faltarem creditados. Grava quem pediu, o motivo e o comentário')]
+    #[Response(self::CANCELED, status: 200)]
+    #[Response(self::FORBIDDEN, status: 403, description: 'sem billing.manage')]
+    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'A assinatura já está cancelada.', 'suggestions' => []], status: 409, description: 'assinatura já cancelada, clínica sem assinatura paga pelo gateway (teste gratuito, concessão manual ou legado), ou o checkout aberto acabou de ser concluído no gateway')]
+    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['reason' => ['O campo motivo é obrigatório.']]], status: 422, description: 'motivo ausente ou fora da lista, comentário com mais de 1000 caracteres')]
+    #[Response(['error' => true, 'code' => 'TOO_MANY_REQUESTS', 'message' => 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'], status: 429, description: 'O mesmo teto do checkout, somado com ele: 5 por minuto e 30 por hora por usuário. O cabeçalho Retry-After diz quantos segundos esperar.')]
+    #[Response(self::UNAVAILABLE, status: 503, description: 'gateway fora do ar (nada é cancelado) ou outro checkout ou troca da clínica em andamento')]
+    #[ResponseField('data', 'object', 'O mesmo corpo do GET /billing/subscription')]
+    #[ResponseField('data.plan', 'string', self::FIELD_PLAN)]
+    #[ResponseField('data.interval', 'string', self::FIELD_INTERVAL, nullable: true)]
+    #[ResponseField('data.status', 'string', self::FIELD_STATUS)]
+    #[ResponseField('data.current_period_end', 'string', self::FIELD_PERIOD_END, nullable: true)]
+    #[ResponseField('data.cancel_at_period_end', 'boolean', self::FIELD_CANCEL_AT_PERIOD_END)]
+    #[ResponseField('data.scheduled_change', 'object', self::FIELD_SCHEDULED_CHANGE, nullable: true)]
+    #[ResponseField('data.scheduled_change.plan', 'string', self::FIELD_SCHEDULED_PLAN)]
+    #[ResponseField('data.scheduled_change.interval', 'string', self::FIELD_SCHEDULED_INTERVAL, nullable: true)]
+    #[ResponseField('data.scheduled_change.effective_at', 'string', self::FIELD_SCHEDULED_EFFECTIVE_AT)]
+    #[ResponseField('data.payments', 'object[]', self::FIELD_PAYMENTS)]
+    #[ResponseField('data.pending_checkout', 'object', self::FIELD_PENDING_CHECKOUT, nullable: true)]
+    public function cancel(CancelSubscriptionRequest $request): JsonResponse
+    {
+        $this->cancellations->cancel($request->user(), $request->cancellationReason(), $request->comment());
+
+        return $this->overview($request);
     }
 
     private function overview(Request $request): JsonResponse

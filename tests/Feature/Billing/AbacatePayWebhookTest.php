@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\CheckoutPurpose;
 use App\Enums\ClinicAccessStatus;
 use App\Enums\PlanCode;
 use App\Enums\SubscriptionSource;
@@ -275,10 +276,10 @@ describe('ativação pelo pagamento confirmado no gateway', function (): void {
             ->and(BillingWebhookEvent::query()->pluck('status')->map->value->all())->toBe(['processed', 'processed', 'processed']);
     });
 
-    it('volta para ativa a clínica fora do teste, com o período a partir do pagamento e os dias pagos restantes', function (Closure $setup, string $expectedEnd, string $since): void {
+    it('volta para ativa a clínica fora do teste, com o período a partir do pagamento e os dias pagos restantes', function (Closure $setup, string $expectedEnd, string $since, CheckoutPurpose $purpose = CheckoutPurpose::New): void {
         $clinic = $setup();
         $sinceBefore = $clinic->financial_module_since;
-        webhookPendingCheckout($clinic);
+        webhookPendingCheckout($clinic, attributes: ['purpose' => $purpose]);
         webhookPaidInGateway($this->gateway);
 
         webhookPost(webhookEvent('subscription.completed'))->assertOk()->assertJson(['status' => 'processed']);
@@ -344,6 +345,26 @@ describe('ativação pelo pagamento confirmado no gateway', function (): void {
             },
             '2026-11-25T12:20:00Z',
             'mantido',
+        ],
+        'cancelamento agendado do Essencial com 20 dias pagos restantes, convertidos pelo preço do Profissional' => [
+            function (): Clinic {
+                $clinic = Clinic::factory()->create(['financial_module_since' => now()->subYear()]);
+                $essencial = BillingPrice::query()->where('external_id', 'luxclin-essencial-mensal-v1')->firstOrFail();
+                ClinicSubscription::factory()->gateway()->create([
+                    'clinic_id' => $clinic->id,
+                    'plan' => PlanCode::Essencial,
+                    'billing_price_id' => $essencial->id,
+                    'amount_cents' => $essencial->amount_cents,
+                    'current_period_start' => now()->subDays(10),
+                    'current_period_end' => now()->addDays(20),
+                    'canceled_at' => now()->subDays(2),
+                ]);
+
+                return $clinic;
+            },
+            '2026-11-25T09:58:29Z',
+            'agora',
+            CheckoutPurpose::Reactivation,
         ],
         'Essencial sem o financeiro passando para o Profissional' => [
             function (): Clinic {

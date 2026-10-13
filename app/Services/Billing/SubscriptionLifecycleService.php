@@ -44,6 +44,7 @@ class SubscriptionLifecycleService
         private readonly OperatorAlerter $alerter,
         private readonly EntitlementService $entitlements,
         private readonly GatewayPlanChangeService $gatewayPlanChanges,
+        private readonly ScheduledPlanChangeService $scheduledChanges,
     ) {}
 
     // Cada renovação traz um checkout próprio: o período anda uma vez por checkout pago, a partir do
@@ -141,7 +142,7 @@ class SubscriptionLifecycleService
             return SubscriptionSyncOutcome::Unmatched;
         }
 
-        if ($subscription->status === SubscriptionStatus::Ended || $subscription->canceled_at !== null) {
+        if ($this->cancellationSettled($subscription, $reportedReason)) {
             return SubscriptionSyncOutcome::AlreadyApplied;
         }
 
@@ -176,17 +177,32 @@ class SubscriptionLifecycleService
                 return SubscriptionSyncOutcome::Unmatched;
             }
 
-            if ($subscription->status === SubscriptionStatus::Ended || $subscription->canceled_at !== null) {
+            if ($this->cancellationSettled($subscription, $reportedReason)) {
                 return SubscriptionSyncOutcome::AlreadyApplied;
             }
 
             $from = $clinic->access_status;
-            $subscription = $this->subscriptions->update($subscription, ['canceled_at' => now()]);
+            $subscription = $this->subscriptions->update($subscription, [
+                'canceled_at' => $subscription->canceled_at ?? now(),
+                'gateway_cancel_reason' => $reportedReason,
+            ]);
             $clinic = $this->access->refreshStatus($clinic, $subscription);
             $this->audit->recordSubscriptionCanceled($clinic, $from, $subscription, $reportedReason);
 
             return SubscriptionSyncOutcome::Recorded;
         });
+    }
+
+    // A reconciliação que descobre antes o cancelamento pelo gateway não sabe o motivo: o evento que chega
+    // depois o completa, porque é ele que decide a régua. O cancelamento pelo owner fica como está.
+    private function cancellationSettled(ClinicSubscription $subscription, ?string $reportedReason): bool
+    {
+        if ($subscription->status === SubscriptionStatus::Ended) {
+            return true;
+        }
+
+        return $subscription->canceled_at !== null
+            && ($reportedReason === null || $subscription->canceled_by_user_id !== null || $subscription->gateway_cancel_reason !== null);
     }
 
     // O checkout da renovação é a chave; o pagamento também, porque o gateway duplica evento com id novo.
@@ -289,10 +305,21 @@ class SubscriptionLifecycleService
         return $subscription->scheduled_plan !== null && $subscription->gateway_plan_change_id !== null;
     }
 
-    // A troca registrada no gateway, se havia, entrou nesta cobrança: a agendada passa a valer aqui. A
-    // agendada que não chegou ao gateway a tempo fica para a cobrança seguinte, com o preço dela guardado.
-    private function renewedPlan(ClinicSubscription $subscription, BillingPrice $price, bool $appliesScheduled, ?CarbonInterface $nextCharge, CarbonInterface $end): array
+    // A troca registrada no gateway, se havia, entrou nesta cobrança. O upgrade passa a valer aqui; o
+    // downgrade só muda o preço, porque o período que já estava pago no plano maior vai até o fim
+    // anterior. A agendada que não chegou ao gateway a tempo fica para depois, com o preço dela guardado.
+    private function renewedPlan(ClinicSubscription $subscription, BillingPrice $price, bool $appliesScheduled, bool $chargesDowngrade, ?CarbonInterface $postponedTo, CarbonInterface $previousEnd): array
     {
+        if ($chargesDowngrade) {
+            return [
+                'billing_price_id' => $price->id,
+                'amount_cents' => $price->amount_cents,
+                'scheduled_change_at' => $previousEnd,
+                'gateway_plan_change_price_id' => null,
+                'gateway_plan_change_id' => null,
+            ];
+        }
+
         if ($appliesScheduled) {
             return [
                 'plan' => $price->plan,
@@ -308,10 +335,20 @@ class SubscriptionLifecycleService
         }
 
         if ($subscription->scheduled_plan !== null) {
-            return ['scheduled_change_at' => $nextCharge ?? $end];
+            return $postponedTo === null ? [] : ['scheduled_change_at' => $postponedTo];
         }
 
         return ['gateway_plan_change_price_id' => null, 'gateway_plan_change_id' => null];
+    }
+
+    // O upgrade passa para a cobrança seguinte do gateway e o downgrade, para o fim do período que esta
+    // renovação pagou no plano atual. Já marcada para depois disso (a reconciliação que recupera uma
+    // renovação antiga), a troca fica onde está.
+    private function postponedChangeAt(ClinicSubscription $subscription, ?CarbonInterface $nextCharge, CarbonInterface $end): ?CarbonInterface
+    {
+        $changeAt = $this->scheduledChanges->downgrades($subscription, $subscription->scheduled_plan) ? $end : ($nextCharge ?? $end);
+
+        return $subscription->scheduled_change_at?->greaterThanOrEqualTo($changeAt) === true ? null : $changeAt;
     }
 
     // O alerta usa o tipo e o alvo do pedido que falhou: a falha já alertada na janela dele não sai de novo.
@@ -322,7 +359,7 @@ class SubscriptionLifecycleService
         DB::afterCommit(fn (): bool => $this->alerter->alert(
             OperatorAlertType::GatewayPlanChangeFailed,
             $subscription->id,
-            'A troca de plano agendada não estava registrada no gateway quando a renovação foi cobrada: a renovação veio pelo plano anterior e foi aceita, e a troca passou para a cobrança seguinte. A reconciliação diária pede o registro na véspera dela; conferir se ela está rodando e se o pedido ao gateway passa.',
+            'A troca de plano agendada não estava registrada no gateway quando a renovação foi cobrada: a renovação veio pelo plano anterior e foi aceita, e a troca passou para depois (o upgrade para a cobrança seguinte, o downgrade para o fim do período que esta renovação pagou). A reconciliação diária pede o registro na véspera da cobrança seguinte; conferir se ela está rodando e se o pedido ao gateway passa.',
             [
                 'clinic_id' => $clinic->id,
                 'gateway_subscription_id' => $subscription->gateway_subscription_id,
@@ -379,11 +416,13 @@ class SubscriptionLifecycleService
         }
 
         $from = $clinic->access_status;
+        // O plano menor já cobrado e vencido que a rotina ainda não gravou vale antes de o período andar de novo.
+        $subscription = $this->scheduledChanges->applyIfDue($clinic, $subscription, now()) ?? $subscription;
         $previousEnd = $subscription->current_period_end ?? now();
         $previousPlan = $subscription->plan;
         $previousChangeAt = $subscription->scheduled_change_at;
         $appliesScheduled = $this->scheduledChangeDue($subscription);
-        $postponesScheduled = ! $appliesScheduled && $subscription->scheduled_plan !== null;
+        $chargesDowngrade = $appliesScheduled && $this->scheduledChanges->downgrades($subscription, $subscription->scheduled_plan);
         $end = $price->interval->after($previousEnd);
 
         $payment = $this->payments->create([
@@ -397,7 +436,12 @@ class SubscriptionLifecycleService
             'paid_at' => now(),
         ]);
 
-        $renewed = $this->renewedPlan($subscription, $price, $appliesScheduled, $this->gatewayPlanChanges->nextChargeAt($subscription, now()), $end);
+        // Já cobrado, o plano menor ainda à frente (dias creditados além de uma cobrança) fica onde está: a
+        // renovação só estende o período, pelo preço dele.
+        $postponedTo = $appliesScheduled || $subscription->scheduled_plan === null || $this->entitlements->awaitsPeriodEnd($subscription)
+            ? null
+            : $this->postponedChangeAt($subscription, $this->gatewayPlanChanges->nextChargeAt($subscription, now()), $end);
+        $renewed = $this->renewedPlan($subscription, $price, $appliesScheduled, $chargesDowngrade, $postponedTo, $previousEnd);
 
         $subscription = $this->entitlements->trackFinancialModuleSince($clinic, fn (): ClinicSubscription => $this->subscriptions->update($subscription, [
             'current_period_start' => $previousEnd,
@@ -405,13 +449,16 @@ class SubscriptionLifecycleService
             ...$renewed,
         ]));
 
-        if ($appliesScheduled) {
+        if ($appliesScheduled && ! $chargesDowngrade) {
             $this->audit->recordScheduledPlanChangeApplied($clinic, $subscription, $previousPlan);
         }
 
-        if ($postponesScheduled) {
+        if ($postponedTo !== null) {
             $this->postponeScheduledChange($clinic, $subscription, $previousChangeAt);
         }
+
+        // Renovação que chega depois do fim anterior (paga numa retentativa): o plano menor já vale.
+        $subscription = $this->scheduledChanges->applyIfDue($clinic, $subscription, now()) ?? $subscription;
 
         $clinic = $this->access->refreshStatus($clinic, $subscription);
         $this->audit->recordSubscriptionRenewed($clinic, $from, $subscription, $payment, $previousEnd);
