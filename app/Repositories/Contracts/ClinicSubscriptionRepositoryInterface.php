@@ -12,6 +12,8 @@ interface ClinicSubscriptionRepositoryInterface
 {
     public function find(string $id): ?ClinicSubscription;
 
+    public function findForUpdate(string $id): ?ClinicSubscription;
+
     public function currentFor(string $clinicId): ?ClinicSubscription;
 
     public function currentByClinic(): Collection;

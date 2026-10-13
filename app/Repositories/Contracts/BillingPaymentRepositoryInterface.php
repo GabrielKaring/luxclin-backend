@@ -23,6 +23,8 @@ interface BillingPaymentRepositoryInterface
 
     public function existsForGatewayPayment(string $gatewayPaymentId): bool;
 
+    public function countRenewalsOfSubscription(string $clinicSubscriptionId): int;
+
     public function latestOfSubscriptionForUpdate(string $clinicSubscriptionId): ?BillingPayment;
 
     public function findOfClinicForUpdate(string $clinicId, string $gatewayCheckoutId): ?BillingPayment;

@@ -23,4 +23,6 @@ Route::middleware(['onboarding.completed', 'permission:billing.manage'])->group(
         ->middleware('throttle:billing-checkout');
     Route::post('/billing/checkout/verify', [BillingController::class, 'verify'])
         ->middleware('throttle:billing-verify');
+    Route::post('/billing/subscription/change', [BillingController::class, 'change'])
+        ->middleware('throttle:billing-checkout');
 });

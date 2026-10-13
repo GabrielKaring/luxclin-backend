@@ -20,6 +20,11 @@ class ClinicSubscriptionRepository implements ClinicSubscriptionRepositoryInterf
         return ClinicSubscription::query()->withoutGlobalScope('tenant')->find($id);
     }
 
+    public function findForUpdate(string $id): ?ClinicSubscription
+    {
+        return ClinicSubscription::query()->withoutGlobalScope('tenant')->lockForUpdate()->find($id);
+    }
+
     public function currentFor(string $clinicId): ?ClinicSubscription
     {
         return ClinicSubscription::query()

@@ -16,4 +16,13 @@ enum CheckoutPurpose: string
     case Regularization = 'regularization';
 
     case UpgradeCharge = 'upgrade_charge';
+
+    // A cobrança avulsa (diferença do upgrade) não gera assinatura no gateway.
+    public function chargesOnce(): bool
+    {
+        return match ($this) {
+            self::UpgradeCharge => true,
+            self::New, self::IntervalSwitch, self::Reactivation, self::Regularization => false,
+        };
+    }
 }

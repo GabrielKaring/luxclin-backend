@@ -69,6 +69,33 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Upgrade no meio do período
+    |--------------------------------------------------------------------------
+    |
+    | O upgrade cobra na hora a diferença proporcional aos dias que faltam do
+    | período (centavos). Abaixo de `min_proration_cents`, a cobrança avulsa
+    | não compensa: o upgrade fica agendado e vale na renovação, já pelo preço
+    | do plano novo. Nunca sai de graça.
+    |
+    */
+    'min_proration_cents' => 500,
+
+    /*
+    |--------------------------------------------------------------------------
+    | Troca agendada registrada no gateway na véspera da cobrança
+    |--------------------------------------------------------------------------
+    |
+    | O gateway não tem como retirar uma troca de plano pedida. A troca agendada
+    | para a renovação fica só no Luxclin, desfazível, até faltarem
+    | `plan_change_lead_hours` horas para a próxima cobrança do gateway; aí a
+    | reconciliação diária a registra lá. A janela é maior que um dia para que
+    | a rotina diária sempre passe nela ao menos uma vez.
+    |
+    */
+    'plan_change_lead_hours' => 36,
+
+    /*
+    |--------------------------------------------------------------------------
     | Eventos do webhook do gateway
     |--------------------------------------------------------------------------
     |

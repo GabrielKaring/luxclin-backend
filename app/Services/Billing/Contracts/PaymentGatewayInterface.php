@@ -10,6 +10,7 @@ use App\DTOs\Billing\GatewayProduct;
 use App\DTOs\Billing\GatewayProductData;
 use App\DTOs\Billing\GatewaySubscription;
 use App\DTOs\Billing\GatewaySubscriptionCheckout;
+use App\DTOs\Billing\OneTimeCheckoutData;
 use App\DTOs\Billing\PaidSubscriptionCheckouts;
 use App\DTOs\Billing\SubscriptionCheckoutData;
 use Carbon\CarbonInterface;
@@ -35,4 +36,10 @@ interface PaymentGatewayInterface
     public function subscription(string $subscriptionId): ?GatewaySubscription;
 
     public function cancelSubscription(string $subscriptionId): void;
+
+    public function createOneTimeCheckout(OneTimeCheckoutData $checkout): GatewayCheckout;
+
+    public function oneTimeCheckout(string $checkoutId): GatewaySubscriptionCheckout;
+
+    public function changeSubscriptionPlan(string $subscriptionId, string $productId): string;
 }

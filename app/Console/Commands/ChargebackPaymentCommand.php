@@ -13,7 +13,7 @@ class ChargebackPaymentCommand extends Command
 {
     protected $signature = 'billing:chargeback
         {document : CNPJ da clínica, com ou sem máscara}
-        {--checkout= : Checkout (bill_) do pagamento; sem ele, o último pagamento da assinatura vigente. Pagamento de assinatura já substituída só é marcado}';
+        {--checkout= : Checkout (bill_) do pagamento; sem ele, o último pagamento de período da assinatura vigente (a diferença avulsa de upgrade fica de fora). Pagamento de assinatura já substituída ou de diferença de upgrade só é marcado}';
 
     protected $description = 'Registra a contestação (chargeback) de um pagamento de assinatura: a clínica vai para somente leitura, perde o preço de fundadora e a assinatura é cancelada no gateway';
 
@@ -36,7 +36,7 @@ class ChargebackPaymentCommand extends Command
         $this->components->info(sprintf(
             $result->currentSubscriptionReversed
                 ? 'Contestação do pagamento do checkout %s registrada: clínica em somente leitura, sem preço de fundadora, e assinatura cancelada no gateway.'
-                : 'Contestação do pagamento do checkout %s registrada só no pagamento: ele não é da assinatura vigente, que continua como estava (operador alertado).',
+                : 'Contestação do pagamento do checkout %s registrada só no pagamento: ele não é cobrança do período vigente (assinatura já substituída ou diferença avulsa de upgrade), e a assinatura continua como estava (operador alertado).',
             $result->payment->gateway_checkout_id,
         ));
 

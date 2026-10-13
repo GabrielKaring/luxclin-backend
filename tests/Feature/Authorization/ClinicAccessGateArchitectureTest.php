@@ -45,6 +45,7 @@ it('passa toda rota autenticada pelos portões de leitura e de escrita da clíni
         'GET api/v1/billing/subscription' => $bothGates,
         'POST api/v1/billing/checkout' => $bothGates,
         'POST api/v1/billing/checkout/verify' => $bothGates,
+        'POST api/v1/billing/subscription/change' => $bothGates,
         'POST api/v1/onboarding/password' => $bothGates,
         'POST api/v1/onboarding/profile' => $bothGates,
         'POST api/v1/onboarding/clinic' => $bothGates,

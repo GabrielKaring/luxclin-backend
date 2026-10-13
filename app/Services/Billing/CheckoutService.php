@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Services\Billing;
 
 use App\DTOs\Billing\GatewayCustomerData;
+use App\DTOs\Billing\GatewayProductData;
+use App\DTOs\Billing\OneTimeCheckoutData;
 use App\DTOs\Billing\SubscriptionCheckoutData;
 use App\Enums\BillingInterval;
 use App\Enums\CheckoutPurpose;
@@ -15,6 +17,7 @@ use App\Enums\SubscriptionSource;
 use App\Exceptions\PaymentGatewayUnavailableException;
 use App\Exceptions\ResourceConflictException;
 use App\Models\BillingCheckout;
+use App\Models\BillingPrice;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
 use App\Models\User;
@@ -29,6 +32,7 @@ use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class CheckoutService
@@ -55,8 +59,85 @@ class CheckoutService
 
         return $this->underClinicLock(
             $clinic->id,
-            fn (): BillingCheckout => $this->open($clinic, $owner->email, $plan, $interval),
+            fn (): BillingCheckout => $this->open(
+                $clinic,
+                $owner->email,
+                $plan,
+                $interval,
+                $this->purposeFor($clinic, $this->access->subscriptionOf($clinic)),
+            ),
         );
+    }
+
+    // Quem chama segura o lock da clínica.
+    public function openIntervalSwitch(Clinic $clinic, string $ownerEmail, PlanCode $plan): BillingCheckout
+    {
+        return $this->open($clinic, $ownerEmail, $plan, BillingInterval::Annual, CheckoutPurpose::IntervalSwitch);
+    }
+
+    // Quem chama segura o lock da clínica. O produto é criado por cobrança: o gateway não tem preço
+    // avulso sem produto, e o valor muda a cada dia do período.
+    public function openUpgradeCharge(Clinic $clinic, ClinicSubscription $subscription, BillingPrice $target, int $amountCents): BillingCheckout
+    {
+        $pending = $this->checkouts->pendingFor($clinic->id);
+
+        if ($pending !== null
+            && $pending->purpose === CheckoutPurpose::UpgradeCharge
+            && $pending->billing_price_id === $target->id
+            && $pending->clinic_subscription_id === $subscription->id
+            && $pending->amount_cents === $amountCents
+            && $pending->subscription_period_end?->equalTo($subscription->current_period_end) === true) {
+            return $pending;
+        }
+
+        $this->release($pending);
+        $customerId = (string) $subscription->gateway_customer_id;
+
+        $product = $this->gateway->createProduct(new GatewayProductData(
+            'luxclin-upgrade-'.Str::uuid(),
+            "Luxclin upgrade para {$target->plan->label()} {$target->interval->label()} (diferença do período)",
+            $amountCents,
+            null,
+        ));
+
+        $checkout = $this->gateway->createOneTimeCheckout(new OneTimeCheckoutData(
+            $product->id,
+            $amountCents,
+            $customerId,
+            $this->returnUrl(),
+            ['clinic_id' => $clinic->id, 'purpose' => CheckoutPurpose::UpgradeCharge->value],
+        ));
+
+        return $this->checkouts->create([
+            'clinic_id' => $clinic->id,
+            'billing_price_id' => $target->id,
+            'plan' => $target->plan,
+            'interval' => $target->interval,
+            'purpose' => CheckoutPurpose::UpgradeCharge,
+            'status' => CheckoutStatus::Pending,
+            'amount_cents' => $amountCents,
+            'gateway_checkout_id' => $checkout->id,
+            'gateway_customer_id' => $customerId,
+            'url' => $checkout->url,
+            'clinic_subscription_id' => $subscription->id,
+            'gateway_product_id' => $product->id,
+            'subscription_period_end' => $subscription->current_period_end,
+        ]);
+    }
+
+    // Quem chama segura o lock da clínica.
+    public function discardPendingOf(string $clinicId): void
+    {
+        $this->release($this->checkouts->pendingFor($clinicId));
+    }
+
+    public function underClinicLock(string $clinicId, Closure $callback): mixed
+    {
+        try {
+            return Cache::lock(self::LOCK_PREFIX.$clinicId, self::LOCK_SECONDS)->block(self::LOCK_WAIT_SECONDS, $callback);
+        } catch (LockTimeoutException) {
+            throw PaymentGatewayUnavailableException::checkoutInProgress($clinicId);
+        }
     }
 
     // O mesmo caminho do webhook: o pendente só vira assinatura com o pagamento confirmado no gateway.
@@ -92,10 +173,8 @@ class CheckoutService
         });
     }
 
-    private function open(Clinic $clinic, string $ownerEmail, PlanCode $plan, BillingInterval $interval): BillingCheckout
+    private function open(Clinic $clinic, string $ownerEmail, PlanCode $plan, BillingInterval $interval, CheckoutPurpose $purpose): BillingCheckout
     {
-        $purpose = $this->purposeFor($clinic, $this->access->subscriptionOf($clinic));
-
         if ($clinic->document === null) {
             throw ValidationException::withMessages(['document' => ['Informe o CNPJ da clínica antes de assinar.']]);
         }
@@ -108,11 +187,7 @@ class CheckoutService
             return $pending;
         }
 
-        if ($pending !== null
-            && ! $this->discard($pending)
-            && $this->checkouts->findByGatewayId($pending->gateway_checkout_id)?->status !== CheckoutStatus::Rejected) {
-            throw new ResourceConflictException('O checkout aberto acabou de ser concluído no gateway. Confira a assinatura antes de abrir outro.');
-        }
+        $this->release($pending);
 
         $customerId = $this->gateway->customerId(new GatewayCustomerData(
             $ownerEmail,
@@ -165,6 +240,17 @@ class CheckoutService
         };
     }
 
+    private function release(?BillingCheckout $pending): void
+    {
+        if ($pending !== null
+            && ! $this->discard($pending)
+            && $this->checkouts->findByGatewayId($pending->gateway_checkout_id)?->status !== CheckoutStatus::Rejected) {
+            throw new ResourceConflictException('O checkout aberto acabou de ser concluído no gateway. Confira a assinatura antes de abrir outro.');
+        }
+    }
+
+    // A cobrança avulsa só é descartada aqui: apagá-la no gateway não foi validado. Paga depois, ela não
+    // aplica nada e o operador é avisado para reembolsar.
     private function discard(BillingCheckout $checkout): bool
     {
         return DB::transaction(function () use ($checkout): bool {
@@ -172,7 +258,9 @@ class CheckoutService
                 return false;
             }
 
-            $this->gateway->deleteSubscriptionCheckout($checkout->gateway_checkout_id);
+            if (! $checkout->purpose->chargesOnce()) {
+                $this->gateway->deleteSubscriptionCheckout($checkout->gateway_checkout_id);
+            }
 
             return true;
         });
@@ -181,14 +269,5 @@ class CheckoutService
     private function returnUrl(): string
     {
         return rtrim((string) config('app.frontend_url'), '/').config('billing.checkout.return_path');
-    }
-
-    private function underClinicLock(string $clinicId, Closure $callback): mixed
-    {
-        try {
-            return Cache::lock(self::LOCK_PREFIX.$clinicId, self::LOCK_SECONDS)->block(self::LOCK_WAIT_SECONDS, $callback);
-        } catch (LockTimeoutException) {
-            throw PaymentGatewayUnavailableException::checkoutInProgress($clinicId);
-        }
     }
 }

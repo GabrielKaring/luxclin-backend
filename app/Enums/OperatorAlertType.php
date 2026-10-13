@@ -24,6 +24,10 @@ enum OperatorAlertType: string
 
     case SubscriptionDiverged = 'subscription_diverged';
 
+    case UpgradeChargeUnapplied = 'upgrade_charge_unapplied';
+
+    case GatewayPlanChangeFailed = 'gateway_plan_change_failed';
+
     public function title(): string
     {
         return match ($this) {
@@ -36,6 +40,8 @@ enum OperatorAlertType: string
             self::UnexpectedRenewal => 'Renovação cobrada de assinatura cancelada ou substituída: conferir o reembolso manual',
             self::PaymentReversed => 'Reembolso ou contestação no gateway: registrar com billing:refund ou billing:chargeback',
             self::SubscriptionDiverged => 'Assinatura no gateway diverge da local (cliente, valor ou cancelamento)',
+            self::UpgradeChargeUnapplied => 'Cobrança avulsa de upgrade paga e não aplicada: conferir o reembolso',
+            self::GatewayPlanChangeFailed => 'Troca de plano não registrada no gateway: a próxima renovação seria cobrada pelo plano anterior',
         };
     }
 
@@ -49,7 +55,9 @@ enum OperatorAlertType: string
             self::UnmatchedPayment,
             self::UnexpectedRenewal,
             self::PaymentReversed,
-            self::SubscriptionDiverged => 24 * 60,
+            self::SubscriptionDiverged,
+            self::UpgradeChargeUnapplied,
+            self::GatewayPlanChangeFailed => 24 * 60,
         };
     }
 }

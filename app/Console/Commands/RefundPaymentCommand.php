@@ -13,7 +13,7 @@ class RefundPaymentCommand extends Command
 {
     protected $signature = 'billing:refund
         {document : CNPJ da clínica, com ou sem máscara}
-        {--checkout= : Checkout (bill_) do pagamento; sem ele, o último pagamento da assinatura vigente. Pagamento de assinatura já substituída só é marcado}';
+        {--checkout= : Checkout (bill_) do pagamento; sem ele, o último pagamento de período da assinatura vigente (a diferença avulsa de upgrade fica de fora). Pagamento de assinatura já substituída ou de diferença de upgrade só é marcado}';
 
     protected $description = 'Registra o reembolso de um pagamento de assinatura feito no painel do gateway: cancela a assinatura no gateway e encerra o período pago (a clínica fica cancelada)';
 
@@ -36,7 +36,7 @@ class RefundPaymentCommand extends Command
         $this->components->info(sprintf(
             $result->currentSubscriptionReversed
                 ? 'Reembolso do pagamento do checkout %s registrado: período pago encerrado e assinatura cancelada no gateway.'
-                : 'Reembolso do pagamento do checkout %s registrado só no pagamento: ele não é da assinatura vigente, que continua como estava (operador alertado).',
+                : 'Reembolso do pagamento do checkout %s registrado só no pagamento: ele não é cobrança do período vigente (assinatura já substituída ou diferença avulsa de upgrade), e a assinatura continua como estava (operador alertado).',
             $result->payment->gateway_checkout_id,
         ));
 

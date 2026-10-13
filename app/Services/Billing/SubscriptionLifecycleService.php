@@ -13,16 +13,19 @@ use App\Enums\SubscriptionSyncOutcome;
 use App\Exceptions\PaymentGatewayUnavailableException;
 use App\Jobs\CancelReplacedSubscription;
 use App\Models\BillingPrice;
+use App\Models\Clinic;
 use App\Models\ClinicSubscription;
 use App\Repositories\Contracts\BillingAuditRepositoryInterface;
 use App\Repositories\Contracts\BillingCheckoutRepositoryInterface;
 use App\Repositories\Contracts\BillingPaymentRepositoryInterface;
 use App\Repositories\Contracts\BillingPriceRepositoryInterface;
+use App\Repositories\Contracts\BillingRefusedRenewalRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\ClinicSubscriptionRepositoryInterface;
 use App\Services\Billing\Contracts\PaymentGatewayInterface;
 use App\Services\Clinic\ClinicAccessService;
 use App\Services\Observability\OperatorAlerter;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -32,12 +35,15 @@ class SubscriptionLifecycleService
         private readonly ClinicRepositoryInterface $clinics,
         private readonly ClinicSubscriptionRepositoryInterface $subscriptions,
         private readonly BillingPaymentRepositoryInterface $payments,
+        private readonly BillingRefusedRenewalRepositoryInterface $refusedRenewals,
         private readonly BillingCheckoutRepositoryInterface $checkouts,
         private readonly BillingPriceRepositoryInterface $prices,
         private readonly BillingAuditRepositoryInterface $audit,
         private readonly ClinicAccessService $access,
         private readonly PaymentGatewayInterface $gateway,
         private readonly OperatorAlerter $alerter,
+        private readonly EntitlementService $entitlements,
+        private readonly GatewayPlanChangeService $gatewayPlanChanges,
     ) {}
 
     // Cada renovação traz um checkout próprio: o período anda uma vez por checkout pago, a partir do
@@ -71,14 +77,18 @@ class SubscriptionLifecycleService
         }
 
         $remote = $this->gateway->subscription($gatewaySubscriptionId);
-        $refusal = $this->renewalRefusal($subscription, $paid, $remote, $this->expectedPrice($subscription));
+        $price = $this->expectedPrice($subscription);
+        $refusal = $this->renewalRefusal($subscription, $paid, $remote, $price);
 
+        // Cobrada no gateway, a recusada conta como cobrança feita: o gateway segue para a do ciclo seguinte.
         if ($refusal !== null) {
-            return $this->refuse($subscription, $gatewayCheckoutId, $refusal.' A renovação foi cobrada no gateway: conferir e estender ou reembolsar à mão.');
+            $this->refusedRenewals->record($subscription->clinic_id, $subscription->id, $gatewayCheckoutId);
+
+            return $this->refuse($subscription, $gatewayCheckoutId, $refusal.' A renovação foi cobrada no gateway e o período local não foi estendido: sem ação do operador (estender o período à mão ou reembolsar a cobrança), a clínica entra na régua de inadimplência no fim do período. A próxima cobrança do gateway já conta esta como feita.');
         }
 
         return $this->conclude(
-            DB::transaction(fn (): SyncDecision => $this->extend($gatewaySubscriptionId, $paid, $remote, $gatewayPaymentId)),
+            DB::transaction(fn (): SyncDecision => $this->extend($gatewaySubscriptionId, $paid, $remote, $price, $gatewayPaymentId)),
             $gatewaySubscriptionId,
             $gatewayCheckoutId,
         );
@@ -260,23 +270,66 @@ class SubscriptionLifecycleService
         return SubscriptionSyncOutcome::Rejected;
     }
 
-    // Com a troca para o fim do período já vencida, a renovação é cobrada pelo plano agendado.
+    // A renovação é cobrada pelo produto que está no gateway: o da troca registrada lá (o preço de quando
+    // foi pedida, não o que o catálogo vende hoje) ou, sem troca registrada, o da assinatura. A troca
+    // agendada que ainda não foi pedida não muda o preço da cobrança.
     private function expectedPrice(ClinicSubscription $subscription): ?BillingPrice
     {
-        $current = $subscription->billing_price_id === null ? null : $this->prices->find($subscription->billing_price_id);
+        $priceId = $subscription->gateway_plan_change_id === null
+            ? $subscription->billing_price_id
+            : $subscription->gateway_plan_change_price_id;
 
-        if ($subscription->scheduled_plan === null
-            || $subscription->scheduled_change_at === null
-            || $subscription->current_period_end === null
-            || $subscription->scheduled_change_at->greaterThan($subscription->current_period_end)) {
-            return $current;
+        return $priceId === null ? null : $this->prices->find($priceId);
+    }
+
+    // A troca agendada só é pedida ao gateway na véspera da cobrança pendente: registrada lá, a renovação
+    // aceita é a dessa cobrança e veio pelo preço novo.
+    private function scheduledChangeDue(ClinicSubscription $subscription): bool
+    {
+        return $subscription->scheduled_plan !== null && $subscription->gateway_plan_change_id !== null;
+    }
+
+    // A troca registrada no gateway, se havia, entrou nesta cobrança: a agendada passa a valer aqui. A
+    // agendada que não chegou ao gateway a tempo fica para a cobrança seguinte, com o preço dela guardado.
+    private function renewedPlan(ClinicSubscription $subscription, BillingPrice $price, bool $appliesScheduled, ?CarbonInterface $nextCharge, CarbonInterface $end): array
+    {
+        if ($appliesScheduled) {
+            return [
+                'plan' => $price->plan,
+                'interval' => $price->interval,
+                'billing_price_id' => $price->id,
+                'amount_cents' => $price->amount_cents,
+                'scheduled_plan' => null,
+                'scheduled_interval' => null,
+                'scheduled_change_at' => null,
+                'gateway_plan_change_price_id' => null,
+                'gateway_plan_change_id' => null,
+            ];
         }
 
-        return $this->prices->activeFor(
-            $subscription->scheduled_plan,
-            $subscription->scheduled_interval ?? $subscription->interval,
-            $current?->founder === true,
-        );
+        if ($subscription->scheduled_plan !== null) {
+            return ['scheduled_change_at' => $nextCharge ?? $end];
+        }
+
+        return ['gateway_plan_change_price_id' => null, 'gateway_plan_change_id' => null];
+    }
+
+    // O alerta usa o tipo e o alvo do pedido que falhou: a falha já alertada na janela dele não sai de novo.
+    private function postponeScheduledChange(Clinic $clinic, ClinicSubscription $subscription, ?CarbonInterface $previousChangeAt): void
+    {
+        $this->audit->recordScheduledPlanChangePostponed($clinic, $subscription, $previousChangeAt);
+
+        DB::afterCommit(fn (): bool => $this->alerter->alert(
+            OperatorAlertType::GatewayPlanChangeFailed,
+            $subscription->id,
+            'A troca de plano agendada não estava registrada no gateway quando a renovação foi cobrada: a renovação veio pelo plano anterior e foi aceita, e a troca passou para a cobrança seguinte. A reconciliação diária pede o registro na véspera dela; conferir se ela está rodando e se o pedido ao gateway passa.',
+            [
+                'clinic_id' => $clinic->id,
+                'gateway_subscription_id' => $subscription->gateway_subscription_id,
+                'previous_effective_at' => $previousChangeAt?->toISOString(),
+                'effective_at' => $subscription->scheduled_change_at?->toISOString(),
+            ],
+        ));
     }
 
     private function renewalRefusal(ClinicSubscription $subscription, GatewaySubscriptionCheckout $paid, ?GatewaySubscription $remote, ?BillingPrice $price): ?string
@@ -300,7 +353,7 @@ class SubscriptionLifecycleService
         return null;
     }
 
-    private function extend(string $gatewaySubscriptionId, GatewaySubscriptionCheckout $paid, GatewaySubscription $remote, ?string $gatewayPaymentId): SyncDecision
+    private function extend(string $gatewaySubscriptionId, GatewaySubscriptionCheckout $paid, GatewaySubscription $remote, BillingPrice $price, ?string $gatewayPaymentId): SyncDecision
     {
         $subscription = $this->subscriptions->findByGatewayId($gatewaySubscriptionId);
         $clinic = $subscription === null ? null : $this->clinics->findForUpdate($subscription->clinic_id);
@@ -327,11 +380,11 @@ class SubscriptionLifecycleService
 
         $from = $clinic->access_status;
         $previousEnd = $subscription->current_period_end ?? now();
-
-        $subscription = $this->subscriptions->update($subscription, [
-            'current_period_start' => $previousEnd,
-            'current_period_end' => $subscription->interval->after($previousEnd),
-        ]);
+        $previousPlan = $subscription->plan;
+        $previousChangeAt = $subscription->scheduled_change_at;
+        $appliesScheduled = $this->scheduledChangeDue($subscription);
+        $postponesScheduled = ! $appliesScheduled && $subscription->scheduled_plan !== null;
+        $end = $price->interval->after($previousEnd);
 
         $payment = $this->payments->create([
             'clinic_id' => $clinic->id,
@@ -343,6 +396,22 @@ class SubscriptionLifecycleService
             'receipt_url' => $paid->receiptUrl,
             'paid_at' => now(),
         ]);
+
+        $renewed = $this->renewedPlan($subscription, $price, $appliesScheduled, $this->gatewayPlanChanges->nextChargeAt($subscription, now()), $end);
+
+        $subscription = $this->entitlements->trackFinancialModuleSince($clinic, fn (): ClinicSubscription => $this->subscriptions->update($subscription, [
+            'current_period_start' => $previousEnd,
+            'current_period_end' => $end,
+            ...$renewed,
+        ]));
+
+        if ($appliesScheduled) {
+            $this->audit->recordScheduledPlanChangeApplied($clinic, $subscription, $previousPlan);
+        }
+
+        if ($postponesScheduled) {
+            $this->postponeScheduledChange($clinic, $subscription, $previousChangeAt);
+        }
 
         $clinic = $this->access->refreshStatus($clinic, $subscription);
         $this->audit->recordSubscriptionRenewed($clinic, $from, $subscription, $payment, $previousEnd);

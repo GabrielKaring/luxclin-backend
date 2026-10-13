@@ -12,6 +12,6 @@ readonly class GatewayProductData
         public string $externalId,
         public string $name,
         public int $amountCents,
-        public BillingInterval $interval,
+        public ?BillingInterval $interval,
     ) {}
 }

@@ -13,6 +13,7 @@ use App\Models\BillingPayment;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
 use App\Repositories\Contracts\BillingAuditRepositoryInterface;
+use App\Repositories\Contracts\BillingCheckoutRepositoryInterface;
 use App\Repositories\Contracts\BillingPaymentRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\ClinicSubscriptionRepositoryInterface;
@@ -34,6 +35,7 @@ class PaymentReversalService
         private readonly ClinicAccessService $access,
         private readonly PaymentGatewayInterface $gateway,
         private readonly OperatorAlerter $alerter,
+        private readonly BillingCheckoutRepositoryInterface $checkouts,
     ) {}
 
     // O gateway não reembolsa assinatura pela API: o operador devolve no painel e registra aqui, que
@@ -79,7 +81,13 @@ class PaymentReversalService
             $payment = $this->payments->markReversed($payment, $reversal, $now);
 
             if ($payment->clinic_subscription_id !== $current?->id) {
-                $this->recordOnly($clinic, $payment);
+                $this->recordOnly($clinic, $payment, 'Estorno registrado de um pagamento que não é da assinatura vigente da clínica: só o pagamento foi marcado; a assinatura vigente, o acesso e o gateway ficaram como estavam. Conferir se cabe outra providência.');
+
+                return new PaymentReversalResult($payment, false);
+            }
+
+            if ($this->checkouts->findByGatewayId($payment->gateway_checkout_id)?->purpose->chargesOnce() === true) {
+                $this->recordOnly($clinic, $payment, 'Estorno registrado da cobrança avulsa de um upgrade: só o pagamento foi marcado; o plano, o período, o acesso e o gateway ficaram como estavam. Conferir se o upgrade deve ser desfeito à mão.');
 
                 return new PaymentReversalResult($payment, false);
             }
@@ -100,9 +108,10 @@ class PaymentReversalService
         });
     }
 
-    // Pagamento de uma assinatura que a clínica já substituiu: o estorno não diz nada do período que ela
-    // paga hoje, então a assinatura vigente e o gateway ficam como estão e o operador decide o resto.
-    private function recordOnly(Clinic $clinic, BillingPayment $payment): void
+    // Pagamento de uma assinatura que a clínica já substituiu, ou a diferença avulsa de um upgrade: o
+    // estorno não diz nada do período que ela paga hoje, então a assinatura vigente e o gateway ficam
+    // como estão e o operador decide o resto.
+    private function recordOnly(Clinic $clinic, BillingPayment $payment, string $reason): void
     {
         $paidSubscription = $this->subscriptions->find($payment->clinic_subscription_id);
 
@@ -117,7 +126,7 @@ class PaymentReversalService
         $this->alerter->alert(
             OperatorAlertType::PaymentReversed,
             'reversal:'.$payment->id,
-            'Estorno registrado de um pagamento que não é da assinatura vigente da clínica: só o pagamento foi marcado; a assinatura vigente, o acesso e o gateway ficaram como estavam. Conferir se cabe outra providência.',
+            $reason,
             [
                 'clinic_id' => $clinic->id,
                 'gateway_checkout_id' => $payment->gateway_checkout_id,

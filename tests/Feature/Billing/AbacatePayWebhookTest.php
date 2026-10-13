@@ -264,6 +264,7 @@ describe('ativação pelo pagamento confirmado no gateway', function (): void {
             ->and($subscription->gateway_subscription_id)->toBe(WEBHOOK_SUBSCRIPTION)
             ->and($subscription->plan)->toBe(PlanCode::Profissional)
             ->and(abs($subscription->current_period_end->diffInSeconds(CarbonImmutable::parse('2026-11-23T12:20:00Z'))))->toBeLessThanOrEqual(1)
+            ->and($subscription->gateway_anchored_at->utc()->format('Y-m-d H:i:s'))->toBe('2026-10-13 12:16:07')
             ->and($payments)->toHaveCount(1)
             ->and($payments[0]->amount_cents)->toBe(24700)
             ->and($payments[0]->gateway_checkout_id)->toBe(WEBHOOK_CHECKOUT)

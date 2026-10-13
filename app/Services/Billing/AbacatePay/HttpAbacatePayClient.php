@@ -10,6 +10,7 @@ use App\DTOs\Billing\GatewayProduct;
 use App\DTOs\Billing\GatewayProductData;
 use App\DTOs\Billing\GatewaySubscription;
 use App\DTOs\Billing\GatewaySubscriptionCheckout;
+use App\DTOs\Billing\OneTimeCheckoutData;
 use App\DTOs\Billing\PaidSubscriptionCheckouts;
 use App\DTOs\Billing\SubscriptionCheckoutData;
 use App\Enums\BillingInterval;
@@ -47,9 +48,19 @@ class HttpAbacatePayClient implements PaymentGatewayInterface
 
     private const SUBSCRIPTION_CANCEL = '/subscriptions/cancel';
 
+    private const SUBSCRIPTION_CHANGE_PLAN = '/subscriptions/change-plan';
+
+    private const CHECKOUT_CREATE = '/checkouts/create';
+
+    private const CHECKOUT_GET = '/checkouts/get';
+
     private const CURRENCY = 'BRL';
 
     private const CARD = 'CARD';
+
+    private const PIX = 'PIX';
+
+    private const ONE_TIME = 'ONE_TIME';
 
     private const PENDING = 'PENDING';
 
@@ -63,6 +74,16 @@ class HttpAbacatePayClient implements PaymentGatewayInterface
 
     private const SUBSCRIPTION_NOT_FOUND = 'Subscription not found';
 
+    private const CHECKOUT_STATE_RULES = [
+        'status' => ['required', 'string'],
+        'amount' => ['required', 'integer:strict'],
+        'paidAmount' => ['present', 'nullable', 'integer:strict'],
+        'customerId' => ['required', 'string'],
+        'items' => ['required', 'array', 'list'],
+        'items.*.id' => ['required', 'string'],
+        'receiptUrl' => ['nullable', 'string'],
+    ];
+
     public function findProduct(string $externalId): ?GatewayProduct
     {
         $response = $this->send(fn (PendingRequest $request): Response => $request->get(self::PRODUCT_GET, ['externalId' => $externalId]), self::PRODUCT_GET);
@@ -74,17 +95,28 @@ class HttpAbacatePayClient implements PaymentGatewayInterface
         return $this->product(self::PRODUCT_GET, $this->data($response, self::PRODUCT_GET), $externalId);
     }
 
+    // Produto sem ciclo é avulso (a diferença do upgrade): o gateway não aceita ciclo nulo, só a ausência dele.
     public function createProduct(GatewayProductData $product): GatewayProduct
     {
-        $response = $this->send(fn (PendingRequest $request): Response => $request->post(self::PRODUCT_CREATE, [
+        $payload = [
             'externalId' => $product->externalId,
             'name' => $product->name,
             'price' => $product->amountCents,
             'currency' => self::CURRENCY,
-            'cycle' => $this->cycle($product->interval),
-        ]), self::PRODUCT_CREATE);
+        ];
 
-        return $this->product(self::PRODUCT_CREATE, $this->data($response, self::PRODUCT_CREATE), $product->externalId);
+        if ($product->interval !== null) {
+            $payload['cycle'] = $this->cycle($product->interval);
+        }
+
+        $response = $this->send(fn (PendingRequest $request): Response => $request->post(self::PRODUCT_CREATE, $payload), self::PRODUCT_CREATE);
+        $created = $this->product(self::PRODUCT_CREATE, $this->data($response, self::PRODUCT_CREATE), $product->externalId);
+
+        if ($created->amountCents !== $product->amountCents || $created->interval !== $product->interval) {
+            throw PaymentGatewayUnavailableException::malformedBody(self::PRODUCT_CREATE);
+        }
+
+        return $created;
     }
 
     public function customerId(GatewayCustomerData $customer): string
@@ -146,25 +178,10 @@ class HttpAbacatePayClient implements PaymentGatewayInterface
         $data = $this->data($response, self::SUBSCRIPTION_CHECKOUT_GET);
         $this->ensureShape(self::SUBSCRIPTION_CHECKOUT_GET, $data, [
             'id' => ['required', Rule::in([$checkoutId])],
-            'status' => ['required', 'string'],
-            'amount' => ['required', 'integer:strict'],
-            'paidAmount' => ['present', 'nullable', 'integer:strict'],
-            'customerId' => ['required', 'string'],
-            'items' => ['required', 'array', 'list'],
-            'items.*.id' => ['required', 'string'],
-            'receiptUrl' => ['nullable', 'string'],
+            ...self::CHECKOUT_STATE_RULES,
         ]);
 
-        return new GatewaySubscriptionCheckout(
-            $data['id'],
-            $data['status'] === self::PAID,
-            $data['status'] === self::PENDING,
-            $data['amount'],
-            $data['paidAmount'],
-            $data['customerId'],
-            array_column($data['items'], 'id'),
-            $data['receiptUrl'] ?? null,
-        );
+        return $this->checkoutState($data);
     }
 
     public function subscriptionsOfCheckout(string $checkoutId): array
@@ -251,6 +268,64 @@ class HttpAbacatePayClient implements PaymentGatewayInterface
         );
 
         $this->body($response, self::SUBSCRIPTION_CANCEL);
+    }
+
+    public function createOneTimeCheckout(OneTimeCheckoutData $checkout): GatewayCheckout
+    {
+        $response = $this->send(fn (PendingRequest $request): Response => $request->post(self::CHECKOUT_CREATE, [
+            'items' => [['id' => $checkout->productId, 'quantity' => 1]],
+            'customerId' => $checkout->customerId,
+            'returnUrl' => $checkout->returnUrl,
+            'completionUrl' => $checkout->returnUrl,
+            'methods' => [self::CARD, self::PIX],
+            'card' => ['maxInstallments' => 1],
+            'metadata' => $checkout->metadata,
+        ]), self::CHECKOUT_CREATE);
+
+        $data = $this->data($response, self::CHECKOUT_CREATE);
+        $this->ensureShape(self::CHECKOUT_CREATE, $data, [
+            'id' => ['required', 'string'],
+            'url' => ['required', 'string', 'url:https'],
+            'status' => ['required', Rule::in([self::PENDING])],
+            'frequency' => ['required', Rule::in([self::ONE_TIME])],
+            'amount' => ['required', 'integer:strict', Rule::in([$checkout->amountCents])],
+            'customerId' => ['required', Rule::in([$checkout->customerId])],
+        ]);
+
+        return new GatewayCheckout($data['id'], $data['url']);
+    }
+
+    public function oneTimeCheckout(string $checkoutId): GatewaySubscriptionCheckout
+    {
+        $response = $this->send(fn (PendingRequest $request): Response => $request->get(self::CHECKOUT_GET, ['id' => $checkoutId]), self::CHECKOUT_GET);
+
+        $data = $this->data($response, self::CHECKOUT_GET);
+        $this->ensureShape(self::CHECKOUT_GET, $data, [
+            'id' => ['required', Rule::in([$checkoutId])],
+            'frequency' => ['required', Rule::in([self::ONE_TIME])],
+            ...self::CHECKOUT_STATE_RULES,
+        ]);
+
+        return $this->checkoutState($data);
+    }
+
+    // A resposta não traz devMode: o ambiente já foi conferido na assinatura que ela altera.
+    public function changeSubscriptionPlan(string $subscriptionId, string $productId): string
+    {
+        $response = $this->send(fn (PendingRequest $request): Response => $request->post(self::SUBSCRIPTION_CHANGE_PLAN, [
+            'id' => $subscriptionId,
+            'productId' => $productId,
+            'quantity' => 1,
+        ]), self::SUBSCRIPTION_CHANGE_PLAN);
+
+        $data = $this->body($response, self::SUBSCRIPTION_CHANGE_PLAN);
+        $this->ensureShape(self::SUBSCRIPTION_CHANGE_PLAN, $data, [
+            'id' => ['required', 'string'],
+            'subscriptionId' => ['required', Rule::in([$subscriptionId])],
+            'productId' => ['required', Rule::in([$productId])],
+        ]);
+
+        return $data['id'];
     }
 
     private function send(callable $call, string $route): Response
@@ -357,6 +432,20 @@ class HttpAbacatePayClient implements PaymentGatewayInterface
             $data['status'] === self::ACTIVE,
             PaymentMethod::tryFrom(strtolower((string) ($data['method'] ?? ''))),
             CarbonImmutable::parse($data['createdAt'])->utc(),
+        );
+    }
+
+    private function checkoutState(array $data): GatewaySubscriptionCheckout
+    {
+        return new GatewaySubscriptionCheckout(
+            $data['id'],
+            $data['status'] === self::PAID,
+            $data['status'] === self::PENDING,
+            $data['amount'],
+            $data['paidAmount'],
+            $data['customerId'],
+            array_column($data['items'], 'id'),
+            $data['receiptUrl'] ?? null,
         );
     }
 

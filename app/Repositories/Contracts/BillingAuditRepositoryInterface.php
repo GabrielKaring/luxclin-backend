@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Repositories\Contracts;
 
 use App\Enums\ClinicAccessStatus;
+use App\Enums\PlanCode;
 use App\Models\BillingPayment;
+use App\Models\BillingPrice;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
 use Carbon\CarbonInterface;
@@ -29,4 +31,16 @@ interface BillingAuditRepositoryInterface
     public function recordSubscriptionCanceled(Clinic $clinic, ClinicAccessStatus $from, ClinicSubscription $subscription, ?string $reportedReason): void;
 
     public function recordPaymentReversed(Clinic $clinic, ClinicAccessStatus $from, ?ClinicSubscription $subscription, BillingPayment $payment, CarbonInterface $previousPeriodEnd): void;
+
+    public function recordPlanUpgraded(Clinic $clinic, ClinicSubscription $subscription, BillingPayment $payment, PlanCode $from): void;
+
+    public function recordPlanChangeScheduled(Clinic $clinic, ClinicSubscription $subscription): void;
+
+    public function recordScheduledPlanChangeUndone(Clinic $clinic, ClinicSubscription $subscription, PlanCode $scheduledPlan): void;
+
+    public function recordScheduledPlanChangeApplied(Clinic $clinic, ClinicSubscription $subscription, PlanCode $from): void;
+
+    public function recordScheduledPlanChangePostponed(Clinic $clinic, ClinicSubscription $subscription, ?CarbonInterface $previousChangeAt): void;
+
+    public function recordGatewayPlanChangeRequested(Clinic $clinic, ClinicSubscription $subscription, BillingPrice $price): void;
 }

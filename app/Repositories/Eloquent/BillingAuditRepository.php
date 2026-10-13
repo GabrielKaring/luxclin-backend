@@ -8,7 +8,9 @@ use App\Enums\ActivityLogName;
 use App\Enums\BillingActivity;
 use App\Enums\ClinicAccessStatus;
 use App\Enums\PaymentReversal;
+use App\Enums\PlanCode;
 use App\Models\BillingPayment;
+use App\Models\BillingPrice;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
 use App\Repositories\Contracts\BillingAuditRepositoryInterface;
@@ -112,6 +114,68 @@ class BillingAuditRepository implements BillingAuditRepositoryInterface
             'payment_id' => $payment->id,
             'amount_cents' => $payment->amount_cents,
             'previous_period_end' => $previousPeriodEnd->toISOString(),
+        ]);
+    }
+
+    public function recordPlanUpgraded(Clinic $clinic, ClinicSubscription $subscription, BillingPayment $payment, PlanCode $from): void
+    {
+        $this->record($clinic, BillingActivity::PlanUpgraded, $subscription, [
+            'old' => $from->value,
+            'new' => $subscription->plan->value,
+            'gateway_subscription_id' => $subscription->gateway_subscription_id,
+            'gateway_checkout_id' => $payment->gateway_checkout_id,
+            'payment_id' => $payment->id,
+            'amount_cents' => $payment->amount_cents,
+        ]);
+    }
+
+    public function recordPlanChangeScheduled(Clinic $clinic, ClinicSubscription $subscription): void
+    {
+        $this->record($clinic, BillingActivity::PlanChangeScheduled, $subscription, [
+            'old' => $subscription->plan->value,
+            'new' => $subscription->scheduled_plan?->value,
+            'interval' => $subscription->scheduled_interval?->value,
+            'effective_at' => $subscription->scheduled_change_at?->toISOString(),
+        ]);
+    }
+
+    public function recordScheduledPlanChangeUndone(Clinic $clinic, ClinicSubscription $subscription, PlanCode $scheduledPlan): void
+    {
+        $this->record($clinic, BillingActivity::ScheduledPlanChangeUndone, $subscription, [
+            'plan' => $subscription->plan->value,
+            'undone_plan' => $scheduledPlan->value,
+        ]);
+    }
+
+    public function recordScheduledPlanChangeApplied(Clinic $clinic, ClinicSubscription $subscription, PlanCode $from): void
+    {
+        $this->record($clinic, BillingActivity::ScheduledPlanChangeApplied, $subscription, [
+            'old' => $from->value,
+            'new' => $subscription->plan->value,
+            'interval' => $subscription->interval?->value,
+            'amount_cents' => $subscription->amount_cents,
+        ]);
+    }
+
+    public function recordScheduledPlanChangePostponed(Clinic $clinic, ClinicSubscription $subscription, ?CarbonInterface $previousChangeAt): void
+    {
+        $this->record($clinic, BillingActivity::ScheduledPlanChangePostponed, $subscription, [
+            'plan' => $subscription->plan->value,
+            'scheduled_plan' => $subscription->scheduled_plan?->value,
+            'interval' => $subscription->scheduled_interval?->value,
+            'previous_effective_at' => $previousChangeAt?->toISOString(),
+            'effective_at' => $subscription->scheduled_change_at?->toISOString(),
+        ]);
+    }
+
+    public function recordGatewayPlanChangeRequested(Clinic $clinic, ClinicSubscription $subscription, BillingPrice $price): void
+    {
+        $this->record($clinic, BillingActivity::GatewayPlanChangeRequested, $subscription, [
+            'gateway_subscription_id' => $subscription->gateway_subscription_id,
+            'gateway_plan_change_id' => $subscription->gateway_plan_change_id,
+            'plan' => $price->plan->value,
+            'interval' => $price->interval->value,
+            'amount_cents' => $price->amount_cents,
         ]);
     }
 

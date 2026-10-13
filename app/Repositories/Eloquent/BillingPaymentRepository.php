@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Repositories\Eloquent;
 
+use App\Enums\CheckoutPurpose;
 use App\Enums\PaymentReversal;
+use App\Models\BillingCheckout;
 use App\Models\BillingPayment;
 use App\Repositories\Contracts\BillingPaymentRepositoryInterface;
 use Carbon\CarbonInterface;
@@ -55,10 +57,26 @@ class BillingPaymentRepository implements BillingPaymentRepositoryInterface
         return $this->unscoped()->where('gateway_payment_id', $gatewayPaymentId)->exists();
     }
 
+    // A renovação é o único pagamento sem checkout do Luxclin: o da contratação e o da diferença têm o deles.
+    public function countRenewalsOfSubscription(string $clinicSubscriptionId): int
+    {
+        return $this->unscoped()
+            ->where('clinic_subscription_id', $clinicSubscriptionId)
+            ->whereNull('billing_checkout_id')
+            ->count();
+    }
+
+    // A diferença do upgrade não é cobrança do período: fica de fora.
     public function latestOfSubscriptionForUpdate(string $clinicSubscriptionId): ?BillingPayment
     {
         return $this->unscoped()
             ->where('clinic_subscription_id', $clinicSubscriptionId)
+            ->where(fn (Builder $query): Builder => $query
+                ->whereNull('billing_checkout_id')
+                ->orWhereNotIn('billing_checkout_id', BillingCheckout::query()
+                    ->withoutGlobalScope('tenant')
+                    ->select('id')
+                    ->where('purpose', CheckoutPurpose::UpgradeCharge)))
             ->orderByDesc('paid_at')
             ->orderByDesc('id')
             ->lockForUpdate()

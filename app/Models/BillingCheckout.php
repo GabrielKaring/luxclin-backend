@@ -29,6 +29,9 @@ class BillingCheckout extends Model
         'gateway_customer_id',
         'url',
         'discarded_at',
+        'clinic_subscription_id',
+        'gateway_product_id',
+        'subscription_period_end',
     ];
 
     protected function casts(): array
@@ -40,6 +43,7 @@ class BillingCheckout extends Model
             'status' => CheckoutStatus::class,
             'amount_cents' => 'integer',
             'discarded_at' => 'datetime',
+            'subscription_period_end' => 'datetime',
         ];
     }
 }

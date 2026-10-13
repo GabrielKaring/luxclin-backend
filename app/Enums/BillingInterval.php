@@ -27,4 +27,12 @@ enum BillingInterval: string
             self::Annual => $start->copy()->addYearNoOverflow(),
         };
     }
+
+    public function before(CarbonInterface $end): CarbonInterface
+    {
+        return match ($this) {
+            self::Monthly => $end->copy()->subMonthNoOverflow(),
+            self::Annual => $end->copy()->subYearNoOverflow(),
+        };
+    }
 }

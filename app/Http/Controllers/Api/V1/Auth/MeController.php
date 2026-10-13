@@ -88,7 +88,7 @@ class MeController extends Controller
     #[ResponseField('data.clinic.plan.source', 'string', 'De onde vem o plano: trial (teste gratuito), gateway (assinatura paga), manual (concessão do operador) ou legacy (clínica anterior à cobrança); null sem assinatura vigente', nullable: true)]
     #[ResponseField('data.clinic.plan.modules', 'string[]', 'Módulos pagos que a clínica usa: financial, client_portal e predictive_analytics. O que todo plano tem não aparece. Com a limitação por plano desligada no ambiente, vêm os três')]
     #[ResponseField('data.clinic.plan.founder', 'boolean', 'A clínica tem o preço de fundadora')]
-    #[ResponseField('data.clinic.plan.scheduled_change', 'object', 'Troca de plano agendada para o fim do período, com plan, interval e effective_at (ISO 8601 UTC); null sem troca agendada', nullable: true)]
+    #[ResponseField('data.clinic.plan.scheduled_change', 'object', 'Troca de plano agendada, com plan, interval (null sem ciclo) e effective_at (ISO 8601 UTC): a data da próxima cobrança do gateway, que vem antes de current_period_end quando a assinatura tem dias creditados; null sem troca agendada', nullable: true)]
     #[ResponseField('data.clinic.plan.recommended', 'string', 'Plano a destacar no fim do teste: profissional se a clínica gerou comissão ou tem cliente com conta no portal, senão essencial; null fora do teste', nullable: true)]
     #[ResponseField('data.clinic.billing', 'object', 'Quem gerencia a assinatura. Ausente para o paciente do portal (papel client)', required: false)]
     #[ResponseField('data.clinic.billing.can_manage', 'boolean', 'O usuário pode assinar, trocar e cancelar o plano (permissão billing.manage, só do owner)')]

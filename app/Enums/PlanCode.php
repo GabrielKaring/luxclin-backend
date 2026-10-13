@@ -34,12 +34,26 @@ enum PlanCode: string
         };
     }
 
+    public function isAbove(self $other): bool
+    {
+        return $this->rank() > $other->rank();
+    }
+
     public function modules(): array
     {
         return match ($this) {
             self::Essencial => [],
             self::Profissional => [PlanModule::Financial, PlanModule::ClientPortal],
             self::Premium => PlanModule::cases(),
+        };
+    }
+
+    private function rank(): int
+    {
+        return match ($this) {
+            self::Essencial => 1,
+            self::Profissional => 2,
+            self::Premium => 3,
         };
     }
 }

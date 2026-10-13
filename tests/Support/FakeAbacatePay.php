@@ -21,6 +21,9 @@ use Illuminate\Support\Facades\Http;
 // `subscriptions/checkouts/get` usa o 400 "Checkout not found", sem confirmação de que o real responda assim.
 // O `createdAt` que a lista mostra pode ser omitido ou trocado pelo teste, mas o `startDate` segue filtrando pela
 // data montada no checkout; um item da lista sem data não foi visto no real.
+// A cobrança avulsa (`checkouts/create`) fica pendente até o teste pagá-la; o `checkouts/get` de id desconhecido
+// responde 404 aqui, sem confirmação do status real. O `subscriptions/change-plan` devolve um `subu_` novo a cada
+// pedido, sem conferir se a assinatura existe nem acumular as trocas pendentes como o real faz.
 final class FakeAbacatePay
 {
     public const BASE_URL = 'https://api.abacatepay.test/v2';
@@ -49,6 +52,12 @@ final class FakeAbacatePay
 
     private array $listedCreatedAt = [];
 
+    private array $oneTimeCheckouts = [];
+
+    private int $planChangeSequence = 0;
+
+    private ?int $changePlanFailingStatus = null;
+
     public static function install(): self
     {
         config([
@@ -66,12 +75,12 @@ final class FakeAbacatePay
         return $fake;
     }
 
-    public function withProduct(string $externalId, int $price, string $cycle): string
+    public function withProduct(string $externalId, int $price, ?string $cycle): string
     {
         $id = 'prod_'.substr(md5($externalId), 0, 24);
 
         $this->products[$externalId] = [
-            ...self::fixture('product.json')['data'],
+            ...self::fixture($cycle === null ? 'product-onetime.json' : 'product.json')['data'],
             'id' => $id,
             'externalId' => $externalId,
             'price' => $price,
@@ -99,6 +108,22 @@ final class FakeAbacatePay
             'checkoutId' => $checkoutId,
             ...$overrides,
         ];
+    }
+
+    public function payOneTimeCheckout(string $id, array $overrides = []): void
+    {
+        $this->oneTimeCheckouts[$id] = [
+            ...$this->oneTimeCheckouts[$id],
+            'status' => 'PAID',
+            'paidAmount' => $this->oneTimeCheckouts[$id]['amount'],
+            'receiptUrl' => self::fixture('onetime-checkout-paid.json')['data']['receiptUrl'],
+            ...$overrides,
+        ];
+    }
+
+    public function failChangePlanWith(?int $status): void
+    {
+        $this->changePlanFailingStatus = $status;
     }
 
     public function refuseSubscriptionCheckout(string $id): void
@@ -184,6 +209,9 @@ final class FakeAbacatePay
             '/subscriptions/list' => $this->listSubscriptions((string) ($data['checkoutId'] ?? '')),
             '/subscriptions/cancel' => $this->cancelSubscription((string) ($data['id'] ?? '')),
             '/subscriptions/checkouts/delete' => $this->deleteCheckout((string) ($data['id'] ?? '')),
+            '/subscriptions/change-plan' => $this->changePlan($data),
+            '/checkouts/create' => $this->createOneTimeCheckout($data),
+            '/checkouts/get' => $this->findOneTimeCheckout((string) ($data['id'] ?? '')),
         };
     }
 
@@ -206,7 +234,7 @@ final class FakeAbacatePay
             return Http::response(self::fixture('product-duplicated.json'), 400);
         }
 
-        $this->withProduct($data['externalId'], $data['price'], $data['cycle']);
+        $this->withProduct($data['externalId'], $data['price'], $data['cycle'] ?? null);
 
         return $this->ok($this->products[$data['externalId']]);
     }
@@ -231,6 +259,62 @@ final class FakeAbacatePay
             'returnUrl' => $data['returnUrl'],
             'completionUrl' => $data['completionUrl'],
             'metadata' => $data['metadata'],
+        ]);
+    }
+
+    private function createOneTimeCheckout(array $data): PromiseInterface
+    {
+        $product = collect($this->products)->firstWhere('id', $data['items'][0]['id'] ?? null);
+
+        if ($product === null) {
+            return Http::response(['success' => false, 'data' => null, 'error' => 'No products found'], 400);
+        }
+
+        $id = sprintf('bill_avulso%018d', ++$this->checkoutSequence);
+
+        $this->oneTimeCheckouts[$id] = [
+            ...self::fixture('onetime-checkout.json')['data'],
+            'id' => $id,
+            'url' => "https://app.abacatepay.com/pay/{$id}",
+            'amount' => $product['price'],
+            'items' => [['id' => $product['id'], 'quantity' => 1]],
+            'customerId' => $data['customerId'],
+            'completionUrl' => $data['completionUrl'] ?? null,
+            'metadata' => $data['metadata'] ?? [],
+            'createdAt' => CarbonImmutable::now()->toISOString(),
+        ];
+
+        return $this->ok($this->oneTimeCheckouts[$id]);
+    }
+
+    private function findOneTimeCheckout(string $id): PromiseInterface
+    {
+        if (! isset($this->oneTimeCheckouts[$id])) {
+            return Http::response(['success' => false, 'data' => null, 'error' => 'Checkout not found'], 404);
+        }
+
+        return $this->ok($this->oneTimeCheckouts[$id]);
+    }
+
+    private function changePlan(array $data): PromiseInterface
+    {
+        if ($this->changePlanFailingStatus !== null) {
+            return Http::response(['success' => false, 'data' => null, 'error' => 'Internal server error'], $this->changePlanFailingStatus);
+        }
+
+        $fixture = self::fixture('change-plan.json');
+        $amount = collect($this->products)->firstWhere('id', $data['productId'] ?? null)['price'] ?? null;
+
+        return Http::response([
+            ...$fixture,
+            'data' => [
+                ...$fixture['data'],
+                'id' => sprintf('subu_teste%019d', ++$this->planChangeSequence),
+                'subscriptionId' => $data['id'] ?? null,
+                'productId' => $data['productId'] ?? null,
+                'items' => [['productId' => $data['productId'] ?? null, 'quantity' => 1, 'newAmount' => $amount]],
+                'newAmount' => $amount,
+            ],
         ]);
     }
 

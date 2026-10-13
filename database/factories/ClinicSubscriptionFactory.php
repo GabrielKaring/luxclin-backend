@@ -57,6 +57,7 @@ class ClinicSubscriptionFactory extends Factory
             'current_period_end' => $interval === BillingInterval::Monthly ? now()->addMonthNoOverflow() : now()->addYear(),
             'gateway_subscription_id' => 'subs_'.fake()->unique()->bothify('????????????????'),
             'gateway_customer_id' => 'cust_'.fake()->bothify('????????????????'),
+            'gateway_anchored_at' => fn (array $attributes): mixed => $attributes['current_period_start'],
         ]);
     }
 

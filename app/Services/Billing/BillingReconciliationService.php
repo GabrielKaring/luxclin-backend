@@ -29,6 +29,7 @@ class BillingReconciliationService
         private readonly SubscriptionLifecycleService $lifecycle,
         private readonly PaymentGatewayInterface $gateway,
         private readonly OperatorAlerter $alerter,
+        private readonly GatewayPlanChangeService $planChanges,
     ) {}
 
     // Cobre o webhook perdido: o checkout pago sem evento, a renovação paga sem evento e a assinatura que o
@@ -96,9 +97,16 @@ class BillingReconciliationService
             return $this->diverged($subscription, 'A assinatura está cancelada na clínica e ativa no gateway, que ainda vai cobrar: cancelar no gateway.');
         }
 
+        // Troca ainda não registrada no gateway: o upgrade pago que falhou pede de novo, e a agendada é
+        // pedida na véspera da cobrança.
+        if ($subscription->gateway_plan_change_price_id !== null && $subscription->gateway_plan_change_id === null) {
+            $this->planChanges->request($subscription->id);
+        }
+
         // Só o valor: a assinatura do gateway não traz o produto, e o checkout que a originou mostra o de
-        // quando foi assinada, não o de depois de uma troca de plano.
-        if ($remote->amountCents !== $subscription->amount_cents) {
+        // quando foi assinada, não o de depois de uma troca de plano. Com uma troca pedida, o gateway segue
+        // no valor anterior até a renovação, que confere o valor novo.
+        if ($subscription->gateway_plan_change_price_id === null && $remote->amountCents !== $subscription->amount_cents) {
             return $this->diverged($subscription, "O gateway cobra {$remote->amountCents} centavos e a assinatura da clínica é de {$subscription->amount_cents}: conferir o produto no gateway.");
         }
 

@@ -12,6 +12,8 @@ enum SubscriptionSyncOutcome: string
 
     case Renewed = 'renewed';
 
+    case Upgraded = 'upgraded';
+
     case Recorded = 'recorded';
 
     case Unmatched = 'unmatched';
@@ -21,7 +23,7 @@ enum SubscriptionSyncOutcome: string
     public function webhookStatus(): WebhookEventStatus
     {
         return match ($this) {
-            self::Activated, self::AlreadyApplied, self::Renewed, self::Recorded => WebhookEventStatus::Processed,
+            self::Activated, self::AlreadyApplied, self::Renewed, self::Upgraded, self::Recorded => WebhookEventStatus::Processed,
             self::Unmatched => WebhookEventStatus::Unmatched,
             self::Rejected => WebhookEventStatus::Rejected,
         };
