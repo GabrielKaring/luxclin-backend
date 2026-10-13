@@ -8,7 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
 use App\Services\Billing\ClinicBillingService;
 use App\Services\Billing\EntitlementService;
-use App\Services\Clinic\ClinicTrialService;
+use App\Services\Clinic\ClinicAccessService;
 use Illuminate\Http\Request;
 use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
@@ -36,6 +36,9 @@ class MeController extends Controller
                 'status' => 'active',
                 'trial_ends_at' => null,
                 'deletion_at' => null,
+                'current_period_end' => '2026-11-10T12:00:00.000000Z',
+                'grace_ends_at' => '2026-11-17T12:00:00.000000Z',
+                'blocked_at' => '2026-12-17T12:00:00.000000Z',
             ],
             'plan' => [
                 'code' => 'profissional',
@@ -65,7 +68,7 @@ class MeController extends Controller
     ];
 
     public function __construct(
-        private readonly ClinicTrialService $trials,
+        private readonly ClinicAccessService $access,
         private readonly EntitlementService $entitlements,
         private readonly ClinicBillingService $billing,
     ) {}
@@ -73,9 +76,12 @@ class MeController extends Controller
     #[Endpoint('Perfil Autenticado', 'Retorna os dados do usuário autenticado')]
     #[Response(['data' => self::EXAMPLE], status: 200)]
     #[ResponseField('data.clinic', 'object', 'Clínica do usuário; null para quem não tem clínica', nullable: true)]
-    #[ResponseField('data.clinic.access.status', 'string', 'Acesso efetivo da clínica: trial, trial_expired ou active. O teste cuja data de fim chegou já aparece como trial_expired')]
-    #[ResponseField('data.clinic.access.trial_ends_at', 'string', 'Fim do teste gratuito, ISO 8601 UTC; null quando o status é active', nullable: true)]
+    #[ResponseField('data.clinic.access.status', 'string', 'Acesso efetivo da clínica: trial, trial_expired, active, past_due (período pago vencido, ainda com acesso total), suspended (pagamento em atraso, só consulta), canceled (assinatura cancelada depois do fim do período, só consulta) ou blocked (só o perfil, as exportações e a LGPD). Calculado pelas datas na hora da leitura: o teste ou o período que venceu já aparece no estado seguinte')]
+    #[ResponseField('data.clinic.access.trial_ends_at', 'string', 'Fim do teste gratuito, ISO 8601 UTC; preenchido só quando o status é trial ou trial_expired', nullable: true)]
     #[ResponseField('data.clinic.access.deletion_at', 'string', 'Data da eliminação definitiva, ISO 8601 UTC; preenchida só quando o status é trial_expired', nullable: true)]
+    #[ResponseField('data.clinic.access.current_period_end', 'string', 'Fim do período pago da assinatura vigente, ISO 8601 UTC; null no teste, sem assinatura e na assinatura sem data de fim', nullable: true)]
+    #[ResponseField('data.clinic.access.grace_ends_at', 'string', 'Até quando a clínica mantém o acesso total sem o pagamento do período (fim do período mais 7 dias), ISO 8601 UTC; null sem data de fim e na assinatura cancelada, que não tem tolerância', nullable: true)]
+    #[ResponseField('data.clinic.access.blocked_at', 'string', 'Quando a clínica fica bloqueada se o pagamento não vier: 30 dias de consulta depois da tolerância, ou depois do fim do período na assinatura cancelada. ISO 8601 UTC; no passado quando já está bloqueada; null sem data de fim', nullable: true)]
     #[ResponseField('data.clinic.plan.code', 'string', 'Plano efetivo: essencial, profissional ou premium. O teste gratuito, vigente ou vencido, vale como profissional; a clínica sem assinatura vigente fica no essencial')]
     #[ResponseField('data.clinic.plan.interval', 'string', 'Ciclo de cobrança da assinatura: monthly ou annual; null no teste, sem assinatura e na concessão manual sem ciclo', nullable: true)]
     #[ResponseField('data.clinic.plan.source', 'string', 'De onde vem o plano: trial (teste gratuito), gateway (assinatura paga), manual (concessão do operador) ou legacy (clínica anterior à cobrança); null sem assinatura vigente', nullable: true)]
@@ -95,7 +101,7 @@ class MeController extends Controller
         }
 
         return (new UserResource($user))
-            ->withClinicAccess($this->trials->accessOf($user->clinic))
+            ->withClinicAccess($this->access->accessOf($user->clinic))
             ->withClinicPlan($this->entitlements->planOf($user->clinic), $this->billing->billingOf($user));
     }
 }

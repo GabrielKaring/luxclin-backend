@@ -31,7 +31,7 @@ class ListRetainedTrialsCommand extends Command
                 $clinic->id,
                 $clinic->name,
                 $clinic->trial_ends_at?->copy()->utc()->format('d/m/Y H:i'),
-                $trials->accessOf($clinic)->deletionAt?->copy()->utc()->format('d/m/Y H:i'),
+                $trials->deletionAt($clinic)?->copy()->utc()->format('d/m/Y H:i'),
             ], $clinics),
         );
 

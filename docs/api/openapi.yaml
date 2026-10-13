@@ -2669,6 +2669,9 @@ paths:
                         status: active
                         trial_ends_at: null
                         deletion_at: null
+                        current_period_end: '2026-11-10T12:00:00.000000Z'
+                        grace_ends_at: '2026-11-17T12:00:00.000000Z'
+                        blocked_at: '2026-12-17T12:00:00.000000Z'
                       plan:
                         code: profissional
                         interval: monthly
@@ -2746,21 +2749,39 @@ paths:
                               status:
                                 type: string
                                 example: active
-                                description: 'Acesso efetivo da clínica: trial, trial_expired ou active. O teste cuja data de fim chegou já aparece como trial_expired'
+                                description: 'Acesso efetivo da clínica: trial, trial_expired, active, past_due (período pago vencido, ainda com acesso total), suspended (pagamento em atraso, só consulta), canceled (assinatura cancelada depois do fim do período, só consulta) ou blocked (só o perfil, as exportações e a LGPD). Calculado pelas datas na hora da leitura: o teste ou o período que venceu já aparece no estado seguinte'
                               trial_ends_at:
                                 type: string
                                 example: null
-                                description: 'Fim do teste gratuito, ISO 8601 UTC; null quando o status é active'
+                                description: 'Fim do teste gratuito, ISO 8601 UTC; preenchido só quando o status é trial ou trial_expired'
                                 nullable: true
                               deletion_at:
                                 type: string
                                 example: null
                                 description: 'Data da eliminação definitiva, ISO 8601 UTC; preenchida só quando o status é trial_expired'
                                 nullable: true
+                              current_period_end:
+                                type: string
+                                example: '2026-11-10T12:00:00.000000Z'
+                                description: 'Fim do período pago da assinatura vigente, ISO 8601 UTC; null no teste, sem assinatura e na assinatura sem data de fim'
+                                nullable: true
+                              grace_ends_at:
+                                type: string
+                                example: '2026-11-17T12:00:00.000000Z'
+                                description: 'Até quando a clínica mantém o acesso total sem o pagamento do período (fim do período mais 7 dias), ISO 8601 UTC; null sem data de fim e na assinatura cancelada, que não tem tolerância'
+                                nullable: true
+                              blocked_at:
+                                type: string
+                                example: '2026-12-17T12:00:00.000000Z'
+                                description: 'Quando a clínica fica bloqueada se o pagamento não vier: 30 dias de consulta depois da tolerância, ou depois do fim do período na assinatura cancelada. ISO 8601 UTC; no passado quando já está bloqueada; null sem data de fim'
+                                nullable: true
                             required:
                               - status
                               - trial_ends_at
                               - deletion_at
+                              - current_period_end
+                              - grace_ends_at
+                              - blocked_at
                           plan:
                             type: object
                             properties:

@@ -25,6 +25,14 @@ Schedule::command('clinic:process-trials')
         Log::error('A rotina do teste gratuito falhou.');
     });
 
+Schedule::command('billing:process')
+    ->dailyAt('04:15')
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->onFailure(function (): void {
+        Log::error('A rotina da régua de acesso por assinatura falhou.');
+    });
+
 Schedule::command('clinic:discard-expired-registrations')
     ->dailyAt('04:30')
     ->withoutOverlapping()

@@ -104,7 +104,14 @@ it('mantém no perfil os dados da clínica ao lado do estado do onboarding', fun
         'uses_commission' => true,
         'onboarding_step' => 'setting_password',
         'onboarding_completed' => false,
-        'access' => ['status' => 'active', 'trial_ends_at' => null, 'deletion_at' => null],
+        'access' => [
+            'status' => 'active',
+            'trial_ends_at' => null,
+            'deletion_at' => null,
+            'current_period_end' => null,
+            'grace_ends_at' => null,
+            'blocked_at' => null,
+        ],
     ]);
 });
 
@@ -186,8 +193,8 @@ it('não inclui o bloco da clínica na listagem de usuários nem consulta clinic
             ->and($user['clinic_id'])->toBe($clinic->id);
     }
 
-    // A única leitura de `clinics` permitida é a da guarda de cadastro concluído,
-    // uma por requisição. Com três usuários na listagem, qualquer consulta por
-    // linha levaria o contador a quatro.
-    expect($clinicQueries)->toBe(1);
+    // As únicas leituras de `clinics` permitidas são as das guardas de cadastro
+    // concluído e de acesso da clínica, uma de cada por requisição. Com três
+    // usuários na listagem, qualquer consulta por linha levaria o contador a cinco.
+    expect($clinicQueries)->toBe(2);
 });

@@ -90,6 +90,15 @@ class ClinicRepository implements ClinicRepositoryInterface
             ->where('trial_deletion_warned_at', '<=', $warnedBy));
     }
 
+    public function idsFollowingSubscription(): array
+    {
+        return Clinic::query()
+            ->whereIn('access_status', ClinicAccessStatus::followingSubscription())
+            ->orderBy('id')
+            ->pluck('id')
+            ->all();
+    }
+
     public function create(array $data): Clinic
     {
         return Clinic::create($data);

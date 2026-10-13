@@ -14,6 +14,8 @@ interface ClinicSubscriptionRepositoryInterface
 
     public function currentByClinic(): Collection;
 
+    public function existsForClinic(string $clinicId): bool;
+
     public function create(array $data): ClinicSubscription;
 
     public function end(ClinicSubscription $subscription, CarbonInterface $at): ClinicSubscription;

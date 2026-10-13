@@ -62,9 +62,10 @@ Route::prefix('v1')->group(function () {
             Route::post('/me/email-change/resend', [EmailChangeController::class, 'resend']);
         });
 
-        // O resto da API só atende clínica com o cadastro concluído, e só escreve
-        // enquanto o teste gratuito não venceu.
-        Route::middleware(['onboarding.completed', 'clinic.writable'])->group(function (): void {
+        // O resto da API só atende clínica com o cadastro concluído; só escreve
+        // enquanto o teste ou a assinatura permitem e só lê enquanto a clínica não
+        // está bloqueada. As exceções (exportações, LGPD) ficam declaradas na rota.
+        Route::middleware(['onboarding.completed', 'clinic.readable', 'clinic.writable'])->group(function (): void {
 
             // Gestão de Usuários (users.view para listar, users.manage para cadastrar e editar)
             Route::get('/users', [UserController::class, 'index'])->middleware('permission:users.view');

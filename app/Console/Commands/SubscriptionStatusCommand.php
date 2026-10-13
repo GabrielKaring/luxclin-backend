@@ -7,7 +7,7 @@ namespace App\Console\Commands;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
 use App\Services\Billing\EntitlementService;
-use App\Services\Clinic\ClinicTrialService;
+use App\Services\Clinic\ClinicAccessService;
 use App\Support\Cnpj;
 use Illuminate\Console\Command;
 
@@ -17,7 +17,7 @@ class SubscriptionStatusCommand extends Command
 
     protected $description = 'Lista o plano efetivo de cada clínica, com a origem e o último dia da assinatura';
 
-    public function handle(EntitlementService $entitlements, ClinicTrialService $trials): int
+    public function handle(EntitlementService $entitlements, ClinicAccessService $access): int
     {
         $rows = [];
 
@@ -25,7 +25,7 @@ class SubscriptionStatusCommand extends Command
             $rows[] = [
                 $clinic->name,
                 $clinic->document === null ? '—' : Cnpj::format($clinic->document),
-                $trials->accessOf($clinic)->status->value,
+                $access->accessWith($clinic, $subscription)->status->value,
                 $plan->code->value,
                 $plan->source?->value ?? 'sem assinatura',
                 $plan->interval?->value ?? '—',

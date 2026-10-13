@@ -97,5 +97,12 @@ it('mostra a clínica convertida como ativa sem datas, mesmo com a data de fim d
 
     actingAsOwnerOf($clinic);
 
-    expect(meAccess())->toBe(['status' => 'active', 'trial_ends_at' => null, 'deletion_at' => null]);
+    expect(meAccess())->toBe([
+        'status' => 'active',
+        'trial_ends_at' => null,
+        'deletion_at' => null,
+        'current_period_end' => null,
+        'grace_ends_at' => null,
+        'blocked_at' => null,
+    ]);
 });

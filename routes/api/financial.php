@@ -18,13 +18,15 @@ use Illuminate\Support\Facades\Route;
 | gestão e o fechamento do período exigem financial.view-reports. Quem não tem
 | financial.view-reports só enxerga as próprias comissões — regra aplicada no
 | CommissionService.
+| As exportações continuam abertas com a clínica bloqueada.
 |
 */
 
 Route::get('/commissions', [CommissionController::class, 'index'])
     ->middleware('permission:financial.view-own-commissions');
 Route::get('/commissions/export', CommissionStatementController::class)
-    ->middleware(['permission:financial.view-own-commissions', 'throttle:financial-export']);
+    ->middleware(['permission:financial.view-own-commissions', 'throttle:financial-export'])
+    ->withoutMiddleware('clinic.readable');
 
 Route::middleware('permission:financial.view-reports')->group(function (): void {
     Route::get('/financial/summary', [CommissionController::class, 'summary']);
@@ -32,6 +34,7 @@ Route::middleware('permission:financial.view-reports')->group(function (): void 
     Route::get('/financial/revenue-by-procedure', [FinancialReportController::class, 'revenueByProcedure']);
     Route::get('/financial/revenue-by-professional', [FinancialReportController::class, 'revenueByProfessional']);
     Route::get('/financial/export', [FinancialExportController::class, 'export'])
-        ->middleware('throttle:financial-export');
+        ->middleware('throttle:financial-export')
+        ->withoutMiddleware('clinic.readable');
     Route::post('/commissions/close', [CommissionController::class, 'close']);
 });

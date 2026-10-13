@@ -11,6 +11,7 @@ use App\Models\ClientDocument;
 use App\Models\Clinic;
 use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordPhoto;
+use App\Models\ClinicSubscription;
 use App\Models\Commission;
 use App\Models\Equipment;
 use App\Models\PendingFileDeletion;
@@ -755,6 +756,17 @@ describe('eliminação', function (): void {
         foreach ($data['files'] as $path) {
             Storage::disk(config('clinical.disk'))->assertExists($path);
         }
+    });
+
+    it('não elimina a clínica que já teve assinatura, mesmo encerrada, e termina a rotina sem falha', function (): void {
+        $clinic = clinicDueForPurge();
+        routineStaff($clinic, 'owner');
+        ClinicSubscription::factory()->ended()->create(['clinic_id' => $clinic->id]);
+
+        runTrialRoutine();
+
+        expect(Clinic::query()->whereKey($clinic->id)->exists())->toBeTrue()
+            ->and(ClinicSubscription::query()->where('clinic_id', $clinic->id)->exists())->toBeTrue();
     });
 
     it('segue eliminando as outras clínicas quando uma falha e termina com falha', function (): void {
