@@ -41,7 +41,7 @@ Cinco papéis, em dois tipos:
 
 | Role | Onde vive | Uso |
 |------|-----------|-----|
-| `owner` | por clínica | Dono da clínica — a matriz inteira, fixa |
+| `owner` | por clínica | Dono da clínica — a matriz inteira, fixa, mais `billing.manage` |
 | `admin` | por clínica | Administrador |
 | `professional` | por clínica | Profissional de saúde |
 | `receptionist` | por clínica | Recepção |
@@ -62,14 +62,17 @@ Cinco papéis, em dois tipos:
   precisa de `migrate:fresh --seed`.
 - **Reprovisionar não desfaz a matriz.** Papel editável que já existe mantém o conjunto que a
   clínica escolheu; só papel recém-criado recebe o default. O `owner` é a exceção: é sempre
-  ressincronizado com a matriz inteira, e é assim que permissão nova do catálogo chega ao dono de
-  toda clínica. Para os outros três, permissão nova nasce desligada nas clínicas existentes.
+  ressincronizado com os defaults dele (a matriz inteira e `billing.manage`), e é assim que
+  permissão nova do catálogo chega ao dono de toda clínica. Para os outros três, permissão nova nasce desligada nas clínicas existentes.
 
 ## O catálogo de permissões
 
 O catálogo é o enum `PermissionName` (`app/Enums/`): o `value` é o nome em `permissions.name` e
 o que vai no middleware. Cada caso diz o módulo (`PermissionModule`), o rótulo em pt-BR e se entra
-na matriz (`inMatrix()`). A única fora da matriz é `patients.view-own-portal`, que é do `client`.
+na matriz (`inMatrix()`). Duas ficam fora da matriz: `patients.view-own-portal`, que é do `client`,
+e `billing.manage` (módulo `billing`), que é assinar, trocar e cancelar o plano e só o owner tem.
+Ela está nos defaults do owner de forma explícita, não por ser parte da matriz, e não aparece em
+`/settings/permissions`: nem como módulo, nem no conjunto de papel nenhum, e o update a recusa.
 O seeder cria as permissões a partir do enum, então permissão nova é um caso novo no enum, e não
 uma string no seeder.
 

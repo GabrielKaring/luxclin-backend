@@ -47,6 +47,8 @@ enum PermissionName: string
     case ProfessionalsView = 'professionals.view';
     case ProfessionalsManage = 'professionals.manage';
 
+    case BillingManage = 'billing.manage';
+
     /**
      * @return list<self>
      */
@@ -87,6 +89,7 @@ enum PermissionName: string
             self::UsersManage => PermissionModule::Users,
             self::ProfessionalsView,
             self::ProfessionalsManage => PermissionModule::Professionals,
+            self::BillingManage => PermissionModule::Billing,
         };
     }
 
@@ -122,17 +125,18 @@ enum PermissionName: string
             self::UsersManage => 'Cadastrar e editar usuários',
             self::ProfessionalsView => 'Ver profissionais',
             self::ProfessionalsManage => 'Gerenciar profissionais e ausências',
+            self::BillingManage => 'Gerenciar a assinatura da clínica',
         };
     }
 
     /**
      * Permissão da equipe da clínica, distribuída entre os papéis pela matriz. A do portal é do paciente
-     * e fica com o papel `client`.
+     * e fica com o papel `client`; a da assinatura é só do owner, fora da matriz.
      */
     public function inMatrix(): bool
     {
         return match ($this) {
-            self::PatientsViewOwnPortal => false,
+            self::PatientsViewOwnPortal, self::BillingManage => false,
             self::AppointmentsViewAll,
             self::AppointmentsCreate,
             self::AppointmentsEdit,

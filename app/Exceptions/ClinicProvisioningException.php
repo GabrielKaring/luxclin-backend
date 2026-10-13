@@ -45,6 +45,16 @@ class ClinicProvisioningException extends RuntimeException
         );
     }
 
+    public static function createdConcurrently(): self
+    {
+        return new self('O CNPJ ou o e-mail do dono foi usado por outra criação ao mesmo tempo. Nada foi criado: confira se a clínica já existe antes de tentar de novo.');
+    }
+
+    public static function concurrencyConflict(): self
+    {
+        return new self('O banco abortou a criação por conflito com outra operação simultânea. Nada foi criado: tente de novo.');
+    }
+
     public static function permissionCatalogMissing(): self
     {
         return new self('O catálogo de permissões não existe neste ambiente. Rode o RolesAndPermissionsSeeder antes de provisionar.');

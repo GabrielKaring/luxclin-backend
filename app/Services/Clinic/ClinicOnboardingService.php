@@ -52,6 +52,7 @@ class ClinicOnboardingService
         private readonly ClinicRegistrationService $registrations,
         private readonly DeliverabilityGuard $deliverability,
         private readonly PasswordAuditLog $audit,
+        private readonly ClinicTrialService $trials,
     ) {}
 
     public function resendInvitation(string $email): void
@@ -183,26 +184,28 @@ class ClinicOnboardingService
         $document = Cnpj::normalize($data['document']);
 
         try {
-            return $this->advance($owner, OnboardingStep::ClinicSetup, function (Clinic $clinic) use ($data, $document): array {
-                if ($clinic->document !== null && Cnpj::normalize($clinic->document) !== $document) {
-                    throw ValidationException::withMessages([
-                        'document' => [ClinicDocumentRefusal::LOCKED->message()],
-                    ]);
-                }
+            return DB::transaction(fn (): Clinic => $this->trials->documentInformed(
+                $this->advance($owner, OnboardingStep::ClinicSetup, function (Clinic $clinic) use ($data, $document): array {
+                    if ($clinic->document !== null && Cnpj::normalize($clinic->document) !== $document) {
+                        throw ValidationException::withMessages([
+                            'document' => [ClinicDocumentRefusal::LOCKED->message()],
+                        ]);
+                    }
 
-                return [
-                    'legal_name' => $data['legal_name'],
-                    'document' => $document,
-                    'phone' => $data['phone'],
-                    'zip_code' => Zip::digits($data['zip_code']),
-                    'street' => $data['street'],
-                    'number' => $data['number'],
-                    'complement' => $data['complement'] ?? null,
-                    'district' => $data['district'],
-                    'city' => $data['city'],
-                    'state' => mb_strtoupper($data['state']),
-                ];
-            });
+                    return [
+                        'legal_name' => $data['legal_name'],
+                        'document' => $document,
+                        'phone' => $data['phone'],
+                        'zip_code' => Zip::digits($data['zip_code']),
+                        'street' => $data['street'],
+                        'number' => $data['number'],
+                        'complement' => $data['complement'] ?? null,
+                        'district' => $data['district'],
+                        'city' => $data['city'],
+                        'state' => mb_strtoupper($data['state']),
+                    ];
+                }),
+            ));
         } catch (UniqueConstraintViolationException) {
             throw ValidationException::withMessages(['document' => [ClinicDocumentRefusal::TAKEN->message()]]);
         }

@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\Clinic\ClinicProvisioningService;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Laravel\Passport\Passport;
@@ -93,18 +94,18 @@ it('mantém no perfil os dados da clínica ao lado do estado do onboarding', fun
 
     Passport::actingAs(meMember($clinic->id, 'owner'));
 
-    $this->getJson(ME_URL)
-        ->assertOk()
-        ->assertJsonPath('data.clinic', [
-            'id' => $clinic->id,
-            'name' => 'Clínica Aurora',
-            'document' => '11222333000181',
-            'timezone' => 'America/Belem',
-            'uses_commission' => true,
-            'onboarding_step' => 'setting_password',
-            'onboarding_completed' => false,
-            'access' => ['status' => 'active', 'trial_ends_at' => null, 'deletion_at' => null],
-        ]);
+    $payload = $this->getJson(ME_URL)->assertOk()->json('data.clinic');
+
+    expect(Arr::except($payload, ['plan', 'billing']))->toBe([
+        'id' => $clinic->id,
+        'name' => 'Clínica Aurora',
+        'document' => '11222333000181',
+        'timezone' => 'America/Belem',
+        'uses_commission' => true,
+        'onboarding_step' => 'setting_password',
+        'onboarding_completed' => false,
+        'access' => ['status' => 'active', 'trial_ends_at' => null, 'deletion_at' => null],
+    ]);
 });
 
 it('reporta o onboarding da própria clínica, ignorando o passo de outra clínica', function (): void {

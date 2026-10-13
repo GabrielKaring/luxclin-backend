@@ -7,12 +7,11 @@ namespace App\Services\Clinic;
 use App\Repositories\Contracts\ClinicPurgeRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\TrialAuditRepositoryInterface;
+use App\Services\Storage\PendingFileDeletionService;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
 use Spatie\Permission\PermissionRegistrar;
-use Throwable;
 
 class ClinicPurgeService
 {
@@ -21,6 +20,7 @@ class ClinicPurgeService
         private readonly ClinicPurgeRepositoryInterface $purge,
         private readonly TrialAuditRepositoryInterface $audit,
         private readonly ClinicTrialService $trials,
+        private readonly PendingFileDeletionService $files,
         private readonly PermissionRegistrar $registrar,
     ) {}
 
@@ -37,51 +37,25 @@ class ClinicPurgeService
             }
 
             $files = $this->purge->storedFiles($clinicId);
-            $counts = [...$this->purge->purge($clinicId), 'files' => count($files)];
+            $counts = $this->purge->purge($clinicId);
+            $this->files->schedule($files);
 
-            $this->audit->recordPurge($clinic, $counts);
-
-            return ['files' => $files, 'counts' => $counts];
+            return ['clinic' => $clinic, 'files' => $files, 'counts' => $counts];
         });
 
         if ($purged === null) {
             return false;
         }
 
-        Log::info('Clínica com teste vencido eliminada.', ['clinic_id' => $clinicId, 'counts' => $purged['counts']]);
-
         $this->registrar->forgetCachedPermissions();
-        $this->deleteFiles($clinicId, $purged['files']);
+
+        $deletion = $this->files->deleteScheduled($purged['files'], ['clinic_id' => $clinicId]);
+        $counts = [...$purged['counts'], 'files' => $deletion->deleted, 'files_pending' => $deletion->pending];
+
+        $this->audit->recordPurge($purged['clinic'], $counts);
+
+        Log::info('Clínica com teste vencido eliminada.', ['clinic_id' => $clinicId, 'counts' => $counts]);
 
         return true;
-    }
-
-    /**
-     * O banco já foi apagado: falha no storage não desfaz nada, só deixa o rastro dos órfãos.
-     *
-     * @param  list<array{disk: string, path: string}>  $files
-     */
-    private function deleteFiles(string $clinicId, array $files): void
-    {
-        foreach (collect($files)->groupBy('disk') as $disk => $entries) {
-            $paths = $entries->pluck('path')->all();
-            $failure = null;
-
-            try {
-                $deleted = Storage::disk($disk)->delete($paths);
-            } catch (Throwable $e) {
-                $deleted = false;
-                $failure = $e;
-            }
-
-            if (! $deleted) {
-                Log::error('Arquivos da clínica eliminada não foram apagados do storage.', array_filter([
-                    'clinic_id' => $clinicId,
-                    'disk' => $disk,
-                    'paths' => $paths,
-                    'exception' => $failure,
-                ]));
-            }
-        }
     }
 }

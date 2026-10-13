@@ -4,21 +4,28 @@ declare(strict_types=1);
 
 namespace App\Services\Clinic;
 
+use App\DTOs\Billing\ManualSubscriptionGrant;
+use App\DTOs\Clinic\DeletionWarning;
 use App\Enums\ClinicAccessStatus;
 use App\Enums\ClinicRole;
+use App\Enums\OperatorAlertType;
 use App\Enums\TrialActivity;
+use App\Enums\TrialFingerprintKind;
 use App\Enums\TrialRoutineOutcome;
 use App\Exceptions\ClinicTrialException;
 use App\Models\Clinic;
+use App\Models\User;
 use App\Notifications\TrialDeletionWarningNotification;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\TrialAuditRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Services\Billing\ManualSubscriptionService;
+use App\Services\Mail\DeliverabilityGuard;
+use App\Services\Observability\OperatorAlerter;
 use App\Support\Cnpj;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Spatie\Permission\PermissionRegistrar;
 
 class ClinicTrialService
 {
@@ -26,21 +33,71 @@ class ClinicTrialService
         private readonly ClinicRepositoryInterface $clinics,
         private readonly TrialAuditRepositoryInterface $audit,
         private readonly UserRepositoryInterface $users,
+        private readonly DeliverabilityGuard $deliverability,
+        private readonly OperatorAlerter $alerter,
+        private readonly TrialFingerprintService $fingerprints,
+        private readonly ManualSubscriptionService $manualSubscriptions,
     ) {}
 
-    public function start(Clinic $clinic): Clinic
+    public function start(Clinic $clinic, string $ownerEmail): Clinic
     {
+        $reused = $this->reusedFingerprint($clinic, $ownerEmail);
+
+        if ($reused !== null) {
+            return $this->deny($clinic, $reused);
+        }
+
         return $this->transition($clinic, TrialActivity::Started, [
             'access_status' => ClinicAccessStatus::Trial,
             'trial_ends_at' => now()->addDays((int) config('trial.duration_days')),
         ]);
     }
 
-    public function convert(string $document): Clinic
+    public function documentInformed(Clinic $clinic): Clinic
+    {
+        return DB::transaction(function () use ($clinic): Clinic {
+            $this->fingerprints->remember($clinic->id, TrialFingerprintKind::Document, $clinic->document);
+
+            if (! $this->fingerprints->usedByAnotherClinic(TrialFingerprintKind::Document, $clinic->document, $clinic->id)) {
+                return $clinic;
+            }
+
+            $locked = $this->clinics->findForUpdate($clinic->id);
+
+            if ($locked === null || $this->effectiveStatus($locked) !== ClinicAccessStatus::Trial) {
+                return $clinic;
+            }
+
+            return $this->deny($locked, TrialFingerprintKind::Document);
+        });
+    }
+
+    private function reusedFingerprint(Clinic $clinic, string $ownerEmail): ?TrialFingerprintKind
+    {
+        if ($this->fingerprints->usedByAnotherClinic(TrialFingerprintKind::Email, $ownerEmail, $clinic->id)) {
+            return TrialFingerprintKind::Email;
+        }
+
+        if ($this->fingerprints->usedByAnotherClinic(TrialFingerprintKind::Document, $clinic->document, $clinic->id)) {
+            return TrialFingerprintKind::Document;
+        }
+
+        return null;
+    }
+
+    private function deny(Clinic $clinic, TrialFingerprintKind $reused): Clinic
+    {
+        return $this->transition($clinic, TrialActivity::Denied, [
+            'access_status' => ClinicAccessStatus::TrialExpired,
+            'trial_ends_at' => now(),
+        ], $reused);
+    }
+
+    public function convert(string $document, ManualSubscriptionGrant $grant): Clinic
     {
         $document = Cnpj::normalize($document);
 
-        return DB::transaction(function () use ($document): Clinic {
+        return DB::transaction(function () use ($document, $grant): Clinic {
             $clinic = $this->clinics->findByDocumentForUpdate($document);
 
             if ($clinic === null) {
@@ -51,10 +108,14 @@ class ClinicTrialService
                 throw ClinicTrialException::notInTrial($clinic);
             }
 
-            return $this->transition($clinic, TrialActivity::Converted, [
+            $clinic = $this->transition($clinic, TrialActivity::Converted, [
                 'access_status' => ClinicAccessStatus::Active,
                 'trial_deletion_warned_at' => null,
             ]);
+
+            $this->manualSubscriptions->grantTo($clinic, $grant);
+
+            return $clinic;
         });
     }
 
@@ -97,9 +158,15 @@ class ClinicTrialService
      */
     public function idsDueForDeletionWarning(CarbonInterface $now): array
     {
-        return $this->clinics->expiredTrialIdsAwaitingWarning(
-            $now->copy()->subDays($this->purgeAfterDays() - $this->warningDays()),
-        );
+        return $this->clinics->expiredTrialIdsAwaitingWarning($this->warningCutoff($now));
+    }
+
+    /**
+     * Fim de teste até o qual o aviso de eliminação já é devido.
+     */
+    private function warningCutoff(CarbonInterface $now): CarbonInterface
+    {
+        return $now->copy()->subDays($this->purgeAfterDays() - $this->warningDays());
     }
 
     /**
@@ -135,54 +202,148 @@ class ClinicTrialService
 
     public function warnDeletion(string $clinicId, CarbonInterface $now): TrialRoutineOutcome
     {
-        return DB::transaction(function () use ($clinicId, $now): TrialRoutineOutcome {
-            $clinic = $this->clinics->findForUpdate($clinicId);
+        $chosen = DB::transaction(
+            fn (): TrialRoutineOutcome|DeletionWarning => $this->chooseDeletionWarning($clinicId, $now),
+        );
 
-            if ($clinic === null || ! $this->isDueForDeletionWarning($clinic, $now)) {
-                return TrialRoutineOutcome::Unchanged;
-            }
+        if ($chosen === TrialRoutineOutcome::Retained) {
+            $this->alertRetention($clinicId);
+        }
 
-            $outcome = $this->notifyOwnerOfDeletion($clinic, $now);
+        if ($chosen instanceof TrialRoutineOutcome) {
+            return $chosen;
+        }
 
-            if ($outcome === TrialRoutineOutcome::Warned) {
-                $this->transition($clinic, TrialActivity::DeletionWarned, [
-                    'trial_deletion_warned_at' => $now,
-                ]);
-            }
+        if (! $this->dispatchDeletionWarning($chosen, $now)) {
+            return TrialRoutineOutcome::Unchanged;
+        }
 
-            return $outcome;
-        });
+        return DB::transaction(
+            fn (): TrialRoutineOutcome => $this->recordDeletionWarning($clinicId, $now, $chosen->outcome),
+        );
     }
 
-    private function notifyOwnerOfDeletion(Clinic $clinic, CarbonInterface $now): TrialRoutineOutcome
+    /**
+     * Clínica cujo aviso de eliminação já devia ter saído e que não tem owner nem admin
+     * ativo que receba e-mail. Sem o aviso ela nunca é eliminada.
+     *
+     * @return list<Clinic>
+     */
+    public function retainedForLackOfRecipient(CarbonInterface $now): array
     {
-        app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
-        $owner = $this->users->findByRoleInClinic($clinic->id, ClinicRole::Owner->value);
+        return $this->clinics->expiredTrialsAwaitingWarning($this->warningCutoff($now))
+            ->reject(fn (Clinic $clinic): bool => $this->deletionWarningRecipient($clinic) !== null)
+            ->values()
+            ->all();
+    }
 
-        if ($owner === null) {
-            Log::warning('Clínica com teste vencido sem owner: aviso de eliminação não enviado.', [
+    private function chooseDeletionWarning(string $clinicId, CarbonInterface $now): TrialRoutineOutcome|DeletionWarning
+    {
+        $clinic = $this->clinics->findForUpdate($clinicId);
+
+        if ($clinic === null || ! $this->isDueForDeletionWarning($clinic, $now)) {
+            return TrialRoutineOutcome::Unchanged;
+        }
+
+        $recipient = $this->deletionWarningRecipient($clinic);
+
+        if ($recipient === null) {
+            Log::warning('Clínica com teste vencido sem owner ou admin ativo que receba e-mail: aviso de eliminação não enviado, clínica retida.', [
                 'clinic_id' => $clinic->id,
             ]);
 
-            return TrialRoutineOutcome::WarningSkipped;
+            return TrialRoutineOutcome::Retained;
         }
 
-        $dispatched = $owner->notify(new TrialDeletionWarningNotification(
+        return new DeletionWarning($clinic, $recipient['user'], $recipient['outcome']);
+    }
+
+    /**
+     * A data prometida sai do mesmo instante que vira a marca: com `trial_deletion_warned_at = $now`,
+     * o `deletionAt` da clínica é exatamente o que o e-mail diz.
+     *
+     * @return bool falso quando a guarda de entregabilidade descartou o endereço depois da escolha
+     */
+    private function dispatchDeletionWarning(DeletionWarning $warning, CarbonInterface $now): bool
+    {
+        $clinic = $warning->clinic;
+
+        return $warning->recipient->notify(new TrialDeletionWarningNotification(
             $clinic->name,
             $this->deletionDate($clinic->trial_ends_at, $now),
             $clinic->timezone,
-            $owner->email,
+            $warning->recipient->email,
         ));
+    }
 
-        if (! $dispatched) {
-            Log::warning('Aviso de eliminação descartado pela guarda de entregabilidade: nada gravado.', [
-                'clinic_id' => $clinic->id,
+    /**
+     * Uma conversão entre o despacho e a gravação vence: o e-mail já saiu, mas a clínica
+     * convertida não recebe marca de eliminação.
+     */
+    private function recordDeletionWarning(string $clinicId, CarbonInterface $now, TrialRoutineOutcome $outcome): TrialRoutineOutcome
+    {
+        $clinic = $this->clinics->findForUpdate($clinicId);
+
+        if ($clinic === null || ! $this->isDueForDeletionWarning($clinic, $now)) {
+            Log::warning('Aviso de eliminação despachado, mas a clínica mudou antes da gravação: nada gravado.', [
+                'clinic_id' => $clinicId,
             ]);
 
-            return TrialRoutineOutcome::WarningUndelivered;
+            return TrialRoutineOutcome::Unchanged;
         }
 
-        return TrialRoutineOutcome::Warned;
+        $this->transition($clinic, TrialActivity::DeletionWarned, [
+            'trial_deletion_warned_at' => $now,
+        ]);
+
+        return $outcome;
+    }
+
+    /**
+     * Os owners ativos primeiro, do mais antigo para o mais novo; nenhum deles recebendo
+     * e-mail, os admins ativos na mesma ordem. Desativado não entra: não consegue entrar
+     * para exportar o que o aviso pede.
+     *
+     * @return array{user: User, outcome: TrialRoutineOutcome}|null
+     */
+    private function deletionWarningRecipient(Clinic $clinic): ?array
+    {
+        $owner = $this->firstReachable($clinic, ClinicRole::Owner);
+
+        if ($owner !== null) {
+            return ['user' => $owner, 'outcome' => TrialRoutineOutcome::Warned];
+        }
+
+        $admin = $this->firstReachable($clinic, ClinicRole::Admin);
+
+        return $admin === null ? null : ['user' => $admin, 'outcome' => TrialRoutineOutcome::WarnedAdmin];
+    }
+
+    private function firstReachable(Clinic $clinic, ClinicRole $role): ?User
+    {
+        return $this->users->allByRoleInClinic($clinic->id, $role->value)->first(
+            fn (User $user): bool => $user->is_active && $this->deliverability->blocking($user->email) === null,
+        );
+    }
+
+    private function alertRetention(string $clinicId): void
+    {
+        $clinic = $this->clinics->find($clinicId);
+
+        if ($clinic === null) {
+            return;
+        }
+
+        $this->alerter->alert(
+            OperatorAlertType::TrialClinicRetained,
+            $clinic->id,
+            'Clínica com teste vencido retida: nenhum owner ou admin ativo recebe e-mail, o aviso de eliminação não sai e ela não é eliminada. Lista em clinic:retained-trials.',
+            [
+                'clinic_id' => $clinic->id,
+                'trial_ends_at' => $clinic->trial_ends_at?->toIso8601String(),
+                'deletion_due_at' => $this->deletionAt($clinic)?->toIso8601String(),
+            ],
+        );
     }
 
     /**
@@ -247,12 +408,12 @@ class ClinicTrialService
     /**
      * @param  array<string, mixed>  $data
      */
-    private function transition(Clinic $clinic, TrialActivity $activity, array $data): Clinic
+    private function transition(Clinic $clinic, TrialActivity $activity, array $data, ?TrialFingerprintKind $reused = null): Clinic
     {
         $from = $clinic->access_status;
         $clinic = $this->clinics->update($clinic, $data);
 
-        $this->audit->recordTransition($clinic, $activity, $from);
+        $this->audit->recordTransition($clinic, $activity, $from, $reused);
 
         return $clinic;
     }

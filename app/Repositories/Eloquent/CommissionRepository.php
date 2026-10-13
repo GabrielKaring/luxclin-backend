@@ -154,6 +154,13 @@ class CommissionRepository implements CommissionRepositoryInterface
             ->exists();
     }
 
+    public function existsForClinic(string $clinicId): bool
+    {
+        return Commission::withoutGlobalScopes()
+            ->where('clinic_id', $clinicId)
+            ->exists();
+    }
+
     /**
      * Forma do extrato sobre a query base. A página e a exportação descrevem o
      * mesmo extrato, então divergir aqui faria o CSV contar uma história

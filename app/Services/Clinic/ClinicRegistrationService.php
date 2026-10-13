@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Clinic;
 
 use App\DTOs\Clinic\ClinicRegistrationIntentData;
+use App\Enums\TrialFingerprintKind;
 use App\Jobs\ProcessClinicRegistration;
 use App\Notifications\ClinicRegistrationAccountExistsNotification;
 use App\Notifications\ClinicRegistrationConfirmationNotification;
@@ -28,6 +29,7 @@ class ClinicRegistrationService
         private readonly UserRepositoryInterface $users,
         private readonly DeliverabilityGuard $deliverability,
         private readonly ClinicProvisioningService $provisioning,
+        private readonly TrialFingerprintService $fingerprints,
     ) {}
 
     public function register(string $clinicName, string $ownerName, string $email, string $acceptedFromIp): void
@@ -59,7 +61,9 @@ class ClinicRegistrationService
             expiresAt: $acceptedAt->copy()->addHours($expireHours),
         ));
 
-        $this->deliverability->notifyAddress($address, new ClinicRegistrationConfirmationNotification($token, $clinicName, $address, $expireHours));
+        $emailUsedByAnotherClinic = $this->fingerprints->usedByAnotherClinic(TrialFingerprintKind::Email, $address, null);
+
+        $this->deliverability->notifyAddress($address, new ClinicRegistrationConfirmationNotification($token, $clinicName, $address, $expireHours, $emailUsedByAnotherClinic));
     }
 
     public function confirm(string $token): ?string

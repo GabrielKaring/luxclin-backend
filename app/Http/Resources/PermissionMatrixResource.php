@@ -27,7 +27,7 @@ class PermissionMatrixResource extends JsonResource
                     'key' => $permission->value,
                     'label' => $permission->label(),
                 ], $module->matrixPermissions()),
-            ], PermissionModule::cases()),
+            ], PermissionModule::matrix()),
             'roles' => RolePermissionsResource::collection($this->resource),
         ];
     }

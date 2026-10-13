@@ -32,6 +32,14 @@ interface UserRepositoryInterface extends ScopedByClinic
     public function findByRoleInClinic(string $clinicId, string $role): ?User;
 
     /**
+     * Independe do team corrente do Spatie, e por isso serve fora de requisição.
+     * Do mais antigo para o mais novo.
+     *
+     * @return Collection<int, User>
+     */
+    public function allByRoleInClinic(string $clinicId, string $role): Collection;
+
+    /**
      * @return Collection<int, User>
      */
     public function professionalsForClinic(string $clinicId): Collection;
@@ -65,6 +73,8 @@ interface UserRepositoryInterface extends ScopedByClinic
     public function markSetupTourCompleted(string $id, CarbonInterface $at): ?CarbonInterface;
 
     public function countActiveAdmins(string $clinicId): int;
+
+    public function hasPortalAccountInClinic(string $clinicId): bool;
 
     /**
      * Indica se o usuário possui algum dos papéis informados atribuído naquela

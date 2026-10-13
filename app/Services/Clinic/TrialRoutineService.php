@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace App\Services\Clinic;
 
 use App\DTOs\Clinic\TrialRoutineEntry;
+use App\DTOs\Clinic\TrialRoutineReport;
+use App\DTOs\Storage\FileDeletionResult;
 use App\Enums\TrialRoutineOutcome;
+use App\Services\Storage\PendingFileDeletionService;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Support\Facades\Log;
@@ -16,16 +19,18 @@ class TrialRoutineService
     public function __construct(
         private readonly ClinicTrialService $trials,
         private readonly ClinicPurgeService $purge,
+        private readonly PendingFileDeletionService $files,
     ) {}
 
     /**
-     * @return list<TrialRoutineEntry>
+     * Os arquivos pendentes de eliminações anteriores são tentados antes da eliminação
+     * do dia: o que falhar hoje só é tentado de novo na próxima execução.
      */
-    public function run(): array
+    public function run(): TrialRoutineReport
     {
         $now = CarbonImmutable::now();
 
-        return [
+        return new TrialRoutineReport($this->retryPendingFiles(), [
             ...$this->step('expire', $this->trials->idsDueForExpiration($now), fn (string $id): TrialRoutineOutcome => $this->trials->expire($id, $now)
                 ? TrialRoutineOutcome::Expired
                 : TrialRoutineOutcome::Unchanged),
@@ -33,7 +38,20 @@ class TrialRoutineService
             ...$this->step('purge', $this->trials->idsDueForPurge($now), fn (string $id): TrialRoutineOutcome => $this->purge->purgeIfDue($id, $now)
                 ? TrialRoutineOutcome::Purged
                 : TrialRoutineOutcome::Unchanged),
-        ];
+        ]);
+    }
+
+    private function retryPendingFiles(): ?FileDeletionResult
+    {
+        try {
+            return $this->files->retryPending();
+        } catch (Throwable $e) {
+            Log::error('A rotina do teste gratuito falhou ao tentar de novo os arquivos pendentes.', [
+                'exception' => $e,
+            ]);
+
+            return null;
+        }
     }
 
     /**

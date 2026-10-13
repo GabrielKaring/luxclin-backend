@@ -44,4 +44,6 @@ interface CommissionRepositoryInterface
     public function sumAmountsByProfessionalForPeriod(string $clinicId, string $period): array;
 
     public function existsForPeriod(string $clinicId, string $period): bool;
+
+    public function existsForClinic(string $clinicId): bool;
 }

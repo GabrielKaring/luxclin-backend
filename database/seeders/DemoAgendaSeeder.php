@@ -4,15 +4,18 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
+use App\DTOs\Billing\ManualSubscriptionGrant;
 use App\Enums\AppointmentStatus;
 use App\Enums\ClinicRole;
 use App\Enums\CommissionType;
+use App\Enums\PlanCode;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Procedure;
 use App\Models\Room;
 use App\Models\User;
 use App\Repositories\Contracts\RoleRepositoryInterface;
+use App\Services\Billing\ManualSubscriptionService;
 use App\Services\Financial\CommissionService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
@@ -56,7 +59,7 @@ class DemoAgendaSeeder extends Seeder
         AppointmentStatus::Confirmed,
     ];
 
-    public function run(RoleRepositoryInterface $roles): void
+    public function run(RoleRepositoryInterface $roles, ManualSubscriptionService $subscriptions): void
     {
         $clinic = Clinic::first();
 
@@ -67,6 +70,7 @@ class DemoAgendaSeeder extends Seeder
         }
 
         $roles->provisionClinicRoles($clinic->id);
+        $subscriptions->grantUnlessSubscribed($clinic, new ManualSubscriptionGrant(PlanCode::Premium, null, null));
 
         app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
 

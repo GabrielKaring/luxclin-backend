@@ -56,6 +56,8 @@ O `.env.example` já traz valores funcionais para desenvolvimento. As variáveis
 | `MAIL_SUPPORT_ADDRESS` | `luxclin.app@gmail.com` | a caixa de suporte monitorada; é o Reply-To de todo e-mail e o endereço impresso no rodapé |
 | `RESEND_API_KEY` | vazia | obrigatória quando `MAIL_MAILER=resend`, e o `MAIL_FROM_ADDRESS` precisa estar no domínio verificado |
 | `RESEND_WEBHOOK_SECRET` | vazia | obrigatória: sem ela a rota de webhook recusa **todo** evento de devolução, e o sistema para de aprender quais endereços não recebem mais |
+| `OPERATOR_ALERT_EMAIL` | vazia | a caixa de quem opera o sistema: recebe o alerta de situação que exige ação manual, como a clínica de teste retida. Vazia, o alerta sai só no log em nível de erro (e no Sentry) |
+| `TRIAL_FINGERPRINT_KEY` | vazia (vale a `APP_KEY`) | uma chave aleatória própria, preenchida **antes da primeira impressão gravada**, ou seja, antes da primeira clínica criada no ambiente. É a chave do HMAC das impressões de e-mail e CNPJ que impedem um segundo teste gratuito. Preencher depois, ou trocar, equivale a trocar a chave em uso: as impressões já gravadas deixam de casar e quem já teve teste ganha outro. Com ela preenchida, a `APP_KEY` pode ser rotacionada sem apagar a antifraude ([documento 18](arquitetura/18-teste-gratuito-ciclo-de-vida.md), seção "Um teste por e-mail e por CNPJ") |
 
 > **O remetente é `noreply@` no domínio, e a resposta vai para o suporte.** O corpo do e-mail convida a responder e mostra o endereço de suporte, então todo e-mail sai com `Reply-To` igual ao `MAIL_SUPPORT_ADDRESS` (`mail.reply_to` em `config/mail.php`). Assim o remetente fica no domínio verificado e a resposta ainda chega numa caixa viva: caixa de retorno morta contradiz o próprio corpo e joga contra a reputação do domínio, porque provedor grande lê isso como sinal de remetente descuidado. A caixa de suporte precisa estar monitorada por alguém.
 
@@ -267,12 +269,12 @@ Provisionar uma clínica em teste (14 dias de uso pleno, padrão de `config/tria
 docker compose exec <SERVICO_APP> php artisan clinic:provision "Nome" <cnpj> "Dono" dono@clinica.com.br --trial
 ```
 
-Sem `--trial` a clínica nasce `active`. O `--trial` não vale com `--resend`: o comando recusa os dois juntos.
+Sem `--trial` a clínica nasce `active` e o comando exige uma assinatura manual: `--plan=essencial|profissional|premium` e `--until=AAAA-MM-DD` (último dia, no fuso da clínica) ou `--indefinite`, com `--interval=monthly|annual` opcional. O `--trial` não vale com `--resend`, e as opções do plano não valem com nenhum dos dois: o comando recusa.
 
 Converter, enquanto não existe a assinatura pelo produto ([LUX-200](https://gabhenkar.atlassian.net/browse/LUX-200)):
 
 ```bash
-docker compose exec <SERVICO_APP> php artisan clinic:convert-trial <cnpj>
+docker compose exec <SERVICO_APP> php artisan clinic:convert-trial <cnpj> --plan=profissional --until=2027-01-31
 ```
 
 Vale para clínica em `trial` ou `trial_expired`, inclusive depois do aviso de eliminação, e devolve a escrita na hora sem perda de dado. Clínica já `active` ou CNPJ inexistente terminam com erro em português e código de saída 1.
@@ -282,18 +284,26 @@ O `clinic:process-trials` imprime **uma linha por clínica tocada**, com o id e 
 | Linha | Significa |
 |---|---|
 | `teste vencido` | O fim do teste chegou e o estado foi gravado como `trial_expired` |
-| `owner avisado da eliminação` | O e-mail de aviso foi enfileirado para o owner |
-| `sem owner, aviso não enviado` | A clínica não tem owner. Não é avisada nem eliminada |
-| `aviso não entregue, e-mail do owner bloqueado` | O endereço do owner está em `undeliverable_addresses`. Não é avisada nem eliminada |
-| `eliminada` | Banco e arquivos da clínica apagados |
-| `estado mudou antes do processamento, nada feito` | Uma conversão ou outra execução chegou antes, entre a seleção e o lock |
+| `owner avisado da eliminação` | O e-mail de aviso foi enfileirado para um owner ativo |
+| `nenhum owner ativo recebe e-mail, admin avisado da eliminação` | A clínica não tem owner ativo, ou nenhum owner ativo tem e-mail que receba: o aviso foi para um admin ativo |
+| `aviso não entregue, nenhum owner ou admin ativo recebe e-mail: clínica retida; alerta ao operador, um por janela` | Ninguém para avisar. A clínica não é avisada nem eliminada, e o alerta ao operador é disparado, a menos que o mesmo alerta já tenha saído nas últimas 20 horas. Sem `OPERATOR_ALERT_EMAIL`, ele sai só no log |
+| `eliminada` | Banco da clínica apagado; os arquivos saem do storage ou ficam pendentes para a próxima execução |
+| `estado mudou antes do processamento, nada feito` | Uma conversão ou outra execução chegou antes, entre a seleção e o lock; no aviso, também a conversão entre o despacho e a gravação da marca (o e-mail saiu, a marca não), ou o endereço escolhido bloqueado entre a escolha e o despacho (nada sai). Sem marca, a clínica ainda devida volta no dia seguinte |
 | `falhou, ver log` | Exceção nessa clínica. As outras seguem, e o comando termina com código 1 |
 
-As linhas de owner ausente e de e-mail bloqueado **se repetem a cada dia**, junto de um `warning` no log com o `clinic_id`, e a clínica fica em `trial_expired` indefinidamente, sem eliminação, porque a eliminação exige o aviso despachado. Para resolver:
+Quando a execução tentou de novo arquivos que ficaram no storage em eliminações anteriores, sai também uma linha `arquivos pendentes` com quantos saíram e quantos continuam pendentes; se a nova tentativa falhar inteira, a linha diz `falhou, ver log` e o comando termina com código 1. Cada arquivo que não sai fica em `pending_file_deletions` e sobe um `error` no log com o disco e os caminhos.
+
+A linha de clínica retida **se repete a cada dia**, junto de um `warning` no log com o `clinic_id`, e a clínica fica em `trial_expired` indefinidamente, sem eliminação, porque a eliminação exige o aviso despachado. O alerta ao operador (`error` no log e e-mail para `OPERATOR_ALERT_EMAIL`) sai no máximo uma vez a cada 20 horas por clínica. As retidas são listadas por:
+
+```bash
+docker compose exec <SERVICO_APP> php artisan clinic:retained-trials
+```
+
+Para resolver:
 
 - **Converter**, se a clínica assinou;
-- **E-mail bloqueado:** o bloqueio transitório vence sozinho em 72 horas e a rotina tenta de novo no dia seguinte. O permanente não tem desbloqueio ([documento 12](arquitetura/12-email-transacional.md), "Pendências conhecidas"): o caminho é o owner trocar o e-mail pelo `/me/email-change`, que continua aberto com o teste vencido;
-- **Sem owner:** não há comando que atribua owner a uma clínica existente, então é intervenção manual no banco.
+- **E-mail bloqueado:** o bloqueio transitório vence sozinho em 72 horas e a rotina tenta de novo no dia seguinte. O permanente não tem desbloqueio ([documento 12](arquitetura/12-email-transacional.md), "Pendências conhecidas"): o caminho é o owner ou o admin trocar o e-mail pelo `/me/email-change`, que continua aberto com o teste vencido;
+- **Sem owner nem admin ativo:** não há comando que atribua owner a uma clínica existente, então é intervenção manual no banco.
 
 ---
 
