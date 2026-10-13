@@ -33,14 +33,10 @@ class ProvisionClinicCommand extends Command
 
     public function handle(ClinicProvisioningService $provisioning, ClinicTrialService $trial, EntitlementService $entitlements): int
     {
-        if ($this->option('resend') !== null && $this->option('trial')) {
-            $this->components->error('A opção --trial não vale com --resend: o reenvio do convite não muda o acesso da clínica.');
+        $conflict = $this->optionConflict();
 
-            return self::FAILURE;
-        }
-
-        if (($this->option('resend') !== null || $this->option('trial')) && $this->hasGrantOptions()) {
-            $this->components->error('As opções --plan, --interval, --until e --indefinite valem só na criação sem --trial: o teste já dá o plano dele e o reenvio não muda o plano.');
+        if ($conflict !== null) {
+            $this->components->error($conflict);
 
             return self::FAILURE;
         }
@@ -55,11 +51,20 @@ class ProvisionClinicCommand extends Command
             return self::FAILURE;
         }
 
-        if ($result === null) {
-            return self::FAILURE;
-        }
+        return $result === null
+            ? self::FAILURE
+            : $this->report($result, $trial->accessOf($result->clinic), $entitlements->planOf($result->clinic));
+    }
 
-        return $this->report($result, $trial->accessOf($result->clinic), $entitlements->planOf($result->clinic));
+    private function optionConflict(): ?string
+    {
+        $resend = $this->option('resend') !== null;
+
+        return match (true) {
+            $resend && $this->option('trial') => 'A opção --trial não vale com --resend: o reenvio do convite não muda o acesso da clínica.',
+            ($resend || $this->option('trial')) && $this->hasGrantOptions() => 'As opções --plan, --interval, --until e --indefinite valem só na criação sem --trial: o teste já dá o plano dele e o reenvio não muda o plano.',
+            default => null,
+        };
     }
 
     private function provision(ClinicProvisioningService $provisioning): ?ProvisionedClinicData

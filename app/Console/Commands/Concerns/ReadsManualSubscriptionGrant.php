@@ -28,34 +28,33 @@ trait ReadsManualSubscriptionGrant
 
     private function manualGrant(): ?ManualSubscriptionGrant
     {
-        $plan = PlanCode::tryFrom((string) $this->option('plan'));
+        $error = $this->grantError();
 
-        if ($plan === null) {
-            return $this->refuseGrant('Informe o plano com --plan: '.$this->choices(PlanCode::cases()).'.');
+        if ($error !== null) {
+            return $this->refuseGrant($error);
         }
 
-        $interval = BillingInterval::tryFrom((string) $this->option('interval'));
+        $indefinite = $this->option('indefinite') === true;
 
-        if (filled($this->option('interval')) && $interval === null) {
-            return $this->refuseGrant('Ciclo inválido em --interval: use '.$this->choices(BillingInterval::cases()).'.');
-        }
+        return new ManualSubscriptionGrant(
+            PlanCode::from((string) $this->option('plan')),
+            BillingInterval::tryFrom((string) $this->option('interval')),
+            $indefinite ? null : $this->option('until'),
+        );
+    }
 
+    private function grantError(): ?string
+    {
         $until = $this->option('until');
         $indefinite = $this->option('indefinite') === true;
 
-        if (filled($until) === $indefinite) {
-            return $this->refuseGrant('Informe o prazo com --until=AAAA-MM-DD ou com --indefinite, um dos dois.');
-        }
-
-        if ($indefinite) {
-            return new ManualSubscriptionGrant($plan, $interval, null);
-        }
-
-        if (! $this->isCalendarDate($until)) {
-            return $this->refuseGrant("Data inválida em --until: {$until}. Use AAAA-MM-DD.");
-        }
-
-        return new ManualSubscriptionGrant($plan, $interval, $until);
+        return match (true) {
+            PlanCode::tryFrom((string) $this->option('plan')) === null => 'Informe o plano com --plan: '.$this->choices(PlanCode::cases()).'.',
+            filled($this->option('interval')) && BillingInterval::tryFrom((string) $this->option('interval')) === null => 'Ciclo inválido em --interval: use '.$this->choices(BillingInterval::cases()).'.',
+            filled($until) === $indefinite => 'Informe o prazo com --until=AAAA-MM-DD ou com --indefinite, um dos dois.',
+            ! $indefinite && ! $this->isCalendarDate($until) => "Data inválida em --until: {$until}. Use AAAA-MM-DD.",
+            default => null,
+        };
     }
 
     private function isCalendarDate(string $value): bool
