@@ -50,23 +50,21 @@ class ManualSubscriptionService
         $now = now();
         $periodEnd = $this->periodEnd($clinic, $grant->untilDate, $now);
 
-        if ($current !== null) {
-            $this->subscriptions->end($current, $now);
-        }
+        return $this->entitlements->trackFinancialModuleSince($clinic, function () use ($clinic, $grant, $current, $now, $periodEnd): ClinicSubscription {
+            if ($current !== null) {
+                $this->subscriptions->end($current, $now);
+            }
 
-        $subscription = $this->subscriptions->create([
-            'clinic_id' => $clinic->id,
-            'plan' => $grant->plan,
-            'interval' => $grant->interval,
-            'source' => SubscriptionSource::Manual,
-            'status' => SubscriptionStatus::Active,
-            'current_period_start' => $now,
-            'current_period_end' => $periodEnd,
-        ]);
-
-        $this->entitlements->refreshFinancialModuleSince($clinic);
-
-        return $subscription;
+            return $this->subscriptions->create([
+                'clinic_id' => $clinic->id,
+                'plan' => $grant->plan,
+                'interval' => $grant->interval,
+                'source' => SubscriptionSource::Manual,
+                'status' => SubscriptionStatus::Active,
+                'current_period_start' => $now,
+                'current_period_end' => $periodEnd,
+            ]);
+        });
     }
 
     public function grantUnlessSubscribed(Clinic $clinic, ManualSubscriptionGrant $grant): void
@@ -86,10 +84,10 @@ class ManualSubscriptionService
                 throw ManualSubscriptionException::noManualSubscription($clinic);
             }
 
-            $ended = $this->subscriptions->end($current, now());
-            $this->entitlements->refreshFinancialModuleSince($clinic);
-
-            return $ended;
+            return $this->entitlements->trackFinancialModuleSince(
+                $clinic,
+                fn (): ClinicSubscription => $this->subscriptions->end($current, now()),
+            );
         });
     }
 

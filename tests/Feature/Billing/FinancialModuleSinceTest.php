@@ -5,10 +5,10 @@ declare(strict_types=1);
 use App\Enums\ClinicAccessStatus;
 use App\Enums\PlanCode;
 use App\Enums\TrialFingerprintKind;
-use App\Models\Appointment;
 use App\Models\Clinic;
+use App\Models\ClinicRegistrationIntent;
 use App\Models\ClinicSubscription;
-use App\Services\Clinic\ClinicTrialService;
+use App\Services\Clinic\ClinicProvisioningService;
 use App\Services\Clinic\TrialFingerprintService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -26,6 +26,8 @@ const MODULE_SINCE_CREATED_AT = '2026-10-10 12:00:00';
 
 const MODULE_SINCE_CHANGED_AT = '2026-10-10 13:00:00';
 
+const MODULE_SINCE_REGAINED_AT = '2026-10-10 14:00:00';
+
 beforeEach(function (): void {
     $this->travelTo(Carbon::parse(MODULE_SINCE_CREATED_AT, 'UTC'));
     config(['billing.enforce_modules' => true]);
@@ -37,70 +39,136 @@ function moduleSinceMigration(): object
     return require database_path('migrations/2026_10_10_000005_add_financial_module_since_to_clinics_table.php');
 }
 
-function moduleSinceAppointment(Clinic $clinic, string $startsAt): void
+function moduleSinceProvision(array $options): Clinic
 {
-    $start = Carbon::parse($startsAt, 'UTC');
+    expect(Artisan::call('clinic:provision', array_merge([
+        'name' => 'Clínica Bem Estar',
+        'document' => MODULE_SINCE_CNPJ,
+        'owner-name' => 'Ana Dona',
+        'owner-email' => MODULE_SINCE_OWNER_EMAIL,
+    ], $options)))->toBe(0);
 
-    Appointment::factory()->create(['clinic_id' => $clinic->id, 'starts_at' => $start, 'ends_at' => $start->copy()->addHour()]);
+    return Clinic::query()->where('document', MODULE_SINCE_CNPJ)->sole();
 }
 
-it('marca o início do módulo financeiro quando a clínica o ganha, mantém enquanto segue com ele e zera quando o perde', function (Closure $makeClinic, Closure $change, ?string $expectedSince): void {
-    $clinic = $makeClinic();
-    $this->travelTo(Carbon::parse(MODULE_SINCE_CHANGED_AT, 'UTC'));
+function moduleSinceCommand(string $command, array $options = []): void
+{
+    expect(Artisan::call($command, array_merge(['document' => MODULE_SINCE_CNPJ], $options)))->toBe(0);
+}
 
-    $change($clinic);
+function moduleSinceAt(string $moment): void
+{
+    test()->travelTo(Carbon::parse($moment, 'UTC'));
+}
 
-    expect($clinic->fresh()->financial_module_since?->toDateTimeString())->toBe($expectedSince);
+function moduleSinceOf(Clinic $clinic): ?string
+{
+    return $clinic->fresh()->financial_module_since?->toDateTimeString();
+}
+
+it('deixa sem marco a clínica que nasce com o módulo financeiro e marca o instante da criação na que nasce sem ele', function (Closure $birth, ?string $expectedSince): void {
+    expect(moduleSinceOf($birth()))->toBe($expectedSince);
 })->with([
-    'concessão do Profissional à clínica sem assinatura' => [
-        fn (): Clinic => Clinic::factory()->create(['document' => MODULE_SINCE_CNPJ]),
-        fn () => expect(Artisan::call('billing:grant', ['document' => MODULE_SINCE_CNPJ, '--plan' => 'profissional', '--indefinite' => true]))->toBe(0),
-        MODULE_SINCE_CHANGED_AT,
+    'provisionada no Profissional' => [
+        fn (): Clinic => moduleSinceProvision(['--plan' => 'profissional', '--indefinite' => true]),
+        null,
     ],
-    'concessão do Premium por cima do Profissional' => [
-        fn (): Clinic => Clinic::factory()->subscribed(PlanCode::Profissional)->create(['document' => MODULE_SINCE_CNPJ]),
-        fn () => expect(Artisan::call('billing:grant', ['document' => MODULE_SINCE_CNPJ, '--plan' => 'premium', '--indefinite' => true]))->toBe(0),
+    'provisionada no Premium' => [
+        fn (): Clinic => moduleSinceProvision(['--plan' => 'premium', '--indefinite' => true]),
+        null,
+    ],
+    'provisionada em teste gratuito' => [
+        fn (): Clinic => moduleSinceProvision(['--trial' => true]),
+        null,
+    ],
+    'provisionada em teste negado por e-mail que já fez teste em outra clínica' => [
+        function (): Clinic {
+            app(TrialFingerprintService::class)->remember((string) Str::uuid(), TrialFingerprintKind::Email, MODULE_SINCE_OWNER_EMAIL);
+            $clinic = moduleSinceProvision(['--trial' => true]);
+            expect($clinic->access_status)->toBe(ClinicAccessStatus::TrialExpired);
+
+            return $clinic;
+        },
+        null,
+    ],
+    'confirmada pelo cadastro público' => [
+        function (): Clinic {
+            $intent = ClinicRegistrationIntent::factory()->create(['clinic_name' => 'Clínica do Cadastro']);
+            app(ClinicProvisioningService::class)->provisionConfirmedRegistration($intent);
+
+            return Clinic::query()->where('name', 'Clínica do Cadastro')->sole();
+        },
+        null,
+    ],
+    'provisionada no Essencial' => [
+        fn (): Clinic => moduleSinceProvision(['--plan' => 'essencial', '--indefinite' => true]),
         MODULE_SINCE_CREATED_AT,
     ],
-    'revogação da cortesia Profissional' => [
-        fn (): Clinic => Clinic::factory()->subscribed(PlanCode::Profissional)->create(['document' => MODULE_SINCE_CNPJ]),
-        fn () => expect(Artisan::call('billing:revoke', ['document' => MODULE_SINCE_CNPJ]))->toBe(0),
-        null,
-    ],
-    'início do teste gratuito' => [
-        fn (): Clinic => Clinic::factory()->create(['document' => MODULE_SINCE_CNPJ]),
-        fn (Clinic $clinic) => app(ClinicTrialService::class)->start($clinic, MODULE_SINCE_OWNER_EMAIL),
-        MODULE_SINCE_CHANGED_AT,
-    ],
-    'teste negado por e-mail que já fez teste em outra clínica' => [
-        fn (): Clinic => Clinic::factory()->create(['document' => MODULE_SINCE_CNPJ]),
-        function (Clinic $clinic): void {
-            app(TrialFingerprintService::class)->remember((string) Str::uuid(), TrialFingerprintKind::Email, MODULE_SINCE_OWNER_EMAIL);
-            expect(app(ClinicTrialService::class)->start($clinic, MODULE_SINCE_OWNER_EMAIL)->access_status)->toBe(ClinicAccessStatus::TrialExpired);
+    'provisionada no Essencial com a limitação de módulos desligada' => [
+        function (): Clinic {
+            config(['billing.enforce_modules' => false]);
+
+            return moduleSinceProvision(['--plan' => 'essencial', '--indefinite' => true]);
         },
-        MODULE_SINCE_CHANGED_AT,
-    ],
-    'conversão do teste para o Essencial' => [
-        fn (): Clinic => Clinic::factory()->trial()->create(['document' => MODULE_SINCE_CNPJ]),
-        fn () => expect(Artisan::call('clinic:convert-trial', ['document' => MODULE_SINCE_CNPJ, '--plan' => 'essencial', '--indefinite' => true]))->toBe(0),
-        null,
-    ],
-    'conversão do teste para o Profissional' => [
-        fn (): Clinic => Clinic::factory()->trial()->create(['document' => MODULE_SINCE_CNPJ]),
-        fn () => expect(Artisan::call('clinic:convert-trial', ['document' => MODULE_SINCE_CNPJ, '--plan' => 'profissional', '--indefinite' => true]))->toBe(0),
         MODULE_SINCE_CREATED_AT,
     ],
 ]);
 
-it('preenche o marco das clínicas existentes com o primeiro atendimento ou a criação, o que vier antes, só para quem tem o módulo financeiro', function (): void {
+it('mantém o marco enquanto a clínica segue com o módulo financeiro e grava o instante de cada perda ou ganho, sem nunca voltar a ficar sem marco', function (array $birth, Closure $change, ?string $expectedSince): void {
+    moduleSinceProvision($birth);
+    moduleSinceAt(MODULE_SINCE_CHANGED_AT);
+
+    $change();
+
+    expect(moduleSinceOf(Clinic::query()->where('document', MODULE_SINCE_CNPJ)->sole()))->toBe($expectedSince);
+})->with([
+    'Premium por cima do Profissional' => [
+        ['--plan' => 'profissional', '--indefinite' => true],
+        fn () => moduleSinceCommand('billing:grant', ['--plan' => 'premium', '--indefinite' => true]),
+        null,
+    ],
+    'conversão do teste para o Profissional' => [
+        ['--trial' => true],
+        fn () => moduleSinceCommand('clinic:convert-trial', ['--plan' => 'profissional', '--indefinite' => true]),
+        null,
+    ],
+    'revogação da cortesia Profissional' => [
+        ['--plan' => 'profissional', '--indefinite' => true],
+        fn () => moduleSinceCommand('billing:revoke'),
+        MODULE_SINCE_CHANGED_AT,
+    ],
+    'Essencial por cima do Premium' => [
+        ['--plan' => 'premium', '--indefinite' => true],
+        fn () => moduleSinceCommand('billing:grant', ['--plan' => 'essencial', '--indefinite' => true]),
+        MODULE_SINCE_CHANGED_AT,
+    ],
+    'conversão do teste para o Essencial' => [
+        ['--trial' => true],
+        fn () => moduleSinceCommand('clinic:convert-trial', ['--plan' => 'essencial', '--indefinite' => true]),
+        MODULE_SINCE_CHANGED_AT,
+    ],
+    'Profissional por cima do Essencial' => [
+        ['--plan' => 'essencial', '--indefinite' => true],
+        fn () => moduleSinceCommand('billing:grant', ['--plan' => 'profissional', '--indefinite' => true]),
+        MODULE_SINCE_CHANGED_AT,
+    ],
+    'revogação seguida de nova concessão do Profissional' => [
+        ['--plan' => 'profissional', '--indefinite' => true],
+        function (): void {
+            moduleSinceCommand('billing:revoke');
+            moduleSinceAt(MODULE_SINCE_REGAINED_AT);
+            moduleSinceCommand('billing:grant', ['--plan' => 'profissional', '--indefinite' => true]);
+        },
+        MODULE_SINCE_REGAINED_AT,
+    ],
+]);
+
+it('deixa sem marco as clínicas existentes que têm o módulo financeiro e marca o instante da migração nas que não têm', function (): void {
     $legacyPremium = Clinic::factory()->create(['created_at' => '2026-05-01 10:00:00']);
     ClinicSubscription::factory()->legacy()->create(['clinic_id' => $legacyPremium->id]);
-    moduleSinceAppointment($legacyPremium, '2026-06-01 14:00:00');
-    moduleSinceAppointment($legacyPremium, '2025-12-01 14:00:00');
 
     $profissional = Clinic::factory()->create(['created_at' => '2026-04-01 10:00:00']);
     ClinicSubscription::factory()->plan(PlanCode::Profissional)->create(['clinic_id' => $profissional->id]);
-    moduleSinceAppointment($profissional, '2026-08-01 14:00:00');
 
     $trial = Clinic::factory()->trial()->create(['created_at' => '2026-10-01 10:00:00']);
     $trialExpired = Clinic::factory()->trialExpired()->create(['created_at' => '2026-09-01 10:00:00']);
@@ -110,27 +178,24 @@ it('preenche o marco das clínicas existentes com o primeiro atendimento ou a cr
 
     $endedPremium = Clinic::factory()->create(['created_at' => '2026-02-01 10:00:00']);
     ClinicSubscription::factory()->legacy()->ended()->create(['clinic_id' => $endedPremium->id]);
-    moduleSinceAppointment($endedPremium, '2026-02-15 14:00:00');
 
     $migration = moduleSinceMigration();
     $migration->down();
     $migration->up();
 
-    $since = fn (Clinic $clinic): ?string => $clinic->fresh()->financial_module_since?->toDateTimeString();
-
     expect([
-        'legado Premium' => $since($legacyPremium),
-        'Profissional' => $since($profissional),
-        'teste' => $since($trial),
-        'teste vencido' => $since($trialExpired),
-        'Essencial' => $since($essencial),
-        'Premium encerrada' => $since($endedPremium),
+        'legado Premium' => moduleSinceOf($legacyPremium),
+        'Profissional' => moduleSinceOf($profissional),
+        'teste' => moduleSinceOf($trial),
+        'teste vencido' => moduleSinceOf($trialExpired),
+        'Essencial' => moduleSinceOf($essencial),
+        'Premium encerrada' => moduleSinceOf($endedPremium),
     ])->toBe([
-        'legado Premium' => '2025-12-01 14:00:00',
-        'Profissional' => '2026-04-01 10:00:00',
-        'teste' => '2026-10-01 10:00:00',
-        'teste vencido' => '2026-09-01 10:00:00',
-        'Essencial' => null,
-        'Premium encerrada' => null,
+        'legado Premium' => null,
+        'Profissional' => null,
+        'teste' => null,
+        'teste vencido' => null,
+        'Essencial' => MODULE_SINCE_CREATED_AT,
+        'Premium encerrada' => MODULE_SINCE_CREATED_AT,
     ]);
 });

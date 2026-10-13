@@ -51,12 +51,10 @@ class ClinicTrialService
             return $this->deny($clinic, $reused);
         }
 
-        $clinic = $this->transition($clinic, TrialActivity::Started, [
+        return $this->transition($clinic, TrialActivity::Started, [
             'access_status' => ClinicAccessStatus::Trial,
             'trial_ends_at' => now()->addDays((int) config('trial.duration_days')),
         ]);
-
-        return $this->entitlements->refreshFinancialModuleSince($clinic);
     }
 
     public function documentInformed(Clinic $clinic): Clinic
@@ -93,12 +91,10 @@ class ClinicTrialService
 
     private function deny(Clinic $clinic, TrialFingerprintKind $reused): Clinic
     {
-        $clinic = $this->transition($clinic, TrialActivity::Denied, [
+        return $this->transition($clinic, TrialActivity::Denied, [
             'access_status' => ClinicAccessStatus::TrialExpired,
             'trial_ends_at' => now(),
         ], $reused);
-
-        return $this->entitlements->refreshFinancialModuleSince($clinic);
     }
 
     public function convert(string $document, ManualSubscriptionGrant $grant): Clinic
@@ -116,14 +112,16 @@ class ClinicTrialService
                 throw ClinicTrialException::notInTrial($clinic);
             }
 
-            $clinic = $this->transition($clinic, TrialActivity::Converted, [
-                'access_status' => ClinicAccessStatus::Active,
-                'trial_deletion_warned_at' => null,
-            ]);
+            return $this->entitlements->trackFinancialModuleSince($clinic, function () use ($clinic, $grant): Clinic {
+                $converted = $this->transition($clinic, TrialActivity::Converted, [
+                    'access_status' => ClinicAccessStatus::Active,
+                    'trial_deletion_warned_at' => null,
+                ]);
 
-            $this->manualSubscriptions->grantTo($clinic, $grant);
+                $this->manualSubscriptions->grantTo($converted, $grant);
 
-            return $clinic;
+                return $converted;
+            });
         });
     }
 

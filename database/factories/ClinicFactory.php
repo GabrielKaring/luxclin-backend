@@ -30,6 +30,7 @@ class ClinicFactory extends Factory
             'opening_time' => '08:00',
             'closing_time' => '18:00',
             'is_active' => true,
+            'financial_module_since' => now(),
         ];
     }
 
@@ -38,7 +39,7 @@ class ClinicFactory extends Factory
         return $this->state(fn (): array => [
             'access_status' => ClinicAccessStatus::Trial,
             'trial_ends_at' => now()->addDays((int) config('trial.duration_days')),
-            'financial_module_since' => now(),
+            'financial_module_since' => null,
         ]);
     }
 
@@ -47,7 +48,7 @@ class ClinicFactory extends Factory
         return $this->state(fn (): array => [
             'access_status' => ClinicAccessStatus::TrialExpired,
             'trial_ends_at' => now()->subDay(),
-            'financial_module_since' => now(),
+            'financial_module_since' => null,
         ]);
     }
 
@@ -55,7 +56,7 @@ class ClinicFactory extends Factory
     {
         return $this
             ->state(fn (): array => [
-                'financial_module_since' => in_array(PlanModule::Financial, $plan->modules(), true) ? now() : null,
+                'financial_module_since' => in_array(PlanModule::Financial, $plan->modules(), true) ? null : now(),
             ])
             ->afterCreating(
                 fn (Clinic $clinic) => ClinicSubscription::factory()->plan($plan)->create(['clinic_id' => $clinic->id])

@@ -27,6 +27,8 @@ class EntitlementService
     // Módulos do plano por clínica, válidos até a próxima gravação da clínica ou da assinatura dela.
     private array $plannedModules = [];
 
+    private array $trackedClinics = [];
+
     public function __construct(
         private readonly ClinicRepositoryInterface $clinics,
         private readonly ClinicSubscriptionRepositoryInterface $subscriptions,
@@ -66,31 +68,47 @@ class EntitlementService
     }
 
     // Com a chave desligada a marca não restringe: a comissão nasce como sempre nasceu.
+    // Marca nula com o módulo: a clínica o tem desde que nasceu, sem limite para trás.
     public function financialModuleCovers(Clinic $clinic, CarbonInterface $moment): bool
     {
         if (! $this->enforcesModules()) {
             return true;
         }
 
+        if (! $this->hasModule($clinic, PlanModule::Financial)) {
+            return false;
+        }
+
         $since = $clinic->financial_module_since;
 
-        return $since !== null
-            && $moment->greaterThanOrEqualTo($since)
-            && $this->hasModule($clinic, PlanModule::Financial);
+        return $since === null || $moment->greaterThanOrEqualTo($since);
     }
 
     // A marca segue o plano, não a chave: ligar a chave depois não pode abrir comissão para o passado.
-    public function refreshFinancialModuleSince(Clinic $clinic): Clinic
+    // Uma mudança dentro de outra (a conversão que concede o plano) conta uma vez só, pela de fora.
+    public function trackFinancialModuleSince(Clinic $clinic, Closure $change): mixed
     {
-        $this->forget($clinic->id);
-
-        $hasFinancial = in_array(PlanModule::Financial, $this->plannedModulesOf($clinic), true);
-
-        if ($hasFinancial === ($clinic->financial_module_since !== null)) {
-            return $clinic;
+        if (isset($this->trackedClinics[$clinic->id])) {
+            return $change();
         }
 
-        return $this->clinics->setFinancialModuleSince($clinic, $hasFinancial ? now() : null);
+        $had = $this->plansFinancialModule($clinic);
+        $result = $this->whileTracking($clinic->id, $change);
+        $current = $this->clinics->find($clinic->id) ?? $clinic;
+
+        if ($this->plansFinancialModule($current) !== $had) {
+            $this->clinics->setFinancialModuleSince($current, now());
+        }
+
+        return $result;
+    }
+
+    // Nascer sem o módulo grava o instante: um upgrade posterior não pode herdar o "sem limite".
+    public function settleFinancialModuleSinceAtBirth(Clinic $clinic, Closure $setup): Clinic
+    {
+        $clinic = $this->whileTracking($clinic->id, $setup);
+
+        return $this->clinics->setFinancialModuleSince($clinic, $this->plansFinancialModule($clinic) ? null : now());
     }
 
     public function forget(string $clinicId): void
@@ -109,6 +127,23 @@ class EntitlementService
         }
 
         return $overview;
+    }
+
+    private function whileTracking(string $clinicId, Closure $change): mixed
+    {
+        $this->trackedClinics[$clinicId] = true;
+
+        try {
+            return $change();
+        } finally {
+            unset($this->trackedClinics[$clinicId]);
+            $this->forget($clinicId);
+        }
+    }
+
+    private function plansFinancialModule(Clinic $clinic): bool
+    {
+        return in_array(PlanModule::Financial, $this->plannedModulesOf($clinic), true);
     }
 
     private function modulesOfClinicId(?string $clinicId): array

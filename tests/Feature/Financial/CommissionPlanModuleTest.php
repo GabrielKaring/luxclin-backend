@@ -67,6 +67,7 @@ it('gera comissão ao finalizar o prontuário só com o módulo financeiro e ate
     expect($appointment->fresh()->status)->toBe(AppointmentStatus::Completed)
         ->and(Commission::query()->where('appointment_id', $appointment->id)->count())->toBe($commissions);
 })->with([
+    'Profissional sem marco, atendimento antigo' => [PlanCode::Profissional, null, '2020-03-10 10:00:00', true, 1],
     'Profissional, atendimento no instante do marco' => [PlanCode::Profissional, COMMISSION_MODULE_SINCE, COMMISSION_MODULE_SINCE, true, 1],
     'Profissional, atendimento um minuto antes do marco' => [PlanCode::Profissional, COMMISSION_MODULE_SINCE, '2026-10-01 08:59:00', true, 0],
     'Essencial, atendimento recente' => [PlanCode::Essencial, null, '2026-10-05 10:00:00', true, 0],
