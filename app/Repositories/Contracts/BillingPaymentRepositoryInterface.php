@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Repositories\Contracts;
 
+use App\Enums\PaymentReversal;
 use App\Models\BillingPayment;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 
 interface BillingPaymentRepositoryInterface
@@ -16,4 +18,14 @@ interface BillingPaymentRepositoryInterface
     public function latestForClinic(string $clinicId): Collection;
 
     public function attachGatewayPaymentId(string $gatewayCheckoutId, string $gatewayPaymentId): void;
+
+    public function findByGatewayCheckoutId(string $gatewayCheckoutId): ?BillingPayment;
+
+    public function existsForGatewayPayment(string $gatewayPaymentId): bool;
+
+    public function latestOfSubscriptionForUpdate(string $clinicSubscriptionId): ?BillingPayment;
+
+    public function findOfClinicForUpdate(string $clinicId, string $gatewayCheckoutId): ?BillingPayment;
+
+    public function markReversed(BillingPayment $payment, PaymentReversal $reversal, CarbonInterface $at): BillingPayment;
 }

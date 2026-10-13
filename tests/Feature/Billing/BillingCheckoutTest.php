@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\BillingInterval;
 use App\Enums\OnboardingStep;
+use App\Enums\PaymentReversal;
 use App\Enums\PlanCode;
 use App\Exceptions\PaymentGatewayUnavailableException;
 use App\Models\BillingCheckout;
@@ -253,6 +254,9 @@ describe('abertura do checkout', function (): void {
 
             return $clinic;
         }, 'reactivation'],
+        'assinatura viva no gateway, em atraso na tolerância' => [fn (): Clinic => tap(Clinic::factory()->create(), fn (Clinic $clinic) => checkoutGatewaySubscription($clinic, ['current_period_end' => now()->subDays(2)])), 'regularization'],
+        'assinatura viva no gateway, suspensa' => [fn (): Clinic => tap(Clinic::factory()->create(['access_status' => 'suspended']), fn (Clinic $clinic) => checkoutGatewaySubscription($clinic, ['current_period_end' => now()->subDays(10)])), 'regularization'],
+        'assinatura viva no gateway, bloqueada' => [fn (): Clinic => tap(Clinic::factory()->create(['access_status' => 'blocked']), fn (Clinic $clinic) => checkoutGatewaySubscription($clinic, ['current_period_end' => now()->subDays(40)])), 'regularization'],
     ]);
 
     it('recusa a entrada inválida sem chamar o gateway', function (array $attributes, array $payload, string $field, ?string $message): void {
@@ -358,7 +362,8 @@ describe('situação da assinatura', function (): void {
     it('lista os pagamentos da clínica do mais recente para o mais antigo, sem os de outra clínica', function (): void {
         $clinic = Clinic::factory()->create();
         $subscription = checkoutGatewaySubscription($clinic);
-        BillingPayment::factory()->create(['clinic_subscription_id' => $subscription->id, 'paid_at' => now()->subMonths(2), 'amount_cents' => 14700]);
+        BillingPayment::factory()->create(['clinic_subscription_id' => $subscription->id, 'paid_at' => now()->subMonths(3), 'reversal' => PaymentReversal::Chargeback, 'reversed_at' => now()->subDays(10)]);
+        BillingPayment::factory()->create(['clinic_subscription_id' => $subscription->id, 'paid_at' => now()->subMonths(2), 'amount_cents' => 14700, 'reversal' => PaymentReversal::Refund, 'reversed_at' => now()->subDays(10)]);
         BillingPayment::factory()->create(['clinic_subscription_id' => $subscription->id, 'paid_at' => now()->subMonth(), 'receipt_url' => 'https://app.abacatepay.com/receipt/rcpt_0001']);
         BillingPayment::factory()->create(['clinic_subscription_id' => checkoutGatewaySubscription(Clinic::factory()->create())->id, 'paid_at' => now()->subDays(5)]);
         checkoutActingAsOwnerOf($clinic);
@@ -366,10 +371,26 @@ describe('situação da assinatura', function (): void {
         $this->getJson('/api/v1/billing/subscription')
             ->assertOk()
             ->assertJsonPath('data.payments', [
-                ['paid_at' => now()->subMonth()->toISOString(), 'amount_cents' => 24700, 'method' => 'card', 'receipt_url' => 'https://app.abacatepay.com/receipt/rcpt_0001'],
-                ['paid_at' => now()->subMonths(2)->toISOString(), 'amount_cents' => 14700, 'method' => 'card', 'receipt_url' => null],
+                ['paid_at' => now()->subMonth()->toISOString(), 'amount_cents' => 24700, 'method' => 'card', 'receipt_url' => 'https://app.abacatepay.com/receipt/rcpt_0001', 'reversal' => null],
+                ['paid_at' => now()->subMonths(2)->toISOString(), 'amount_cents' => 14700, 'method' => 'card', 'receipt_url' => null, 'reversal' => 'refund'],
+                ['paid_at' => now()->subMonths(3)->toISOString(), 'amount_cents' => 24700, 'method' => 'card', 'receipt_url' => null, 'reversal' => 'chargeback'],
             ]);
     });
+
+    it('só mostra o cancelamento no fim do período quando ele veio até o fim do período pago', function (string $canceledAt, bool $atPeriodEnd, string $status): void {
+        $clinic = Clinic::factory()->create();
+        checkoutGatewaySubscription($clinic, ['current_period_end' => now()->subDays(3), 'canceled_at' => Carbon::parse($canceledAt, 'UTC')]);
+        checkoutActingAsOwnerOf($clinic);
+
+        $this->getJson('/api/v1/billing/subscription')
+            ->assertOk()
+            ->assertJsonPath('data.cancel_at_period_end', $atPeriodEnd)
+            ->assertJsonPath('data.status', $status);
+    })->with([
+        'antes do fim' => ['2026-10-09 12:00:00', true, 'canceled'],
+        'no instante do fim' => ['2026-10-10 12:00:00', true, 'canceled'],
+        'depois do fim, pelo gateway que desistiu da cobrança' => ['2026-10-10 12:00:01', false, 'past_due'],
+    ]);
 
     it('mostra a assinatura paga com cancelamento agendado ainda ativa e com o checkout de reativação pendente', function (): void {
         $clinic = Clinic::factory()->create();
@@ -394,6 +415,70 @@ describe('situação da assinatura', function (): void {
                     'created_at' => CHECKOUT_NOW,
                 ],
             ]]);
+    });
+});
+
+describe('verificação do pagamento', function (): void {
+    it('confere no gateway o checkout pendente e devolve o mesmo corpo da situação da assinatura', function (array $gatewayCheckout, string $status, bool $pending, int $payments): void {
+        $clinic = Clinic::factory()->trial()->create();
+        $checkout = checkoutPendingFor($clinic, 'luxclin-profissional-mensal-v1');
+        $this->gateway->withSubscriptionCheckout($checkout->gateway_checkout_id, [
+            'customerId' => $checkout->gateway_customer_id,
+            'items' => [['id' => $this->products['luxclin-profissional-mensal-v1'], 'quantity' => 1]],
+            'amount' => $checkout->amount_cents,
+            'paidAmount' => $checkout->amount_cents,
+            ...$gatewayCheckout,
+        ]);
+        $this->gateway->withSubscription($checkout->gateway_checkout_id, 'subs_daVerificacao00000000000', ['customerId' => $checkout->gateway_customer_id, 'amount' => $checkout->amount_cents]);
+        checkoutActingAsOwnerOf($clinic);
+
+        $verified = $this->postJson('/api/v1/billing/checkout/verify')->assertOk();
+
+        expect($verified->json('data.status'))->toBe($status)
+            ->and($verified->json('data.pending_checkout') !== null)->toBe($pending)
+            ->and($verified->json('data.payments'))->toHaveCount($payments)
+            ->and($verified->json())->toBe($this->getJson('/api/v1/billing/subscription')->assertOk()->json());
+    })->with([
+        'pago no gateway' => [[], 'active', false, 1],
+        'ainda pendente no gateway' => [['status' => 'PENDING', 'paidAmount' => null], 'trial', true, 0],
+    ]);
+
+    it('responde 503 com o gateway fora e mantém o checkout pendente', function (): void {
+        $clinic = Clinic::factory()->trial()->create();
+        $checkout = checkoutPendingFor($clinic, 'luxclin-profissional-mensal-v1');
+        $this->gateway->failWith(500);
+        checkoutActingAsOwnerOf($clinic);
+
+        $this->postJson('/api/v1/billing/checkout/verify')
+            ->assertStatus(503)
+            ->assertJsonPath('code', 'SERVICE_UNAVAILABLE');
+
+        expect($checkout->fresh()->status->value)->toBe('pending');
+    });
+
+    it('devolve data null sem consultar o gateway quando a clínica não tem checkout pendente nem assinatura, ignorando o corpo', function (): void {
+        $other = Clinic::factory()->trial()->create();
+        checkoutPendingFor($other, 'luxclin-profissional-mensal-v1');
+        checkoutActingAsOwnerOf(Clinic::factory()->trial()->create());
+
+        $this->postJson('/api/v1/billing/checkout/verify', ['checkout_id' => 'bill_pendente0000000000000001'])
+            ->assertOk()
+            ->assertExactJson(['data' => null]);
+
+        expect(FakeAbacatePay::calls())->toBe([]);
+    });
+
+    it('recusa a quarta verificação no mesmo minuto com 429 e Retry-After', function (): void {
+        checkoutActingAsOwnerOf(Clinic::factory()->trial()->create());
+
+        foreach (range(1, 3) as $_) {
+            $this->postJson('/api/v1/billing/checkout/verify')->assertOk();
+        }
+
+        $this->postJson('/api/v1/billing/checkout/verify')
+            ->assertStatus(429)
+            ->assertJsonPath('code', 'TOO_MANY_REQUESTS')
+            ->assertHeader('Retry-After');
     });
 });
 

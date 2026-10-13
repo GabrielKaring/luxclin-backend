@@ -74,6 +74,11 @@ class PaymentGatewayUnavailableException extends RuntimeException
         return new self("checkout {$checkoutId} ainda sem pagamento confirmado", 'sync', awaitingConfirmation: true);
     }
 
+    public static function cancellationNotConfirmed(string $subscriptionId): self
+    {
+        return new self("assinatura {$subscriptionId} ainda ativa na leitura do gateway", 'sync', awaitingConfirmation: true);
+    }
+
     public static function paidWithoutSubscription(string $checkoutId): self
     {
         return new self("checkout {$checkoutId} pago sem assinatura na lista do gateway", 'sync');

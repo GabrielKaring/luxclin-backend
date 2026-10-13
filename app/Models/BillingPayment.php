@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\PaymentMethod;
+use App\Enums\PaymentReversal;
 use App\Models\Concerns\HasTenantScope;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -24,6 +25,8 @@ class BillingPayment extends Model
         'method',
         'receipt_url',
         'paid_at',
+        'reversal',
+        'reversed_at',
     ];
 
     protected function casts(): array
@@ -32,6 +35,8 @@ class BillingPayment extends Model
             'amount_cents' => 'integer',
             'method' => PaymentMethod::class,
             'paid_at' => 'datetime',
+            'reversal' => PaymentReversal::class,
+            'reversed_at' => 'datetime',
         ];
     }
 }

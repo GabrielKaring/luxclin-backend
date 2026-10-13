@@ -2070,6 +2070,7 @@ paths:
                         amount_cents: 24700
                         method: card
                         receipt_url: 'https://app.abacatepay.com/receipt/bill_3nd6qP0D6W1XT4S3pMWC2MeG'
+                        reversal: null
                     pending_checkout:
                       checkout_url: 'https://app.abacatepay.com/pay/bill_YtbD6MYD2SxbRFqkDGWEwwbZ'
                       plan: profissional
@@ -2100,7 +2101,7 @@ paths:
                       cancel_at_period_end:
                         type: boolean
                         example: true
-                        description: 'A assinatura foi cancelada e vale até current_period_end; continua true depois do fim'
+                        description: 'A assinatura foi cancelada antes do fim do período pago e vale até current_period_end; continua true depois do fim. false quando o gateway desistiu da cobrança depois do fim (a clínica segue a régua do atraso: past_due, suspended, blocked)'
                       scheduled_change:
                         type: object
                         properties:
@@ -2123,7 +2124,8 @@ paths:
                             amount_cents: 24700
                             method: card
                             receipt_url: 'https://app.abacatepay.com/receipt/bill_3nd6qP0D6W1XT4S3pMWC2MeG'
-                        description: 'Pagamentos confirmados da clínica, do mais recente para o mais antigo, com paid_at (ISO 8601 UTC), amount_cents, method (card ou pix; null quando o gateway não informa) e receipt_url (null quando o gateway não emite recibo, como no cartão); lista vazia sem pagamento'
+                            reversal: null
+                        description: 'Pagamentos confirmados da clínica, do mais recente para o mais antigo, com paid_at (ISO 8601 UTC), amount_cents, method (card ou pix; null quando o gateway não informa), receipt_url (null quando o gateway não emite recibo, como no cartão) e reversal (null, refund quando foi reembolsado ou chargeback quando foi contestado); lista vazia sem pagamento'
                         items:
                           type: object
                           properties:
@@ -2139,6 +2141,10 @@ paths:
                             receipt_url:
                               type: string
                               example: 'https://app.abacatepay.com/receipt/bill_3nd6qP0D6W1XT4S3pMWC2MeG'
+                            reversal:
+                              type: string
+                              example: null
+                              nullable: true
                       pending_checkout:
                         type: object
                         properties:
@@ -2195,7 +2201,7 @@ paths:
     post:
       summary: 'Abrir checkout da assinatura'
       operationId: abrirCheckoutDaAssinatura
-      description: 'Cria no gateway o checkout do plano e ciclo pedidos e devolve a URL de pagamento, para onde o frontend redireciona o owner. Cartão de crédito em uma parcela. Pedir de novo o mesmo plano e ciclo devolve o mesmo checkout pendente; pedir outro descarta o pendente. Com o cancelamento agendado, o checkout reativa a assinatura. Voltar da página de pagamento não ativa nada: a assinatura só vale depois que o gateway confirma o pagamento'
+      description: 'Cria no gateway o checkout do plano e ciclo pedidos e devolve a URL de pagamento, para onde o frontend redireciona o owner. Cartão de crédito em uma parcela. Pedir de novo o mesmo plano e ciclo devolve o mesmo checkout pendente; pedir outro descarta o pendente. Com o cancelamento agendado, o checkout reativa a assinatura. Com a assinatura em atraso (past_due, suspended ou blocked), o checkout regulariza: a assinatura nova substitui a antiga, que só é cancelada no gateway depois que a nova é paga. Voltar da página de pagamento não ativa nada: a assinatura só vale depois que o gateway confirma o pagamento'
       parameters: []
       responses:
         201:
@@ -2235,7 +2241,7 @@ paths:
                     type: string
                     example: 'Acesso negado.'
         409:
-          description: 'assinatura paga ativa e sem cancelamento agendado, ou o checkout aberto acabou de ser concluído no gateway'
+          description: 'assinatura paga em dia e sem cancelamento agendado, ou o checkout aberto acabou de ser concluído no gateway'
           content:
             application/json:
               schema:
@@ -2389,6 +2395,182 @@ paths:
               required:
                 - plan
                 - interval
+  /api/v1/billing/checkout/verify:
+    post:
+      summary: 'Verificar pagamento do checkout'
+      operationId: verificarPagamentoDoCheckout
+      description: 'Confere no gateway o checkout pendente da clínica, pelo mesmo caminho do webhook, e devolve o mesmo corpo do GET /billing/subscription. Corpo vazio. Enquanto o gateway não confirma o pagamento, responde 200 com o pending_checkout ainda preenchido; confirmado, a assinatura já vem ativa e o pending_checkout null. Sem checkout pendente, só devolve a situação. Teto de 3 por minuto e 20 por hora por usuário'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    plan: profissional
+                    interval: monthly
+                    status: active
+                    current_period_end: '2026-11-13T12:00:00.000000Z'
+                    cancel_at_period_end: true
+                    scheduled_change:
+                      plan: essencial
+                      interval: monthly
+                      effective_at: '2026-11-13T12:00:00.000000Z'
+                    payments:
+                      -
+                        paid_at: '2026-10-13T12:16:09.000000Z'
+                        amount_cents: 24700
+                        method: card
+                        receipt_url: 'https://app.abacatepay.com/receipt/bill_3nd6qP0D6W1XT4S3pMWC2MeG'
+                        reversal: null
+                    pending_checkout:
+                      checkout_url: 'https://app.abacatepay.com/pay/bill_YtbD6MYD2SxbRFqkDGWEwwbZ'
+                      plan: profissional
+                      interval: annual
+                      created_at: '2026-10-13T12:17:17.000000Z'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      plan:
+                        type: string
+                        example: profissional
+                      interval:
+                        type: string
+                        example: monthly
+                      status:
+                        type: string
+                        example: active
+                      current_period_end:
+                        type: string
+                        example: '2026-11-13T12:00:00.000000Z'
+                      cancel_at_period_end:
+                        type: boolean
+                        example: true
+                      scheduled_change:
+                        type: object
+                        properties:
+                          plan:
+                            type: string
+                            example: essencial
+                          interval:
+                            type: string
+                            example: monthly
+                          effective_at:
+                            type: string
+                            example: '2026-11-13T12:00:00.000000Z'
+                      payments:
+                        type: array
+                        example:
+                          -
+                            paid_at: '2026-10-13T12:16:09.000000Z'
+                            amount_cents: 24700
+                            method: card
+                            receipt_url: 'https://app.abacatepay.com/receipt/bill_3nd6qP0D6W1XT4S3pMWC2MeG'
+                            reversal: null
+                        items:
+                          type: object
+                          properties:
+                            paid_at:
+                              type: string
+                              example: '2026-10-13T12:16:09.000000Z'
+                            amount_cents:
+                              type: integer
+                              example: 24700
+                            method:
+                              type: string
+                              example: card
+                            receipt_url:
+                              type: string
+                              example: 'https://app.abacatepay.com/receipt/bill_3nd6qP0D6W1XT4S3pMWC2MeG'
+                            reversal:
+                              type: string
+                              example: null
+                              nullable: true
+                      pending_checkout:
+                        type: object
+                        properties:
+                          checkout_url:
+                            type: string
+                            example: 'https://app.abacatepay.com/pay/bill_YtbD6MYD2SxbRFqkDGWEwwbZ'
+                          plan:
+                            type: string
+                            example: profissional
+                          interval:
+                            type: string
+                            example: annual
+                          created_at:
+                            type: string
+                            example: '2026-10-13T12:17:17.000000Z'
+                    description: 'O mesmo corpo do GET /billing/subscription; null sem assinatura e sem checkout pendente'
+                    nullable: true
+                required:
+                  - data
+        403:
+          description: 'sem billing.manage'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        429:
+          description: 'Teto de 3 por minuto e 20 por hora por usuário. O cabeçalho Retry-After diz quantos segundos esperar.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+        503:
+          description: 'gateway fora do ar ou resposta do gateway fora do contrato'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: SERVICE_UNAVAILABLE
+                  message: 'O pagamento está indisponível no momento. Tente novamente em instantes.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: SERVICE_UNAVAILABLE
+                  message:
+                    type: string
+                    example: 'O pagamento está indisponível no momento. Tente novamente em instantes.'
+      tags:
+        - Assinatura
   /api/v1/auth/register-clinic:
     post:
       summary: 'Cadastrar clínica'
@@ -10587,7 +10769,7 @@ paths:
     post:
       summary: 'Webhook do gateway de pagamento'
       operationId: webhookDoGatewayDePagamento
-      description: 'Recebe os eventos da AbacatePay. O segredo na query prova a origem e a assinatura HMAC-SHA256 do corpo bruto prova a integridade. Nenhum evento ativa nada sozinho: o pagamento é conferido no gateway antes de qualquer efeito. Cada evento é guardado uma vez pelo id; status diz o que foi feito com ele (processed, ignored, unmatched, rejected). Tipos não tratados respondem 200 ignored. 503 pede ao gateway que reentregue: segredo não configurado, gateway fora do ar ou pagamento ainda não confirmado na leitura do gateway'
+      description: 'Recebe os eventos da AbacatePay. O segredo na query prova a origem e a assinatura HMAC-SHA256 do corpo bruto prova a integridade. Nenhum evento ativa nada sozinho: o pagamento é conferido no gateway antes de qualquer efeito. Cada evento é guardado uma vez pelo id; status diz o que foi feito com ele (processed, ignored, unmatched, rejected). Trata ativação, renovação, falha de cobrança e cancelamento da assinatura; reembolso e contestação respondem 200 ignored e avisam o operador; os demais tipos respondem 200 ignored. 503 pede ao gateway que reentregue: segredo não configurado, gateway fora do ar ou pagamento ou cancelamento ainda não confirmado na leitura do gateway'
       parameters:
         -
           in: query
@@ -10696,7 +10878,7 @@ paths:
                     type: string
                     example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
         503:
-          description: 'segredo não configurado, gateway fora do ar ou pagamento ainda não confirmado pelo gateway'
+          description: 'segredo não configurado, gateway fora do ar ou pagamento ou cancelamento ainda não confirmado pelo gateway'
           content:
             application/json:
               schema:

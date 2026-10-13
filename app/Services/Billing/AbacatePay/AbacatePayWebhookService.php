@@ -10,7 +10,9 @@ use App\Enums\OperatorAlertType;
 use App\Enums\PaymentProvider;
 use App\Enums\WebhookEventStatus;
 use App\Models\BillingWebhookEvent;
+use App\Repositories\Contracts\BillingPaymentRepositoryInterface;
 use App\Repositories\Contracts\BillingWebhookEventRepositoryInterface;
+use App\Services\Billing\SubscriptionLifecycleService;
 use App\Services\Billing\SubscriptionSynchronizer;
 use App\Services\Observability\OperatorAlerter;
 use App\Services\Observability\PiiScrubber;
@@ -22,6 +24,8 @@ class AbacatePayWebhookService
 {
     private const ID_LIMIT = 100;
 
+    private const REASON_LIMIT = 100;
+
     private const REFUSAL_COUNTER = 'billing-webhook-refusals';
 
     private const REFUSAL_WINDOW_MINUTES = 15;
@@ -31,6 +35,8 @@ class AbacatePayWebhookService
     public function __construct(
         private readonly BillingWebhookEventRepositoryInterface $events,
         private readonly SubscriptionSynchronizer $synchronizer,
+        private readonly SubscriptionLifecycleService $lifecycle,
+        private readonly BillingPaymentRepositoryInterface $payments,
         private readonly OperatorAlerter $alerter,
     ) {}
 
@@ -60,30 +66,27 @@ class AbacatePayWebhookService
             return $this->finish($inbox, WebhookEventStatus::Ignored);
         }
 
-        if ($checkoutId === null) {
-            Log::warning('Webhook de pagamento sem o checkout no corpo: recusado.', [
+        $missing = $this->missingIds($type, $event, $checkoutId);
+
+        if ($missing !== []) {
+            Log::warning('Webhook de pagamento sem o id que o tipo exige no corpo: recusado.', [
                 'event_id' => $event['id'],
                 'type' => $event['event'],
+                'missing' => implode(', ', $missing),
             ]);
 
             return $this->finish($inbox, WebhookEventStatus::Rejected);
         }
 
         try {
-            $outcome = match ($type) {
-                AbacatePayEvent::SubscriptionCompleted => $this->synchronizer->sync($checkoutId, new SyncHint(
-                    $this->idOf($event, 'subscription'),
-                    $this->idOf($event, 'payment'),
-                )),
-                AbacatePayEvent::CheckoutCompleted => $this->synchronizer->sync($checkoutId),
-            };
+            $status = $this->dispatch($type, $event, $checkoutId);
         } catch (Throwable $e) {
             $this->events->finish($inbox, WebhookEventStatus::Failed, PiiScrubber::text($e->getMessage()));
 
             throw $e;
         }
 
-        return $this->finish($inbox, $outcome->webhookStatus());
+        return $this->finish($inbox, $status);
     }
 
     public function reportNotConfigured(): void
@@ -115,6 +118,88 @@ class AbacatePayWebhookService
         }
     }
 
+    private function dispatch(AbacatePayEvent $type, array $event, ?string $checkoutId): WebhookEventStatus
+    {
+        $subscriptionId = $this->idOf($event, 'subscription');
+
+        return match ($type) {
+            AbacatePayEvent::SubscriptionCompleted => $this->synchronizer->sync($checkoutId, new SyncHint(
+                $subscriptionId,
+                $this->idOf($event, 'payment'),
+            ))->webhookStatus(),
+            AbacatePayEvent::CheckoutCompleted => $this->synchronizer->sync($checkoutId)->webhookStatus(),
+            AbacatePayEvent::SubscriptionRenewed => $this->lifecycle->renew(
+                $subscriptionId,
+                $checkoutId,
+                $this->idOf($event, 'payment'),
+            )->webhookStatus(),
+            AbacatePayEvent::SubscriptionPaymentFailed => $this->lifecycle->recordPaymentFailure(
+                $subscriptionId,
+                $this->retryNumberOf($event),
+                $this->stringOf($event['data']['installmentId'] ?? null, self::ID_LIMIT),
+                $event['id'],
+            )->webhookStatus(),
+            AbacatePayEvent::SubscriptionCancelled => $this->lifecycle->syncCancellation(
+                $subscriptionId,
+                $this->stringOf($event['data']['subscription']['cancelledDueTo'] ?? null, self::REASON_LIMIT),
+            )->webhookStatus(),
+            AbacatePayEvent::CheckoutRefunded,
+            AbacatePayEvent::CheckoutDisputed => $this->reportReversal($type, $checkoutId),
+        };
+    }
+
+    private function missingIds(AbacatePayEvent $type, array $event, ?string $checkoutId): array
+    {
+        $required = match ($type) {
+            AbacatePayEvent::SubscriptionCompleted,
+            AbacatePayEvent::CheckoutCompleted,
+            AbacatePayEvent::CheckoutRefunded,
+            AbacatePayEvent::CheckoutDisputed => ['checkout' => $checkoutId],
+            AbacatePayEvent::SubscriptionRenewed => ['checkout' => $checkoutId, 'subscription' => $this->idOf($event, 'subscription')],
+            AbacatePayEvent::SubscriptionPaymentFailed,
+            AbacatePayEvent::SubscriptionCancelled => ['subscription' => $this->idOf($event, 'subscription')],
+        };
+
+        return array_keys(array_filter($required, fn (?string $id): bool => $id === null));
+    }
+
+    // Reembolso e contestação não têm efeito automático: quem estorna o acesso é o operador, pelo comando.
+    private function reportReversal(AbacatePayEvent $type, string $checkoutId): WebhookEventStatus
+    {
+        $payment = $this->payments->findByGatewayCheckoutId($checkoutId);
+
+        if ($payment?->reversal !== null) {
+            return WebhookEventStatus::Ignored;
+        }
+
+        $command = match ($type) {
+            AbacatePayEvent::CheckoutRefunded => 'billing:refund',
+            AbacatePayEvent::CheckoutDisputed => 'billing:chargeback',
+        };
+
+        $this->alerter->alert(
+            OperatorAlertType::PaymentReversed,
+            $checkoutId,
+            "Evento {$type->value} recebido do gateway: conferir no painel e, se for de uma clínica, registrar com {$command}.",
+            ['clinic_id' => $payment?->clinic_id, 'gateway_checkout_id' => $checkoutId],
+        );
+
+        return WebhookEventStatus::Ignored;
+    }
+
+    // O payment_failed real ainda não foi visto: o número da tentativa é lido de forma tolerante.
+    private function retryNumberOf(array $event): ?int
+    {
+        $retry = $event['data']['retryNumber'] ?? null;
+
+        return is_int($retry) && $retry >= 0 ? $retry : null;
+    }
+
+    private function stringOf(mixed $value, int $limit): ?string
+    {
+        return is_string($value) && $value !== '' && strlen($value) <= $limit ? $value : null;
+    }
+
     private function finish(BillingWebhookEvent $inbox, WebhookEventStatus $status): WebhookEventStatus
     {
         return $this->events->finish($inbox, $status)->status;
@@ -122,8 +207,6 @@ class AbacatePayWebhookService
 
     private function idOf(array $event, string $object): ?string
     {
-        $id = $event['data'][$object]['id'] ?? null;
-
-        return is_string($id) && $id !== '' && strlen($id) <= self::ID_LIMIT ? $id : null;
+        return $this->stringOf($event['data'][$object]['id'] ?? null, self::ID_LIMIT);
     }
 }

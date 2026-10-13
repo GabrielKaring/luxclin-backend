@@ -467,7 +467,7 @@ it('tira o checkout recusado do pendente do owner e responde rejected ao checkou
     $this->getJson('/api/v1/billing/subscription')->assertOk()->assertJsonPath('data.pending_checkout', null);
 });
 
-it('ignora com 200 sem consultar o gateway o evento de outro ambiente e os tipos que não tratam ativação', function (Closure $body): void {
+it('ignora com 200 sem consultar o gateway o evento de outro ambiente e os tipos de assinatura sem efeito no Luxclin', function (Closure $body): void {
     $raw = $body();
     $checkoutId = json_decode($raw, true)['data']['checkout']['id'];
     $clinic = webhookTrialClinic();
@@ -486,7 +486,6 @@ it('ignora com 200 sem consultar o gateway o evento de outro ambiente e os tipos
     'Dev Mode diferente do ambiente' => [fn (): string => webhookEvent('subscription.completed', devMode: false)],
     'subscription.trial_started' => [fn (): string => webhookFixture('11-11-subscription.trial_started.json')],
     'subscription.plan_changed' => [fn (): string => webhookFixture('14-1-subscription.plan_changed.json')],
-    'checkout.refunded' => [fn (): string => webhookFixture('18c-checkout.refunded.json')],
 ]);
 
 describe('assinatura inesperada', function (): void {

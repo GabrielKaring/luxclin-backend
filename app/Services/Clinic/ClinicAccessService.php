@@ -7,12 +7,14 @@ namespace App\Services\Clinic;
 use App\Enums\ClinicAccessStatus;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
+use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\ClinicSubscriptionRepositoryInterface;
 use Carbon\CarbonInterface;
 
 class ClinicAccessService
 {
     public function __construct(
+        private readonly ClinicRepositoryInterface $clinics,
         private readonly ClinicSubscriptionRepositoryInterface $subscriptions,
         private readonly ClinicTrialService $trials,
     ) {}
@@ -68,6 +70,25 @@ class ClinicAccessService
         };
     }
 
+    // Grava na clínica o estado que as datas da assinatura dão agora (pagamento, cancelamento, estorno).
+    public function refreshStatus(Clinic $clinic, ?ClinicSubscription $subscription): Clinic
+    {
+        $status = $this->statusAt($clinic, $subscription, now());
+
+        return $status === $clinic->access_status
+            ? $clinic
+            : $this->clinics->update($clinic, ['access_status' => $status]);
+    }
+
+    // Cancelada já em atraso (o gateway desiste depois das tentativas) segue a régua do atraso: o
+    // cancelamento não encurta a tolerância nem a leitura de quem já devia.
+    public function canceledWithinPeriod(ClinicSubscription $subscription): bool
+    {
+        return $subscription->canceled_at !== null
+            && ($subscription->current_period_end === null
+                || $subscription->canceled_at->lessThanOrEqualTo($subscription->current_period_end));
+    }
+
     public function subscriptionOf(Clinic $clinic): ?ClinicSubscription
     {
         return $clinic->access_status->followsSubscription()
@@ -87,7 +108,7 @@ class ClinicAccessService
             return ClinicAccessStatus::Blocked;
         }
 
-        if ($subscription->canceled_at !== null) {
+        if ($this->canceledWithinPeriod($subscription)) {
             return ClinicAccessStatus::Canceled;
         }
 
@@ -98,7 +119,7 @@ class ClinicAccessService
 
     private function graceEndsAt(?ClinicSubscription $subscription): ?CarbonInterface
     {
-        if ($subscription?->current_period_end === null || $subscription->canceled_at !== null) {
+        if ($subscription?->current_period_end === null || $this->canceledWithinPeriod($subscription)) {
             return null;
         }
 

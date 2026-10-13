@@ -9,4 +9,14 @@ enum AbacatePayEvent: string
     case SubscriptionCompleted = 'subscription.completed';
 
     case CheckoutCompleted = 'checkout.completed';
+
+    case SubscriptionRenewed = 'subscription.renewed';
+
+    case SubscriptionPaymentFailed = 'subscription.payment_failed';
+
+    case SubscriptionCancelled = 'subscription.cancelled';
+
+    case CheckoutRefunded = 'checkout.refunded';
+
+    case CheckoutDisputed = 'checkout.disputed';
 }

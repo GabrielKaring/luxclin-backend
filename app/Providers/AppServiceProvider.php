@@ -204,6 +204,7 @@ class AppServiceProvider extends ServiceProvider
         $this->limitCredentialExchange();
         $this->limitInternalFeatureStore();
         $this->limitBillingCheckout();
+        $this->limitBillingVerify();
         $this->limitBillingWebhook();
         $this->definePasswordPolicy();
         $this->defineAbilities();
@@ -423,6 +424,15 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('billing-checkout', fn (Request $request): array => [
             Limit::perMinute(5)->by(self::userKey($request, 'billing-checkout:minute')),
             Limit::perHour(30)->by(self::userKey($request, 'billing-checkout:hour')),
+        ]);
+    }
+
+    // Cada verificação consulta o gateway: o botão não pode virar martelo na API dele.
+    private function limitBillingVerify(): void
+    {
+        RateLimiter::for('billing-verify', fn (Request $request): array => [
+            Limit::perMinute(3)->by(self::userKey($request, 'billing-verify:minute')),
+            Limit::perHour(20)->by(self::userKey($request, 'billing-verify:hour')),
         ]);
     }
 

@@ -16,6 +16,7 @@ class BillingPaymentResource extends JsonResource
             'amount_cents' => $this->amount_cents,
             'method' => $this->method?->value,
             'receipt_url' => $this->receipt_url,
+            'reversal' => $this->reversal?->value,
         ];
     }
 }

@@ -9,6 +9,7 @@ use App\Models\BillingCheckout;
 use App\Repositories\Contracts\BillingCheckoutRepositoryInterface;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 
 class BillingCheckoutRepository implements BillingCheckoutRepositoryInterface
 {
@@ -20,6 +21,15 @@ class BillingCheckoutRepository implements BillingCheckoutRepositoryInterface
     public function hasPendingFor(string $clinicId): bool
     {
         return $this->pending($clinicId)->withoutGlobalScope('tenant')->exists();
+    }
+
+    public function allPending(): Collection
+    {
+        return BillingCheckout::query()
+            ->withoutGlobalScope('tenant')
+            ->where('status', CheckoutStatus::Pending)
+            ->orderBy('created_at')
+            ->get();
     }
 
     public function create(array $data): BillingCheckout

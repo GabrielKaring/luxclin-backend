@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Support;
 
+use Carbon\CarbonImmutable;
 use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -14,6 +15,12 @@ use Illuminate\Support\Facades\Http;
 // checkout é o preço do produto pedido, sem cupom nem taxa. A leitura do checkout de assinatura e a lista de
 // assinaturas respondem na hora o estado montado pelo teste, sem o atraso do cache; a lista vem numa página só,
 // salvo quando o teste força `hasMore`, e aí `next` é o id do último item, como no real; o corpo de `subscriptions/cancel` não foi registrado em Dev Mode e aqui devolve a assinatura já cancelada.
+// `subscriptions/get` com id que o gateway não conhece responde 404 aqui; o real não foi sondado e pode ser 400.
+// `subscriptions/checkouts/list` lê só os checkouts montados pelo teste, numa página só, e o `startDate` compara a
+// data de `createdAt` no fuso de São Paulo, inclusiva; o corte do real não foi sondado. A recusa forçada de
+// `subscriptions/checkouts/get` usa o 400 "Checkout not found", sem confirmação de que o real responda assim.
+// O `createdAt` que a lista mostra pode ser omitido ou trocado pelo teste, mas o `startDate` segue filtrando pela
+// data montada no checkout; um item da lista sem data não foi visto no real.
 final class FakeAbacatePay
 {
     public const BASE_URL = 'https://api.abacatepay.test/v2';
@@ -37,6 +44,10 @@ final class FakeAbacatePay
     private array $subscriptions = [];
 
     private bool $moreSubscriptionPages = false;
+
+    private array $refusedSubscriptionCheckouts = [];
+
+    private array $listedCreatedAt = [];
 
     public static function install(): self
     {
@@ -88,6 +99,16 @@ final class FakeAbacatePay
             'checkoutId' => $checkoutId,
             ...$overrides,
         ];
+    }
+
+    public function refuseSubscriptionCheckout(string $id): void
+    {
+        $this->refusedSubscriptionCheckouts[$id] = true;
+    }
+
+    public function listCreatedAtAs(string $id, ?string $createdAt): void
+    {
+        $this->listedCreatedAt[$id] = $createdAt;
     }
 
     public function subscriptionStatus(string $id): ?string
@@ -158,6 +179,8 @@ final class FakeAbacatePay
             ]),
             '/subscriptions/create' => $this->createCheckout($data),
             '/subscriptions/checkouts/get' => $this->findSubscriptionCheckout((string) ($data['id'] ?? '')),
+            '/subscriptions/checkouts/list' => $this->listSubscriptionCheckouts($data),
+            '/subscriptions/get' => $this->findSubscription((string) ($data['id'] ?? '')),
             '/subscriptions/list' => $this->listSubscriptions((string) ($data['checkoutId'] ?? '')),
             '/subscriptions/cancel' => $this->cancelSubscription((string) ($data['id'] ?? '')),
             '/subscriptions/checkouts/delete' => $this->deleteCheckout((string) ($data['id'] ?? '')),
@@ -213,6 +236,10 @@ final class FakeAbacatePay
 
     private function findSubscriptionCheckout(string $id): PromiseInterface
     {
+        if (isset($this->refusedSubscriptionCheckouts[$id])) {
+            return Http::response(['success' => false, 'data' => null, 'error' => 'Checkout not found'], 400);
+        }
+
         if (! isset($this->subscriptionCheckouts[$id])) {
             return Http::response(['success' => false, 'data' => null, 'error' => 'Checkout not found'], 404);
         }
@@ -234,6 +261,44 @@ final class FakeAbacatePay
                 'before' => null,
             ],
         ]);
+    }
+
+    private function listSubscriptionCheckouts(array $filters): PromiseInterface
+    {
+        $items = array_values(array_filter($this->subscriptionCheckouts, fn (array $checkout): bool => (! isset($filters['customerId']) || $checkout['customerId'] === $filters['customerId'])
+            && (! isset($filters['status']) || $checkout['status'] === $filters['status'])
+            && (! isset($filters['startDate']) || CarbonImmutable::parse($checkout['createdAt'])->setTimezone('America/Sao_Paulo')->toDateString() >= $filters['startDate'])));
+
+        return Http::response([
+            'success' => true,
+            'data' => array_map(fn (array $item): array => $this->asListed([...$item, 'devMode' => ! $this->otherEnvironment]), $items),
+            'error' => null,
+            'pagination' => ['hasMore' => false, 'next' => null, 'before' => null],
+        ]);
+    }
+
+    private function asListed(array $checkout): array
+    {
+        if (! array_key_exists($checkout['id'], $this->listedCreatedAt)) {
+            return $checkout;
+        }
+
+        if ($this->listedCreatedAt[$checkout['id']] === null) {
+            unset($checkout['createdAt']);
+
+            return $checkout;
+        }
+
+        return [...$checkout, 'createdAt' => $this->listedCreatedAt[$checkout['id']]];
+    }
+
+    private function findSubscription(string $id): PromiseInterface
+    {
+        if (! isset($this->subscriptions[$id])) {
+            return Http::response(['success' => false, 'data' => null, 'error' => 'Subscription not found'], 404);
+        }
+
+        return $this->ok($this->subscriptions[$id]);
     }
 
     private function deleteCheckout(string $id): PromiseInterface

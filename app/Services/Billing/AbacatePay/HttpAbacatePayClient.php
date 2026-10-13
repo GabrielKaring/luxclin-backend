@@ -10,12 +10,14 @@ use App\DTOs\Billing\GatewayProduct;
 use App\DTOs\Billing\GatewayProductData;
 use App\DTOs\Billing\GatewaySubscription;
 use App\DTOs\Billing\GatewaySubscriptionCheckout;
+use App\DTOs\Billing\PaidSubscriptionCheckouts;
 use App\DTOs\Billing\SubscriptionCheckoutData;
 use App\Enums\BillingInterval;
 use App\Enums\PaymentMethod;
 use App\Exceptions\PaymentGatewayUnavailableException;
 use App\Services\Billing\Contracts\PaymentGatewayInterface;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
@@ -37,7 +39,11 @@ class HttpAbacatePayClient implements PaymentGatewayInterface
 
     private const SUBSCRIPTION_CHECKOUT_GET = '/subscriptions/checkouts/get';
 
+    private const SUBSCRIPTION_CHECKOUT_LIST = '/subscriptions/checkouts/list';
+
     private const SUBSCRIPTION_LIST = '/subscriptions/list';
+
+    private const SUBSCRIPTION_GET = '/subscriptions/get';
 
     private const SUBSCRIPTION_CANCEL = '/subscriptions/cancel';
 
@@ -51,13 +57,17 @@ class HttpAbacatePayClient implements PaymentGatewayInterface
 
     private const ACTIVE = 'ACTIVE';
 
+    private const GATEWAY_TIMEZONE = 'America/Sao_Paulo';
+
     private const PRODUCT_NOT_FOUND = 'Product not found';
+
+    private const SUBSCRIPTION_NOT_FOUND = 'Subscription not found';
 
     public function findProduct(string $externalId): ?GatewayProduct
     {
         $response = $this->send(fn (PendingRequest $request): Response => $request->get(self::PRODUCT_GET, ['externalId' => $externalId]), self::PRODUCT_GET);
 
-        if ($this->productMissing($response)) {
+        if ($this->missing($response, self::PRODUCT_NOT_FOUND)) {
             return null;
         }
 
@@ -168,32 +178,69 @@ class HttpAbacatePayClient implements PaymentGatewayInterface
         $subscriptions = [];
 
         foreach ($this->items($response, self::SUBSCRIPTION_LIST) as $data) {
-            $this->ensureShape(self::SUBSCRIPTION_LIST, $data, [
-                'id' => ['required', 'string'],
-                'checkoutId' => ['required', 'string'],
-                'customerId' => ['required', 'string'],
-                'amount' => ['required', 'integer:strict'],
-                'status' => ['required', 'string'],
-                'method' => ['nullable', 'string'],
-                'createdAt' => ['required', 'date'],
-            ]);
+            $subscription = $this->gatewaySubscription(self::SUBSCRIPTION_LIST, $data, ['required', 'string']);
 
-            if ($data['checkoutId'] !== $checkoutId) {
-                continue;
+            if ($subscription->checkoutId === $checkoutId) {
+                $subscriptions[] = $subscription;
             }
-
-            $subscriptions[] = new GatewaySubscription(
-                $data['id'],
-                $data['checkoutId'],
-                $data['customerId'],
-                $data['amount'],
-                $data['status'] === self::ACTIVE,
-                PaymentMethod::tryFrom(strtolower((string) ($data['method'] ?? ''))),
-                CarbonImmutable::parse($data['createdAt'])->utc(),
-            );
         }
 
         return $subscriptions;
+    }
+
+    // O formato da lista com as cobranças de renovação ainda não foi visto: a leitura só exige o id e o
+    // status, e filtra de novo cliente e data, caso o gateway ignore os filtros. Sem data legível, não há
+    // como saber se a cobrança é do período, e ela volta à parte.
+    public function paidSubscriptionCheckouts(string $customerId, CarbonInterface $since): PaidSubscriptionCheckouts
+    {
+        $response = $this->send(fn (PendingRequest $request): Response => $request->get(self::SUBSCRIPTION_CHECKOUT_LIST, [
+            'customerId' => $customerId,
+            'status' => self::PAID,
+            'startDate' => $since->copy()->setTimezone(self::GATEWAY_TIMEZONE)->toDateString(),
+        ]), self::SUBSCRIPTION_CHECKOUT_LIST);
+
+        if ($response->successful() && $response->json('pagination.hasMore') === true) {
+            throw PaymentGatewayUnavailableException::unexpectedPage(self::SUBSCRIPTION_CHECKOUT_LIST);
+        }
+
+        $ids = [];
+        $undatedIds = [];
+
+        foreach ($this->items($response, self::SUBSCRIPTION_CHECKOUT_LIST) as $data) {
+            $this->ensureShape(self::SUBSCRIPTION_CHECKOUT_LIST, $data, [
+                'id' => ['required', 'string'],
+                'status' => ['required', 'string'],
+                'customerId' => ['nullable', 'string'],
+            ]);
+
+            if ($data['status'] !== self::PAID || ($data['customerId'] ?? null) !== $customerId) {
+                continue;
+            }
+
+            $createdAt = $this->readableDate($data['createdAt'] ?? null);
+
+            if ($createdAt === null) {
+                $undatedIds[] = $data['id'];
+            } elseif ($createdAt->greaterThanOrEqualTo($since)) {
+                $ids[] = $data['id'];
+            }
+        }
+
+        return new PaidSubscriptionCheckouts($ids, $undatedIds);
+    }
+
+    public function subscription(string $subscriptionId): ?GatewaySubscription
+    {
+        $response = $this->send(fn (PendingRequest $request): Response => $request->get(self::SUBSCRIPTION_GET, ['id' => $subscriptionId]), self::SUBSCRIPTION_GET);
+
+        if ($this->missing($response, self::SUBSCRIPTION_NOT_FOUND)) {
+            return null;
+        }
+
+        $data = $this->data($response, self::SUBSCRIPTION_GET);
+        $this->ensureShape(self::SUBSCRIPTION_GET, $data, ['id' => ['required', Rule::in([$subscriptionId])]]);
+
+        return $this->gatewaySubscription(self::SUBSCRIPTION_GET, $data, ['present', 'nullable', 'string']);
     }
 
     public function cancelSubscription(string $subscriptionId): void
@@ -279,7 +326,7 @@ class HttpAbacatePayClient implements PaymentGatewayInterface
         }
     }
 
-    private function productMissing(Response $response): bool
+    private function missing(Response $response, string $error): bool
     {
         if ($response->notFound()) {
             return true;
@@ -287,7 +334,30 @@ class HttpAbacatePayClient implements PaymentGatewayInterface
 
         return $response->badRequest()
             && $response->json('success') === false
-            && $response->json('error') === self::PRODUCT_NOT_FOUND;
+            && $response->json('error') === $error;
+    }
+
+    private function gatewaySubscription(string $route, array $data, array $checkoutIdRule): GatewaySubscription
+    {
+        $this->ensureShape($route, $data, [
+            'id' => ['required', 'string'],
+            'checkoutId' => $checkoutIdRule,
+            'customerId' => ['required', 'string'],
+            'amount' => ['required', 'integer:strict'],
+            'status' => ['required', 'string'],
+            'method' => ['nullable', 'string'],
+            'createdAt' => ['required', 'date'],
+        ]);
+
+        return new GatewaySubscription(
+            $data['id'],
+            $data['checkoutId'],
+            $data['customerId'],
+            $data['amount'],
+            $data['status'] === self::ACTIVE,
+            PaymentMethod::tryFrom(strtolower((string) ($data['method'] ?? ''))),
+            CarbonImmutable::parse($data['createdAt'])->utc(),
+        );
     }
 
     private function product(string $route, array $data, string $externalId): GatewayProduct
@@ -300,6 +370,15 @@ class HttpAbacatePayClient implements PaymentGatewayInterface
         ]);
 
         return new GatewayProduct($data['id'], $data['price'], $this->interval($data['cycle']));
+    }
+
+    private function readableDate(mixed $value): ?CarbonImmutable
+    {
+        if (! is_string($value) || Validator::make(['date' => $value], ['date' => ['date']])->fails()) {
+            return null;
+        }
+
+        return CarbonImmutable::parse($value);
     }
 
     private function ensureShape(string $route, array $data, array $rules): void

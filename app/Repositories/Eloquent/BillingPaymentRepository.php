@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace App\Repositories\Eloquent;
 
+use App\Enums\PaymentReversal;
 use App\Models\BillingPayment;
 use App\Repositories\Contracts\BillingPaymentRepositoryInterface;
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 class BillingPaymentRepository implements BillingPaymentRepositoryInterface
@@ -40,5 +43,46 @@ class BillingPaymentRepository implements BillingPaymentRepositoryInterface
             ->where('gateway_checkout_id', $gatewayCheckoutId)
             ->whereNull('gateway_payment_id')
             ->update(['gateway_payment_id' => $gatewayPaymentId]);
+    }
+
+    public function findByGatewayCheckoutId(string $gatewayCheckoutId): ?BillingPayment
+    {
+        return $this->unscoped()->where('gateway_checkout_id', $gatewayCheckoutId)->first();
+    }
+
+    public function existsForGatewayPayment(string $gatewayPaymentId): bool
+    {
+        return $this->unscoped()->where('gateway_payment_id', $gatewayPaymentId)->exists();
+    }
+
+    public function latestOfSubscriptionForUpdate(string $clinicSubscriptionId): ?BillingPayment
+    {
+        return $this->unscoped()
+            ->where('clinic_subscription_id', $clinicSubscriptionId)
+            ->orderByDesc('paid_at')
+            ->orderByDesc('id')
+            ->lockForUpdate()
+            ->first();
+    }
+
+    public function findOfClinicForUpdate(string $clinicId, string $gatewayCheckoutId): ?BillingPayment
+    {
+        return $this->unscoped()
+            ->where('clinic_id', $clinicId)
+            ->where('gateway_checkout_id', $gatewayCheckoutId)
+            ->lockForUpdate()
+            ->first();
+    }
+
+    public function markReversed(BillingPayment $payment, PaymentReversal $reversal, CarbonInterface $at): BillingPayment
+    {
+        $payment->update(['reversal' => $reversal, 'reversed_at' => $at]);
+
+        return $payment;
+    }
+
+    private function unscoped(): Builder
+    {
+        return BillingPayment::query()->withoutGlobalScope('tenant');
     }
 }

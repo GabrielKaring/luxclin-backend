@@ -9,6 +9,7 @@ use App\DTOs\Billing\SubscriptionCheckoutData;
 use App\Enums\BillingInterval;
 use App\Enums\CheckoutPurpose;
 use App\Enums\CheckoutStatus;
+use App\Enums\ClinicAccessStatus;
 use App\Enums\PlanCode;
 use App\Enums\SubscriptionSource;
 use App\Exceptions\PaymentGatewayUnavailableException;
@@ -45,6 +46,7 @@ class CheckoutService
         private readonly ClinicAccessService $access,
         private readonly ClinicTrialService $trials,
         private readonly PaymentGatewayInterface $gateway,
+        private readonly SubscriptionSynchronizer $synchronizer,
     ) {}
 
     public function start(User $owner, PlanCode $plan, BillingInterval $interval): BillingCheckout
@@ -55,6 +57,25 @@ class CheckoutService
             $clinic->id,
             fn (): BillingCheckout => $this->open($clinic, $owner->email, $plan, $interval),
         );
+    }
+
+    // O mesmo caminho do webhook: o pendente só vira assinatura com o pagamento confirmado no gateway.
+    public function verify(User $owner): void
+    {
+        $clinic = $this->clinics->find($owner->clinic_id) ?? throw new ModelNotFoundException;
+        $pending = $this->checkouts->pendingFor($clinic->id);
+
+        if ($pending === null) {
+            return;
+        }
+
+        try {
+            $this->synchronizer->sync($pending->gateway_checkout_id);
+        } catch (PaymentGatewayUnavailableException $e) {
+            if (! $e->awaitingConfirmation) {
+                throw $e;
+            }
+        }
     }
 
     public function discardPendingOfPurgeable(string $clinicId, CarbonInterface $now): bool
@@ -73,7 +94,7 @@ class CheckoutService
 
     private function open(Clinic $clinic, string $ownerEmail, PlanCode $plan, BillingInterval $interval): BillingCheckout
     {
-        $purpose = $this->purposeFor($this->access->subscriptionOf($clinic));
+        $purpose = $this->purposeFor($clinic, $this->access->subscriptionOf($clinic));
 
         if ($clinic->document === null) {
             throw ValidationException::withMessages(['document' => ['Informe o CNPJ da clínica antes de assinar.']]);
@@ -123,17 +144,25 @@ class CheckoutService
         ]);
     }
 
-    private function purposeFor(?ClinicSubscription $subscription): CheckoutPurpose
+    // Em atraso, a assinatura viva no gateway ainda tenta cobrar: o checkout novo a substitui, e ela
+    // só é cancelada depois que o novo for pago.
+    private function purposeFor(Clinic $clinic, ?ClinicSubscription $subscription): CheckoutPurpose
     {
         if ($subscription?->source !== SubscriptionSource::Gateway) {
             return CheckoutPurpose::New;
         }
 
-        if ($subscription->canceled_at === null) {
-            throw new ResourceConflictException('A clínica já tem uma assinatura ativa. Para mudar de plano ou de ciclo, use a troca de plano.');
+        if ($subscription->canceled_at !== null) {
+            return CheckoutPurpose::Reactivation;
         }
 
-        return CheckoutPurpose::Reactivation;
+        return match ($this->access->statusAt($clinic, $subscription, now())) {
+            ClinicAccessStatus::PastDue, ClinicAccessStatus::Suspended, ClinicAccessStatus::Blocked => CheckoutPurpose::Regularization,
+            ClinicAccessStatus::Trial,
+            ClinicAccessStatus::TrialExpired,
+            ClinicAccessStatus::Active,
+            ClinicAccessStatus::Canceled => throw new ResourceConflictException('A clínica já tem uma assinatura ativa. Para mudar de plano ou de ciclo, use a troca de plano.'),
+        };
     }
 
     private function discard(BillingCheckout $checkout): bool

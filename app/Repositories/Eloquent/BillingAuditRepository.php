@@ -7,10 +7,14 @@ namespace App\Repositories\Eloquent;
 use App\Enums\ActivityLogName;
 use App\Enums\BillingActivity;
 use App\Enums\ClinicAccessStatus;
+use App\Enums\PaymentReversal;
 use App\Models\BillingPayment;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
 use App\Repositories\Contracts\BillingAuditRepositoryInterface;
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
+use Spatie\Activitylog\Models\Activity;
 
 class BillingAuditRepository implements BillingAuditRepositoryInterface
 {
@@ -42,6 +46,82 @@ class BillingAuditRepository implements BillingAuditRepositoryInterface
             'amount_cents' => $payment->amount_cents,
             'credited_seconds' => $creditedSeconds,
         ]);
+    }
+
+    public function recordSubscriptionRenewed(Clinic $clinic, ClinicAccessStatus $from, ClinicSubscription $subscription, BillingPayment $payment, CarbonInterface $previousPeriodEnd): void
+    {
+        $this->record($clinic, BillingActivity::SubscriptionRenewed, $subscription, [
+            'old' => $from->value,
+            'new' => $clinic->access_status->value,
+            'gateway_subscription_id' => $subscription->gateway_subscription_id,
+            'gateway_checkout_id' => $payment->gateway_checkout_id,
+            'payment_id' => $payment->id,
+            'amount_cents' => $payment->amount_cents,
+            'previous_period_end' => $previousPeriodEnd->toISOString(),
+        ]);
+    }
+
+    public function recordPaymentFailed(Clinic $clinic, ClinicSubscription $subscription, ?int $retryNumber, ?string $installmentId, string $eventId): void
+    {
+        $this->record($clinic, BillingActivity::PaymentFailed, $subscription, [
+            'gateway_subscription_id' => $subscription->gateway_subscription_id,
+            'retry_number' => $retryNumber === null ? null : (string) $retryNumber,
+            'installment_id' => $installmentId,
+            'event_id' => $eventId,
+        ]);
+    }
+
+    public function paymentFailureRecorded(string $clinicId, string $gatewaySubscriptionId, ?int $retryNumber, ?string $installmentId): bool
+    {
+        return $this->paymentFailures($clinicId)
+            ->where('properties->gateway_subscription_id', $gatewaySubscriptionId)
+            ->where('properties->retry_number', $retryNumber === null ? null : (string) $retryNumber)
+            ->where('properties->installment_id', $installmentId)
+            ->exists();
+    }
+
+    public function paymentFailureRecordedForEvent(string $clinicId, string $eventId): bool
+    {
+        return $this->paymentFailures($clinicId)
+            ->where('properties->event_id', $eventId)
+            ->exists();
+    }
+
+    public function recordSubscriptionCanceled(Clinic $clinic, ClinicAccessStatus $from, ClinicSubscription $subscription, ?string $reportedReason): void
+    {
+        $this->record($clinic, BillingActivity::SubscriptionCanceled, $subscription, [
+            'old' => $from->value,
+            'new' => $clinic->access_status->value,
+            'gateway_subscription_id' => $subscription->gateway_subscription_id,
+            'reported_reason' => $reportedReason,
+        ]);
+    }
+
+    public function recordPaymentReversed(Clinic $clinic, ClinicAccessStatus $from, ?ClinicSubscription $subscription, BillingPayment $payment, CarbonInterface $previousPeriodEnd): void
+    {
+        $activity = match ($payment->reversal) {
+            PaymentReversal::Refund => BillingActivity::PaymentRefunded,
+            PaymentReversal::Chargeback => BillingActivity::PaymentChargedBack,
+        };
+
+        $this->record($clinic, $activity, $subscription, [
+            'old' => $from->value,
+            'new' => $clinic->access_status->value,
+            'gateway_subscription_id' => $subscription?->gateway_subscription_id,
+            'gateway_checkout_id' => $payment->gateway_checkout_id,
+            'payment_id' => $payment->id,
+            'amount_cents' => $payment->amount_cents,
+            'previous_period_end' => $previousPeriodEnd->toISOString(),
+        ]);
+    }
+
+    private function paymentFailures(string $clinicId): Builder
+    {
+        return Activity::query()
+            ->where('log_name', ActivityLogName::Billing->value)
+            ->where('description', BillingActivity::PaymentFailed->value)
+            ->where('subject_type', (new Clinic)->getMorphClass())
+            ->where('subject_id', $clinicId);
     }
 
     private function record(Clinic $clinic, BillingActivity $activity, ?ClinicSubscription $subscription, array $properties): void

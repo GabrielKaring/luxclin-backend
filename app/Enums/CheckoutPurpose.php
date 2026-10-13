@@ -12,5 +12,8 @@ enum CheckoutPurpose: string
 
     case Reactivation = 'reactivation';
 
+    // Substitui a assinatura em atraso que ainda está viva no gateway: a antiga só é cancelada depois da nova paga.
+    case Regularization = 'regularization';
+
     case UpgradeCharge = 'upgrade_charge';
 }

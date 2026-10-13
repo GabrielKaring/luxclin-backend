@@ -16,5 +16,6 @@ readonly class SyncDecision
         public ?string $reason = null,
         public array $cancel = [],
         public array $charging = [],
+        public array $replaced = [],
     ) {}
 }

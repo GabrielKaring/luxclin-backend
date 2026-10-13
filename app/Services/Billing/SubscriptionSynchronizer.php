@@ -8,12 +8,15 @@ use App\DTOs\Billing\GatewaySubscription;
 use App\DTOs\Billing\GatewaySubscriptionCheckout;
 use App\DTOs\Billing\SyncDecision;
 use App\DTOs\Billing\SyncHint;
+use App\Enums\CheckoutPurpose;
 use App\Enums\CheckoutStatus;
+use App\Enums\ClinicAccessStatus;
 use App\Enums\OperatorAlertType;
 use App\Enums\SubscriptionSource;
 use App\Enums\SubscriptionStatus;
 use App\Enums\SubscriptionSyncOutcome;
 use App\Exceptions\PaymentGatewayUnavailableException;
+use App\Jobs\CancelReplacedSubscription;
 use App\Jobs\CancelUnexpectedSubscription;
 use App\Models\BillingCheckout;
 use App\Models\BillingPrice;
@@ -114,6 +117,26 @@ class SubscriptionSynchronizer
                     'gateway_checkout_id' => $gatewayCheckoutId,
                 ]);
             }
+        }
+    }
+
+    // Só cancela a que já foi substituída localmente: a assinatura em uso nunca sai daqui.
+    public function cancelReplaced(string $gatewaySubscriptionId): void
+    {
+        if ($this->subscriptions->findByGatewayId($gatewaySubscriptionId)?->status !== SubscriptionStatus::Ended) {
+            Log::error('Cancelamento da assinatura substituída recusado: ela não está encerrada na clínica.', [
+                'gateway_subscription_id' => $gatewaySubscriptionId,
+            ]);
+
+            return;
+        }
+
+        if ($this->gateway->subscription($gatewaySubscriptionId)?->active === true) {
+            $this->gateway->cancelSubscription($gatewaySubscriptionId);
+
+            Log::info('Assinatura substituída pela regularização cancelada no gateway.', [
+                'gateway_subscription_id' => $gatewaySubscriptionId,
+            ]);
         }
     }
 
@@ -238,18 +261,26 @@ class SubscriptionSynchronizer
         }
 
         $current = $this->subscriptions->currentFor($clinic->id);
+        $replaced = [];
 
-        // A assinatura viva no gateway continua cobrando: uma segunda cobraria em dobro.
+        // A assinatura viva no gateway continua cobrando: uma segunda cobraria em dobro, salvo a que
+        // regulariza o atraso, que a substitui e a cancela depois de paga.
         if ($current?->source === SubscriptionSource::Gateway && $current->canceled_at === null) {
-            $this->checkouts->discard($checkout, now());
+            if (! $this->regularizes($clinic, $checkout, $current)) {
+                $this->checkouts->discard($checkout, now());
 
-            return new SyncDecision(
-                SubscriptionSyncOutcome::Unmatched,
-                $clinic->id,
-                OperatorAlertType::UnexpectedSubscription,
-                'Assinatura paga para clínica que já tem assinatura ativa no gateway: cancelamento da nova pedido ao gateway, conferir o reembolso manual.',
-                $this->activeIds($subscriptions),
-            );
+                return new SyncDecision(
+                    SubscriptionSyncOutcome::Unmatched,
+                    $clinic->id,
+                    OperatorAlertType::UnexpectedSubscription,
+                    $checkout->purpose === CheckoutPurpose::Regularization
+                        ? 'Assinatura paga para regularizar uma clínica que já voltou a ficar em dia pela assinatura antiga: cancelamento da nova pedido ao gateway, conferir o reembolso manual.'
+                        : 'Assinatura paga para clínica que já tem assinatura ativa no gateway: cancelamento da nova pedido ao gateway, conferir o reembolso manual.',
+                    $this->activeIds($subscriptions),
+                );
+            }
+
+            $replaced = [$current->gateway_subscription_id];
         }
 
         $this->activate($clinic, $checkout, $paid, $kept, $current, $hint->paymentOf($kept->id));
@@ -261,7 +292,14 @@ class SubscriptionSynchronizer
             $extras === [] ? null : OperatorAlertType::UnexpectedSubscription,
             self::SECOND_SUBSCRIPTION,
             $extras,
+            replaced: $replaced,
         );
+    }
+
+    private function regularizes(Clinic $clinic, BillingCheckout $checkout, ClinicSubscription $current): bool
+    {
+        return $checkout->purpose === CheckoutPurpose::Regularization
+            && $this->access->statusAt($clinic, $current, now()) !== ClinicAccessStatus::Active;
     }
 
     // O pago recusado sai de pendente: o owner não vê mais como aberto um link que já foi pago.
@@ -326,7 +364,7 @@ class SubscriptionSynchronizer
             $clinic,
             fn (): Clinic => $clinic->access_status->isConvertible()
                 ? $this->trials->convertLocked($clinic, $subscribe)
-                : $this->restore($clinic, $subscribe()),
+                : $this->access->refreshStatus($clinic, $subscribe()),
         );
 
         $payment = $this->payments->create([
@@ -361,19 +399,14 @@ class SubscriptionSynchronizer
         return 0;
     }
 
-    private function restore(Clinic $clinic, ClinicSubscription $subscription): Clinic
-    {
-        $status = $this->access->statusAt($clinic, $subscription, now());
-
-        return $status === $clinic->access_status
-            ? $clinic
-            : $this->clinics->update($clinic, ['access_status' => $status]);
-    }
-
     private function conclude(SyncDecision $decision, string $gatewayCheckoutId): SubscriptionSyncOutcome
     {
         foreach ($decision->cancel as $subscriptionId) {
             CancelUnexpectedSubscription::dispatch($subscriptionId, $gatewayCheckoutId)->afterCommit();
+        }
+
+        foreach ($decision->replaced as $subscriptionId) {
+            CancelReplacedSubscription::dispatch($subscriptionId)->afterCommit();
         }
 
         $subscriptionIds = [...$decision->cancel, ...$decision->charging];

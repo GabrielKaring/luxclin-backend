@@ -44,7 +44,7 @@ class BillingSubscriptionService
             $plan->interval,
             $access->status,
             $access->currentPeriodEnd,
-            $subscription?->canceled_at !== null,
+            $subscription !== null && $this->access->canceledWithinPeriod($subscription),
             $plan->scheduledChange,
             $pending,
             $this->payments->latestForClinic($clinic->id),

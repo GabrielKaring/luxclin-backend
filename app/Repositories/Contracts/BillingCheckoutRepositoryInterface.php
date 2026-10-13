@@ -6,12 +6,15 @@ namespace App\Repositories\Contracts;
 
 use App\Models\BillingCheckout;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Collection;
 
 interface BillingCheckoutRepositoryInterface
 {
     public function pendingFor(string $clinicId): ?BillingCheckout;
 
     public function hasPendingFor(string $clinicId): bool;
+
+    public function allPending(): Collection;
 
     public function create(array $data): BillingCheckout;
 

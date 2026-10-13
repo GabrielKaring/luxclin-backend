@@ -4,15 +4,22 @@ declare(strict_types=1);
 
 namespace App\Repositories\Eloquent;
 
+use App\Enums\SubscriptionSource;
 use App\Enums\SubscriptionStatus;
 use App\Models\BillingPayment;
 use App\Models\ClinicSubscription;
 use App\Repositories\Contracts\ClinicSubscriptionRepositoryInterface;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 class ClinicSubscriptionRepository implements ClinicSubscriptionRepositoryInterface
 {
+    public function find(string $id): ?ClinicSubscription
+    {
+        return ClinicSubscription::query()->withoutGlobalScope('tenant')->find($id);
+    }
+
     public function currentFor(string $clinicId): ?ClinicSubscription
     {
         return ClinicSubscription::query()
@@ -37,10 +44,23 @@ class ClinicSubscriptionRepository implements ClinicSubscriptionRepositoryInterf
 
     public function findByGatewayId(string $gatewaySubscriptionId): ?ClinicSubscription
     {
+        return $this->byGatewayId($gatewaySubscriptionId)->first();
+    }
+
+    public function findByGatewayIdForUpdate(string $gatewaySubscriptionId): ?ClinicSubscription
+    {
+        return $this->byGatewayId($gatewaySubscriptionId)->lockForUpdate()->first();
+    }
+
+    public function currentFromGateway(): Collection
+    {
         return ClinicSubscription::query()
             ->withoutGlobalScope('tenant')
-            ->where('gateway_subscription_id', $gatewaySubscriptionId)
-            ->first();
+            ->where('status', SubscriptionStatus::Active)
+            ->where('source', SubscriptionSource::Gateway)
+            ->whereNotNull('gateway_subscription_id')
+            ->orderBy('created_at')
+            ->get();
     }
 
     public function findActivatedBy(string $gatewayCheckoutId): ?ClinicSubscription
@@ -59,6 +79,13 @@ class ClinicSubscriptionRepository implements ClinicSubscriptionRepositoryInterf
         return ClinicSubscription::query()->create($data);
     }
 
+    public function update(ClinicSubscription $subscription, array $data): ClinicSubscription
+    {
+        $subscription->update($data);
+
+        return $subscription;
+    }
+
     public function end(ClinicSubscription $subscription, CarbonInterface $at): ClinicSubscription
     {
         $subscription->update([
@@ -67,5 +94,12 @@ class ClinicSubscriptionRepository implements ClinicSubscriptionRepositoryInterf
         ]);
 
         return $subscription;
+    }
+
+    private function byGatewayId(string $gatewaySubscriptionId): Builder
+    {
+        return ClinicSubscription::query()
+            ->withoutGlobalScope('tenant')
+            ->where('gateway_subscription_id', $gatewaySubscriptionId);
     }
 }

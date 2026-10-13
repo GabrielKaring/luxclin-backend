@@ -18,6 +18,12 @@ enum OperatorAlertType: string
 
     case UnmatchedPayment = 'unmatched_payment';
 
+    case UnexpectedRenewal = 'unexpected_renewal';
+
+    case PaymentReversed = 'payment_reversed';
+
+    case SubscriptionDiverged = 'subscription_diverged';
+
     public function title(): string
     {
         return match ($this) {
@@ -27,6 +33,9 @@ enum OperatorAlertType: string
             self::PaymentRejected => 'Pagamento que o gateway não confirma como esperado (valor, produto ou cliente divergente)',
             self::UnexpectedSubscription => 'Assinatura inesperada no gateway: cancelamento pedido, conferir reembolso manual',
             self::UnmatchedPayment => 'Pagamento no gateway sem checkout nem clínica correspondente',
+            self::UnexpectedRenewal => 'Renovação cobrada de assinatura cancelada ou substituída: conferir o reembolso manual',
+            self::PaymentReversed => 'Reembolso ou contestação no gateway: registrar com billing:refund ou billing:chargeback',
+            self::SubscriptionDiverged => 'Assinatura no gateway diverge da local (cliente, valor ou cancelamento)',
         };
     }
 
@@ -35,7 +44,12 @@ enum OperatorAlertType: string
         return match ($this) {
             self::TrialClinicRetained => 20 * 60,
             self::PaymentWebhookNotConfigured, self::PaymentWebhookRefused => 60,
-            self::PaymentRejected, self::UnexpectedSubscription, self::UnmatchedPayment => 24 * 60,
+            self::PaymentRejected,
+            self::UnexpectedSubscription,
+            self::UnmatchedPayment,
+            self::UnexpectedRenewal,
+            self::PaymentReversed,
+            self::SubscriptionDiverged => 24 * 60,
         };
     }
 }

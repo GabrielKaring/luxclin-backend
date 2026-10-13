@@ -27,7 +27,7 @@ class AbacatePayWebhookController extends Controller
 
     private const SIGNATURE_HEADER = 'X-Webhook-Signature';
 
-    #[Endpoint('Webhook do gateway de pagamento', 'Recebe os eventos da AbacatePay. O segredo na query prova a origem e a assinatura HMAC-SHA256 do corpo bruto prova a integridade. Nenhum evento ativa nada sozinho: o pagamento é conferido no gateway antes de qualquer efeito. Cada evento é guardado uma vez pelo id; status diz o que foi feito com ele (processed, ignored, unmatched, rejected). Tipos não tratados respondem 200 ignored. 503 pede ao gateway que reentregue: segredo não configurado, gateway fora do ar ou pagamento ainda não confirmado na leitura do gateway')]
+    #[Endpoint('Webhook do gateway de pagamento', 'Recebe os eventos da AbacatePay. O segredo na query prova a origem e a assinatura HMAC-SHA256 do corpo bruto prova a integridade. Nenhum evento ativa nada sozinho: o pagamento é conferido no gateway antes de qualquer efeito. Cada evento é guardado uma vez pelo id; status diz o que foi feito com ele (processed, ignored, unmatched, rejected). Trata ativação, renovação, falha de cobrança e cancelamento da assinatura; reembolso e contestação respondem 200 ignored e avisam o operador; os demais tipos respondem 200 ignored. 503 pede ao gateway que reentregue: segredo não configurado, gateway fora do ar ou pagamento ou cancelamento ainda não confirmado na leitura do gateway')]
     #[Unauthenticated]
     #[QueryParam('webhookSecret', 'string', 'Segredo do webhook cadastrado no gateway.', required: true, example: 'segredo-do-webhook')]
     #[Header('X-Webhook-Signature', 'mNvmGy0ezNYaJrbF3CQDXdCPwDKLBM/EGhxQAmgTvYk=')]
@@ -39,7 +39,7 @@ class AbacatePayWebhookController extends Controller
     #[Response(['error' => true, 'code' => 'INVALID_SIGNATURE', 'message' => 'Assinatura do webhook inválida.'], status: 401, description: 'segredo ou assinatura do corpo inválidos')]
     #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['event' => ['O campo event é obrigatório.']]], status: 422)]
     #[Response(['error' => true, 'code' => 'TOO_MANY_REQUESTS', 'message' => 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'], status: 429, description: 'Teto de 120 por minuto por IP.')]
-    #[Response(['error' => true, 'code' => 'SERVICE_UNAVAILABLE', 'message' => 'O pagamento está indisponível no momento. Tente novamente em instantes.'], status: 503, description: 'segredo não configurado, gateway fora do ar ou pagamento ainda não confirmado pelo gateway')]
+    #[Response(['error' => true, 'code' => 'SERVICE_UNAVAILABLE', 'message' => 'O pagamento está indisponível no momento. Tente novamente em instantes.'], status: 503, description: 'segredo não configurado, gateway fora do ar ou pagamento ou cancelamento ainda não confirmado pelo gateway')]
     public function __invoke(Request $request, AbacatePaySignatureVerifier $verifier, AbacatePayWebhookService $webhooks): JsonResponse
     {
         $secret = $this->takeSecret($request);

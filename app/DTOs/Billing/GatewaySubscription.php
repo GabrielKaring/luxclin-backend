@@ -11,7 +11,7 @@ readonly class GatewaySubscription
 {
     public function __construct(
         public string $id,
-        public string $checkoutId,
+        public ?string $checkoutId,
         public string $customerId,
         public int $amountCents,
         public bool $active,
