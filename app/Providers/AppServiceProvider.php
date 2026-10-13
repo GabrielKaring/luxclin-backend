@@ -11,6 +11,8 @@ use App\Policies\ProfessionalPolicy;
 use App\Repositories\Contracts\AppointmentActivityRepositoryInterface;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\BillingAuditRepositoryInterface;
+use App\Repositories\Contracts\BillingCheckoutRepositoryInterface;
+use App\Repositories\Contracts\BillingPriceRepositoryInterface;
 use App\Repositories\Contracts\ClientAlertRepositoryInterface;
 use App\Repositories\Contracts\ClientDocumentRepositoryInterface;
 use App\Repositories\Contracts\ClientNoteRepositoryInterface;
@@ -50,6 +52,8 @@ use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Repositories\Eloquent\AppointmentActivityRepository;
 use App\Repositories\Eloquent\AppointmentRepository;
 use App\Repositories\Eloquent\BillingAuditRepository;
+use App\Repositories\Eloquent\BillingCheckoutRepository;
+use App\Repositories\Eloquent\BillingPriceRepository;
 use App\Repositories\Eloquent\ClientAlertRepository;
 use App\Repositories\Eloquent\ClientDocumentRepository;
 use App\Repositories\Eloquent\ClientNoteRepository;
@@ -91,6 +95,8 @@ use App\Services\Analytics\Contracts\NextProcedureClientInterface;
 use App\Services\Analytics\Contracts\PropensityClientInterface;
 use App\Services\Analytics\HttpNextProcedureClient;
 use App\Services\Analytics\HttpPropensityClient;
+use App\Services\Billing\AbacatePay\HttpAbacatePayClient;
+use App\Services\Billing\Contracts\PaymentGatewayInterface;
 use App\Services\Billing\EntitlementService;
 use App\Services\Mail\Contracts\MxResolverInterface;
 use App\Services\Mail\DnsMxResolver;
@@ -150,6 +156,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(BillingAuditRepositoryInterface::class, BillingAuditRepository::class);
         $this->app->bind(TrialFingerprintRepositoryInterface::class, TrialFingerprintRepository::class);
         $this->app->bind(ClinicSubscriptionRepositoryInterface::class, ClinicSubscriptionRepository::class);
+        $this->app->bind(BillingPriceRepositoryInterface::class, BillingPriceRepository::class);
+        $this->app->bind(BillingCheckoutRepositoryInterface::class, BillingCheckoutRepository::class);
         $this->app->bind(FeatureSnapshotRepositoryInterface::class, FeatureSnapshotRepository::class);
         $this->app->bind(FeatureSourceRepositoryInterface::class, FeatureSourceRepository::class);
         $this->app->bind(ProcedureSequenceRepositoryInterface::class, ProcedureSequenceRepository::class);
@@ -159,6 +167,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(PdfRendererInterface::class, DompdfRenderer::class);
         $this->app->bind(PropensityClientInterface::class, HttpPropensityClient::class);
         $this->app->bind(NextProcedureClientInterface::class, HttpNextProcedureClient::class);
+        $this->app->bind(PaymentGatewayInterface::class, HttpAbacatePayClient::class);
 
         $this->app->singleton(WorkerHeartbeatService::class);
         $this->app->scoped(EntitlementService::class);
@@ -188,6 +197,7 @@ class AppServiceProvider extends ServiceProvider
         $this->limitTokenRefresh();
         $this->limitCredentialExchange();
         $this->limitInternalFeatureStore();
+        $this->limitBillingCheckout();
         $this->definePasswordPolicy();
         $this->defineAbilities();
         $this->recordWorkerHeartbeat();
@@ -399,6 +409,14 @@ class AppServiceProvider extends ServiceProvider
                     ->by('internal-feature-store:ip:'.$request->ip()),
             ];
         });
+    }
+
+    private function limitBillingCheckout(): void
+    {
+        RateLimiter::for('billing-checkout', fn (Request $request): array => [
+            Limit::perMinute(5)->by(self::userKey($request, 'billing-checkout:minute')),
+            Limit::perHour(30)->by(self::userKey($request, 'billing-checkout:hour')),
+        ]);
     }
 
     /** Prefixo por balde: estourar um limiter não pode consumir o orçamento de outro. */

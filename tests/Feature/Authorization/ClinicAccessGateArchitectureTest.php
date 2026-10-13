@@ -27,7 +27,7 @@ function clinicAccessGatesMissingByRoute(): array
     return $missing;
 }
 
-it('passa toda rota autenticada pelos portões de leitura e de escrita da clínica, menos a própria conta, o cadastro inicial, a LGPD e as saídas de dados', function (): void {
+it('passa toda rota autenticada pelos portões de leitura e de escrita da clínica, menos a própria conta, a assinatura, o cadastro inicial, a LGPD e as saídas de dados', function (): void {
     $bothGates = ['clinic.readable', 'clinic.writable'];
     $readGate = ['clinic.readable'];
 
@@ -41,6 +41,9 @@ it('passa toda rota autenticada pelos portões de leitura e de escrita da clíni
         'POST api/v1/me/setup-tour/complete' => $bothGates,
         'POST api/v1/me/email-change' => $bothGates,
         'POST api/v1/me/email-change/resend' => $bothGates,
+        'GET api/v1/billing/plans' => $bothGates,
+        'GET api/v1/billing/subscription' => $bothGates,
+        'POST api/v1/billing/checkout' => $bothGates,
         'POST api/v1/onboarding/password' => $bothGates,
         'POST api/v1/onboarding/profile' => $bothGates,
         'POST api/v1/onboarding/clinic' => $bothGates,

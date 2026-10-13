@@ -20,6 +20,9 @@ tags:
     name: 'Anotações clínicas'
     description: 'Anotações livres da equipe sobre o paciente, com autoria'
   -
+    name: Assinatura
+    description: 'Planos, checkout e assinatura da clínica. Só o owner (permissão billing.manage); fica de fora dos bloqueios por falta de pagamento, para a clínica conseguir regularizar'
+  -
     name: Autenticação
     description: 'Endpoints de autenticação via OAuth2 Proxy'
   -
@@ -1911,6 +1914,481 @@ paths:
         required: true
         schema:
           type: string
+  /api/v1/billing/plans:
+    get:
+      summary: 'Listar planos à venda'
+      operationId: listarPlanosVenda
+      description: 'Planos que a clínica pode assinar, com os módulos pagos de cada um e os preços por ciclo em centavos. O premium ainda não está à venda e não aparece. Com o preço de fundadora concedido à clínica, os preços já vêm com ele, salvo quando a clínica está suspensa, cancelada ou bloqueada. recommended marca o plano destacado no fim do teste gratuito, pelo mesmo critério do /me; fora do teste, todos vêm false'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    -
+                      code: essencial
+                      name: Essencial
+                      modules: []
+                      recommended: false
+                      prices:
+                        -
+                          interval: monthly
+                          amount_cents: 14700
+                        -
+                          interval: annual
+                          amount_cents: 147000
+                    -
+                      code: profissional
+                      name: Profissional
+                      modules:
+                        - financial
+                        - client_portal
+                      recommended: true
+                      prices:
+                        -
+                          interval: monthly
+                          amount_cents: 24700
+                        -
+                          interval: annual
+                          amount_cents: 247000
+                properties:
+                  data:
+                    type: array
+                    example:
+                      -
+                        code: essencial
+                        name: Essencial
+                        modules: []
+                        recommended: false
+                        prices:
+                          -
+                            interval: monthly
+                            amount_cents: 14700
+                          -
+                            interval: annual
+                            amount_cents: 147000
+                      -
+                        code: profissional
+                        name: Profissional
+                        modules:
+                          - financial
+                          - client_portal
+                        recommended: true
+                        prices:
+                          -
+                            interval: monthly
+                            amount_cents: 24700
+                          -
+                            interval: annual
+                            amount_cents: 247000
+                    items:
+                      type: object
+                      properties:
+                        code:
+                          type: string
+                          example: essencial
+                        name:
+                          type: string
+                          example: Essencial
+                        modules:
+                          type: array
+                          example: []
+                        recommended:
+                          type: boolean
+                          example: false
+                        prices:
+                          type: array
+                          example:
+                            -
+                              interval: monthly
+                              amount_cents: 14700
+                            -
+                              interval: annual
+                              amount_cents: 147000
+                          items:
+                            type: object
+                            properties:
+                              interval:
+                                type: string
+                                example: monthly
+                              amount_cents:
+                                type: integer
+                                example: 14700
+        403:
+          description: 'sem billing.manage'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+      tags:
+        - Assinatura
+  /api/v1/billing/subscription:
+    get:
+      summary: 'Consultar assinatura'
+      operationId: consultarAssinatura
+      description: 'Situação da assinatura da clínica e o checkout pendente, sem consultar o gateway. data é null quando a clínica não tem assinatura nem checkout pendente. Sem assinatura e com checkout pendente (teste gratuito, por exemplo), plan e status são os efetivos da clínica e interval e current_period_end vêm null'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    plan: profissional
+                    interval: monthly
+                    status: active
+                    current_period_end: '2026-11-13T12:00:00.000000Z'
+                    cancel_at_period_end: true
+                    scheduled_change:
+                      plan: essencial
+                      interval: monthly
+                      effective_at: '2026-11-13T12:00:00.000000Z'
+                    payments:
+                      -
+                        paid_at: '2026-10-13T12:16:09.000000Z'
+                        amount_cents: 24700
+                        method: card
+                        receipt_url: 'https://app.abacatepay.com/receipt/bill_3nd6qP0D6W1XT4S3pMWC2MeG'
+                    pending_checkout:
+                      checkout_url: 'https://app.abacatepay.com/pay/bill_YtbD6MYD2SxbRFqkDGWEwwbZ'
+                      plan: profissional
+                      interval: annual
+                      created_at: '2026-10-13T12:17:17.000000Z'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      plan:
+                        type: string
+                        example: profissional
+                        description: 'Plano efetivo, o mesmo do plan.code do /me: essencial, profissional ou premium'
+                      interval:
+                        type: string
+                        example: monthly
+                        description: 'Ciclo da assinatura: monthly ou annual; null sem assinatura e na concessão manual sem ciclo'
+                        nullable: true
+                      status:
+                        type: string
+                        example: active
+                        description: 'O mesmo access.status do /me: trial, trial_expired, active, past_due, suspended, canceled ou blocked'
+                      current_period_end:
+                        type: string
+                        example: '2026-11-13T12:00:00.000000Z'
+                        description: 'Fim do período pago, ISO 8601 UTC. Não muda ao longo da régua: fica no passado em past_due, suspended, canceled e blocked. null sem assinatura e na assinatura sem data de fim'
+                        nullable: true
+                      cancel_at_period_end:
+                        type: boolean
+                        example: true
+                        description: 'A assinatura foi cancelada e vale até current_period_end; continua true depois do fim'
+                      scheduled_change:
+                        type: object
+                        properties:
+                          plan:
+                            type: string
+                            example: essencial
+                          interval:
+                            type: string
+                            example: monthly
+                          effective_at:
+                            type: string
+                            example: '2026-11-13T12:00:00.000000Z'
+                        description: 'Troca de plano agendada para o fim do período, com plan, interval (null sem ciclo) e effective_at (ISO 8601 UTC); null sem troca agendada'
+                        nullable: true
+                      payments:
+                        type: array
+                        example:
+                          -
+                            paid_at: '2026-10-13T12:16:09.000000Z'
+                            amount_cents: 24700
+                            method: card
+                            receipt_url: 'https://app.abacatepay.com/receipt/bill_3nd6qP0D6W1XT4S3pMWC2MeG'
+                        description: 'Pagamentos confirmados da assinatura, do mais recente para o mais antigo, com paid_at, amount_cents, method (card ou pix) e receipt_url (null quando o gateway não emite recibo)'
+                        items:
+                          type: object
+                          properties:
+                            paid_at:
+                              type: string
+                              example: '2026-10-13T12:16:09.000000Z'
+                            amount_cents:
+                              type: integer
+                              example: 24700
+                            method:
+                              type: string
+                              example: card
+                            receipt_url:
+                              type: string
+                              example: 'https://app.abacatepay.com/receipt/bill_3nd6qP0D6W1XT4S3pMWC2MeG'
+                      pending_checkout:
+                        type: object
+                        properties:
+                          checkout_url:
+                            type: string
+                            example: 'https://app.abacatepay.com/pay/bill_YtbD6MYD2SxbRFqkDGWEwwbZ'
+                          plan:
+                            type: string
+                            example: profissional
+                          interval:
+                            type: string
+                            example: annual
+                          created_at:
+                            type: string
+                            example: '2026-10-13T12:17:17.000000Z'
+                        description: 'Checkout aberto e ainda não pago, com checkout_url, plan, interval e created_at (ISO 8601 UTC); null sem checkout pendente'
+                        nullable: true
+                    required:
+                      - plan
+                      - interval
+                      - status
+                      - current_period_end
+                      - cancel_at_period_end
+                      - scheduled_change
+                      - payments
+                      - pending_checkout
+                    description: 'Assinatura da clínica; null sem assinatura e sem checkout pendente'
+                    nullable: true
+                required:
+                  - data
+        403:
+          description: 'sem billing.manage'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+      tags:
+        - Assinatura
+  /api/v1/billing/checkout:
+    post:
+      summary: 'Abrir checkout da assinatura'
+      operationId: abrirCheckoutDaAssinatura
+      description: 'Cria no gateway o checkout do plano e ciclo pedidos e devolve a URL de pagamento, para onde o frontend redireciona o owner. Cartão de crédito em uma parcela. Pedir de novo o mesmo plano e ciclo devolve o mesmo checkout pendente; pedir outro descarta o pendente. Com o cancelamento agendado, o checkout reativa a assinatura. Voltar da página de pagamento não ativa nada: a assinatura só vale depois que o gateway confirma o pagamento'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    checkout_url: 'https://app.abacatepay.com/pay/bill_3nd6qP0D6W1XT4S3pMWC2MeG'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      checkout_url:
+                        type: string
+                        example: 'https://app.abacatepay.com/pay/bill_3nd6qP0D6W1XT4S3pMWC2MeG'
+        403:
+          description: 'sem billing.manage'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        409:
+          description: 'assinatura paga ativa e sem cancelamento agendado'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                  message: 'A clínica já tem uma assinatura ativa. Para mudar de plano ou de ciclo, use a troca de plano.'
+                  suggestions: []
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+                  message:
+                    type: string
+                    example: 'A clínica já tem uma assinatura ativa. Para mudar de plano ou de ciclo, use a troca de plano.'
+                  suggestions:
+                    type: array
+                    example: []
+        422:
+          description: ''
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  -
+                    description: 'plano fora de venda (premium), plano ou ciclo inválido'
+                    type: object
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        plan:
+                          - 'Este plano ainda não está à venda.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          plan:
+                            type: array
+                            example:
+                              - 'Este plano ainda não está à venda.'
+                            items:
+                              type: string
+                  -
+                    description: 'clínica sem CNPJ'
+                    type: object
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        document:
+                          - 'Informe o CNPJ da clínica antes de assinar.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          document:
+                            type: array
+                            example:
+                              - 'Informe o CNPJ da clínica antes de assinar.'
+                            items:
+                              type: string
+        429:
+          description: 'Teto de 5 por minuto e 30 por hora por usuário. O cabeçalho Retry-After diz quantos segundos esperar.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+        503:
+          description: 'gateway fora do ar, catálogo sem o produto no gateway ou outro checkout da clínica em andamento'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: SERVICE_UNAVAILABLE
+                  message: 'O pagamento está indisponível no momento. Tente novamente em instantes.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: SERVICE_UNAVAILABLE
+                  message:
+                    type: string
+                    example: 'O pagamento está indisponível no momento. Tente novamente em instantes.'
+      tags:
+        - Assinatura
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                plan:
+                  type: string
+                  description: 'Plano a assinar: essencial ou profissional. O premium ainda não está à venda e responde 422.'
+                  example: profissional
+                  enum:
+                    - essencial
+                    - profissional
+                    - premium
+                interval:
+                  type: string
+                  description: 'Ciclo de cobrança: monthly ou annual.'
+                  example: monthly
+                  enum:
+                    - monthly
+                    - annual
+              required:
+                - plan
+                - interval
   /api/v1/auth/register-clinic:
     post:
       summary: 'Cadastrar clínica'
@@ -3986,7 +4464,7 @@ paths:
                   nullable: true
                 document:
                   type: string
-                  description: 'CNPJ, com ou sem máscara, gravado sem ela. Precisa ser válido e não pertencer a outra clínica. Pode ser trocado, mas não removido: nulo só é aceito pela clínica que ainda não tem CNPJ. O campo value não pode ter mais de 20 caracteres.'
+                  description: 'CNPJ, com ou sem máscara, gravado sem ela. Precisa ser válido e não pertencer a outra clínica. Pode ser trocado, mas não removido: nulo só é aceito pela clínica que ainda não tem CNPJ. Com assinatura paga, não pode ser trocado: só o suporte troca. O campo value não pode ter mais de 20 caracteres.'
                   example: 11.222.333/0001-81
                   nullable: true
                 email:

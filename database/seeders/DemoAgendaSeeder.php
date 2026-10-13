@@ -18,7 +18,9 @@ use App\Repositories\Contracts\RoleRepositoryInterface;
 use App\Services\Billing\ManualSubscriptionService;
 use App\Services\Financial\CommissionService;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Collection;
 use Spatie\Permission\PermissionRegistrar;
 
 class DemoAgendaSeeder extends Seeder
@@ -143,16 +145,17 @@ class DemoAgendaSeeder extends Seeder
             $procedure = $procedures[$slot % $procedures->count()];
             $startsAt = $today->setTime($hour, 0);
 
-            $this->place(
+            $placed = $this->place(
                 clinic: $clinic,
-                professional: $professionals[$slot % $professionals->count()],
+                professionals: $professionals,
+                rooms: $rooms,
+                preferred: $slot,
                 client: $clients[$slot],
                 procedure: $procedure,
-                room: $rooms[$slot % $rooms->count()],
                 startsAt: $startsAt,
                 status: $todayStatuses[$slot],
             );
-            $created++;
+            $created += $placed === null ? 0 : 1;
         }
 
         // Próximas horas: o painel do dia e o bloco "Próximas 4 horas" só
@@ -166,16 +169,17 @@ class DemoAgendaSeeder extends Seeder
             $procedure = $procedures[$slot % $procedures->count()];
             $startsAt = $next->addMinutes($slot * 60)->setSecond(0);
 
-            $this->place(
+            $placed = $this->place(
                 clinic: $clinic,
-                professional: $professionals[$slot % $professionals->count()],
+                professionals: $professionals,
+                rooms: $rooms,
+                preferred: $slot,
                 client: $clients[($slot + 3) % $clients->count()],
                 procedure: $procedure,
-                room: $rooms[$slot % $rooms->count()],
                 startsAt: $startsAt,
                 status: $slot === 2 ? AppointmentStatus::Pending : AppointmentStatus::Confirmed,
             );
-            $created++;
+            $created += $placed === null ? 0 : 1;
         }
 
         // Mês corrente: atendimentos concluídos nas semanas anteriores, que é o
@@ -194,13 +198,18 @@ class DemoAgendaSeeder extends Seeder
 
             $appointment = $this->place(
                 clinic: $clinic,
-                professional: $professionals[$back % $professionals->count()],
+                professionals: $professionals,
+                rooms: $rooms,
+                preferred: $back,
                 client: $clients[$back % $clients->count()],
                 procedure: $procedure,
-                room: $rooms[$back % $rooms->count()],
                 startsAt: $date->setTime(self::HOURS[$slot], 0),
                 status: AppointmentStatus::Completed,
             );
+
+            if ($appointment === null) {
+                continue;
+            }
 
             app(CommissionService::class)->generateForAppointment($appointment->fresh());
             $billed++;
@@ -213,16 +222,17 @@ class DemoAgendaSeeder extends Seeder
                 $procedure = $procedures[$slot % $procedures->count()];
                 $startsAt = $date->setTime($hour, 0);
 
-                $this->place(
+                $placed = $this->place(
                     clinic: $clinic,
-                    professional: $professionals[$slot % $professionals->count()],
+                    professionals: $professionals,
+                    rooms: $rooms,
+                    preferred: $slot,
                     client: $clients[(($day - 1) * 3) + $slot],
                     procedure: $procedure,
-                    room: $rooms[$slot % $rooms->count()],
                     startsAt: $startsAt,
                     status: self::STATUSES[$slot],
                 );
-                $created++;
+                $created += $placed === null ? 0 : 1;
             }
         }
 
@@ -236,32 +246,64 @@ class DemoAgendaSeeder extends Seeder
         ));
     }
 
+    // Os horários das próximas horas andam com o relógio e as execuções anteriores ficam no banco:
+    // um horário fixo do dia pode cair em cima de outro. Fica com o primeiro par profissional/sala
+    // livre a partir do preferido, e sem par livre o atendimento não entra.
     private function place(
         Clinic $clinic,
-        User $professional,
+        Collection $professionals,
+        Collection $rooms,
+        int $preferred,
         User $client,
         Procedure $procedure,
-        Room $room,
         CarbonImmutable $startsAt,
         AppointmentStatus $status,
-    ): Appointment {
+    ): ?Appointment {
         // O banco guarda em UTC; os horários acima são do relógio da clínica.
         $startsAtUtc = $startsAt->setTimezone('UTC');
+        $endsAtUtc = $startsAtUtc->addMinutes($procedure->duration_minutes);
 
-        return Appointment::updateOrCreate(
-            [
-                'clinic_id' => $clinic->id,
-                'professional_id' => $professional->id,
-                'starts_at' => $startsAtUtc,
-            ],
-            [
-                'client_id' => $client->id,
-                'procedure_id' => $procedure->id,
-                'room_id' => $room->id,
-                'ends_at' => $startsAtUtc->addMinutes($procedure->duration_minutes),
-                'status' => $status,
-                'price' => $procedure->price,
-            ]
-        );
+        for ($offset = 0; $offset < $professionals->count(); $offset++) {
+            $index = ($preferred + $offset) % $professionals->count();
+            $professional = $professionals[$index];
+            $room = $rooms[$index % $rooms->count()];
+
+            if ($this->isTaken($professional, $room, $client, $startsAtUtc, $endsAtUtc)) {
+                continue;
+            }
+
+            return Appointment::updateOrCreate(
+                [
+                    'clinic_id' => $clinic->id,
+                    'professional_id' => $professional->id,
+                    'starts_at' => $startsAtUtc,
+                ],
+                [
+                    'client_id' => $client->id,
+                    'procedure_id' => $procedure->id,
+                    'room_id' => $room->id,
+                    'ends_at' => $endsAtUtc,
+                    'status' => $status,
+                    'price' => $procedure->price,
+                ]
+            );
+        }
+
+        return null;
+    }
+
+    // O mesmo atendimento de uma execução anterior (profissional, início e cliente) não ocupa:
+    // o updateOrCreate o regrava.
+    private function isTaken(User $professional, Room $room, User $client, CarbonImmutable $startsAt, CarbonImmutable $endsAt): bool
+    {
+        return Appointment::query()
+            ->overlapping($startsAt, $endsAt)
+            ->whereNotIn('status', AppointmentStatus::valuesFreeingAgenda())
+            ->where(fn (Builder $query): Builder => $query->where('professional_id', $professional->id)->orWhere('room_id', $room->id))
+            ->whereNot(fn (Builder $query): Builder => $query
+                ->where('professional_id', $professional->id)
+                ->where('starts_at', $startsAt)
+                ->where('client_id', $client->id))
+            ->exists();
     }
 }

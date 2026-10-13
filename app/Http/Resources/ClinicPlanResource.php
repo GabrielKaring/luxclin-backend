@@ -18,11 +18,9 @@ class ClinicPlanResource extends JsonResource
             'source' => $this->source?->value,
             'modules' => array_map(fn (PlanModule $module): string => $module->value, $this->modules),
             'founder' => $this->founder,
-            'scheduled_change' => $this->scheduledChange === null ? null : [
-                'plan' => $this->scheduledChange->plan->value,
-                'interval' => $this->scheduledChange->interval?->value,
-                'effective_at' => $this->scheduledChange->effectiveAt->toISOString(),
-            ],
+            'scheduled_change' => $this->scheduledChange === null
+                ? null
+                : (new ScheduledPlanChangeResource($this->scheduledChange))->resolve($request),
             'recommended' => $this->recommended?->value,
         ];
     }

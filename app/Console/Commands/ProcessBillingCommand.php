@@ -12,7 +12,7 @@ class ProcessBillingCommand extends Command
 {
     protected $signature = 'billing:process';
 
-    protected $description = 'Grava a régua de acesso das clínicas com assinatura (past_due, suspended, canceled, blocked e a volta para active) e tira o preço de fundadora de quem passou da tolerância';
+    protected $description = 'Grava a régua de acesso das clínicas com assinatura (past_due, suspended, canceled, blocked e a volta para active), tira o preço de fundadora de quem passou da tolerância e descarta o checkout pendente da clínica em teste que já devia ter sido eliminada';
 
     public function handle(BillingRoutineService $routine): int
     {
@@ -20,6 +20,10 @@ class ProcessBillingCommand extends Command
 
         foreach ($report->entries as $entry) {
             $this->components->twoColumnDetail($entry->clinicId, $this->label($entry));
+        }
+
+        foreach ($report->discardedCheckoutClinicIds as $clinicId) {
+            $this->components->twoColumnDetail($clinicId, 'checkout pendente descartado, eliminação liberada');
         }
 
         if ($report->failedClinicIds !== []) {

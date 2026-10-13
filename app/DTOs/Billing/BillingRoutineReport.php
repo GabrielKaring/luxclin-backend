@@ -9,5 +9,6 @@ readonly class BillingRoutineReport
     public function __construct(
         public array $entries,
         public array $failedClinicIds,
+        public array $discardedCheckoutClinicIds = [],
     ) {}
 }

@@ -62,6 +62,9 @@ Route::prefix('v1')->group(function () {
             Route::post('/me/email-change/resend', [EmailChangeController::class, 'resend']);
         });
 
+        // Assinatura (billing.manage aplicada dentro do arquivo), fora dos portões de acesso da clínica
+        require base_path('routes/api/billing.php');
+
         // O resto da API só atende clínica com o cadastro concluído; só escreve
         // enquanto o teste ou a assinatura permitem e só lê enquanto a clínica não
         // está bloqueada. As exceções (exportações, LGPD) ficam declaradas na rota.

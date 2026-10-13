@@ -16,6 +16,7 @@ use App\Exceptions\ClinicTrialException;
 use App\Models\Clinic;
 use App\Models\User;
 use App\Notifications\TrialDeletionWarningNotification;
+use App\Repositories\Contracts\BillingCheckoutRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\ClinicSubscriptionRepositoryInterface;
 use App\Repositories\Contracts\TrialAuditRepositoryInterface;
@@ -41,6 +42,7 @@ class ClinicTrialService
         private readonly ManualSubscriptionService $manualSubscriptions,
         private readonly ClinicSubscriptionRepositoryInterface $subscriptions,
         private readonly EntitlementService $entitlements,
+        private readonly BillingCheckoutRepositoryInterface $checkouts,
     ) {}
 
     public function start(Clinic $clinic, string $ownerEmail): Clinic
@@ -332,11 +334,16 @@ class ClinicTrialService
         );
     }
 
+    public function isDueForPurge(Clinic $clinic, CarbonInterface $now): bool
+    {
+        return $this->awaitsPurge($clinic, $now) && ! $this->checkouts->hasPendingFor($clinic->id);
+    }
+
     /**
      * O fim + purge_after_days entra na data efetiva mesmo depois do aviso: se o prazo
      * for aumentado depois de avisar, a eliminação respeita o prazo novo.
      */
-    public function isDueForPurge(Clinic $clinic, CarbonInterface $now): bool
+    public function awaitsPurge(Clinic $clinic, CarbonInterface $now): bool
     {
         $deletionAt = $this->deletionAt($clinic);
 

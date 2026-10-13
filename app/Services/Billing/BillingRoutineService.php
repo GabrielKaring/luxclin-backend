@@ -9,6 +9,7 @@ use App\DTOs\Billing\BillingRoutineReport;
 use App\Repositories\Contracts\BillingAuditRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Services\Clinic\ClinicAccessService;
+use App\Services\Clinic\ClinicTrialService;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
@@ -21,6 +22,8 @@ class BillingRoutineService
         private readonly ClinicRepositoryInterface $clinics,
         private readonly ClinicAccessService $access,
         private readonly BillingAuditRepositoryInterface $audit,
+        private readonly ClinicTrialService $trials,
+        private readonly CheckoutService $checkouts,
     ) {}
 
     public function run(): BillingRoutineReport
@@ -48,7 +51,24 @@ class BillingRoutineService
             }
         }
 
-        return new BillingRoutineReport($entries, $failed);
+        $discarded = [];
+
+        foreach ($this->trials->idsDueForPurge($now) as $clinicId) {
+            try {
+                if ($this->checkouts->discardPendingOfPurgeable($clinicId, $now)) {
+                    $discarded[] = $clinicId;
+                }
+            } catch (Throwable $e) {
+                Log::error('A rotina da assinatura não descartou o checkout pendente de uma clínica a eliminar.', [
+                    'clinic_id' => $clinicId,
+                    'exception' => $e,
+                ]);
+
+                $failed[] = $clinicId;
+            }
+        }
+
+        return new BillingRoutineReport($entries, $failed, $discarded);
     }
 
     // Relê a clínica com lock: uma concessão ou um pagamento entre a seleção e a

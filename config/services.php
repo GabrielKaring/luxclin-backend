@@ -72,4 +72,25 @@ return [
         'timeout' => max(1, (int) (env('ML_SERVICE_TIMEOUT') ?: 5)),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Gateway de pagamento (AbacatePay)
+    |--------------------------------------------------------------------------
+    |
+    | O mesmo endereço atende produção e Dev Mode: quem decide o ambiente é a
+    | chave. `dev_mode` é o ambiente esperado das respostas do gateway, e uma
+    | resposta do outro ambiente é recusada como indisponibilidade (chave
+    | trocada). Sem valor booleano, só a produção espera respostas reais. O
+    | timeout, em segundos, vale para cada chamada, sem nova tentativa.
+    |
+    */
+    'abacatepay' => [
+        'url' => env('ABACATEPAY_URL') ?: 'https://api.abacatepay.com/v2',
+        'key' => env('ABACATEPAY_API_KEY'),
+        'dev_mode' => in_array(env('ABACATEPAY_DEV_MODE'), [null, ''], true)
+            ? env('APP_ENV', 'production') !== 'production'
+            : filter_var(env('ABACATEPAY_DEV_MODE'), FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? false,
+        'timeout' => max(1, (int) (env('ABACATEPAY_TIMEOUT') ?: 10)),
+    ],
+
 ];

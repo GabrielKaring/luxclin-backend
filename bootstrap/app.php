@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Exceptions\EmailChangeException;
 use App\Exceptions\MailConfigurationException;
 use App\Exceptions\MlServiceUnavailableException;
+use App\Exceptions\PaymentGatewayUnavailableException;
 use App\Exceptions\PlanModuleUnavailableException;
 use App\Exceptions\ResourceConflictException;
 use App\Http\Middleware\EnsureClinicReadable;
@@ -79,6 +80,8 @@ return Application::configure(basePath: dirname(__DIR__))
             PlanModuleUnavailableException::class,
         ]);
 
+        $exceptions->dontReportWhen(static fn (Throwable $e): bool => $e instanceof PaymentGatewayUnavailableException && $e->concurrent);
+
         $isApi = static fn (Request $r): bool => $r->is('api/*') || $r->expectsJson();
 
         $forbidden = static fn (): JsonResponse => response()->json([
@@ -149,6 +152,16 @@ return Application::configure(basePath: dirname(__DIR__))
                     'error' => true,
                     'code' => 'SERVICE_UNAVAILABLE',
                     'message' => 'O serviço de recomendação está indisponível. Tente novamente em instantes.',
+                ], 503);
+            }
+        });
+
+        $exceptions->render(function (PaymentGatewayUnavailableException $_, Request $request) use ($isApi) {
+            if ($isApi($request)) {
+                return response()->json([
+                    'error' => true,
+                    'code' => 'SERVICE_UNAVAILABLE',
+                    'message' => 'O pagamento está indisponível no momento. Tente novamente em instantes.',
                 ], 503);
             }
         });

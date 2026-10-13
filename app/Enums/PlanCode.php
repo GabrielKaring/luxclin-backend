@@ -12,6 +12,20 @@ enum PlanCode: string
 
     case Premium = 'premium';
 
+    public function label(): string
+    {
+        return match ($this) {
+            self::Essencial => 'Essencial',
+            self::Profissional => 'Profissional',
+            self::Premium => 'Premium',
+        };
+    }
+
+    public static function sellable(): array
+    {
+        return array_values(array_filter(self::cases(), fn (self $plan): bool => $plan->isSellable()));
+    }
+
     public function isSellable(): bool
     {
         return match ($this) {

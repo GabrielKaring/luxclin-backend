@@ -49,4 +49,22 @@ return [
 
     'read_only_days' => 30,
 
+    /*
+    |--------------------------------------------------------------------------
+    | Checkout da assinatura
+    |--------------------------------------------------------------------------
+    |
+    | `return_path` é a tela do frontend para onde o gateway devolve o owner
+    | depois do pagamento (somada ao `app.frontend_url`); voltar por ela não
+    | ativa nada. `retry_attempts` cobranças novas a cada `retry_every_days`
+    | dias depois de uma falha cobrem a tolerância antes de o gateway cancelar
+    | a assinatura.
+    |
+    */
+    'checkout' => [
+        'return_path' => '/billing/return',
+        'retry_attempts' => 4,
+        'retry_every_days' => 2,
+    ],
+
 ];
