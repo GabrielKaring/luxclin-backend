@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 use App\DTOs\Ml\FeatureCompletenessData;
 use App\DTOs\Ml\FeatureStoreBuildData;
+use App\Enums\PlanCode;
 use App\Models\Clinic;
+use App\Models\ClinicSubscription;
 use App\Services\Ml\FeatureStoreBuildService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Log;
 
 uses(RefreshDatabase::class);
@@ -118,4 +121,35 @@ it('sem --clinic varre só as clínicas ativas, ignorando inativa e removida', f
     Log::shouldHaveReceived('info')
         ->once()
         ->withArgs(fn (string $message, array $context): bool => $context['clinic_id'] === $active->id);
+});
+
+it('com a limitação de plano ligada varre só as clínicas com a análise preditiva no plano e leitura liberada', function (): void {
+    $this->travelTo(CarbonImmutable::parse('2026-06-15'));
+    config(['billing.enforce_modules' => true]);
+    $premium = Clinic::factory()->subscribed(PlanCode::Premium)->create();
+    Clinic::factory()->subscribed(PlanCode::Profissional)->create();
+    $blockedPremium = Clinic::factory()->create();
+    ClinicSubscription::factory()->plan(PlanCode::Premium)->until(now()->subYear())->create(['clinic_id' => $blockedPremium->id]);
+    $materialized = [];
+    Log::listen(function (MessageLogged $event) use (&$materialized): void {
+        if (isset($event->context['clinic_id'])) {
+            $materialized[] = $event->context['clinic_id'];
+        }
+    });
+
+    $this->artisan('ml:build-features')->assertSuccessful();
+
+    expect($materialized)->toBe([$premium->id]);
+});
+
+it('recusa --clinic de clínica sem a análise preditiva no plano, dizendo o motivo', function (): void {
+    config(['billing.enforce_modules' => true]);
+    $clinic = Clinic::factory()->subscribed(PlanCode::Profissional)->create();
+    Log::spy();
+
+    $this->artisan('ml:build-features', ['--clinic' => $clinic->id])
+        ->expectsOutputToContain("{$clinic->id} fora da análise preditiva")
+        ->assertFailed();
+
+    Log::shouldNotHaveReceived('info');
 });

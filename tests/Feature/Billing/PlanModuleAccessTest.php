@@ -2,11 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Enums\ClinicAccessStatus;
 use App\Enums\PermissionName;
 use App\Enums\PlanCode;
+use App\Enums\PlanModule;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
 use App\Models\User;
+use App\Services\Billing\EntitlementService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Laravel\Passport\Passport;
@@ -117,4 +120,15 @@ describe('/me', function (): void {
             ->and($data['clinic']['access']['status'])->toBe('active')
             ->and($data['permissions'])->toBe(['patients.view-own-portal']);
     });
+});
+
+it('reconhece no mesmo processo o módulo que a clínica ganha ao mudar de situação, sem reaproveitar o plano lido antes', function (): void {
+    $clinic = Clinic::factory()->create();
+    $entitlements = app(EntitlementService::class);
+
+    expect($entitlements->hasModuleInClinic($clinic->id, PlanModule::ClientPortal))->toBeFalse();
+
+    $clinic->update(['access_status' => ClinicAccessStatus::Trial, 'trial_ends_at' => now()->addDays(14)]);
+
+    expect($entitlements->hasModuleInClinic($clinic->id, PlanModule::ClientPortal))->toBeTrue();
 });
