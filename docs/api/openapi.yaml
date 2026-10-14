@@ -5891,6 +5891,132 @@ paths:
                           example: 'Laser CO2'
       tags:
         - Equipamentos
+  /api/v1/equipment/occupancy:
+    get:
+      summary: 'Ocupação dos equipamentos'
+      operationId: ocupaoDosEquipamentos
+      description: 'Quanto do expediente de hoje cada equipamento já tem reservado, no total e por equipamento, mais o estado de cada um agora. A taxa é minuto reservado sobre minuto disponível (janela de funcionamento × equipamentos ativos) e vem nula em dia fechado ou sem equipamento ativo. O equipamento inativo aparece na lista com status inactive, taxa nula e busy_minutes 0, fora do denominador. O status segue a precedência inactive, maintenance, in_use, free; room vem nulo quando o equipamento não tem sala fixa. maintenance_upcoming conta só as manutenções de equipamento que começam nos próximos 30 dias'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    date: '2026-10-14'
+                    rate: 41
+                    busy_minutes: 540
+                    available_minutes: 1320
+                    maintenance_upcoming: 1
+                    equipment:
+                      -
+                        id: 01900000-0000-7000-8000-000000000005
+                        name: 'Laser Lavieen'
+                        room:
+                          id: 01900000-0000-7000-8000-000000000003
+                          name: 'Sala 1'
+                        is_active: true
+                        status: in_use
+                        rate: 50
+                        busy_minutes: 330
+                        in_use:
+                          appointment_id: 01900000-0000-7000-8000-000000000009
+                          client_name: 'Helena Vidal'
+                          professional_name: 'Carolina Mendes'
+                          ends_at: '2026-10-14T14:15:00+00:00'
+                        maintenance: null
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      date:
+                        type: string
+                        example: '2026-10-14'
+                      rate:
+                        type: integer
+                        example: 41
+                      busy_minutes:
+                        type: integer
+                        example: 540
+                      available_minutes:
+                        type: integer
+                        example: 1320
+                      maintenance_upcoming:
+                        type: integer
+                        example: 1
+                      equipment:
+                        type: array
+                        example:
+                          -
+                            id: 01900000-0000-7000-8000-000000000005
+                            name: 'Laser Lavieen'
+                            room:
+                              id: 01900000-0000-7000-8000-000000000003
+                              name: 'Sala 1'
+                            is_active: true
+                            status: in_use
+                            rate: 50
+                            busy_minutes: 330
+                            in_use:
+                              appointment_id: 01900000-0000-7000-8000-000000000009
+                              client_name: 'Helena Vidal'
+                              professional_name: 'Carolina Mendes'
+                              ends_at: '2026-10-14T14:15:00+00:00'
+                            maintenance: null
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              example: 01900000-0000-7000-8000-000000000005
+                            name:
+                              type: string
+                              example: 'Laser Lavieen'
+                            room:
+                              type: object
+                              properties:
+                                id:
+                                  type: string
+                                  example: 01900000-0000-7000-8000-000000000003
+                                name:
+                                  type: string
+                                  example: 'Sala 1'
+                            is_active:
+                              type: boolean
+                              example: true
+                            status:
+                              type: string
+                              example: in_use
+                            rate:
+                              type: integer
+                              example: 50
+                            busy_minutes:
+                              type: integer
+                              example: 330
+                            in_use:
+                              type: object
+                              properties:
+                                appointment_id:
+                                  type: string
+                                  example: 01900000-0000-7000-8000-000000000009
+                                client_name:
+                                  type: string
+                                  example: 'Helena Vidal'
+                                professional_name:
+                                  type: string
+                                  example: 'Carolina Mendes'
+                                ends_at:
+                                  type: string
+                                  example: '2026-10-14T14:15:00+00:00'
+                            maintenance:
+                              type: string
+                              example: null
+                              nullable: true
+      tags:
+        - Equipamentos
   '/api/v1/equipment/{equipment_id}':
     put:
       summary: 'Atualizar equipamento'

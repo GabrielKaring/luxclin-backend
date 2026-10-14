@@ -97,19 +97,19 @@ class MaintenanceService
         $this->windows->delete($window);
     }
 
-    public function upcomingCount(User $admin): int
+    public function upcomingCount(User $admin, ?ClinicResourceType $resource = null): int
     {
         $now = Carbon::now();
 
         return $this->windows
-            ->startingBetween($admin->clinic_id, $now, $now->copy()->addDays(self::UPCOMING_DAYS))
+            ->startingBetween($admin->clinic_id, $now, $now->copy()->addDays(self::UPCOMING_DAYS), $resource?->modelClass())
             ->count();
     }
 
-    public function activeByResourceAt(User $admin, CarbonInterface $moment): array
+    public function activeByResourceAt(User $admin, CarbonInterface $moment, ?ClinicResourceType $resource = null): array
     {
         return $this->windows
-            ->activeAt($admin->clinic_id, $moment)
+            ->activeAt($admin->clinic_id, $moment, $resource?->modelClass())
             ->keyBy('maintainable_id')
             ->map(fn (MaintenanceWindow $window): array => [
                 'window_id' => $window->id,

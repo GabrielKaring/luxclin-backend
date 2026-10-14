@@ -122,6 +122,7 @@ const ROUTE_MATRIX_ROUTES_CREATED_WITH_PERMISSIONS = [
     'GET api/v1/clinic/setup-guide' => ['owner', 'admin', 'professional', 'receptionist'],
     'GET api/v1/analytics/next-procedure' => ['owner', 'admin'],
     'GET api/v1/analytics/next-procedure/clients/{client}' => ['owner', 'admin'],
+    'GET api/v1/equipment/occupancy' => ['owner', 'admin'],
     'GET api/v1/billing/plans' => ['owner'],
     'GET api/v1/billing/subscription' => ['owner'],
     'POST api/v1/billing/checkout' => ['owner'],

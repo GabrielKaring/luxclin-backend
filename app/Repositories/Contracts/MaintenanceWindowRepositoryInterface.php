@@ -14,14 +14,16 @@ interface MaintenanceWindowRepositoryInterface
     public function list(string $clinicId): LengthAwarePaginator;
 
     /**
+     * @param  class-string|null  $maintainableType  nulo traz as janelas de sala e de equipamento
      * @return Collection<int, MaintenanceWindow>
      */
-    public function startingBetween(string $clinicId, CarbonInterface $from, CarbonInterface $to): Collection;
+    public function startingBetween(string $clinicId, CarbonInterface $from, CarbonInterface $to, ?string $maintainableType = null): Collection;
 
     /**
+     * @param  class-string|null  $maintainableType  nulo traz as janelas de sala e de equipamento
      * @return Collection<int, MaintenanceWindow>
      */
-    public function activeAt(string $clinicId, CarbonInterface $moment): Collection;
+    public function activeAt(string $clinicId, CarbonInterface $moment, ?string $maintainableType = null): Collection;
 
     /**
      * Janelas da clínica, de sala ou de equipamento, que se sobrepõem a [from, to).
