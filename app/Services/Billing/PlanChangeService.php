@@ -113,23 +113,13 @@ class PlanChangeService
 
     private function kindOf(ClinicSubscription $subscription, PlanCode $plan, BillingInterval $interval): PlanChangeKind
     {
-        if ($subscription->interval === BillingInterval::Annual && $interval === BillingInterval::Monthly) {
-            return PlanChangeKind::AnnualToMonthly;
-        }
-
-        if ($subscription->plan->isAbove($plan)) {
-            return PlanChangeKind::Downgrade;
-        }
-
-        if ($subscription->interval !== $interval) {
-            return PlanChangeKind::IntervalSwitch;
-        }
-
-        if ($subscription->plan === $plan) {
-            return $subscription->scheduled_plan === null ? PlanChangeKind::Unchanged : PlanChangeKind::UndoScheduledChange;
-        }
-
-        return PlanChangeKind::Upgrade;
+        return match (true) {
+            $subscription->interval === BillingInterval::Annual && $interval === BillingInterval::Monthly => PlanChangeKind::AnnualToMonthly,
+            $subscription->plan->isAbove($plan) => PlanChangeKind::Downgrade,
+            $subscription->interval !== $interval => PlanChangeKind::IntervalSwitch,
+            $subscription->plan === $plan => $subscription->scheduled_plan === null ? PlanChangeKind::Unchanged : PlanChangeKind::UndoScheduledChange,
+            default => PlanChangeKind::Upgrade,
+        };
     }
 
     private function upgrade(Clinic $clinic, ClinicSubscription $subscription, PlanCode $plan): PlanChangeResult

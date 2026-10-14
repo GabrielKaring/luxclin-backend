@@ -101,19 +101,14 @@ class UpgradeChargeService
 
     private function refusalOf(BillingCheckout $checkout, GatewaySubscriptionCheckout $paid): ?string
     {
-        if ($paid->customerId !== $checkout->gateway_customer_id) {
-            return 'O cliente da cobrança avulsa no gateway não é o do checkout.';
-        }
-
-        if ($paid->amountCents !== $checkout->amount_cents || $paid->paidAmountCents !== $checkout->amount_cents) {
-            return 'O valor pago da cobrança avulsa no gateway não é o do checkout.';
-        }
-
-        if ($checkout->gateway_product_id === null || $paid->productIds !== [$checkout->gateway_product_id]) {
-            return 'O produto da cobrança avulsa no gateway não é o do checkout.';
-        }
-
-        return null;
+        return match (true) {
+            $paid->customerId !== $checkout->gateway_customer_id => 'O cliente da cobrança avulsa no gateway não é o do checkout.',
+            $paid->amountCents !== $checkout->amount_cents
+                || $paid->paidAmountCents !== $checkout->amount_cents => 'O valor pago da cobrança avulsa no gateway não é o do checkout.',
+            $checkout->gateway_product_id === null
+                || $paid->productIds !== [$checkout->gateway_product_id] => 'O produto da cobrança avulsa no gateway não é o do checkout.',
+            default => null,
+        };
     }
 
     // A diferença foi calculada sobre os dias que faltavam do período de quando a cobrança foi aberta:

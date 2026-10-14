@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 
 use App\DTOs\Billing\BillingNoticeEntry;
 use App\DTOs\Billing\BillingRoutineEntry;
+use App\DTOs\Billing\BillingRoutineReport;
 use App\Enums\NoticeDelivery;
 use App\Services\Billing\BillingRoutineService;
 use Illuminate\Console\Command;
@@ -40,22 +41,10 @@ class ProcessBillingCommand extends Command
             $this->components->info(sprintf('%d evento(s) antigo(s) do webhook sem o corpo.', $report->prunedWebhookPayloads));
         }
 
-        if ($report->failedClinicIds !== []) {
-            $this->components->error(sprintf('A rotina falhou em %d clínica(s), ver log.', count($report->failedClinicIds)));
+        $failure = $this->failure($report);
 
-            return self::FAILURE;
-        }
-
-        $failedNotices = array_filter($report->notices, fn (BillingNoticeEntry $notice): bool => $notice->delivery === NoticeDelivery::Failed);
-
-        if ($report->pendingNoticesFailed) {
-            $this->components->error('A nova tentativa dos avisos por e-mail pendentes falhou, ver log.');
-
-            return self::FAILURE;
-        }
-
-        if ($failedNotices !== []) {
-            $this->components->error(sprintf('O aviso por e-mail falhou em %d clínica(s), ver log.', count($failedNotices)));
+        if ($failure !== null) {
+            $this->components->error($failure);
 
             return self::FAILURE;
         }
@@ -63,6 +52,18 @@ class ProcessBillingCommand extends Command
         $this->components->info(sprintf('%d clínica(s) atualizada(s).', count($report->entries)));
 
         return self::SUCCESS;
+    }
+
+    private function failure(BillingRoutineReport $report): ?string
+    {
+        $failedNotices = array_filter($report->notices, fn (BillingNoticeEntry $notice): bool => $notice->delivery === NoticeDelivery::Failed);
+
+        return match (true) {
+            $report->failedClinicIds !== [] => sprintf('A rotina falhou em %d clínica(s), ver log.', count($report->failedClinicIds)),
+            $report->pendingNoticesFailed => 'A nova tentativa dos avisos por e-mail pendentes falhou, ver log.',
+            $failedNotices !== [] => sprintf('O aviso por e-mail falhou em %d clínica(s), ver log.', count($failedNotices)),
+            default => null,
+        };
     }
 
     private function noticeLabel(BillingNoticeEntry $notice): string

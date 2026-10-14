@@ -346,8 +346,8 @@ uma vez por `bill_` (e por pagamento, quando o evento traz o id dele).
 |---|---|
 | `subscription.completed`, `checkout.completed` | `SubscriptionSynchronizer::sync` do checkout |
 | `subscription.renewed` | `SubscriptionLifecycleService::renew` |
-| `subscription.payment_failed` | Confirma a assinatura no gateway; então registra a falha na trilha e manda o e-mail de falha, uma vez por período |
-| `subscription.cancelled` | Confirma no gateway que a assinatura não está ativa e grava `canceled_at` e o motivo informado |
+| `subscription.payment_failed` | `SubscriptionPaymentFailureService::recordPaymentFailure`: confirma a assinatura no gateway; então registra a falha na trilha e manda o e-mail de falha, uma vez por período |
+| `subscription.cancelled` | `SubscriptionCancellationSyncService::syncCancellation`: confirma no gateway que a assinatura não está ativa e grava `canceled_at` e o motivo informado |
 | `checkout.refunded`, `checkout.disputed` | Só alerta: o estorno é registrado pelo operador |
 
 ### A ativação
@@ -745,18 +745,22 @@ cancelamento.
 *Referência de implementação: catálogo e módulos em `app/Enums/PlanCode.php`, `app/Enums/PlanModule.php`
 e `app/Services/Billing/EntitlementService.php`; régua em `app/Enums/ClinicAccessStatus.php`,
 `app/Services/Clinic/ClinicAccessService.php` e `app/Http/Middleware/ClinicAccessGate.php`; checkout em
-`app/Services/Billing/CheckoutService.php`, `app/Services/Billing/BillingCatalogService.php` e
-`app/Services/Billing/AbacatePay/HttpAbacatePayClient.php`; webhook em
-`app/Http/Controllers/Api/Webhooks/AbacatePayWebhookController.php`,
-`app/Services/Billing/AbacatePay/AbacatePayWebhookService.php` e
-`app/Services/Billing/SubscriptionSynchronizer.php`; ciclo de vida em
-`app/Services/Billing/SubscriptionLifecycleService.php`, `app/Services/Billing/PaymentReversalService.php`
-e `app/Services/Billing/BillingReconciliationService.php`; trocas em
-`app/Services/Billing/PlanChangeService.php`, `app/Services/Billing/UpgradeChargeService.php`,
-`app/Services/Billing/ScheduledPlanChangeService.php` e `app/Services/Billing/GatewayPlanChangeService.php`;
-cancelamento em `app/Services/Billing/SubscriptionCancellationService.php`; e-mails em
-`app/Services/Billing/BillingNoticeService.php`, `app/Services/Clinic/ClinicNoticeService.php`,
-`app/Services/Clinic/TrialReminderService.php` e `app/Notifications/Subscription*Notification.php`;
-rotina em `app/Services/Billing/BillingRoutineService.php`; trilha em
+`app/Services/Billing/CheckoutService.php` e `app/Services/Billing/BillingCatalogService.php`; cliente do
+gateway em `app/Services/Billing/AbacatePay/HttpAbacatePayClient.php`, com o envio, o envelope, o ambiente
+e a paginação em `AbacatePayTransport.php` e os DTOs em `AbacatePayMapper.php`; webhook em
+`app/Http/Controllers/Api/Webhooks/AbacatePayWebhookController.php` e
+`app/Services/Billing/AbacatePay/AbacatePayWebhookService.php`; ativação pelo
+`app/Services/Billing/SubscriptionSynchronizer.php`, que usa o `GatewayCheckoutDecider` (conferência no
+gateway e decisão sob lock), o `SubscriptionActivator` e o `SubscriptionCreditCalculator` (dias
+creditados); ciclo de vida em `app/Services/Billing/SubscriptionLifecycleService.php` (renovação),
+`SubscriptionPaymentFailureService.php` (falha de cobrança), `SubscriptionCancellationSyncService.php`
+(cancelamento pelo gateway), `PaymentReversalService.php` e `BillingReconciliationService.php`; trocas em
+`app/Services/Billing/PlanChangeService.php`, `UpgradeChargeService.php`, `ScheduledPlanChangeService.php`
+e `GatewayPlanChangeService.php`; cancelamento pelo owner em
+`app/Services/Billing/SubscriptionCancellationService.php`; e-mails em
+`app/Services/Billing/BillingNoticeService.php`, com o aviso de prazo devido no `BillingNoticeSchedule` e a
+montagem no `BillingNoticeComposer`, `app/Services/Clinic/ClinicNoticeService.php`,
+`app/Services/Clinic/TrialReminderService.php` e `app/Notifications/Subscription*Notification.php`; rotina
+em `app/Services/Billing/BillingRoutineService.php`; trilha em
 `app/Repositories/Eloquent/BillingAuditRepository.php`; configuração em `config/billing.php` e
 `config/services.php`. Testes em `tests/Feature/Billing/`.*

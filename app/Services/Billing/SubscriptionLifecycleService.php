@@ -9,7 +9,6 @@ use App\DTOs\Billing\GatewaySubscriptionCheckout;
 use App\DTOs\Billing\SyncDecision;
 use App\Enums\OperatorAlertType;
 use App\Enums\PaymentConfirmation;
-use App\Enums\SubscriptionSource;
 use App\Enums\SubscriptionStatus;
 use App\Enums\SubscriptionSyncOutcome;
 use App\Exceptions\PaymentGatewayUnavailableException;
@@ -66,6 +65,11 @@ class SubscriptionLifecycleService
             return $this->unknownSubscription($gatewaySubscriptionId, $gatewayCheckoutId);
         }
 
+        return $this->renewSubscription($subscription, $gatewaySubscriptionId, $gatewayCheckoutId, $gatewayPaymentId);
+    }
+
+    private function renewSubscription(ClinicSubscription $subscription, string $gatewaySubscriptionId, string $gatewayCheckoutId, ?string $gatewayPaymentId): SubscriptionSyncOutcome
+    {
         if ($this->checkouts->findByGatewayId($gatewayCheckoutId) !== null) {
             return $this->refuse($subscription, $gatewayCheckoutId, 'O evento de renovação aponta um checkout de contratação, não de renovação.');
         }
@@ -80,6 +84,11 @@ class SubscriptionLifecycleService
             return $this->refuse($subscription, $gatewayCheckoutId, 'O gateway não dá a renovação como paga.');
         }
 
+        return $this->renewPaid($subscription, $gatewaySubscriptionId, $gatewayCheckoutId, $gatewayPaymentId, $paid);
+    }
+
+    private function renewPaid(ClinicSubscription $subscription, string $gatewaySubscriptionId, string $gatewayCheckoutId, ?string $gatewayPaymentId, GatewaySubscriptionCheckout $paid): SubscriptionSyncOutcome
+    {
         $remote = $this->gateway->subscription($gatewaySubscriptionId);
         $price = $this->expectedPrice($subscription);
         $refusal = $this->renewalRefusal($subscription, $paid, $remote, $price);
@@ -96,199 +105,6 @@ class SubscriptionLifecycleService
             $gatewaySubscriptionId,
             $gatewayCheckoutId,
         );
-    }
-
-    // A falha não muda nada: a régua corre pelo relógio local a partir do fim do período. A tentativa
-    // repetida com id novo só é reconhecida quando o evento a identifica; sem isso, vale o id do evento.
-    // Como os outros eventos, só tem efeito (trilha e aviso) depois de o gateway confirmar a assinatura.
-    public function recordPaymentFailure(string $gatewaySubscriptionId, ?int $retryNumber, ?string $installmentId, string $eventId): SubscriptionSyncOutcome
-    {
-        $subscription = $this->subscriptions->findByGatewayId($gatewaySubscriptionId);
-
-        if ($subscription === null) {
-            Log::warning('Falha de cobrança de assinatura que nenhuma clínica tem: nada a registrar.', [
-                'gateway_subscription_id' => $gatewaySubscriptionId,
-            ]);
-
-            return SubscriptionSyncOutcome::Unmatched;
-        }
-
-        if ($this->paymentFailureRecorded($subscription, $gatewaySubscriptionId, $retryNumber, $installmentId, $eventId)) {
-            return SubscriptionSyncOutcome::AlreadyApplied;
-        }
-
-        if (! $this->isCurrentGatewaySubscription($subscription)) {
-            return $this->ignoreFailureOfReplaced($subscription);
-        }
-
-        if (! $this->gatewayConfirmsSubscription($subscription)) {
-            return SubscriptionSyncOutcome::Rejected;
-        }
-
-        return DB::transaction(fn (): SubscriptionSyncOutcome => $this->recordConfirmedPaymentFailure(
-            $subscription,
-            $gatewaySubscriptionId,
-            $retryNumber,
-            $installmentId,
-            $eventId,
-        ));
-    }
-
-    private function recordConfirmedPaymentFailure(ClinicSubscription $confirmed, string $gatewaySubscriptionId, ?int $retryNumber, ?string $installmentId, string $eventId): SubscriptionSyncOutcome
-    {
-        $clinic = $this->clinics->findForUpdate($confirmed->clinic_id);
-        $subscription = $this->subscriptions->find($confirmed->id);
-
-        if ($clinic === null || $subscription === null) {
-            return SubscriptionSyncOutcome::Unmatched;
-        }
-
-        if ($this->paymentFailureRecorded($subscription, $gatewaySubscriptionId, $retryNumber, $installmentId, $eventId)) {
-            return SubscriptionSyncOutcome::AlreadyApplied;
-        }
-
-        if (! $this->isCurrentGatewaySubscription($subscription)) {
-            return $this->ignoreFailureOfReplaced($subscription);
-        }
-
-        $this->audit->recordPaymentFailed($clinic, $subscription, $retryNumber, $installmentId, $eventId);
-        $this->notices->paymentFailed($subscription);
-
-        return SubscriptionSyncOutcome::Recorded;
-    }
-
-    private function isCurrentGatewaySubscription(ClinicSubscription $subscription): bool
-    {
-        return $subscription->status === SubscriptionStatus::Active && $subscription->source === SubscriptionSource::Gateway;
-    }
-
-    private function ignoreFailureOfReplaced(ClinicSubscription $subscription): SubscriptionSyncOutcome
-    {
-        Log::info('Falha de cobrança de assinatura que não é mais a vigente da clínica: nada a registrar.', [
-            'clinic_id' => $subscription->clinic_id,
-            'gateway_subscription_id' => $subscription->gateway_subscription_id,
-        ]);
-
-        return SubscriptionSyncOutcome::Unmatched;
-    }
-
-    private function gatewayConfirmsSubscription(ClinicSubscription $subscription): bool
-    {
-        $gatewaySubscriptionId = (string) $subscription->gateway_subscription_id;
-        $refusal = $this->paymentFailureRefusal($subscription, $this->gateway->subscription($gatewaySubscriptionId));
-
-        if ($refusal === null) {
-            return true;
-        }
-
-        $this->alerter->alert(
-            OperatorAlertType::SubscriptionDiverged,
-            $gatewaySubscriptionId,
-            $refusal.' A falha de cobrança não foi registrada nem avisada: conferir no gateway.',
-            ['clinic_id' => $subscription->clinic_id, 'gateway_subscription_id' => $gatewaySubscriptionId],
-        );
-
-        return false;
-    }
-
-    private function paymentFailureRecorded(ClinicSubscription $subscription, string $gatewaySubscriptionId, ?int $retryNumber, ?string $installmentId, string $eventId): bool
-    {
-        return $retryNumber === null && $installmentId === null
-            ? $this->audit->paymentFailureRecordedForEvent($subscription->clinic_id, $eventId)
-            : $this->audit->paymentFailureRecorded($subscription->clinic_id, $gatewaySubscriptionId, $retryNumber, $installmentId);
-    }
-
-    private function paymentFailureRefusal(ClinicSubscription $subscription, ?GatewaySubscription $remote): ?string
-    {
-        if ($remote === null) {
-            return 'A assinatura da falha de cobrança não existe no gateway.';
-        }
-
-        if ($remote->customerId !== $subscription->gateway_customer_id) {
-            return 'A assinatura da falha de cobrança é de outro cliente no gateway.';
-        }
-
-        if ($subscription->gateway_plan_change_price_id === null && $remote->amountCents !== $subscription->amount_cents) {
-            return "A assinatura da falha de cobrança cobra {$remote->amountCents} centavos no gateway e a da clínica é de {$subscription->amount_cents}.";
-        }
-
-        return null;
-    }
-
-    public function syncCancellation(string $gatewaySubscriptionId, ?string $reportedReason): SubscriptionSyncOutcome
-    {
-        $subscription = $this->subscriptions->findByGatewayId($gatewaySubscriptionId);
-
-        if ($subscription === null) {
-            Log::info('Cancelamento de assinatura que nenhuma clínica tem (como a inesperada que o próprio Luxclin cancelou): nada a fazer.', [
-                'gateway_subscription_id' => $gatewaySubscriptionId,
-            ]);
-
-            return SubscriptionSyncOutcome::Unmatched;
-        }
-
-        if ($this->cancellationSettled($subscription, $reportedReason)) {
-            return SubscriptionSyncOutcome::AlreadyApplied;
-        }
-
-        $remote = $this->gateway->subscription($gatewaySubscriptionId);
-
-        if ($remote?->active === true) {
-            throw PaymentGatewayUnavailableException::cancellationNotConfirmed($gatewaySubscriptionId);
-        }
-
-        return $this->applyCancellation($subscription, $remote, $reportedReason);
-    }
-
-    // Vale para o evento e para a reconciliação, que já leu a assinatura no gateway.
-    public function applyCancellation(ClinicSubscription $subscription, ?GatewaySubscription $remote, ?string $reportedReason): SubscriptionSyncOutcome
-    {
-        if ($remote === null || $remote->customerId !== $subscription->gateway_customer_id) {
-            $this->alerter->alert(
-                OperatorAlertType::SubscriptionDiverged,
-                (string) $subscription->gateway_subscription_id,
-                'Cancelamento de assinatura que o gateway não mostra como da clínica (não existe ou é de outro cliente): nada foi mudado, conferir no gateway.',
-                ['clinic_id' => $subscription->clinic_id, 'gateway_subscription_id' => $subscription->gateway_subscription_id],
-            );
-
-            return SubscriptionSyncOutcome::Rejected;
-        }
-
-        return DB::transaction(function () use ($subscription, $reportedReason): SubscriptionSyncOutcome {
-            $clinic = $this->clinics->findForUpdate($subscription->clinic_id);
-            $subscription = $this->subscriptions->findByGatewayIdForUpdate((string) $subscription->gateway_subscription_id);
-
-            if ($clinic === null || $subscription === null) {
-                return SubscriptionSyncOutcome::Unmatched;
-            }
-
-            if ($this->cancellationSettled($subscription, $reportedReason)) {
-                return SubscriptionSyncOutcome::AlreadyApplied;
-            }
-
-            $from = $clinic->access_status;
-            $subscription = $this->subscriptions->update($subscription, [
-                'canceled_at' => $subscription->canceled_at ?? now(),
-                'gateway_cancel_reason' => $reportedReason,
-            ]);
-            $clinic = $this->access->refreshStatus($clinic, $subscription);
-            $this->audit->recordSubscriptionCanceled($clinic, $from, $subscription, $reportedReason);
-            $this->notices->canceled($subscription);
-
-            return SubscriptionSyncOutcome::Recorded;
-        });
-    }
-
-    // A reconciliação que descobre antes o cancelamento pelo gateway não sabe o motivo: o evento que chega
-    // depois o completa, porque é ele que decide a régua. O cancelamento pelo owner fica como está.
-    private function cancellationSettled(ClinicSubscription $subscription, ?string $reportedReason): bool
-    {
-        if ($subscription->status === SubscriptionStatus::Ended) {
-            return true;
-        }
-
-        return $subscription->canceled_at !== null
-            && ($reportedReason === null || $subscription->canceled_by_user_id !== null || $subscription->gateway_cancel_reason !== null);
     }
 
     // O checkout da renovação é a chave; o pagamento também, porque o gateway duplica evento com id novo.
@@ -396,18 +212,15 @@ class SubscriptionLifecycleService
     // anterior. A agendada que não chegou ao gateway a tempo fica para depois, com o preço dela guardado.
     private function renewedPlan(ClinicSubscription $subscription, BillingPrice $price, bool $appliesScheduled, bool $chargesDowngrade, ?CarbonInterface $postponedTo, CarbonInterface $previousEnd): array
     {
-        if ($chargesDowngrade) {
-            return [
+        return match (true) {
+            $chargesDowngrade => [
                 'billing_price_id' => $price->id,
                 'amount_cents' => $price->amount_cents,
                 'scheduled_change_at' => $previousEnd,
                 'gateway_plan_change_price_id' => null,
                 'gateway_plan_change_id' => null,
-            ];
-        }
-
-        if ($appliesScheduled) {
-            return [
+            ],
+            $appliesScheduled => [
                 'plan' => $price->plan,
                 'interval' => $price->interval,
                 'billing_price_id' => $price->id,
@@ -417,14 +230,10 @@ class SubscriptionLifecycleService
                 'scheduled_change_at' => null,
                 'gateway_plan_change_price_id' => null,
                 'gateway_plan_change_id' => null,
-            ];
-        }
-
-        if ($subscription->scheduled_plan !== null) {
-            return $postponedTo === null ? [] : ['scheduled_change_at' => $postponedTo];
-        }
-
-        return ['gateway_plan_change_price_id' => null, 'gateway_plan_change_id' => null];
+            ],
+            $subscription->scheduled_plan !== null => $postponedTo === null ? [] : ['scheduled_change_at' => $postponedTo],
+            default => ['gateway_plan_change_price_id' => null, 'gateway_plan_change_id' => null],
+        };
     }
 
     // O upgrade passa para a cobrança seguinte do gateway e o downgrade, para o fim do período que esta
@@ -457,23 +266,17 @@ class SubscriptionLifecycleService
 
     private function renewalRefusal(ClinicSubscription $subscription, GatewaySubscriptionCheckout $paid, ?GatewaySubscription $remote, ?BillingPrice $price): ?string
     {
-        if ($remote === null) {
-            return 'A assinatura do evento não existe no gateway.';
-        }
-
-        if ($remote->customerId !== $subscription->gateway_customer_id || $paid->customerId !== $subscription->gateway_customer_id) {
-            return 'O cliente da renovação no gateway não é o da assinatura.';
-        }
-
-        if ($price === null || $paid->amountCents !== $price->amount_cents || $paid->paidAmountCents !== $price->amount_cents) {
-            return 'O valor da renovação no gateway não é o esperado.';
-        }
-
-        if ($price->gateway_product_id === null || $paid->productIds !== [$price->gateway_product_id]) {
-            return 'O produto da renovação no gateway não é o esperado.';
-        }
-
-        return null;
+        return match (true) {
+            $remote === null => 'A assinatura do evento não existe no gateway.',
+            $remote->customerId !== $subscription->gateway_customer_id
+                || $paid->customerId !== $subscription->gateway_customer_id => 'O cliente da renovação no gateway não é o da assinatura.',
+            $price === null
+                || $paid->amountCents !== $price->amount_cents
+                || $paid->paidAmountCents !== $price->amount_cents => 'O valor da renovação no gateway não é o esperado.',
+            $price->gateway_product_id === null
+                || $paid->productIds !== [$price->gateway_product_id] => 'O produto da renovação no gateway não é o esperado.',
+            default => null,
+        };
     }
 
     private function extend(string $gatewaySubscriptionId, GatewaySubscriptionCheckout $paid, GatewaySubscription $remote, BillingPrice $price, ?string $gatewayPaymentId): SyncDecision
@@ -486,21 +289,28 @@ class SubscriptionLifecycleService
             return new SyncDecision(SubscriptionSyncOutcome::Unmatched);
         }
 
-        if ($this->payments->findByGatewayCheckoutId($paid->id) !== null
-            || ($gatewayPaymentId !== null && $this->payments->existsForGatewayPayment($gatewayPaymentId))) {
-            return new SyncDecision(SubscriptionSyncOutcome::AlreadyApplied, $clinic->id);
-        }
+        return $this->unextendable($clinic, $subscription, $gatewaySubscriptionId, $paid, $gatewayPaymentId)
+            ?? $this->applyRenewal($clinic, $subscription, $paid, $remote, $price, $gatewayPaymentId);
+    }
 
-        if ($subscription->status === SubscriptionStatus::Ended) {
-            return new SyncDecision(
+    private function unextendable(Clinic $clinic, ClinicSubscription $subscription, string $gatewaySubscriptionId, GatewaySubscriptionCheckout $paid, ?string $gatewayPaymentId): ?SyncDecision
+    {
+        return match (true) {
+            $this->payments->findByGatewayCheckoutId($paid->id) !== null
+                || ($gatewayPaymentId !== null && $this->payments->existsForGatewayPayment($gatewayPaymentId)) => new SyncDecision(SubscriptionSyncOutcome::AlreadyApplied, $clinic->id),
+            $subscription->status === SubscriptionStatus::Ended => new SyncDecision(
                 SubscriptionSyncOutcome::Unmatched,
                 $clinic->id,
                 OperatorAlertType::UnexpectedRenewal,
                 'Renovação cobrada de uma assinatura que a clínica já substituiu: nada foi estendido, cancelamento pedido ao gateway, conferir o reembolso manual.',
                 replaced: [$gatewaySubscriptionId],
-            );
-        }
+            ),
+            default => null,
+        };
+    }
 
+    private function applyRenewal(Clinic $clinic, ClinicSubscription $subscription, GatewaySubscriptionCheckout $paid, GatewaySubscription $remote, BillingPrice $price, ?string $gatewayPaymentId): SyncDecision
+    {
         $from = $clinic->access_status;
         // O plano menor já cobrado e vencido que a rotina ainda não gravou vale antes de o período andar de novo.
         $subscription = $this->scheduledChanges->applyIfDue($clinic, $subscription, now()) ?? $subscription;

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Clinic;
 
+use App\DTOs\Clinic\NoticeRecipients;
 use App\Enums\ClinicNotice;
 use App\Enums\NoticeDelivery;
 use App\Enums\OperatorAlertType;
@@ -59,7 +60,7 @@ class ClinicNoticeService
         return $this->marks->pendingAttemptedBefore($now->copy()->startOfDay());
     }
 
-    // $composerFor recebe o payload e devolve o $compose. O payload é relido com a clínica travada, onde todo
+    // $composerFor recebe o payload e devolve o $compose. O payload é relido com a clínica travada, onde cada
     // evento o grava: um evento novo depois da leitura da rotina vale, e a falha não regrava o payload.
     public function retry(ClinicNoticeMark $pending, Closure $composerFor): NoticeDelivery
     {
@@ -133,6 +134,11 @@ class ClinicNoticeService
             return NoticeDelivery::Undelivered;
         }
 
+        return $this->dispatch($clinicId, $notice, $cycleKey, $notification, $recipients);
+    }
+
+    private function dispatch(string $clinicId, ClinicNotice $notice, string $cycleKey, Notification $notification, NoticeRecipients $recipients): NoticeDelivery
+    {
         $delivered = 0;
 
         try {

@@ -183,21 +183,14 @@ class EntitlementService
 
     private function enforcedModules(?string $clinicId, Closure $clinic): array
     {
-        if (! $this->enforcesModules()) {
-            return PlanModule::cases();
-        }
+        [$modules, $until] = $clinicId === null ? [null, null] : ($this->plannedModules[$clinicId] ?? [null, null]);
 
-        if ($clinicId === null) {
-            return [];
-        }
-
-        [$modules, $until] = $this->plannedModules[$clinicId] ?? [null, null];
-
-        if ($modules !== null && ($until === null || now()->lessThan($until))) {
-            return $modules;
-        }
-
-        return ($this->plannedModules[$clinicId] = $this->plannedModulesOf($clinic()))[0];
+        return match (true) {
+            ! $this->enforcesModules() => PlanModule::cases(),
+            $clinicId === null => [],
+            $modules !== null && ($until === null || now()->lessThan($until)) => $modules,
+            default => ($this->plannedModules[$clinicId] = $this->plannedModulesOf($clinic()))[0],
+        };
     }
 
     private function plannedModulesOf(?Clinic $clinic): array
@@ -221,30 +214,23 @@ class EntitlementService
 
     private function resolve(Clinic $clinic, ?ClinicSubscription $subscription, bool $withRecommendation): EffectivePlan
     {
-        if ($clinic->access_status->isConvertible()) {
-            return $this->plan($clinic, self::TRIAL_PLAN, PlanSource::Trial, recommended: $withRecommendation ? $this->recommendedAfterTrial($clinic) : null);
-        }
-
-        if ($subscription === null) {
-            return $this->plan($clinic, self::UNSUBSCRIBED_PLAN, null);
-        }
-
-        if ($this->downgradeDueAt($subscription, now())) {
-            return $this->plan(
+        return match (true) {
+            $clinic->access_status->isConvertible() => $this->plan($clinic, self::TRIAL_PLAN, PlanSource::Trial, recommended: $withRecommendation ? $this->recommendedAfterTrial($clinic) : null),
+            $subscription === null => $this->plan($clinic, self::UNSUBSCRIBED_PLAN, null),
+            $this->downgradeDueAt($subscription, now()) => $this->plan(
                 $clinic,
                 $subscription->scheduled_plan,
                 $subscription->source->planSource(),
                 $subscription->scheduled_interval ?? $subscription->interval,
-            );
-        }
-
-        return $this->plan(
-            $clinic,
-            $subscription->plan,
-            $subscription->source->planSource(),
-            $subscription->interval,
-            $this->scheduledChange($subscription),
-        );
+            ),
+            default => $this->plan(
+                $clinic,
+                $subscription->plan,
+                $subscription->source->planSource(),
+                $subscription->interval,
+                $this->scheduledChange($subscription),
+            ),
+        };
     }
 
     private function plan(Clinic $clinic, PlanCode $code, ?PlanSource $source, ?BillingInterval $interval = null, ?ScheduledPlanChange $scheduledChange = null, ?PlanCode $recommended = null): EffectivePlan

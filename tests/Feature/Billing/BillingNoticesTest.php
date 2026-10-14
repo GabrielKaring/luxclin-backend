@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\ClinicAccessStatus;
 use App\Enums\ClinicNotice;
 use App\Models\Clinic;
 use App\Models\ClinicNoticeMark;
@@ -9,7 +10,9 @@ use App\Models\ClinicSubscription;
 use App\Models\UndeliverableAddress;
 use App\Models\User;
 use App\Notifications\SubscriptionBlockWarningNotification;
+use App\Repositories\Contracts\BillingAuditRepositoryInterface;
 use App\Repositories\Contracts\ClinicNoticeMarkRepositoryInterface;
+use App\Repositories\Eloquent\BillingAuditRepository;
 use App\Repositories\Eloquent\ClinicNoticeMarkRepository;
 use Carbon\CarbonInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -153,6 +156,32 @@ it('aponta a nova tentativa dos avisos pendentes e termina com falha quando ela 
     $this->artisan('billing:process')
         ->expectsOutputToContain('avisos pendentes')
         ->expectsOutputToContain('A nova tentativa dos avisos por e-mail pendentes falhou, ver log.')
+        ->assertFailed();
+});
+
+it('aponta a falha da rotina numa clínica antes da falha dos avisos pendentes quando as duas acontecem na mesma execução', function (): void {
+    noticeClinic();
+    app()->bind(BillingAuditRepositoryInterface::class, fn () => new class extends BillingAuditRepository
+    {
+        // Falha em toda mudança de acesso, como um erro no meio da transação da clínica; não reproduz queda de conexão.
+        public function recordAccessChange(Clinic $clinic, ClinicAccessStatus $from, ?ClinicSubscription $subscription): void
+        {
+            throw new RuntimeException('falha ao registrar');
+        }
+    });
+    app()->bind(ClinicNoticeMarkRepositoryInterface::class, fn () => new class extends ClinicNoticeMarkRepository
+    {
+        // Falha na leitura dos pendentes, como o banco recusando a consulta; não reproduz a falha no meio do lote.
+        public function pendingAttemptedBefore(CarbonInterface $before): Collection
+        {
+            throw new RuntimeException('consulta recusada');
+        }
+    });
+    $this->travelTo(Carbon::parse('2026-04-05 12:00:00', 'UTC'));
+
+    $this->artisan('billing:process')
+        ->expectsOutputToContain('A rotina falhou em 1 clínica(s), ver log.')
+        ->doesntExpectOutputToContain('A nova tentativa dos avisos por e-mail pendentes falhou, ver log.')
         ->assertFailed();
 });
 

@@ -12,7 +12,9 @@ use App\Enums\WebhookEventStatus;
 use App\Models\BillingWebhookEvent;
 use App\Repositories\Contracts\BillingPaymentRepositoryInterface;
 use App\Repositories\Contracts\BillingWebhookEventRepositoryInterface;
+use App\Services\Billing\SubscriptionCancellationSyncService;
 use App\Services\Billing\SubscriptionLifecycleService;
+use App\Services\Billing\SubscriptionPaymentFailureService;
 use App\Services\Billing\SubscriptionSynchronizer;
 use App\Services\Observability\OperatorAlerter;
 use App\Services\Observability\PiiScrubber;
@@ -36,6 +38,8 @@ class AbacatePayWebhookService
         private readonly BillingWebhookEventRepositoryInterface $events,
         private readonly SubscriptionSynchronizer $synchronizer,
         private readonly SubscriptionLifecycleService $lifecycle,
+        private readonly SubscriptionPaymentFailureService $paymentFailures,
+        private readonly SubscriptionCancellationSyncService $cancellations,
         private readonly BillingPaymentRepositoryInterface $payments,
         private readonly OperatorAlerter $alerter,
     ) {}
@@ -50,32 +54,11 @@ class AbacatePayWebhookService
             return $inbox->status;
         }
 
-        if ($event['devMode'] !== (bool) config('services.abacatepay.dev_mode')) {
-            Log::warning('Webhook do gateway de pagamento de outro ambiente ignorado (Dev Mode trocado com produção).', [
-                'event_id' => $event['id'],
-                'type' => $event['event'],
-                'dev_mode' => $event['devMode'],
-            ]);
-
-            return $this->finish($inbox, WebhookEventStatus::Ignored);
-        }
-
         $type = AbacatePayEvent::tryFrom($event['event']);
+        $skipped = $this->skipped($event, $type, $checkoutId);
 
-        if ($type === null) {
-            return $this->finish($inbox, WebhookEventStatus::Ignored);
-        }
-
-        $missing = $this->missingIds($type, $event, $checkoutId);
-
-        if ($missing !== []) {
-            Log::warning('Webhook de pagamento sem o id que o tipo exige no corpo: recusado.', [
-                'event_id' => $event['id'],
-                'type' => $event['event'],
-                'missing' => implode(', ', $missing),
-            ]);
-
-            return $this->finish($inbox, WebhookEventStatus::Rejected);
+        if ($skipped !== null) {
+            return $this->finish($inbox, $skipped);
         }
 
         try {
@@ -118,6 +101,48 @@ class AbacatePayWebhookService
         }
     }
 
+    // Evento de outro ambiente ou de tipo que o Luxclin não trata é ignorado; sem o id que o tipo exige, recusado.
+    private function skipped(array $event, ?AbacatePayEvent $type, ?string $checkoutId): ?WebhookEventStatus
+    {
+        if ($this->fromOtherEnvironment($event) || $type === null) {
+            return WebhookEventStatus::Ignored;
+        }
+
+        return $this->lacksRequiredIds($type, $event, $checkoutId) ? WebhookEventStatus::Rejected : null;
+    }
+
+    private function fromOtherEnvironment(array $event): bool
+    {
+        if ($event['devMode'] === (bool) config('services.abacatepay.dev_mode')) {
+            return false;
+        }
+
+        Log::warning('Webhook do gateway de pagamento de outro ambiente ignorado (Dev Mode trocado com produção).', [
+            'event_id' => $event['id'],
+            'type' => $event['event'],
+            'dev_mode' => $event['devMode'],
+        ]);
+
+        return true;
+    }
+
+    private function lacksRequiredIds(AbacatePayEvent $type, array $event, ?string $checkoutId): bool
+    {
+        $missing = $this->missingIds($type, $event, $checkoutId);
+
+        if ($missing === []) {
+            return false;
+        }
+
+        Log::warning('Webhook de pagamento sem o id que o tipo exige no corpo: recusado.', [
+            'event_id' => $event['id'],
+            'type' => $event['event'],
+            'missing' => implode(', ', $missing),
+        ]);
+
+        return true;
+    }
+
     private function dispatch(AbacatePayEvent $type, array $event, ?string $checkoutId): WebhookEventStatus
     {
         $subscriptionId = $this->idOf($event, 'subscription');
@@ -133,13 +158,13 @@ class AbacatePayWebhookService
                 $checkoutId,
                 $this->idOf($event, 'payment'),
             )->webhookStatus(),
-            AbacatePayEvent::SubscriptionPaymentFailed => $this->lifecycle->recordPaymentFailure(
+            AbacatePayEvent::SubscriptionPaymentFailed => $this->paymentFailures->recordPaymentFailure(
                 $subscriptionId,
                 $this->retryNumberOf($event),
                 $this->stringOf($event['data']['installmentId'] ?? null, self::ID_LIMIT),
                 $event['id'],
             )->webhookStatus(),
-            AbacatePayEvent::SubscriptionCancelled => $this->lifecycle->syncCancellation(
+            AbacatePayEvent::SubscriptionCancelled => $this->cancellations->syncCancellation(
                 $subscriptionId,
                 $this->stringOf($event['data']['subscription']['cancelledDueTo'] ?? null, self::REASON_LIMIT),
             )->webhookStatus(),

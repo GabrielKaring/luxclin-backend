@@ -6,6 +6,7 @@ namespace App\Services\Billing;
 
 use App\DTOs\Billing\BillingReconciliationEntry;
 use App\DTOs\Billing\BillingReconciliationReport;
+use App\DTOs\Billing\GatewaySubscription;
 use App\Enums\OperatorAlertType;
 use App\Enums\SubscriptionSyncOutcome;
 use App\Exceptions\PaymentGatewayUnavailableException;
@@ -27,6 +28,7 @@ class BillingReconciliationService
         private readonly BillingPaymentRepositoryInterface $payments,
         private readonly SubscriptionSynchronizer $synchronizer,
         private readonly SubscriptionLifecycleService $lifecycle,
+        private readonly SubscriptionCancellationSyncService $cancellations,
         private readonly PaymentGatewayInterface $gateway,
         private readonly OperatorAlerter $alerter,
         private readonly GatewayPlanChangeService $planChanges,
@@ -89,10 +91,15 @@ class BillingReconciliationService
 
         if (! $remote->active) {
             return $subscription->canceled_at === null
-                ? $this->lifecycle->applyCancellation($subscription, $remote, null)
+                ? $this->cancellations->applyCancellation($subscription, $remote, null)
                 : null;
         }
 
+        return $this->reconcileActive($subscription, $remote);
+    }
+
+    private function reconcileActive(ClinicSubscription $subscription, GatewaySubscription $remote): ?SubscriptionSyncOutcome
+    {
         if ($subscription->canceled_at !== null) {
             return $this->diverged($subscription, 'A assinatura está cancelada na clínica e ativa no gateway, que ainda vai cobrar: cancelar no gateway.');
         }
@@ -127,23 +134,13 @@ class BillingReconciliationService
         $unknown = $this->unknownCheckouts($paid->ids);
         $undated = $this->unknownCheckouts($paid->undatedIds);
 
-        if ($undated !== []) {
-            return $this->diverged($subscription, 'A assinatura venceu na clínica e o gateway tem cobranças pagas que o Luxclin não registrou e sem data legível ('.implode(', ', $undated).'): não dá para saber se são deste período, nada foi estendido, conferir e aplicar à mão.');
-        }
-
-        if (count($unknown) === 1) {
-            return $this->lifecycle->renew((string) $subscription->gateway_subscription_id, $unknown[0], null);
-        }
-
-        if (count($unknown) > 1) {
-            return $this->diverged($subscription, 'A assinatura venceu na clínica e o gateway tem '.count($unknown).' cobranças pagas que o Luxclin não registrou ('.implode(', ', $unknown).'): nada foi estendido, conferir qual é a renovação e aplicar à mão.');
-        }
-
-        if ($subscription->current_period_end->copy()->addDays($this->planChanges->retryWindowDays())->lessThanOrEqualTo(now())) {
-            return $this->diverged($subscription, 'A assinatura venceu na clínica, as retentativas do gateway já acabaram e ela segue ativa lá, sem cobrança paga que o Luxclin consiga identificar: conferir se a renovação foi paga.');
-        }
-
-        return null;
+        return match (true) {
+            $undated !== [] => $this->diverged($subscription, 'A assinatura venceu na clínica e o gateway tem cobranças pagas que o Luxclin não registrou e sem data legível ('.implode(', ', $undated).'): não dá para saber se são deste período, nada foi estendido, conferir e aplicar à mão.'),
+            count($unknown) === 1 => $this->lifecycle->renew((string) $subscription->gateway_subscription_id, $unknown[0], null),
+            count($unknown) > 1 => $this->diverged($subscription, 'A assinatura venceu na clínica e o gateway tem '.count($unknown).' cobranças pagas que o Luxclin não registrou ('.implode(', ', $unknown).'): nada foi estendido, conferir qual é a renovação e aplicar à mão.'),
+            $subscription->current_period_end->copy()->addDays($this->planChanges->retryWindowDays())->lessThanOrEqualTo(now()) => $this->diverged($subscription, 'A assinatura venceu na clínica, as retentativas do gateway já acabaram e ela segue ativa lá, sem cobrança paga que o Luxclin consiga identificar: conferir se a renovação foi paga.'),
+            default => null,
+        };
     }
 
     private function unknownCheckouts(array $checkoutIds): array

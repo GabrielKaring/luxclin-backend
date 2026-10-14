@@ -16,7 +16,8 @@ use Illuminate\Support\Facades\Http;
 // assinaturas respondem na hora o estado montado pelo teste, sem o atraso do cache; a lista vem numa página só,
 // salvo quando o teste força `hasMore`, e aí `next` é o id do último item, como no real; o corpo de `subscriptions/cancel` não foi registrado em Dev Mode e aqui devolve a assinatura já cancelada.
 // `subscriptions/get` com id que o gateway não conhece responde 404 aqui; o real não foi sondado e pode ser 400.
-// `subscriptions/checkouts/list` lê só os checkouts montados pelo teste, numa página só, e o `startDate` compara a
+// `subscriptions/checkouts/list` lê só os checkouts montados pelo teste, numa página só salvo quando o teste força
+// `hasMore`, sem `next` utilizável, e o `startDate` compara a
 // data de `createdAt` no fuso de São Paulo, inclusiva; o corte do real não foi sondado. A recusa forçada de
 // `subscriptions/checkouts/get` usa o 400 "Checkout not found", sem confirmação de que o real responda assim.
 // O `createdAt` que a lista mostra pode ser omitido ou trocado pelo teste, mas o `startDate` segue filtrando pela
@@ -47,6 +48,8 @@ final class FakeAbacatePay
     private array $subscriptions = [];
 
     private bool $moreSubscriptionPages = false;
+
+    private bool $moreSubscriptionCheckoutPages = false;
 
     private array $refusedSubscriptionCheckouts = [];
 
@@ -155,6 +158,11 @@ final class FakeAbacatePay
     public function listSubscriptionsWithMorePages(): void
     {
         $this->moreSubscriptionPages = true;
+    }
+
+    public function listSubscriptionCheckoutsWithMorePages(): void
+    {
+        $this->moreSubscriptionCheckoutPages = true;
     }
 
     public function failProductLookupWith(string $error): void
@@ -357,7 +365,7 @@ final class FakeAbacatePay
             'success' => true,
             'data' => array_map(fn (array $item): array => $this->asListed([...$item, 'devMode' => ! $this->otherEnvironment]), $items),
             'error' => null,
-            'pagination' => ['hasMore' => false, 'next' => null, 'before' => null],
+            'pagination' => ['hasMore' => $this->moreSubscriptionCheckoutPages, 'next' => null, 'before' => null],
         ]);
     }
 

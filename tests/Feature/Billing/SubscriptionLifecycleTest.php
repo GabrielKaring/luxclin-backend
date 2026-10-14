@@ -27,6 +27,8 @@ use App\Notifications\SubscriptionSuspendedNotification;
 use App\Repositories\Contracts\ClinicNoticeMarkRepositoryInterface;
 use App\Repositories\Contracts\UndeliverableAddressRepositoryInterface;
 use App\Repositories\Eloquent\ClinicNoticeMarkRepository;
+use App\Services\Billing\AbacatePay\AbacatePayMapper;
+use App\Services\Billing\AbacatePay\AbacatePayTransport;
 use App\Services\Billing\AbacatePay\HttpAbacatePayClient;
 use App\Services\Billing\BillingNoticeService;
 use App\Services\Billing\Contracts\PaymentGatewayInterface;
@@ -691,6 +693,17 @@ describe('reconciliação diária', function (): void {
         'cobrança já conhecida listada sem data' => ['2026-10-09 12:00:00', '2026-11-09 12:00:00', [LIFECYCLE_ACTIVATION_CHECKOUT => ['createdAt' => '2026-10-13T12:11:00.406Z']], [], [LIFECYCLE_ACTIVATION_CHECKOUT => null], [LIFECYCLE_ACTIVATION_CHECKOUT]],
     ]);
 
+    it('não aplica a renovação sem webhook e termina com falha quando a lista de cobranças da assinatura no gateway tem outra página', function (): void {
+        lifecycleExpiredLocally('2026-10-09 12:00:00', '2026-11-09 12:00:00');
+        lifecycleRenewalInGateway($this->gateway);
+        $this->gateway->listSubscriptionCheckoutsWithMorePages();
+
+        $this->artisan('billing:reconcile')->assertFailed();
+
+        expect(lifecyclePeriodEnd())->toBe('2026-11-09 12:00:00')
+            ->and(BillingPayment::query()->count())->toBe(0);
+    });
+
     it('termina com falha e alerta quando o gateway recusa o checkout da renovação que ele listou', function (): void {
         lifecycleExpiredLocally('2026-10-09 12:00:00', '2026-11-09 12:00:00');
         lifecycleRenewalInGateway($this->gateway);
@@ -1133,7 +1146,7 @@ function lifecycleAfterPendingRead(Closure $interruption): void
 
 function lifecycleEndSubscriptionDuringGatewayLookup(): void
 {
-    app()->bind(PaymentGatewayInterface::class, fn () => new class extends HttpAbacatePayClient
+    app()->bind(PaymentGatewayInterface::class, fn () => new class(app(AbacatePayTransport::class), app(AbacatePayMapper::class)) extends HttpAbacatePayClient
     {
         // Encerra a assinatura local depois de o gateway responder e antes de o serviço abrir a transação; não reproduz outro processo concorrendo, o encerramento cai nesse ponto por construção.
         public function subscription(string $subscriptionId): ?GatewaySubscription
