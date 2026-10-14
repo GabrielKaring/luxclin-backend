@@ -80,7 +80,7 @@ class GatewayPlanChangeService
 
         $charged = $this->payments->countRenewalsOfSubscription($subscription->id)
             + $this->refusedRenewals->countUnpaidOfSubscription($subscription->id);
-        $retriesEndedBefore = $now->copy()->subDays(((int) config('billing.checkout.retry_attempts') + 1) * (int) config('billing.checkout.retry_every_days'));
+        $retriesEndedBefore = $now->copy()->subDays($this->retryWindowDays());
         $charge = $subscription->interval->after($charge);
 
         for ($skipped = 0; $skipped < $charged || $charge->lessThan($retriesEndedBefore); $skipped++) {
@@ -88,6 +88,12 @@ class GatewayPlanChangeService
         }
 
         return $charge;
+    }
+
+    // Da cobrança até o gateway desistir dela, com a folga de um intervalo para o aviso da última retentativa.
+    public function retryWindowDays(): int
+    {
+        return ((int) config('billing.checkout.retry_attempts') + 1) * (int) config('billing.checkout.retry_every_days');
     }
 
     public function chargeOverdue(ClinicSubscription $subscription, CarbonInterface $now): bool

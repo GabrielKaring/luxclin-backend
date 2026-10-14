@@ -9,7 +9,6 @@ use App\Enums\BillingInterval;
 use App\Enums\ClinicAccessStatus;
 use App\Enums\PlanChangeKind;
 use App\Enums\PlanCode;
-use App\Enums\PlanModule;
 use App\Enums\SubscriptionSource;
 use App\Exceptions\PaymentGatewayUnavailableException;
 use App\Exceptions\ResourceConflictException;
@@ -56,7 +55,7 @@ class PlanChangeService
             return match ($this->kindOf($subscription, $plan, $interval)) {
                 PlanChangeKind::Upgrade => $this->upgrade($clinic, $subscription, $plan),
                 PlanChangeKind::IntervalSwitch => $this->switchInterval($clinic, $subscription, $owner, $plan),
-                PlanChangeKind::UndoScheduledChange => $this->undoScheduledChange($clinic, $subscription),
+                PlanChangeKind::UndoScheduledChange => $this->undoScheduledChange($clinic, $subscription, self::CHARGED_DOWNGRADE),
                 PlanChangeKind::Downgrade => $this->downgrade($clinic, $subscription, $plan, $interval),
                 PlanChangeKind::AnnualToMonthly => throw ValidationException::withMessages(['interval' => [
                     'O plano anual não troca para o mensal. Cancele a assinatura, que segue valendo até o fim do período pago, e assine o mensal depois.',
@@ -77,27 +76,19 @@ class PlanChangeService
                 throw new ResourceConflictException('A assinatura não tem troca de plano agendada.');
             }
 
-            $this->undoScheduledChange($clinic, $subscription);
+            $this->undoScheduledChange($clinic, $subscription, 'A troca agendada já foi cobrada na renovação e vale a partir do fim do período pago: ela não pode ser desfeita.');
         });
     }
 
-    // A troca decide sobre o plano que a clínica vê: o menor já cobrado que passou do fim do período é
-    // gravado antes, como na rotina, para o pedido não ser julgado pelo plano maior que já não vale.
     private function settledSubscription(string $clinicId): array
     {
         $clinic = $this->clinics->find($clinicId) ?? throw new ModelNotFoundException;
-        $subscription = $this->changeableSubscription($clinic);
-        $applied = $this->scheduledChanges->applyDue($clinic, $subscription);
+        $this->scheduledChanges->applyDue($clinic, $this->changeableSubscription($clinic));
+        $clinic = $this->clinics->find($clinicId) ?? throw new ModelNotFoundException;
 
-        if ($applied === null) {
-            return [$clinic, $subscription];
-        }
-
-        return [$this->clinics->find($clinicId) ?? $clinic, $applied];
+        return [$clinic, $this->changeableSubscription($clinic)];
     }
 
-    // Só a assinatura paga pelo gateway, em dia e sem cancelamento troca de plano: as outras situações
-    // passam pelo checkout (assinar, reativar ou regularizar).
     private function changeableSubscription(Clinic $clinic): ClinicSubscription
     {
         $subscription = $this->access->subscriptionOf($clinic);
@@ -226,7 +217,7 @@ class PlanChangeService
 
         return new PlanChangeResult(
             scheduledChange: $this->scheduledChangeOf($subscription),
-            lostModules: $this->lostModules($subscription->plan, $plan),
+            lostModules: $subscription->plan->modulesLostTo($plan),
         );
     }
 
@@ -272,15 +263,17 @@ class PlanChangeService
 
         return new PlanChangeResult(
             scheduledChange: $this->scheduledChangeOf($subscription),
-            lostModules: $this->lostModules($subscription->plan, $plan),
+            lostModules: $subscription->plan->modulesLostTo($plan),
         );
     }
 
     // Só desfaz o que ainda não chegou ao gateway: lá a troca pedida não tem como ser retirada, e pedir a
     // volta deixaria duas trocas pendentes sem saber qual vale na renovação.
-    private function undoScheduledChange(Clinic $clinic, ClinicSubscription $subscription): PlanChangeResult
+    // Pedir de volta o plano atual por cima de um plano menor já cobrado não é desfazer: a recusa diz o
+    // que vale para quem pediu (a troca de plano ou a remoção da troca agendada).
+    private function undoScheduledChange(Clinic $clinic, ClinicSubscription $subscription, string $chargedRefusal): PlanChangeResult
     {
-        DB::transaction(function () use ($clinic, $subscription): void {
+        DB::transaction(function () use ($clinic, $subscription, $chargedRefusal): void {
             $clinic = $this->clinics->findForUpdate($clinic->id) ?? $clinic;
             $locked = $this->subscriptions->findForUpdate($subscription->id) ?? $subscription;
 
@@ -293,7 +286,7 @@ class PlanChangeService
             }
 
             if ($this->entitlements->awaitsPeriodEnd($locked)) {
-                throw new ResourceConflictException('A troca agendada já foi cobrada na renovação e vale a partir do fim do período pago: ela não pode ser desfeita.');
+                throw new ResourceConflictException($chargedRefusal);
             }
 
             $undone = $locked->scheduled_plan;
@@ -314,13 +307,5 @@ class PlanChangeService
     private function scheduledChangeOf(ClinicSubscription $subscription): ScheduledPlanChange
     {
         return new ScheduledPlanChange($subscription->scheduled_plan, $subscription->scheduled_interval, $subscription->scheduled_change_at);
-    }
-
-    private function lostModules(PlanCode $from, PlanCode $to): array
-    {
-        return array_values(array_filter(
-            $from->modules(),
-            fn (PlanModule $module): bool => ! in_array($module, $to->modules(), true),
-        ));
     }
 }

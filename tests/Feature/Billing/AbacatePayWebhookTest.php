@@ -15,6 +15,9 @@ use App\Models\BillingWebhookEvent;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
 use App\Models\User;
+use App\Notifications\SubscriptionPaymentConfirmedNotification;
+use App\Services\Pdf\Contracts\PdfRendererInterface;
+use App\Support\Cnpj;
 use Carbon\CarbonImmutable;
 use Database\Seeders\BillingPriceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -26,6 +29,7 @@ use Laravel\Passport\Passport;
 use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Support\FakeAbacatePay;
+use Tests\Support\FakePdfRenderer;
 
 uses(RefreshDatabase::class);
 
@@ -169,12 +173,18 @@ function webhookGatewaySubscriptionOf(Clinic $clinic): ?ClinicSubscription
         ->first();
 }
 
-function webhookActingAsOwnerOf(Clinic $clinic): void
+function webhookOwnerOf(Clinic $clinic): User
 {
     app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
     $owner = User::factory()->create(['clinic_id' => $clinic->id, 'is_active' => true]);
     $owner->assignRole('owner');
-    Passport::actingAs($owner);
+
+    return $owner;
+}
+
+function webhookActingAsOwnerOf(Clinic $clinic): void
+{
+    Passport::actingAs(webhookOwnerOf($clinic));
 }
 
 function webhookPaymentIdOf(Clinic $clinic): ?string
@@ -274,6 +284,51 @@ describe('ativação pelo pagamento confirmado no gateway', function (): void {
             ->and(webhookActivations($clinic))->toBe(1)
             ->and(Activity::query()->where('log_name', 'trial')->where('subject_id', $clinic->id)->where('description', 'converted')->count())->toBe(1)
             ->and(BillingWebhookEvent::query()->pluck('status')->map->value->all())->toBe(['processed', 'processed', 'processed']);
+    });
+
+    it('manda a confirmação da assinatura uma vez a cada owner ativo, com o recibo em PDF anexo, mesmo com entregas duplicadas', function (): void {
+        $pdf = new FakePdfRenderer;
+        app()->instance(PdfRendererInterface::class, $pdf);
+        $clinic = webhookTrialClinic();
+        $owners = [webhookOwnerOf($clinic), webhookOwnerOf($clinic)];
+        $inactiveOwner = tap(webhookOwnerOf($clinic))->update(['is_active' => false]);
+        $admin = User::factory()->create(['clinic_id' => $clinic->id, 'is_active' => true]);
+        $admin->assignRole('admin');
+        $checkout = webhookPendingCheckout($clinic);
+        webhookPaidInGateway($this->gateway);
+
+        foreach (['09-1-subscription.completed.json', '09-2-checkout.completed.json', '09-3-checkout.completed.json', '09-1-subscription.completed.json'] as $delivery) {
+            webhookPost(webhookFixture($delivery), WEBHOOK_CAPTURED_SIGNATURES[$delivery])->assertOk();
+        }
+
+        $payment = BillingPayment::query()->where('clinic_id', $clinic->id)->sole();
+
+        foreach ($owners as $owner) {
+            Notification::assertSentToTimes($owner, SubscriptionPaymentConfirmedNotification::class, 1);
+        }
+
+        Notification::assertNotSentTo($inactiveOwner, SubscriptionPaymentConfirmedNotification::class);
+        Notification::assertNotSentTo($admin, SubscriptionPaymentConfirmedNotification::class);
+
+        $mail = Notification::sent($owners[0], SubscriptionPaymentConfirmedNotification::class)->sole()->toMail();
+        $receipt = view('pdf.subscription-receipt', $pdf->lastData())->render();
+
+        expect($payment->billing_price_id)->toBe($checkout->billing_price_id)
+            ->and($mail->subject)->toBe('Assinatura confirmada: plano Profissional mensal')
+            ->and($mail->rawAttachments)->toHaveCount(1)
+            ->and($mail->rawAttachments[0]['name'])->toBe('recibo-luxclin-2026-10-13.pdf')
+            ->and($mail->rawAttachments[0]['options'])->toBe(['mime' => 'application/pdf'])
+            ->and($mail->rawAttachments[0]['data'])->toBe(FakePdfRenderer::CONTENTS)
+            ->and($receipt)->toContain(e($clinic->legal_name ?? $clinic->name))
+            ->toContain(Cnpj::format($clinic->document))
+            ->toContain('R$ 247,00')
+            ->toContain('Profissional')
+            ->toContain('Mensal')
+            ->toContain('13/10/2026 a 23/11/2026')
+            ->toContain('Cartão de crédito')
+            ->toContain($payment->id)
+            ->toContain(WEBHOOK_CAPTURED_PAYMENT)
+            ->toContain('não é nota fiscal');
     });
 
     it('volta para ativa a clínica fora do teste, com o período a partir do pagamento e os dias pagos restantes', function (Closure $setup, string $expectedEnd, string $since, CheckoutPurpose $purpose = CheckoutPurpose::New): void {
@@ -567,6 +622,7 @@ describe('assinatura inesperada', function (): void {
 
     it('mantém a assinatura que a ativação gravou e pede o cancelamento da mais antiga que a lista atrasada escondia, sem segundo pagamento', function (): void {
         $clinic = webhookTrialClinic();
+        webhookOwnerOf($clinic);
         webhookPendingCheckout($clinic);
         $this->gateway->withSubscriptionCheckout(WEBHOOK_CHECKOUT);
         $this->gateway->withSubscription(WEBHOOK_CHECKOUT, 'subs_maisNovaVistaNaAtivacao00', ['createdAt' => '2026-10-13T12:17:30.000Z']);

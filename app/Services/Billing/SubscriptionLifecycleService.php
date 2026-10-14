@@ -8,6 +8,7 @@ use App\DTOs\Billing\GatewaySubscription;
 use App\DTOs\Billing\GatewaySubscriptionCheckout;
 use App\DTOs\Billing\SyncDecision;
 use App\Enums\OperatorAlertType;
+use App\Enums\PaymentConfirmation;
 use App\Enums\SubscriptionStatus;
 use App\Enums\SubscriptionSyncOutcome;
 use App\Exceptions\PaymentGatewayUnavailableException;
@@ -45,6 +46,7 @@ class SubscriptionLifecycleService
         private readonly EntitlementService $entitlements,
         private readonly GatewayPlanChangeService $gatewayPlanChanges,
         private readonly ScheduledPlanChangeService $scheduledChanges,
+        private readonly BillingNoticeService $notices,
     ) {}
 
     // Cada renovação traz um checkout próprio: o período anda uma vez por checkout pago, a partir do
@@ -125,6 +127,7 @@ class SubscriptionLifecycleService
             }
 
             $this->audit->recordPaymentFailed($clinic, $subscription, $retryNumber, $installmentId, $eventId);
+            $this->notices->paymentFailed($subscription);
 
             return SubscriptionSyncOutcome::Recorded;
         });
@@ -188,6 +191,7 @@ class SubscriptionLifecycleService
             ]);
             $clinic = $this->access->refreshStatus($clinic, $subscription);
             $this->audit->recordSubscriptionCanceled($clinic, $from, $subscription, $reportedReason);
+            $this->notices->canceled($subscription);
 
             return SubscriptionSyncOutcome::Recorded;
         });
@@ -428,6 +432,7 @@ class SubscriptionLifecycleService
         $payment = $this->payments->create([
             'clinic_id' => $clinic->id,
             'clinic_subscription_id' => $subscription->id,
+            'billing_price_id' => $price->id,
             'gateway_checkout_id' => $paid->id,
             'gateway_payment_id' => $gatewayPaymentId,
             'amount_cents' => $paid->paidAmountCents,
@@ -462,6 +467,16 @@ class SubscriptionLifecycleService
 
         $clinic = $this->access->refreshStatus($clinic, $subscription);
         $this->audit->recordSubscriptionRenewed($clinic, $from, $subscription, $payment, $previousEnd);
+        $upgradedAtRenewal = $appliesScheduled && ! $chargesDowngrade;
+        $this->notices->paymentConfirmed(
+            $clinic,
+            $payment,
+            $price,
+            $upgradedAtRenewal ? PaymentConfirmation::RenewalWithNewPlan : PaymentConfirmation::Renewal,
+            $previousEnd,
+            $end,
+            $upgradedAtRenewal ? $previousPlan : null,
+        );
 
         // Cobrada depois do cancelamento: foi paga, então vale; quem decide o reembolso é o operador.
         return new SyncDecision(

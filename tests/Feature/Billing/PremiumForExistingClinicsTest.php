@@ -5,7 +5,6 @@ declare(strict_types=1);
 use App\Enums\PlanCode;
 use App\Enums\SubscriptionSource;
 use App\Enums\SubscriptionStatus;
-use App\Exceptions\ManualSubscriptionException;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
 use App\Services\Billing\EntitlementService;
@@ -94,10 +93,12 @@ it('semeia a agenda de demonstração dando Premium à clínica que ainda não t
     expectSingleIndefinitePremium($clinic);
 });
 
-it('recusa dar o Premium da agenda de demonstração à clínica em teste, sem gravar assinatura', function (): void {
+it('recusa dar o Premium da agenda de demonstração à clínica em teste com mensagem de erro, sem gravar assinatura', function (): void {
     $clinic = Clinic::factory()->trial()->create();
 
-    expect(fn () => $this->seed(DemoAgendaSeeder::class))->toThrow(ManualSubscriptionException::class);
+    $this->artisan('db:seed', ['--class' => DemoAgendaSeeder::class])
+        ->expectsOutputToContain('está em teste gratuito e não recebe assinatura manual')
+        ->assertSuccessful();
 
     expect(clinicSubscriptionsOf($clinic))->toBeEmpty();
 });

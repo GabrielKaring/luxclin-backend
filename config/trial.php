@@ -31,6 +31,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Lembretes de fim do teste (dias antes do fim, no fuso da clínica)
+    |--------------------------------------------------------------------------
+    |
+    | A rotina diária manda um lembrete por marco. Se ela passar de um marco
+    | sem rodar, só o mais próximo do fim sai. O lembrete do dia do fim sai
+    | quando a rotina vence o teste.
+    |
+    */
+    'ending_reminder_days' => [4, 1],
+
+    /*
+    |--------------------------------------------------------------------------
     | Chave das impressões de e-mail e CNPJ que já passaram por uma clínica
     |--------------------------------------------------------------------------
     |

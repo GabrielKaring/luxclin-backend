@@ -12,6 +12,7 @@ use App\Models\BillingPrice;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
 use App\Models\User;
+use App\Notifications\SubscriptionCancellationScheduledNotification;
 use Database\Seeders\BillingPriceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -121,6 +122,10 @@ it('cancela no gateway na hora, registra quem pediu, o motivo e o comentário, d
         ->and(cancellationsRequested())->toBe(1);
 
     cancellationRequest(['reason' => 'other'])->assertConflict()->assertJsonPath('code', 'RESOURCE_CONFLICT');
+
+    Notification::assertSentToTimes($owner, SubscriptionCancellationScheduledNotification::class, 1);
+    Notification::assertSentTo($owner, SubscriptionCancellationScheduledNotification::class, fn (SubscriptionCancellationScheduledNotification $notification): bool => str_contains(clinicNoticeText($notification), 'O acesso completo segue até 13/12/2026')
+        && str_contains(clinicNoticeText($notification), 'Em 12/01/2027, o acesso é bloqueado'));
 
     $this->travelTo(Carbon::parse('2026-12-13 12:59:00', 'UTC'));
     $this->getJson('/api/v1/me')->assertOk()->assertJsonPath('data.clinic.access.status', 'active');
@@ -274,8 +279,8 @@ it('converte o trecho pago no plano maior pelo valor pago nele, e não pelo cat�
     cancellationOwnerOf(cancellationChargedDowngradeClinic());
 
     if ($paidInProfissional) {
-        BillingPayment::factory()->create(['clinic_subscription_id' => cancellationSubscription()->id, 'amount_cents' => 24700, 'paid_at' => Carbon::parse('2026-11-13 13:00:00', 'UTC')]);
-        BillingPayment::factory()->create(['clinic_subscription_id' => cancellationSubscription()->id, 'amount_cents' => 14700, 'paid_at' => Carbon::parse('2026-12-13 13:05:00', 'UTC')]);
+        BillingPayment::factory()->create(['clinic_subscription_id' => cancellationSubscription()->id, 'billing_price_id' => cancellationPrice(PlanCode::Profissional)->id, 'amount_cents' => 24700, 'paid_at' => Carbon::parse('2026-11-13 13:00:00', 'UTC')]);
+        BillingPayment::factory()->create(['clinic_subscription_id' => cancellationSubscription()->id, 'billing_price_id' => cancellationPrice(PlanCode::Essencial)->id, 'amount_cents' => 14700, 'paid_at' => Carbon::parse('2026-12-13 13:05:00', 'UTC')]);
     }
 
     cancellationPrice(PlanCode::Profissional)->update(['active' => false]);

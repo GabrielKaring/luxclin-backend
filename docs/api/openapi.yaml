@@ -4135,7 +4135,7 @@ paths:
                               status:
                                 type: string
                                 example: active
-                                description: 'Acesso efetivo da clínica: trial, trial_expired, active, past_due (período pago vencido, ainda com acesso total), suspended (pagamento em atraso, só consulta), canceled (assinatura cancelada depois do fim do período, só consulta) ou blocked (só o perfil, as exportações e a LGPD). Calculado pelas datas na hora da leitura: o teste ou o período que venceu já aparece no estado seguinte'
+                                description: 'Acesso efetivo da clínica: trial, trial_expired, active, past_due (período pago vencido, ainda com acesso total), suspended (pagamento em atraso, só consulta), canceled (assinatura cancelada depois do fim do período, só consulta) ou blocked (só o perfil, a lista de clientes em GET /clients, as exportações e a LGPD). Calculado pelas datas na hora da leitura: o teste ou o período que venceu já aparece no estado seguinte'
                               trial_ends_at:
                                 type: string
                                 example: null

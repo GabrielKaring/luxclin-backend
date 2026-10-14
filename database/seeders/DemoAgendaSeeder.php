@@ -71,6 +71,12 @@ class DemoAgendaSeeder extends Seeder
             return;
         }
 
+        if ($clinic->access_status->isConvertible()) {
+            $this->command->error('A primeira clínica está em teste gratuito e não recebe assinatura manual. Converta-a com clinic:convert-trial antes.');
+
+            return;
+        }
+
         $roles->provisionClinicRoles($clinic->id);
         $subscriptions->grantUnlessSubscribed($clinic, new ManualSubscriptionGrant(PlanCode::Premium, null, null));
 

@@ -28,6 +28,12 @@ enum OperatorAlertType: string
 
     case GatewayPlanChangeFailed = 'gateway_plan_change_failed';
 
+    case ReplacedSubscriptionNotCanceled = 'replaced_subscription_not_canceled';
+
+    case ClinicNoticeUndelivered = 'clinic_notice_undelivered';
+
+    case ClinicNoticeAbandoned = 'clinic_notice_abandoned';
+
     public function title(): string
     {
         return match ($this) {
@@ -42,6 +48,9 @@ enum OperatorAlertType: string
             self::SubscriptionDiverged => 'Assinatura no gateway diverge da local (cliente, valor ou cancelamento)',
             self::UpgradeChargeUnapplied => 'Cobrança avulsa de upgrade paga e não aplicada: conferir o reembolso',
             self::GatewayPlanChangeFailed => 'Troca de plano não registrada no gateway: a próxima renovação seria cobrada pelo plano anterior',
+            self::ReplacedSubscriptionNotCanceled => 'Assinatura substituída não foi cancelada no gateway: ela pode cobrar de novo',
+            self::ClinicNoticeUndelivered => 'Aviso por e-mail à clínica sem destinatário: nenhum owner ou admin ativo recebe e-mail',
+            self::ClinicNoticeAbandoned => 'Aviso por e-mail à clínica abandonado depois das novas tentativas',
         };
     }
 
@@ -57,7 +66,10 @@ enum OperatorAlertType: string
             self::PaymentReversed,
             self::SubscriptionDiverged,
             self::UpgradeChargeUnapplied,
-            self::GatewayPlanChangeFailed => 24 * 60,
+            self::GatewayPlanChangeFailed,
+            self::ReplacedSubscriptionNotCanceled,
+            self::ClinicNoticeUndelivered,
+            self::ClinicNoticeAbandoned => 24 * 60,
         };
     }
 }

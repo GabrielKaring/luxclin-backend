@@ -21,6 +21,7 @@ class ScheduledPlanChangeService
         private readonly BillingAuditRepositoryInterface $audit,
         private readonly EntitlementService $entitlements,
         private readonly GatewayPlanChangeService $gatewayPlanChanges,
+        private readonly BillingNoticeService $notices,
     ) {}
 
     public function downgrades(ClinicSubscription $subscription, PlanCode $target): bool
@@ -58,6 +59,7 @@ class ScheduledPlanChangeService
         ]));
 
         $this->audit->recordScheduledPlanChangeApplied($clinic, $locked, $from);
+        $this->notices->downgraded($locked, $from);
 
         return $locked;
     }

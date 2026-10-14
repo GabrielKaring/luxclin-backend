@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Billing;
 
 use App\DTOs\Billing\PaymentReversalResult;
+use App\Enums\CancellationOrigin;
 use App\Enums\OperatorAlertType;
 use App\Enums\PaymentReversal;
 use App\Enums\SubscriptionSource;
@@ -35,6 +36,7 @@ class PaymentReversalService
         private readonly GatewayCancellationService $gatewayCancellations,
         private readonly OperatorAlerter $alerter,
         private readonly BillingCheckoutRepositoryInterface $checkouts,
+        private readonly BillingNoticeService $notices,
     ) {}
 
     // O gateway não reembolsa assinatura pela API: o operador devolve no painel e registra aqui, que
@@ -101,6 +103,11 @@ class PaymentReversalService
 
             $clinic = $this->access->refreshStatus($this->clinics->find($clinic->id) ?? $clinic, $current);
             $this->audit->recordPaymentReversed($clinic, $from, $current, $payment, $previousEnd);
+
+            match ($reversal) {
+                PaymentReversal::Refund => $this->notices->canceled($current, CancellationOrigin::Refund),
+                PaymentReversal::Chargeback => $this->notices->chargedBack($current),
+            };
 
             // Dentro da transação: o gateway fora desfaz o registro, e o operador roda de novo.
             $this->gatewayCancellations->cancelIfActive((string) $current->gateway_subscription_id);

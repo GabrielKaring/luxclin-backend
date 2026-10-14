@@ -7,38 +7,34 @@ namespace App\Services\Clinic;
 use App\DTOs\Billing\ManualSubscriptionGrant;
 use App\DTOs\Clinic\DeletionWarning;
 use App\Enums\ClinicAccessStatus;
-use App\Enums\ClinicRole;
 use App\Enums\OperatorAlertType;
 use App\Enums\TrialActivity;
 use App\Enums\TrialFingerprintKind;
 use App\Enums\TrialRoutineOutcome;
 use App\Exceptions\ClinicTrialException;
 use App\Models\Clinic;
-use App\Models\User;
 use App\Notifications\TrialDeletionWarningNotification;
 use App\Repositories\Contracts\BillingCheckoutRepositoryInterface;
 use App\Repositories\Contracts\BillingPaymentRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\ClinicSubscriptionRepositoryInterface;
 use App\Repositories\Contracts\TrialAuditRepositoryInterface;
-use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Billing\EntitlementService;
 use App\Services\Billing\ManualSubscriptionService;
-use App\Services\Mail\DeliverabilityGuard;
 use App\Services\Observability\OperatorAlerter;
 use App\Support\Cnpj;
 use Carbon\CarbonInterface;
 use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class ClinicTrialService
 {
     public function __construct(
         private readonly ClinicRepositoryInterface $clinics,
         private readonly TrialAuditRepositoryInterface $audit,
-        private readonly UserRepositoryInterface $users,
-        private readonly DeliverabilityGuard $deliverability,
+        private readonly ClinicRecipientService $recipients,
         private readonly OperatorAlerter $alerter,
         private readonly TrialFingerprintService $fingerprints,
         private readonly ManualSubscriptionService $manualSubscriptions,
@@ -213,12 +209,14 @@ class ClinicTrialService
             return $chosen;
         }
 
-        if (! $this->dispatchDeletionWarning($chosen, $now)) {
+        $outcome = $this->dispatchDeletionWarning($chosen, $now);
+
+        if ($outcome === null) {
             return TrialRoutineOutcome::Unchanged;
         }
 
         return DB::transaction(
-            fn (): TrialRoutineOutcome => $this->recordDeletionWarning($clinicId, $now, $chosen->outcome),
+            fn (): TrialRoutineOutcome => $this->recordDeletionWarning($clinicId, $now, $outcome),
         );
     }
 
@@ -231,7 +229,7 @@ class ClinicTrialService
     public function retainedForLackOfRecipient(CarbonInterface $now): array
     {
         return $this->clinics->expiredTrialsAwaitingWarning($this->warningCutoff($now))
-            ->reject(fn (Clinic $clinic): bool => $this->deletionWarningRecipient($clinic) !== null)
+            ->reject(fn (Clinic $clinic): bool => $this->recipients->noticeRecipients($clinic->id) !== null)
             ->values()
             ->all();
     }
@@ -244,9 +242,9 @@ class ClinicTrialService
             return TrialRoutineOutcome::Unchanged;
         }
 
-        $recipient = $this->deletionWarningRecipient($clinic);
+        $recipients = $this->recipients->noticeRecipients($clinic->id);
 
-        if ($recipient === null) {
+        if ($recipients === null) {
             Log::warning('Clínica com teste vencido sem owner ou admin ativo que receba e-mail: aviso de eliminação não enviado, clínica retida.', [
                 'clinic_id' => $clinic->id,
             ]);
@@ -254,31 +252,46 @@ class ClinicTrialService
             return TrialRoutineOutcome::Retained;
         }
 
-        return new DeletionWarning($clinic, $recipient['user'], $recipient['outcome']);
+        return new DeletionWarning($clinic, $recipients, $recipients->admin ? TrialRoutineOutcome::WarnedAdmin : TrialRoutineOutcome::Warned);
     }
 
     /**
      * A data prometida sai do mesmo instante que vira a marca: com `trial_deletion_warned_at = $now`,
      * o `deletionAt` da clínica é exatamente o que o e-mail diz.
-     *
-     * @return bool falso quando a guarda de entregabilidade descartou o endereço depois da escolha
+     * @return TrialRoutineOutcome|null null quando a guarda de entregabilidade descartou todos os endereços depois da escolha
      */
-    private function dispatchDeletionWarning(DeletionWarning $warning, CarbonInterface $now): bool
+    private function dispatchDeletionWarning(DeletionWarning $warning, CarbonInterface $now): ?TrialRoutineOutcome
     {
         $clinic = $warning->clinic;
+        $deletionAt = $this->deletionDate($clinic->trial_ends_at, $now);
+        $delivered = 0;
 
-        return $warning->recipient->notify(new TrialDeletionWarningNotification(
-            $clinic->name,
-            $this->deletionDate($clinic->trial_ends_at, $now),
-            $clinic->timezone,
-            $warning->recipient->email,
-        ));
+        try {
+            foreach ($warning->recipients->users as $recipient) {
+                $delivered += $recipient->notify(new TrialDeletionWarningNotification(
+                    $clinic->name,
+                    $deletionAt,
+                    $clinic->timezone,
+                    $recipient->email,
+                )) ? 1 : 0;
+            }
+        } catch (Throwable $e) {
+            if ($delivered === 0) {
+                throw $e;
+            }
+
+            Log::error('Aviso de eliminação despachado só a parte dos destinatários: os demais ficam sem ele, para não repetir a quem já recebeu.', [
+                'clinic_id' => $clinic->id,
+                'delivered' => $delivered,
+                'exception' => $e,
+            ]);
+
+            return TrialRoutineOutcome::WarnedPartially;
+        }
+
+        return $delivered === 0 ? null : $warning->outcome;
     }
 
-    /**
-     * Uma conversão entre o despacho e a gravação vence: o e-mail já saiu, mas a clínica
-     * convertida não recebe marca de eliminação.
-     */
     private function recordDeletionWarning(string $clinicId, CarbonInterface $now, TrialRoutineOutcome $outcome): TrialRoutineOutcome
     {
         $clinic = $this->clinics->findForUpdate($clinicId);
@@ -288,7 +301,9 @@ class ClinicTrialService
                 'clinic_id' => $clinicId,
             ]);
 
-            return TrialRoutineOutcome::Unchanged;
+            return $outcome === TrialRoutineOutcome::WarnedPartially
+                ? TrialRoutineOutcome::WarnedPartiallyUnrecorded
+                : TrialRoutineOutcome::WarnedUnrecorded;
         }
 
         $this->transition($clinic, TrialActivity::DeletionWarned, [
@@ -296,33 +311,6 @@ class ClinicTrialService
         ]);
 
         return $outcome;
-    }
-
-    /**
-     * Os owners ativos primeiro, do mais antigo para o mais novo; nenhum deles recebendo
-     * e-mail, os admins ativos na mesma ordem. Desativado não entra: não consegue entrar
-     * para exportar o que o aviso pede.
-     *
-     * @return array{user: User, outcome: TrialRoutineOutcome}|null
-     */
-    private function deletionWarningRecipient(Clinic $clinic): ?array
-    {
-        $owner = $this->firstReachable($clinic, ClinicRole::Owner);
-
-        if ($owner !== null) {
-            return ['user' => $owner, 'outcome' => TrialRoutineOutcome::Warned];
-        }
-
-        $admin = $this->firstReachable($clinic, ClinicRole::Admin);
-
-        return $admin === null ? null : ['user' => $admin, 'outcome' => TrialRoutineOutcome::WarnedAdmin];
-    }
-
-    private function firstReachable(Clinic $clinic, ClinicRole $role): ?User
-    {
-        return $this->users->allByRoleInClinic($clinic->id, $role->value)->first(
-            fn (User $user): bool => $user->is_active && $this->deliverability->blocking($user->email) === null,
-        );
     }
 
     private function alertRetention(string $clinicId): void

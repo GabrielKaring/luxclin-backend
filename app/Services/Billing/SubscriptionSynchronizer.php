@@ -13,6 +13,7 @@ use App\Enums\CheckoutPurpose;
 use App\Enums\CheckoutStatus;
 use App\Enums\ClinicAccessStatus;
 use App\Enums\OperatorAlertType;
+use App\Enums\PaymentConfirmation;
 use App\Enums\PlanCode;
 use App\Enums\SubscriptionSource;
 use App\Enums\SubscriptionStatus;
@@ -34,10 +35,12 @@ use App\Services\Billing\Contracts\PaymentGatewayInterface;
 use App\Services\Clinic\ClinicAccessService;
 use App\Services\Clinic\ClinicTrialService;
 use App\Services\Observability\OperatorAlerter;
+use App\Services\Observability\PiiScrubber;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class SubscriptionSynchronizer
 {
@@ -57,10 +60,9 @@ class SubscriptionSynchronizer
         private readonly OperatorAlerter $alerter,
         private readonly UpgradeChargeService $upgradeCharges,
         private readonly GatewayCancellationService $gatewayCancellations,
+        private readonly BillingNoticeService $notices,
     ) {}
 
-    // O evento só aponta o checkout: nada é ativado pelo que ele diz, e sim pelo que o gateway confirma.
-    // O efeito vale uma vez por checkout, decidido com a clínica e o checkout relidos com lock.
     public function sync(string $gatewayCheckoutId, SyncHint $hint = new SyncHint): SubscriptionSyncOutcome
     {
         $checkout = $this->checkouts->findByGatewayId($gatewayCheckoutId);
@@ -152,7 +154,20 @@ class SubscriptionSynchronizer
         }
     }
 
-    // O evento repetido do mesmo checkout (o gateway manda mais de um) não consulta o gateway de novo.
+    public function reportReplacedCancellationFailure(string $gatewaySubscriptionId, Throwable $e): void
+    {
+        $this->alerter->alert(
+            OperatorAlertType::ReplacedSubscriptionNotCanceled,
+            $gatewaySubscriptionId,
+            'A assinatura que a clínica substituiu (regularização ou troca para o anual) não foi cancelada no gateway depois das tentativas: ela pode cobrar de novo junto com a nova. Cancelar no painel e conferir se houve cobrança a reembolsar.',
+            [
+                'clinic_id' => $this->subscriptions->findByGatewayId($gatewaySubscriptionId)?->clinic_id,
+                'gateway_subscription_id' => $gatewaySubscriptionId,
+                'error' => PiiScrubber::text($e->getMessage()),
+            ],
+        );
+    }
+
     private function settledOutcome(BillingCheckout $checkout, SyncHint $hint): ?SubscriptionSyncOutcome
     {
         return match ($checkout->status) {
@@ -172,7 +187,6 @@ class SubscriptionSynchronizer
             return null;
         }
 
-        // Quem ativou pode ter sido o checkout.completed, que não traz o pagamento.
         if ($hint->paymentId !== null) {
             $this->payments->attachGatewayPaymentId($checkout->gateway_checkout_id, $hint->paymentId);
         }
@@ -242,8 +256,6 @@ class SubscriptionSynchronizer
         };
     }
 
-    // Fica a assinatura que a ativação gravou, não a mais antiga da lista: com o cache do gateway, a
-    // ativação pode ter visto só a mais nova.
     private function extrasOfPaid(Clinic $clinic, BillingCheckout $checkout, array $subscriptions): SyncDecision
     {
         $kept = $this->subscriptions->findActivatedBy($checkout->gateway_checkout_id)?->gateway_subscription_id;
@@ -263,7 +275,6 @@ class SubscriptionSynchronizer
         $kept = $this->oldest($subscriptions);
         $refusal = $this->refusalOf($checkout, $paid, $kept, $price);
 
-        // A recusa é suspeita: quem cancela e reembolsa é o operador, não o webhook.
         if ($refusal !== null) {
             $charging = $this->activeIds($subscriptions);
 
@@ -275,8 +286,6 @@ class SubscriptionSynchronizer
         $current = $this->subscriptions->currentFor($clinic->id);
         $replaced = [];
 
-        // A assinatura viva no gateway continua cobrando: uma segunda cobraria em dobro, salvo a que
-        // regulariza o atraso ou troca a mensal pela anual, que a substitui e a cancela depois de paga.
         if ($current?->source === SubscriptionSource::Gateway && $current->canceled_at === null) {
             if (! $this->regularizes($clinic, $checkout, $current) && ! $this->switchesInterval($checkout, $current)) {
                 $this->checkouts->discard($checkout, now());
@@ -330,7 +339,6 @@ class SubscriptionSynchronizer
         };
     }
 
-    // O pago recusado sai de pendente: o owner não vê mais como aberto um link que já foi pago.
     private function reject(BillingCheckout $checkout, string $reason, array $charging = []): SyncDecision
     {
         $this->checkouts->markRejected($checkout);
@@ -400,6 +408,7 @@ class SubscriptionSynchronizer
             'clinic_id' => $clinic->id,
             'clinic_subscription_id' => $subscription->id,
             'billing_checkout_id' => $checkout->id,
+            'billing_price_id' => $price->id,
             'gateway_checkout_id' => $checkout->gateway_checkout_id,
             'gateway_payment_id' => $gatewayPaymentId,
             'amount_cents' => $paid->paidAmountCents,
@@ -408,15 +417,18 @@ class SubscriptionSynchronizer
             'paid_at' => $start,
         ]);
 
-        // O índice de um pendente por clínica garante que o pago era o único pendente: nada mais a descartar.
         $this->checkouts->markPaid($checkout);
         $this->audit->recordSubscriptionActivated($clinic, $from, $subscription, $payment, $credited);
+        $this->notices->paymentConfirmed(
+            $clinic,
+            $payment,
+            $price,
+            PaymentConfirmation::ofCheckout($checkout->purpose),
+            $subscription->current_period_start,
+            $subscription->current_period_end,
+        );
     }
 
-    // Pagou durante o teste: os dias que faltavam dele vão para o fim do período. Reassinou com a
-    // cancelada ainda paga, ou trocou a mensal pela anual: os dias pagos que faltavam também. O gateway
-    // ancora a anual no pagamento, então o fim local fica esses dias à frente da cobrança dele, sempre os
-    // mesmos, porque a renovação estende a partir do fim local.
     private function creditedSeconds(Clinic $clinic, ?ClinicSubscription $current, BillingCheckout $checkout, BillingPrice $price, CarbonInterface $start): int
     {
         if ($this->trials->isTrialRunning($clinic, $start)) {

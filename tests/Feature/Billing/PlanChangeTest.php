@@ -23,7 +23,10 @@ use App\Models\ClinicSubscription;
 use App\Models\Commission;
 use App\Models\Procedure;
 use App\Models\User;
+use App\Notifications\SubscriptionDowngradedNotification;
+use App\Notifications\SubscriptionPaymentConfirmedNotification;
 use App\Services\Billing\EntitlementService;
+use App\Services\Billing\ScheduledPlanChangeService;
 use Database\Seeders\BillingPriceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -281,7 +284,7 @@ describe('upgrade com cobrança da diferença', function (): void {
 
     it('aplica o upgrade pago uma vez só, na hora, e pede a troca ao gateway uma vez com o subu guardado', function (Closure $confirm): void {
         $clinic = planChangeClinic();
-        planChangeOwnerOf($clinic);
+        $owner = planChangeOwnerOf($clinic);
         $this->gateway->withSubscription(PLAN_CHANGE_ACTIVATION_CHECKOUT, PLAN_CHANGE_SUBSCRIPTION, ['amount' => 14700]);
         planChangeRequest('profissional', 'monthly')->assertCreated();
         $charge = planChangePendingCharge();
@@ -302,7 +305,10 @@ describe('upgrade com cobrança da diferença', function (): void {
             ->and($clinic->fresh()->financial_module_since?->utc()->format('Y-m-d H:i:s'))->toBe(PLAN_CHANGE_NOW)
             ->and(planChangeRequests())->toBe([['id' => PLAN_CHANGE_SUBSCRIPTION, 'productId' => $profissional->gateway_product_id, 'quantity' => 1]])
             ->and($subscription->gateway_plan_change_id)->toStartWith('subu_')
-            ->and(planChangeAlerts(($this->log)()))->toBe([]);
+            ->and(planChangeAlerts(($this->log)()))->toBe([])
+            ->and(clinicNoticesSentTo($owner))->toBe(['SubscriptionPaymentConfirmedNotification' => 1]);
+        Notification::assertSentTo($owner, SubscriptionPaymentConfirmedNotification::class, fn (SubscriptionPaymentConfirmedNotification $notification): bool => $notification->toMail()->subject === 'Upgrade confirmado: plano Profissional'
+            && str_contains(clinicNoticeText($notification), '(antes, Essencial)'));
 
         $this->getJson('/api/v1/billing/subscription')->assertOk()->assertJsonPath('data.payments', [[
             'paid_at' => now()->toISOString(),
@@ -396,7 +402,7 @@ describe('upgrade com cobrança da diferença', function (): void {
 });
 
 describe('upgrade com diferença abaixo do mínimo', function (): void {
-    it('agenda o upgrade para a próxima cobrança do gateway, antes do fim local com dias creditados, só o pede ao gateway na véspera dela e só aplica na renovação pelo preço novo', function (PlanCode $renewedAt, string $status, array $expected, array $alerts): void {
+    it('agenda o upgrade para a próxima cobrança do gateway, antes do fim local com dias creditados, só o pede ao gateway na véspera dela e só aplica na renovação pelo preço novo', function (PlanCode $renewedAt, string $status, array $expected, array $alerts, array $notices): void {
         config(['billing.min_proration_cents' => 100000]);
         $this->travelTo(Carbon::parse('2026-12-01 12:00:00', 'UTC'));
         $clinic = planChangeClinic([
@@ -404,7 +410,7 @@ describe('upgrade com diferença abaixo do mínimo', function (): void {
             'current_period_end' => Carbon::parse('2026-12-27 13:00:00', 'UTC'),
             'gateway_anchored_at' => Carbon::parse(PLAN_CHANGE_ANCHOR, 'UTC'),
         ]);
-        planChangeOwnerOf($clinic);
+        $owner = planChangeOwnerOf($clinic);
         $this->gateway->withSubscription(PLAN_CHANGE_ACTIVATION_CHECKOUT, PLAN_CHANGE_SUBSCRIPTION, ['amount' => 14700]);
         $scheduled = ['plan' => 'profissional', 'interval' => 'monthly', 'effective_at' => '2026-12-13T13:00:00.000000Z'];
 
@@ -438,10 +444,11 @@ describe('upgrade com diferença abaixo do mínimo', function (): void {
             'scheduled_plan' => $subscription->scheduled_plan,
             'change_pending_at_gateway' => $subscription->gateway_plan_change_price_id !== null || $subscription->gateway_plan_change_id !== null,
         ])->toBe($expected)
-            ->and(planChangeAlerts(($this->log)()))->toBe($alerts);
+            ->and(planChangeAlerts(($this->log)()))->toBe($alerts)
+            ->and(Notification::sent($owner, SubscriptionPaymentConfirmedNotification::class)->map(fn (SubscriptionPaymentConfirmedNotification $notification): string => $notification->toMail()->subject)->all())->toBe($notices);
     })->with([
-        'renovação cobrada pelo preço novo' => [PlanCode::Profissional, 'processed', ['plan' => PlanCode::Profissional, 'scheduled_plan' => null, 'change_pending_at_gateway' => false], []],
-        'renovação cobrada pelo preço antigo' => [PlanCode::Essencial, 'rejected', ['plan' => PlanCode::Essencial, 'scheduled_plan' => PlanCode::Profissional, 'change_pending_at_gateway' => true], ['payment_rejected']],
+        'renovação cobrada pelo preço novo' => [PlanCode::Profissional, 'processed', ['plan' => PlanCode::Profissional, 'scheduled_plan' => null, 'change_pending_at_gateway' => false], [], ['Assinatura renovada no plano Profissional']],
+        'renovação cobrada pelo preço antigo' => [PlanCode::Essencial, 'rejected', ['plan' => PlanCode::Essencial, 'scheduled_plan' => PlanCode::Profissional, 'change_pending_at_gateway' => true], ['payment_rejected'], []],
     ]);
 
     it('pede a troca ao gateway na hora quando o upgrade é agendado já dentro da véspera da cobrança', function (): void {
@@ -886,7 +893,7 @@ describe('downgrade para o fim do período pago', function (): void {
         config(['billing.enforce_modules' => true]);
         $this->travelTo(Carbon::parse('2026-11-20 12:00:00', 'UTC'));
         $clinic = planChangeProfissionalUntil('2026-12-27 13:00:00');
-        planChangeOwnerOf($clinic);
+        $owner = planChangeOwnerOf($clinic);
         $this->gateway->withSubscription(PLAN_CHANGE_ACTIVATION_CHECKOUT, PLAN_CHANGE_SUBSCRIPTION, ['amount' => 24700]);
         $essencial = planChangePrice(PlanCode::Essencial, BillingInterval::Monthly);
 
@@ -908,9 +915,16 @@ describe('downgrade para o fim do período pago', function (): void {
 
         expect(planChangeSubscription()->plan)->toBe(PlanCode::Profissional)
             ->and($clinic->fresh()->financial_module_since)->toBeNull();
+        Notification::assertSentTimes(SubscriptionDowngradedNotification::class, 0);
 
         $this->travelTo(Carbon::parse('2026-12-27 13:01:00', 'UTC'));
         $this->artisan('billing:process')->assertSuccessful();
+        $this->artisan('billing:process')->assertSuccessful();
+
+        Notification::assertSentToTimes($owner, SubscriptionDowngradedNotification::class, 1);
+        Notification::assertSentTo($owner, SubscriptionDowngradedNotification::class, fn (SubscriptionDowngradedNotification $notification): bool => str_contains(clinicNoticeText($notification), 'passou do plano Profissional para o Essencial mensal')
+            && str_contains(clinicNoticeText($notification), 'Os módulos Financeiro e Portal do cliente não fazem parte do plano novo')
+            && str_contains(clinicNoticeText($notification), 'exporte o prontuário'));
 
         expect(planChangeSubscription()->only(['plan', 'scheduled_plan']))->toBe(['plan' => PlanCode::Essencial, 'scheduled_plan' => null])
             ->and($clinic->fresh()->financial_module_since?->toISOString())->toBe(now()->toISOString());
@@ -1077,7 +1091,9 @@ it('recusa o upgrade sobre o plano menor já cobrado até o fim local e, depois 
     planChangeOwnerOf($clinic);
 
     $this->travelTo(Carbon::parse('2026-12-27 12:59:00', 'UTC'));
-    planChangeRequest('profissional', 'monthly')->assertConflict()->assertJsonPath('code', 'RESOURCE_CONFLICT');
+    planChangeRequest('profissional', 'monthly')->assertConflict()
+        ->assertJsonPath('code', 'RESOURCE_CONFLICT')
+        ->assertJsonPath('message', 'A troca de plano agendada já foi cobrada na renovação e vale a partir do fim do período pago. Peça outra troca depois que ela valer.');
 
     expect(FakeAbacatePay::calls())->toBe([])
         ->and(planChangeSubscription()->scheduled_plan)->toBe(PlanCode::Essencial);
@@ -1090,6 +1106,31 @@ it('recusa o upgrade sobre o plano menor já cobrado até o fim local e, depois 
         ->and(planChangeSubscription()->only(['plan', 'scheduled_plan']))->toBe(['plan' => PlanCode::Essencial, 'scheduled_plan' => null])
         ->and(planChangeApplications())->toHaveCount(1)
         ->and($clinic->fresh()->financial_module_since?->toISOString())->toBe(now()->toISOString());
+});
+
+it('julga a troca pelo plano menor que a rotina gravou entre a leitura da assinatura e o lock', function (): void {
+    planChangeOwnerOf(planChangeChargedDowngrade('2026-12-27 13:00:00'));
+    $this->gateway->withSubscription(PLAN_CHANGE_ACTIVATION_CHECKOUT, PLAN_CHANGE_SUBSCRIPTION, ['amount' => 14700]);
+    $dependencies = array_map(
+        fn (ReflectionParameter $parameter): object => app($parameter->getType()->getName()),
+        (new ReflectionMethod(ScheduledPlanChangeService::class, '__construct'))->getParameters(),
+    );
+    app()->instance(ScheduledPlanChangeService::class, new class(...$dependencies) extends ScheduledPlanChangeService
+    {
+        // A rotina grava o plano menor logo antes de quem pediu a troca travar a clínica, e o pedido não encontra nada a gravar; não reproduz dois processos concorrendo.
+        public function applyDue(Clinic $clinic, ClinicSubscription $subscription): ?ClinicSubscription
+        {
+            parent::applyDue($clinic, $subscription);
+
+            return null;
+        }
+    });
+    $this->travelTo(Carbon::parse('2026-12-27 13:01:00', 'UTC'));
+
+    planChangeRequest('profissional', 'monthly')->assertCreated()->assertJsonPath('data.amount_cents', 10000);
+
+    expect(planChangeSubscription()->only(['plan', 'scheduled_plan']))->toBe(['plan' => PlanCode::Essencial, 'scheduled_plan' => null])
+        ->and(planChangeApplications())->toHaveCount(1);
 });
 
 it('julga contra o plano menor já cobrado, depois do fim local e antes da rotina, a troca, o desfazer e o cancelamento, gravando o plano menor antes', function (Closure $request, Closure $assert): void {

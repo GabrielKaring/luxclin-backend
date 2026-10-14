@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 use App\Models\Clinic;
 use App\Models\User;
+use App\Notifications\ClinicNoticeNotification;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Notification;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
@@ -61,4 +63,26 @@ function captureLogLines(): Closure
     return function () use (&$lines): string {
         return implode("\n", $lines);
     };
+}
+
+function clinicNoticeText(ClinicNoticeNotification $notification): string
+{
+    $mail = $notification->toMail();
+
+    return implode("\n", [$mail->subject, ...$mail->introLines, ...$mail->outroLines]);
+}
+
+function clinicNoticesSentTo(User $user): array
+{
+    $counts = [];
+
+    foreach (Notification::sentNotifications()[User::class][(string) $user->getKey()] ?? [] as $class => $sent) {
+        if (is_subclass_of($class, ClinicNoticeNotification::class)) {
+            $counts[class_basename($class)] = count($sent);
+        }
+    }
+
+    ksort($counts);
+
+    return $counts;
 }

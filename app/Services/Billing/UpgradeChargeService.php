@@ -9,6 +9,7 @@ use App\DTOs\Billing\SyncDecision;
 use App\Enums\CheckoutStatus;
 use App\Enums\ClinicAccessStatus;
 use App\Enums\OperatorAlertType;
+use App\Enums\PaymentConfirmation;
 use App\Enums\SubscriptionSource;
 use App\Enums\SubscriptionStatus;
 use App\Enums\SubscriptionSyncOutcome;
@@ -38,6 +39,7 @@ class UpgradeChargeService
         private readonly ClinicAccessService $access,
         private readonly EntitlementService $entitlements,
         private readonly GatewayPlanChangeService $gatewayPlanChanges,
+        private readonly BillingNoticeService $notices,
     ) {}
 
     // Roda na transação do sync, com a cobrança já confirmada como paga no gateway. Aplica uma vez por
@@ -155,6 +157,7 @@ class UpgradeChargeService
             'clinic_id' => $clinic->id,
             'clinic_subscription_id' => $subscription->id,
             'billing_checkout_id' => $checkout->id,
+            'billing_price_id' => $price->id,
             'gateway_checkout_id' => $checkout->gateway_checkout_id,
             'amount_cents' => $paid->paidAmountCents,
             'receipt_url' => $paid->receiptUrl,
@@ -163,6 +166,7 @@ class UpgradeChargeService
 
         $this->checkouts->markPaid($checkout);
         $this->audit->recordPlanUpgraded($clinic, $subscription, $payment, $from);
+        $this->notices->paymentConfirmed($clinic, $payment, $price, PaymentConfirmation::Upgrade, $payment->paid_at, $subscription->current_period_end, $from);
 
         RequestGatewayPlanChange::dispatch($subscription->id)->afterCommit();
     }

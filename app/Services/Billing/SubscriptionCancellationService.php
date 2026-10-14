@@ -28,6 +28,7 @@ class SubscriptionCancellationService
         private readonly EntitlementService $entitlements,
         private readonly ScheduledPlanChangeService $scheduledChanges,
         private readonly GatewayCancellationService $gatewayCancellations,
+        private readonly BillingNoticeService $notices,
     ) {}
 
     // A assinatura é cancelada no gateway na hora, para nada mais ser cobrado; o acesso segue até o fim
@@ -67,6 +68,7 @@ class SubscriptionCancellationService
 
                 $clinic = $this->access->refreshStatus($clinic, $subscription);
                 $this->audit->recordCancellationRequested($clinic, $from, $subscription, $owner, $undonePlan);
+                $this->notices->cancellationScheduled($subscription);
 
                 // Dentro da transação: o gateway fora desfaz o cancelamento local e o owner tenta de novo.
                 $this->gatewayCancellations->cancelIfActive((string) $subscription->gateway_subscription_id);

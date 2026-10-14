@@ -8,6 +8,7 @@ use App\Services\Billing\SubscriptionSynchronizer;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Throwable;
 
 class CancelReplacedSubscription implements ShouldBeUnique, ShouldQueue
 {
@@ -29,5 +30,10 @@ class CancelReplacedSubscription implements ShouldBeUnique, ShouldQueue
     public function handle(SubscriptionSynchronizer $synchronizer): void
     {
         $synchronizer->cancelReplaced($this->gatewaySubscriptionId);
+    }
+
+    public function failed(Throwable $e): void
+    {
+        app(SubscriptionSynchronizer::class)->reportReplacedCancellationFailure($this->gatewaySubscriptionId, $e);
     }
 }

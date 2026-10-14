@@ -51,6 +51,29 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Avisos por e-mail da régua (dias)
+    |--------------------------------------------------------------------------
+    |
+    | Com o pagamento em atraso, o lembrete sai `grace_reminder_days` dias
+    | depois do dia do fim do período pago, ainda na tolerância. O aviso de
+    | bloqueio sai uma vez, `block_warning_days` dias antes do dia do bloqueio,
+    | na régua do atraso e na da cancelada. Os dias são contados no fuso da
+    | clínica.
+    |
+    | O aviso de um evento (pagamento, falha, cancelamento, troca de plano) que
+    | não sai fica pendente, e a rotina diária tenta de novo uma vez por dia.
+    | Na tentativa número `max_attempts` sem sucesso, contando a do evento, ele
+    | é abandonado com alerta ao operador.
+    |
+    */
+    'notices' => [
+        'grace_reminder_days' => 5,
+        'block_warning_days' => 7,
+        'max_attempts' => 4,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Checkout da assinatura
     |--------------------------------------------------------------------------
     |

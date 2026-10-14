@@ -79,13 +79,12 @@ class BillingPaymentRepository implements BillingPaymentRepositoryInterface
             ->first();
     }
 
-    // O pagamento não guarda o preço: é do plano o que foi pago pelo valor de um preço dele no ciclo, ativo ou não.
     public function latestPeriodAmountInPlan(string $clinicSubscriptionId, PlanCode $plan, BillingInterval $interval): ?int
     {
         $amount = $this->periodPaymentsOf($clinicSubscriptionId)
             ->whereNull('reversal')
-            ->whereIn('amount_cents', BillingPrice::query()
-                ->select('amount_cents')
+            ->whereIn('billing_price_id', BillingPrice::query()
+                ->select('id')
                 ->where('plan', $plan)
                 ->where('interval', $interval))
             ->orderByDesc('paid_at')

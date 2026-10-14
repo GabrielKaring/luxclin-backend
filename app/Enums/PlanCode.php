@@ -48,6 +48,14 @@ enum PlanCode: string
         };
     }
 
+    public function modulesLostTo(self $target): array
+    {
+        return array_values(array_filter(
+            $this->modules(),
+            fn (PlanModule $module): bool => ! in_array($module, $target->modules(), true),
+        ));
+    }
+
     private function rank(): int
     {
         return match ($this) {

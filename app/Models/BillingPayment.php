@@ -19,6 +19,7 @@ class BillingPayment extends Model
         'clinic_id',
         'clinic_subscription_id',
         'billing_checkout_id',
+        'billing_price_id',
         'gateway_checkout_id',
         'gateway_payment_id',
         'amount_cents',

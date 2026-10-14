@@ -139,7 +139,7 @@ class BillingReconciliationService
             return $this->diverged($subscription, 'A assinatura venceu na clínica e o gateway tem '.count($unknown).' cobranças pagas que o Luxclin não registrou ('.implode(', ', $unknown).'): nada foi estendido, conferir qual é a renovação e aplicar à mão.');
         }
 
-        if ($subscription->current_period_end->copy()->addDays($this->retryDays())->lessThanOrEqualTo(now())) {
+        if ($subscription->current_period_end->copy()->addDays($this->planChanges->retryWindowDays())->lessThanOrEqualTo(now())) {
             return $this->diverged($subscription, 'A assinatura venceu na clínica, as retentativas do gateway já acabaram e ela segue ativa lá, sem cobrança paga que o Luxclin consiga identificar: conferir se a renovação foi paga.');
         }
 
@@ -153,11 +153,6 @@ class BillingReconciliationService
             fn (string $checkoutId): bool => $this->payments->findByGatewayCheckoutId($checkoutId) === null
                 && $this->checkouts->findByGatewayId($checkoutId) === null,
         ));
-    }
-
-    private function retryDays(): int
-    {
-        return (int) config('billing.checkout.retry_attempts') * (int) config('billing.checkout.retry_every_days');
     }
 
     private function diverged(ClinicSubscription $subscription, string $reason): SubscriptionSyncOutcome

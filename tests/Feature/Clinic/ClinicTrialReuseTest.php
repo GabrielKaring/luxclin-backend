@@ -197,11 +197,12 @@ describe('cadastro público', function (): void {
         expect([$repetido->status(), $repetido->json()])->toBe([$inedito->status(), $inedito->json()])
             ->and($repetido->status())->toBe(202)
             ->and(reuseConfirmationMailSentTo('maria.souza@clinicabelapele.app.br'))
-            ->toContain('sem um novo período de teste')
+            ->toContain('sem o período de teste gratuito')
+            ->not->toContain('novo período')
             ->not->toContain('14 dias')
             ->and(reuseConfirmationMailSentTo('joana.lima@clinicabelapele.app.br'))
             ->toContain('teste gratuito de 14 dias')
-            ->not->toContain('sem um novo período de teste');
+            ->not->toContain('sem o período de teste gratuito');
     });
 
     it('faz o cadastro simultâneo de outro alias do mesmo e-mail esperar a confirmação em curso terminar, sem segurar e-mails diferentes', function (): void {

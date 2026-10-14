@@ -41,6 +41,8 @@ interface ClinicRepositoryInterface
      */
     public function trialIdsEndedBy(CarbonInterface $cutoff): array;
 
+    public function runningTrialIdsEndingBy(CarbonInterface $now, CarbonInterface $cutoff): array;
+
     /**
      * @return list<string>
      */

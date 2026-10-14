@@ -50,7 +50,7 @@ class ClinicRegistrationConfirmationNotification extends Notification implements
             ->greeting('Falta um passo!')
             ->line('Recebemos o cadastro da '.MailMarkdown::escape($this->clinicName).' com este endereço de e-mail.')
             ->line($this->emailUsedByAnotherClinic
-                ? 'Confirme o endereço para criarmos a conta da clínica. Este e-mail já passou por outra clínica no Luxclin, e o teste gratuito não se repete: a conta é criada sem um novo período de teste.'
+                ? 'Confirme o endereço para criarmos a conta da clínica. Este e-mail já passou por outra clínica no Luxclin, por isso a conta é criada sem o período de teste gratuito.'
                 : 'Confirme o endereço para criarmos a conta da clínica e iniciar o teste gratuito de 14 dias.')
             ->action('Confirmar meu cadastro', $url)
             ->highlight(

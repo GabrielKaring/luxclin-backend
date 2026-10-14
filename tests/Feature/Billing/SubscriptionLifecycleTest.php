@@ -5,6 +5,8 @@ declare(strict_types=1);
 use App\Enums\CheckoutPurpose;
 use App\Enums\CheckoutStatus;
 use App\Enums\ClinicAccessStatus;
+use App\Enums\ClinicNotice;
+use App\Enums\PaymentConfirmation;
 use App\Enums\PaymentReversal;
 use App\Enums\SubscriptionStatus;
 use App\Jobs\CancelReplacedSubscription;
@@ -13,19 +15,35 @@ use App\Models\BillingPayment;
 use App\Models\BillingPrice;
 use App\Models\BillingWebhookEvent;
 use App\Models\Clinic;
+use App\Models\ClinicNoticeMark;
 use App\Models\ClinicSubscription;
 use App\Models\User;
+use App\Notifications\SubscriptionCanceledNotification;
+use App\Notifications\SubscriptionPaymentConfirmedNotification;
+use App\Notifications\SubscriptionPaymentFailedNotification;
+use App\Notifications\SubscriptionSuspendedNotification;
+use App\Repositories\Contracts\ClinicNoticeMarkRepositoryInterface;
+use App\Repositories\Contracts\UndeliverableAddressRepositoryInterface;
+use App\Repositories\Eloquent\ClinicNoticeMarkRepository;
+use App\Services\Billing\BillingNoticeService;
 use App\Services\Clinic\ClinicAccessService;
+use App\Services\Mail\DeliverabilityGuard;
+use App\Services\Pdf\Contracts\PdfRendererInterface;
+use Carbon\CarbonInterface;
 use Database\Seeders\BillingPriceSeeder;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Spatie\Activitylog\Models\Activity;
+use Spatie\Permission\PermissionRegistrar;
 use Tests\Support\FakeAbacatePay;
+use Tests\Support\FakePdfRenderer;
 
 uses(RefreshDatabase::class);
 
@@ -99,6 +117,7 @@ function lifecycleProfissionalMensal(): BillingPrice
 function lifecycleSubscribedClinic(string $periodEnd, ClinicAccessStatus $stored = ClinicAccessStatus::Active, array $subscription = [], array $clinic = []): Clinic
 {
     $created = Clinic::factory()->create(['access_status' => $stored, ...$clinic]);
+    lifecycleOwnerOf($created);
 
     ClinicSubscription::factory()->gateway()->create([
         'clinic_id' => $created->id,
@@ -110,6 +129,15 @@ function lifecycleSubscribedClinic(string $periodEnd, ClinicAccessStatus $stored
     ]);
 
     return $created;
+}
+
+function lifecycleOwnerOf(Clinic $clinic): User
+{
+    app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
+    $owner = User::factory()->create(['clinic_id' => $clinic->id]);
+    $owner->assignRole('owner');
+
+    return $owner;
 }
 
 function lifecycleSubscription(string $gatewayId = LIFECYCLE_SUBSCRIPTION): ClinicSubscription
@@ -210,6 +238,7 @@ describe('renovação', function (): void {
     it('estende o período uma vez só a partir do fim anterior, com pagamento e trilha, mesmo com o evento duplicado com id novo', function (string $now, string $periodEnd, ClinicAccessStatus $stored, array $subscription, string $expectedEnd, array $alerts): void {
         $this->travelTo(Carbon::parse($now, 'UTC'));
         $clinic = lifecycleSubscribedClinic($periodEnd, $stored, $subscription);
+        $owner = User::query()->where('clinic_id', $clinic->id)->sole();
         lifecycleRenewalInGateway($this->gateway);
 
         lifecyclePost(lifecycleRenewed())->assertOk()->assertExactJson(['received' => true, 'status' => 'processed']);
@@ -218,14 +247,17 @@ describe('renovação', function (): void {
         $payment = BillingPayment::query()->where('clinic_id', $clinic->id)->sole();
 
         expect(lifecycleSubscription()->current_period_end->utc()->format('Y-m-d H:i:s'))->toBe($expectedEnd)
-            ->and($payment->only(['gateway_checkout_id', 'gateway_payment_id', 'amount_cents']))->toBe([
+            ->and($payment->only(['gateway_checkout_id', 'gateway_payment_id', 'amount_cents', 'billing_price_id']))->toBe([
                 'gateway_checkout_id' => LIFECYCLE_RENEWAL_CHECKOUT,
                 'gateway_payment_id' => LIFECYCLE_RENEWAL_PAYMENT,
                 'amount_cents' => 24700,
+                'billing_price_id' => lifecycleProfissionalMensal()->id,
             ])
             ->and($clinic->fresh()->access_status)->toBe(ClinicAccessStatus::Active)
             ->and(lifecycleActivities($clinic, 'subscription_renewed'))->toBe(1)
             ->and(lifecycleAlerts(($this->log)()))->toBe($alerts);
+        Notification::assertSentTimes(SubscriptionPaymentConfirmedNotification::class, 1);
+        Notification::assertSentTo($owner, SubscriptionPaymentConfirmedNotification::class, fn (SubscriptionPaymentConfirmedNotification $notification): bool => $notification->toMail()->subject === 'Assinatura renovada: plano Profissional mensal');
     })->with([
         'em dia, na véspera do fim' => [LIFECYCLE_NOW, '2026-11-14 12:00:00', ClinicAccessStatus::Active, [], '2026-12-14 12:00:00', []],
         'paga na retentativa, em atraso' => [LIFECYCLE_NOW, '2026-11-09 12:00:00', ClinicAccessStatus::PastDue, [], '2026-12-09 12:00:00', []],
@@ -484,6 +516,7 @@ describe('estorno pelo operador', function (): void {
 describe('reconciliação diária', function (): void {
     it('ativa o pendente pago sem webhook, grava o cancelamento feito no gateway e alerta a divergência de valor', function (): void {
         $paidWithoutWebhook = Clinic::factory()->trial()->create(['trial_ends_at' => now()->addDays(3)]);
+        lifecycleOwnerOf($paidWithoutWebhook);
         BillingCheckout::factory()->forPrice(lifecycleProfissionalMensal())->create([
             'clinic_id' => $paidWithoutWebhook->id,
             'gateway_checkout_id' => LIFECYCLE_ACTIVATION_CHECKOUT,
@@ -557,6 +590,7 @@ describe('reconciliação diária', function (): void {
         'duas cobranças pagas desconhecidas' => ['2026-10-09 12:00:00', '2026-11-09 12:00:00', [LIFECYCLE_RENEWAL_CHECKOUT => [], 'bill_RENOVACAOsegunda0000001' => []], ['subscription_diverged']],
         'nenhuma cobrança depois das retentativas' => ['2026-10-01 12:00:00', '2026-11-01 12:00:00', [], ['subscription_diverged']],
         'nenhuma cobrança ainda dentro das retentativas' => ['2026-10-09 12:00:00', '2026-11-09 12:00:00', [], []],
+        'nenhuma cobrança no nono dia depois do fim, ainda na janela de retentativas' => ['2026-10-04 12:00:00', '2026-11-04 12:00:00', [], []],
         'cobrança do mesmo dia, antes do início do período' => ['2026-10-09 12:00:00', '2026-11-09 12:00:00', [LIFECYCLE_RENEWAL_CHECKOUT => ['createdAt' => '2026-10-09T11:00:00.000Z']], []],
         'única cobrança desconhecida listada sem data' => ['2026-10-09 12:00:00', '2026-11-09 12:00:00', [LIFECYCLE_RENEWAL_CHECKOUT => []], ['subscription_diverged'], [LIFECYCLE_RENEWAL_CHECKOUT => null], [], [LIFECYCLE_RENEWAL_CHECKOUT]],
         'única cobrança desconhecida listada com data ilegível' => ['2026-10-09 12:00:00', '2026-11-09 12:00:00', [LIFECYCLE_RENEWAL_CHECKOUT => []], ['subscription_diverged'], [LIFECYCLE_RENEWAL_CHECKOUT => 'ontem'], [], [LIFECYCLE_RENEWAL_CHECKOUT]],
@@ -611,6 +645,18 @@ describe('regularização do atraso por checkout novo', function (): void {
 
         expect($this->gateway->subscriptionStatus(LIFECYCLE_SUBSCRIPTION))->toBe('CANCELLED')
             ->and($this->gateway->subscriptionStatus(LIFECYCLE_REGULARIZATION_SUBSCRIPTION))->toBe('ACTIVE');
+        Notification::assertSentTimes(SubscriptionPaymentConfirmedNotification::class, 1);
+        Notification::assertSentTo(User::query()->where('clinic_id', $clinic->id)->sole(), SubscriptionPaymentConfirmedNotification::class, fn (SubscriptionPaymentConfirmedNotification $notification): bool => $notification->toMail()->subject === 'Pagamento regularizado: o acesso completo voltou');
+    });
+
+    it('alerta o operador quando o cancelamento da assinatura substituída esgota as tentativas no gateway', function (): void {
+        $clinic = lifecycleSubscribedClinic('2026-12-13 12:00:00');
+
+        (new CancelReplacedSubscription(LIFECYCLE_SUBSCRIPTION))->failed(new RuntimeException('gateway fora do ar'));
+
+        expect(lifecycleAlerts(($this->log)()))->toBe(['replaced_subscription_not_canceled'])
+            ->and(($this->log)())->toContain($clinic->id)
+            ->and(($this->log)())->toContain(LIFECYCLE_SUBSCRIPTION);
     });
 
     it('trata a assinatura nova como inesperada quando a antiga renovou antes de ela ser paga', function (): void {
@@ -640,3 +686,361 @@ describe('regularização do atraso por checkout novo', function (): void {
             ->and(lifecycleAlerts(($this->log)()))->toBe(['unexpected_renewal']);
     });
 });
+
+function lifecyclePaymentFailed(int $retry, string $installment = 'intl_PROVISORIO000000001'): string
+{
+    return lifecycleEvent('provisorias/provisoria-subscription.payment_failed-com-payment.json', function (array $event) use ($retry, $installment): array {
+        $event['data']['retryNumber'] = $retry;
+        $event['data']['installmentId'] = $installment;
+        $event['data']['payment']['id'] = 'card_'.substr($installment, 5).$retry;
+
+        return $event;
+    });
+}
+
+describe('avisos por e-mail dos eventos do gateway', function (): void {
+    it('avisa a falha de cobrança uma vez por ciclo a todos os owners, e de novo na falha do ciclo seguinte', function (): void {
+        $clinic = lifecycleSubscribedClinic('2026-11-14 12:00:00');
+        $owners = [User::query()->where('clinic_id', $clinic->id)->sole(), lifecycleOwnerOf($clinic)];
+
+        lifecyclePost(lifecyclePaymentFailed(1))->assertOk();
+        lifecyclePost(lifecyclePaymentFailed(2))->assertOk();
+
+        foreach ($owners as $owner) {
+            expect(clinicNoticesSentTo($owner))->toBe(['SubscriptionPaymentFailedNotification' => 1]);
+        }
+
+        lifecycleRenewalInGateway($this->gateway);
+        lifecyclePost(lifecycleRenewed())->assertOk()->assertJsonPath('status', 'processed');
+        $this->travelTo(Carbon::parse('2026-12-14 12:30:00', 'UTC'));
+        lifecyclePost(lifecyclePaymentFailed(1, 'intl_PROVISORIO000000002'))->assertOk();
+
+        expect(clinicNoticesSentTo($owners[0]))->toBe(['SubscriptionPaymentConfirmedNotification' => 1, 'SubscriptionPaymentFailedNotification' => 2]);
+    });
+
+    it('registra com 200 a falha de cobrança da clínica já bloqueada sem mandar o aviso nem gravar a marca', function (): void {
+        $clinic = lifecycleSubscribedClinic('2026-10-01 12:00:00', ClinicAccessStatus::PastDue);
+
+        lifecyclePost(lifecyclePaymentFailed(1))->assertOk()->assertJsonPath('status', 'processed');
+
+        expect(lifecycleActivities($clinic, 'payment_failed'))->toBe(1)
+            ->and(DB::table('clinic_notice_marks')->exists())->toBeFalse();
+        Notification::assertSentTimes(SubscriptionPaymentFailedNotification::class, 0);
+    });
+
+    it('avisa na hora o cancelamento feito no painel com o período pago restante, e a rotina não repete; o das tentativas esgotadas segue a régua do atraso sem esse aviso', function (string $fixture, int $expected): void {
+        $clinic = lifecycleSubscribedClinic('2026-11-20 12:00:00');
+        $owner = User::query()->where('clinic_id', $clinic->id)->sole();
+        $this->gateway->withSubscription(LIFECYCLE_ACTIVATION_CHECKOUT, LIFECYCLE_SUBSCRIPTION, ['status' => 'CANCELLED']);
+
+        lifecyclePost(lifecycleEvent($fixture))->assertOk()->assertJsonPath('status', 'processed');
+
+        Notification::assertSentToTimes($owner, SubscriptionCanceledNotification::class, $expected);
+
+        if ($expected === 1) {
+            Notification::assertSentTo($owner, SubscriptionCanceledNotification::class, fn (SubscriptionCanceledNotification $notification): bool => str_contains(clinicNoticeText($notification), 'cancelada na operadora de pagamento')
+                && str_contains(clinicNoticeText($notification), 'O acesso completo segue até 20/11/2026')
+                && str_contains(clinicNoticeText($notification), 'só em consulta até 20/12/2026, quando o acesso é bloqueado'));
+        }
+
+        $this->travelTo(Carbon::parse('2026-11-20 12:00:00', 'UTC'));
+        $this->artisan('billing:process')->assertSuccessful();
+
+        Notification::assertSentToTimes($owner, SubscriptionCanceledNotification::class, $expected);
+    })->with([
+        'pelo painel' => ['provisorias/provisoria-subscription.cancelled-manual.json', 1],
+        'por tentativas esgotadas' => ['provisorias/provisoria-subscription.cancelled-tentativas.json', 0],
+    ]);
+
+    it('avisa o estorno de um pagamento anterior da assinatura vigente com o texto do tipo de estorno, não o do último pagamento, e a rotina do dia seguinte não repete', function (string $command, string $notification, string $text): void {
+        $clinic = lifecycleSubscribedClinic('2026-12-13 12:00:00');
+        $owner = User::query()->where('clinic_id', $clinic->id)->sole();
+        BillingPayment::factory()->create(['clinic_subscription_id' => lifecycleSubscription()->id, 'gateway_checkout_id' => LIFECYCLE_ACTIVATION_CHECKOUT, 'paid_at' => now()->subMonth()]);
+        BillingPayment::factory()->create(['clinic_subscription_id' => lifecycleSubscription()->id, 'gateway_checkout_id' => LIFECYCLE_RENEWAL_CHECKOUT]);
+        $this->gateway->withSubscription(LIFECYCLE_ACTIVATION_CHECKOUT, LIFECYCLE_SUBSCRIPTION);
+
+        $this->artisan($command, ['document' => $clinic->document, '--checkout' => LIFECYCLE_ACTIVATION_CHECKOUT])->assertSuccessful();
+        $this->travelTo(Carbon::parse('2026-11-14 12:00:00', 'UTC'));
+        $this->artisan('billing:process')->assertSuccessful();
+
+        expect(clinicNoticesSentTo($owner))->toBe([class_basename($notification) => 1]);
+        Notification::assertSentTo($owner, $notification, fn (object $sent): bool => str_contains(clinicNoticeText($sent), $text));
+    })->with([
+        'reembolso: cancelamento efetivado' => ['billing:refund', SubscriptionCanceledNotification::class, 'foi reembolsado'],
+        'contestação: suspensão' => ['billing:chargeback', SubscriptionSuspendedNotification::class, 'foi contestado junto à operadora'],
+    ]);
+
+    it('deixa pendente o cancelamento que não saiu, sem nova tentativa no mesmo dia, e a rotina do dia seguinte o manda uma vez com o texto decidido no evento', function (Closure $breakDelivery, Closure $restoreDelivery): void {
+        $clinic = lifecycleSubscribedClinic('2026-11-14 12:00:00');
+        $owner = User::query()->where('clinic_id', $clinic->id)->sole();
+        $this->gateway->withSubscription(LIFECYCLE_ACTIVATION_CHECKOUT, LIFECYCLE_SUBSCRIPTION, ['status' => 'CANCELLED']);
+        $breakDelivery($owner);
+
+        lifecyclePost(lifecycleEvent('provisorias/provisoria-subscription.cancelled-manual.json'))->assertOk()->assertJsonPath('status', 'processed');
+
+        expect(ClinicNoticeMark::query()->withoutGlobalScopes()->sole()->only(['notice', 'attempts', 'sent_at']))
+            ->toBe(['notice' => ClinicNotice::CancellationEffective, 'attempts' => 1, 'sent_at' => null]);
+
+        $this->travelTo(Carbon::parse('2026-11-13 23:30:00', 'UTC'));
+        $this->artisan('billing:process')->assertSuccessful();
+
+        expect(ClinicNoticeMark::query()->withoutGlobalScopes()->sole()->attempts)->toBe(1);
+        Notification::assertSentTimes(SubscriptionCanceledNotification::class, 0);
+
+        $restoreDelivery($owner);
+        $this->travelTo(Carbon::parse('2026-11-14 12:30:00', 'UTC'));
+        $this->artisan('billing:process')->assertSuccessful();
+        $this->travelTo(Carbon::parse('2026-11-15 12:30:00', 'UTC'));
+        $this->artisan('billing:process')->assertSuccessful();
+
+        expect(clinicNoticesSentTo($owner))->toBe(['SubscriptionCanceledNotification' => 1])
+            ->and(ClinicNoticeMark::query()->withoutGlobalScopes()->sole()->sent_at)->not->toBeNull();
+        Notification::assertSentTo($owner, SubscriptionCanceledNotification::class, fn (SubscriptionCanceledNotification $notification): bool => str_contains(clinicNoticeText($notification), 'cancelada na operadora de pagamento')
+            && str_contains(clinicNoticeText($notification), 'O acesso completo segue até 14/11/2026'));
+    })->with([
+        'com o despacho de e-mail recusado' => [
+            fn () => lifecycleRefuseMail(),
+            fn () => config(['mail.default' => 'array']),
+        ],
+        'sem owner ou admin ativo' => [
+            fn (User $owner) => $owner->update(['is_active' => false]),
+            fn (User $owner) => $owner->update(['is_active' => true]),
+        ],
+    ]);
+
+    it('abandona com alerta o aviso que não sai em 4 tentativas, termina com falha a cada uma, e a régua não manda o mesmo marco por cima', function (): void {
+        $clinic = lifecycleSubscribedClinic('2026-11-14 12:00:00');
+        $owner = User::query()->where('clinic_id', $clinic->id)->sole();
+        $this->gateway->withSubscription(LIFECYCLE_ACTIVATION_CHECKOUT, LIFECYCLE_SUBSCRIPTION, ['status' => 'CANCELLED']);
+        lifecycleRefuseMail();
+
+        lifecyclePost(lifecycleEvent('provisorias/provisoria-subscription.cancelled-manual.json'))->assertOk();
+
+        foreach (['2026-11-14', '2026-11-15'] as $day) {
+            $this->travelTo(Carbon::parse("{$day} 12:30:00", 'UTC'));
+            $this->artisan('billing:process')->assertFailed();
+
+            expect(ClinicNoticeMark::query()->withoutGlobalScopes()->sole()->abandoned_at)->toBeNull()
+                ->and(lifecycleAlerts(($this->log)()))->not->toContain('clinic_notice_abandoned');
+        }
+
+        $this->travelTo(Carbon::parse('2026-11-16 12:30:00', 'UTC'));
+        $this->artisan('billing:process')->assertFailed();
+
+        expect(ClinicNoticeMark::query()->withoutGlobalScopes()->sole()->only(['attempts', 'sent_at']))->toBe(['attempts' => 4, 'sent_at' => null])
+            ->and(ClinicNoticeMark::query()->withoutGlobalScopes()->sole()->abandoned_at)->not->toBeNull()
+            ->and(array_count_values(lifecycleAlerts(($this->log)()))['clinic_notice_abandoned'] ?? 0)->toBe(1);
+
+        config(['mail.default' => 'array']);
+        $this->travelTo(Carbon::parse('2026-11-17 12:30:00', 'UTC'));
+        $this->artisan('billing:process')->assertSuccessful();
+
+        expect(clinicNoticesSentTo($owner))->toBe([]);
+    });
+
+    it('na rotina do dia seguinte manda o recibo que não saiu, com o PDF da data do pagamento, e descarta sem enviar a falha de cobrança do ciclo já renovado', function (): void {
+        $clinic = lifecycleSubscribedClinic('2026-11-14 12:00:00');
+        $owner = User::query()->where('clinic_id', $clinic->id)->sole();
+        $renderer = new FakePdfRenderer;
+        $this->app->instance(PdfRendererInterface::class, $renderer);
+        lifecycleRefuseMail();
+
+        lifecyclePost(lifecyclePaymentFailed(1))->assertOk();
+        lifecycleRenewalInGateway($this->gateway);
+        lifecyclePost(lifecycleRenewed())->assertOk()->assertJsonPath('status', 'processed');
+
+        expect(ClinicNoticeMark::query()->withoutGlobalScopes()->whereNull('sent_at')->pluck('notice')->map->value->sort()->values()->all())
+            ->toBe([ClinicNotice::PaymentConfirmed->value, ClinicNotice::PaymentFailed->value]);
+
+        config(['mail.default' => 'array']);
+        $this->travelTo(Carbon::parse('2026-11-14 12:30:00', 'UTC'));
+        $this->artisan('billing:process')->assertSuccessful();
+
+        expect(clinicNoticesSentTo($owner))->toBe(['SubscriptionPaymentConfirmedNotification' => 1])
+            ->and(ClinicNoticeMark::query()->withoutGlobalScopes()->get()->map->only(['notice', 'attempts'])->all())
+            ->toBe([['notice' => ClinicNotice::PaymentConfirmed, 'attempts' => 1]]);
+
+        $mail = Notification::sent($owner, SubscriptionPaymentConfirmedNotification::class)->sole()->toMail();
+
+        expect($mail->subject)->toBe('Assinatura renovada: plano Profissional mensal')
+            ->and($mail->rawAttachments)->toHaveCount(1)
+            ->and($mail->rawAttachments[0]['name'])->toBe('recibo-luxclin-2026-11-13.pdf')
+            ->and($mail->rawAttachments[0]['options'])->toBe(['mime' => 'application/pdf']);
+    });
+
+    it('com o recibo pendente, um segundo evento do mesmo pagamento fica na mesma pendência, a rotina manda o texto dele e o envio apaga o payload', function (): void {
+        $clinic = lifecycleSubscribedClinic('2026-11-14 12:00:00');
+        $owner = User::query()->where('clinic_id', $clinic->id)->sole();
+        $this->app->instance(PdfRendererInterface::class, new FakePdfRenderer);
+        $payment = BillingPayment::factory()->create(['clinic_subscription_id' => lifecycleSubscription()->id]);
+        lifecycleRefuseMail();
+
+        foreach (['2026-12-14 12:00:00', '2026-12-31 12:00:00'] as $periodEnd) {
+            app(BillingNoticeService::class)->paymentConfirmed($clinic, $payment, lifecycleProfissionalMensal(), PaymentConfirmation::Renewal, now(), Carbon::parse($periodEnd, 'UTC'));
+        }
+
+        expect(ClinicNoticeMark::query()->withoutGlobalScopes()->sole()->only(['attempts', 'sent_at']))->toBe(['attempts' => 2, 'sent_at' => null]);
+
+        config(['mail.default' => 'array']);
+        $this->travelTo(Carbon::parse('2026-11-14 12:30:00', 'UTC'));
+        $this->artisan('billing:process')->assertSuccessful();
+
+        Notification::assertSentToTimes($owner, SubscriptionPaymentConfirmedNotification::class, 1);
+        Notification::assertSentTo($owner, SubscriptionPaymentConfirmedNotification::class, fn (SubscriptionPaymentConfirmedNotification $notification): bool => str_contains(clinicNoticeText($notification), 'O período pago vai até 31/12/2026'));
+        expect(ClinicNoticeMark::query()->withoutGlobalScopes()->sole()->payload)->toBeNull()
+            ->and(ClinicNoticeMark::query()->withoutGlobalScopes()->sole()->sent_at)->not->toBeNull();
+    });
+
+    it('na nova tentativa vale o evento do mesmo pagamento que chega depois da leitura dos pendentes: a falha guarda o dele e o envio manda o dele', function (bool $retrySucceeds): void {
+        $clinic = lifecycleSubscribedClinic('2026-11-14 12:00:00');
+        $owner = User::query()->where('clinic_id', $clinic->id)->sole();
+        $this->app->instance(PdfRendererInterface::class, new FakePdfRenderer);
+        $payment = BillingPayment::factory()->create(['clinic_subscription_id' => lifecycleSubscription()->id]);
+        $confirm = fn (string $periodEnd) => app(BillingNoticeService::class)->paymentConfirmed($clinic, $payment, lifecycleProfissionalMensal(), PaymentConfirmation::Renewal, now(), Carbon::parse($periodEnd, 'UTC'));
+        lifecycleRefuseMail();
+        $confirm('2026-12-14 12:00:00');
+
+        lifecycleAfterPendingRead(function () use ($confirm, $retrySucceeds): void {
+            $confirm('2026-12-31 12:00:00');
+
+            if ($retrySucceeds) {
+                config(['mail.default' => 'array']);
+            }
+        });
+        $this->travelTo(Carbon::parse('2026-11-14 12:30:00', 'UTC'));
+        $routine = $this->artisan('billing:process');
+        $retrySucceeds ? $routine->assertSuccessful() : $routine->assertFailed();
+        $routine->run();
+
+        if (! $retrySucceeds) {
+            expect(ClinicNoticeMark::query()->withoutGlobalScopes()->sole()->only(['attempts', 'sent_at']))->toBe(['attempts' => 3, 'sent_at' => null]);
+            Notification::assertSentTimes(SubscriptionPaymentConfirmedNotification::class, 0);
+
+            config(['mail.default' => 'array']);
+            $this->travelTo(Carbon::parse('2026-11-15 12:30:00', 'UTC'));
+            $this->artisan('billing:process')->assertSuccessful();
+        }
+
+        Notification::assertSentToTimes($owner, SubscriptionPaymentConfirmedNotification::class, 1);
+        Notification::assertSentTo($owner, SubscriptionPaymentConfirmedNotification::class, fn (SubscriptionPaymentConfirmedNotification $notification): bool => str_contains(clinicNoticeText($notification), 'O período pago vai até 31/12/2026'));
+        expect(ClinicNoticeMark::query()->withoutGlobalScopes()->sole()->payload)->toBeNull();
+    })->with([
+        'com a nova tentativa recusada' => [false],
+        'com a nova tentativa enviada' => [true],
+    ]);
+
+    it('na nova tentativa não manda nada nem apaga a marca quando o pendente some, é abandonado ou é enviado depois da leitura dos pendentes', function (Closure $change, Closure $remaining, int $sent): void {
+        $clinic = lifecycleSubscribedClinic('2026-11-14 12:00:00');
+        $owner = User::query()->where('clinic_id', $clinic->id)->sole();
+        $this->app->instance(PdfRendererInterface::class, new FakePdfRenderer);
+        $payment = BillingPayment::factory()->create(['clinic_subscription_id' => lifecycleSubscription()->id]);
+        $confirm = fn () => app(BillingNoticeService::class)->paymentConfirmed($clinic, $payment, lifecycleProfissionalMensal(), PaymentConfirmation::Renewal, now(), Carbon::parse('2026-12-14 12:00:00', 'UTC'));
+        lifecycleRefuseMail();
+        $confirm();
+
+        config(['mail.default' => 'array']);
+        lifecycleAfterPendingRead(fn () => $change($confirm));
+        $this->travelTo(Carbon::parse('2026-11-14 12:30:00', 'UTC'));
+        $this->artisan('billing:process')->assertSuccessful();
+
+        Notification::assertSentToTimes($owner, SubscriptionPaymentConfirmedNotification::class, $sent);
+        expect($remaining(ClinicNoticeMark::query()->withoutGlobalScopes()->get()))->toBeTrue();
+    })->with([
+        'pendente apagado' => [
+            fn () => ClinicNoticeMark::query()->withoutGlobalScopes()->delete(),
+            fn ($marks): bool => $marks->isEmpty(),
+            0,
+        ],
+        'pendente abandonado' => [
+            fn () => ClinicNoticeMark::query()->withoutGlobalScopes()->update(['abandoned_at' => now()]),
+            fn ($marks): bool => $marks->count() === 1 && $marks->sole()->abandoned_at !== null && $marks->sole()->sent_at === null,
+            0,
+        ],
+        'pendente enviado por um evento novo' => [
+            fn (Closure $confirm) => $confirm(),
+            fn ($marks): bool => $marks->count() === 1 && $marks->sole()->sent_at !== null,
+            1,
+        ],
+    ]);
+
+    it('com o despacho caindo depois de parte dos owners, grava a marca sem pendente e a rotina não repete o aviso a quem já recebeu', function (): void {
+        $clinic = lifecycleSubscribedClinic('2026-11-14 12:00:00');
+        $owner = User::query()->where('clinic_id', $clinic->id)->sole();
+        $failingOwner = lifecycleOwnerOf($clinic);
+        $failingOwner->update(['created_at' => now()->addDay()]);
+        $this->gateway->withSubscription(LIFECYCLE_ACTIVATION_CHECKOUT, LIFECYCLE_SUBSCRIPTION, ['status' => 'CANCELLED']);
+        lifecycleFailDispatchTo($failingOwner->email);
+
+        lifecyclePost(lifecycleEvent('provisorias/provisoria-subscription.cancelled-manual.json'))->assertOk();
+        $this->travelTo(Carbon::parse('2026-11-14 12:30:00', 'UTC'));
+        $this->artisan('billing:process')->assertSuccessful();
+
+        expect(clinicNoticesSentTo($owner))->toBe(['SubscriptionCanceledNotification' => 1])
+            ->and(clinicNoticesSentTo($failingOwner))->toBe([])
+            ->and(ClinicNoticeMark::query()->withoutGlobalScopes()->sole()->only(['recipients', 'attempts']))->toBe(['recipients' => 1, 'attempts' => 0])
+            ->and(ClinicNoticeMark::query()->withoutGlobalScopes()->sole()->sent_at)->not->toBeNull();
+    });
+});
+
+function lifecycleFailDispatchTo(string $address): void
+{
+    app()->instance(DeliverabilityGuard::class, new class(app(UndeliverableAddressRepositoryInterface::class), $address) extends DeliverabilityGuard
+    {
+        // Lança uma única vez na conferência do endereço, como um transporte que cai no meio do laço de destinatários; não reproduz a falha depois de o e-mail entrar na fila.
+        private bool $failed = false;
+
+        public function __construct(UndeliverableAddressRepositoryInterface $addresses, private readonly string $failing)
+        {
+            parent::__construct($addresses);
+        }
+
+        public function allows(string $address, string $notification): bool
+        {
+            if (! $this->failed && $address === $this->failing) {
+                $this->failed = true;
+
+                throw new RuntimeException('transporte de e-mail caiu');
+            }
+
+            return parent::allows($address, $notification);
+        }
+    });
+}
+
+function lifecycleAfterPendingRead(Closure $interruption): void
+{
+    $fired = false;
+    $once = function () use (&$fired, $interruption): void {
+        if (! $fired) {
+            $fired = true;
+            $interruption();
+        }
+    };
+
+    app()->bind(ClinicNoticeMarkRepositoryInterface::class, fn () => new class($once) extends ClinicNoticeMarkRepository
+    {
+        // Age uma vez, logo depois de a rotina ler os pendentes e antes da nova tentativa; não reproduz outro processo concorrendo, o fato intercalado cai nesse ponto por construção.
+        public function __construct(private readonly Closure $once) {}
+
+        public function pendingAttemptedBefore(CarbonInterface $before): Collection
+        {
+            $pending = parent::pendingAttemptedBefore($before);
+
+            if ($pending->isNotEmpty()) {
+                ($this->once)();
+            }
+
+            return $pending;
+        }
+    });
+}
+
+function lifecycleRefuseMail(): void
+{
+    config([
+        'mail.default' => 'smtp',
+        'mail.mailers.smtp.url' => null,
+        'mail.mailers.smtp.host' => 'smtp.resend.com',
+        'app.frontend_url' => 'http://localhost:3000',
+    ]);
+}

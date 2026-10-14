@@ -12,7 +12,15 @@ enum PlanModule: string
 
     case PredictiveAnalytics = 'predictive_analytics';
 
-    // O menor plano que inclui o módulo; precisa concordar com PlanCode::modules().
+    public function label(): string
+    {
+        return match ($this) {
+            self::Financial => 'Financeiro',
+            self::ClientPortal => 'Portal do cliente',
+            self::PredictiveAnalytics => 'Análise preditiva',
+        };
+    }
+
     public function requiredPlan(): PlanCode
     {
         return match ($this) {

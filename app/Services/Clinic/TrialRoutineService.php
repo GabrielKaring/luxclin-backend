@@ -7,6 +7,7 @@ namespace App\Services\Clinic;
 use App\DTOs\Clinic\TrialRoutineEntry;
 use App\DTOs\Clinic\TrialRoutineReport;
 use App\DTOs\Storage\FileDeletionResult;
+use App\Enums\NoticeDelivery;
 use App\Enums\TrialRoutineOutcome;
 use App\Services\Storage\PendingFileDeletionService;
 use Carbon\CarbonImmutable;
@@ -20,6 +21,7 @@ class TrialRoutineService
         private readonly ClinicTrialService $trials,
         private readonly ClinicPurgeService $purge,
         private readonly PendingFileDeletionService $files,
+        private readonly TrialReminderService $reminders,
     ) {}
 
     /**
@@ -31,14 +33,25 @@ class TrialRoutineService
         $now = CarbonImmutable::now();
 
         return new TrialRoutineReport($this->retryPendingFiles(), [
-            ...$this->step('expire', $this->trials->idsDueForExpiration($now), fn (string $id): TrialRoutineOutcome => $this->trials->expire($id, $now)
-                ? TrialRoutineOutcome::Expired
-                : TrialRoutineOutcome::Unchanged),
+            ...$this->step('remind', $this->reminders->idsDueForEndingReminder($now), fn (string $id): TrialRoutineOutcome => $this->reminders->remindEnding($id, $now)),
+            ...$this->step('expire', $this->trials->idsDueForExpiration($now), fn (string $id): TrialRoutineOutcome => $this->expire($id, $now)),
             ...$this->step('warn', $this->trials->idsDueForDeletionWarning($now), fn (string $id): TrialRoutineOutcome => $this->trials->warnDeletion($id, $now)),
             ...$this->step('purge', $this->trials->idsDueForPurge($now), fn (string $id): TrialRoutineOutcome => $this->purge->purgeIfDue($id, $now)
                 ? TrialRoutineOutcome::Purged
                 : TrialRoutineOutcome::Unchanged),
         ]);
+    }
+
+    // O teste vence mesmo que o aviso do dia do fim falhe, mas a rotina termina com falha.
+    private function expire(string $clinicId, CarbonImmutable $now): TrialRoutineOutcome
+    {
+        if (! $this->trials->expire($clinicId, $now)) {
+            return TrialRoutineOutcome::Unchanged;
+        }
+
+        return $this->reminders->notifyEnded($clinicId) === NoticeDelivery::Failed
+            ? TrialRoutineOutcome::ExpiredNoticeFailed
+            : TrialRoutineOutcome::Expired;
     }
 
     private function retryPendingFiles(): ?FileDeletionResult

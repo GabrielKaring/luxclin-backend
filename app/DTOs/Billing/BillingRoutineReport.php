@@ -11,5 +11,7 @@ readonly class BillingRoutineReport
         public array $failedClinicIds,
         public array $discardedCheckoutClinicIds = [],
         public int $prunedWebhookPayloads = 0,
+        public array $notices = [],
+        public bool $pendingNoticesFailed = false,
     ) {}
 }

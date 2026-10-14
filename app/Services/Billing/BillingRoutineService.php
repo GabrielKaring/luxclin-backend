@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services\Billing;
 
+use App\DTOs\Billing\BillingNoticeEntry;
 use App\DTOs\Billing\BillingRoutineEntry;
 use App\DTOs\Billing\BillingRoutineReport;
+use App\Enums\NoticeDelivery;
 use App\Repositories\Contracts\BillingAuditRepositoryInterface;
 use App\Repositories\Contracts\BillingWebhookEventRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
@@ -27,6 +29,7 @@ class BillingRoutineService
         private readonly CheckoutService $checkouts,
         private readonly BillingWebhookEventRepositoryInterface $webhookEvents,
         private readonly ScheduledPlanChangeService $scheduledChanges,
+        private readonly BillingNoticeService $notices,
     ) {}
 
     public function run(): BillingRoutineReport
@@ -34,6 +37,8 @@ class BillingRoutineService
         $now = CarbonImmutable::now();
         $entries = [];
         $failed = [];
+        $retried = $this->retryPendingNotices($now);
+        $notices = $retried ?? [];
 
         foreach ($this->clinics->idsFollowingSubscription() as $clinicId) {
             try {
@@ -51,6 +56,12 @@ class BillingRoutineService
 
             if ($entry !== null) {
                 $entries[] = $entry;
+            }
+
+            $notice = $this->sendDueNotice($clinicId, $now);
+
+            if ($notice !== null) {
+                $notices[] = $notice;
             }
         }
 
@@ -75,7 +86,34 @@ class BillingRoutineService
             $now->subDays((int) config('billing.webhook.payload_retention_days')),
         );
 
-        return new BillingRoutineReport($entries, $failed, $discarded, $pruned);
+        return new BillingRoutineReport($entries, $failed, $discarded, $pruned, $notices, $retried === null);
+    }
+
+    private function retryPendingNotices(CarbonInterface $now): ?array
+    {
+        try {
+            return $this->notices->retryPending($now);
+        } catch (Throwable $e) {
+            Log::error('A rotina da assinatura não conseguiu tentar de novo os avisos por e-mail pendentes.', [
+                'exception' => $e,
+            ]);
+
+            return null;
+        }
+    }
+
+    private function sendDueNotice(string $clinicId, CarbonInterface $now): ?BillingNoticeEntry
+    {
+        try {
+            return $this->notices->sendDue($clinicId, $now);
+        } catch (Throwable $e) {
+            Log::error('A rotina da assinatura não conseguiu decidir o aviso por e-mail de uma clínica.', [
+                'clinic_id' => $clinicId,
+                'exception' => $e,
+            ]);
+
+            return new BillingNoticeEntry($clinicId, null, NoticeDelivery::Failed);
+        }
     }
 
     private function process(string $clinicId, CarbonInterface $now): ?BillingRoutineEntry
