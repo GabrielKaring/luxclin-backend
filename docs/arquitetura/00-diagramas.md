@@ -592,7 +592,7 @@ flowchart TD
 
     V5b -->|Sim| T["Transação:<br/>verifica profissional, sala<br/>e equipamentos no intervalo"]
     T --> V6{"Algum recurso<br/>ocupado?"}
-    V6 -->|Sim| S["409 RESOURCE_CONFLICT<br/>diz qual recurso<br/>+ até 3 horários alternativos<br/>na mesma sala"]
+    V6 -->|Sim| S["409 RESOURCE_CONFLICT<br/>diz qual recurso, o nome<br/>e o horário de quem o ocupa<br/>+ até 3 horários alternativos<br/>na mesma sala"]
     S --> G
     V6 -->|Não| P["INSERT status = pending"]
     P --> V7{"Exclusion constraint<br/>do Postgres violada<br/>por concorrência?"}

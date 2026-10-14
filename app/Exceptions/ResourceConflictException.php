@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Exceptions;
 
+use App\DTOs\Appointment\ConflictingReservation;
 use App\Enums\ResourceConflictKind;
 use Exception;
 use Illuminate\Database\QueryException;
@@ -38,6 +39,8 @@ class ResourceConflictException extends Exception
      * `$appointmentsCount` quantifica o conflito quando o que barra são
      * agendamentos já marcados, e não um recurso ocupado.
      *
+     * `$resource` é o agendamento que ocupa o recurso, quando conhecido.
+     *
      * @param  list<string>  $suggestions
      */
     public function __construct(
@@ -45,6 +48,7 @@ class ResourceConflictException extends Exception
         public readonly ?ResourceConflictKind $conflict = null,
         public readonly array $suggestions = [],
         public readonly ?int $appointmentsCount = null,
+        public readonly ?ConflictingReservation $resource = null,
     ) {
         parent::__construct($message);
     }
@@ -58,7 +62,16 @@ class ResourceConflictException extends Exception
      */
     public function withSuggestions(array $suggestions): self
     {
-        return new self($this->getMessage(), $this->conflict, $suggestions, $this->appointmentsCount);
+        return new self($this->getMessage(), $this->conflict, $suggestions, $this->appointmentsCount, $this->resource);
+    }
+
+    /**
+     * Copia o conflito identificando o agendamento que ocupa o recurso, com a
+     * mensagem que o descreve.
+     */
+    public function blockedBy(ConflictingReservation $resource, string $message): self
+    {
+        return new self($message, $this->conflict, $this->suggestions, $this->appointmentsCount, $resource);
     }
 
     /**

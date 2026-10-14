@@ -108,6 +108,7 @@ return Application::configure(basePath: dirname(__DIR__))
                     'code' => 'RESOURCE_CONFLICT',
                     'message' => $e->getMessage(),
                     'conflict' => $e->conflict?->value,
+                    'resource' => $e->resource?->toArray(),
                     'suggestions' => $e->suggestions,
                     'appointments_count' => $e->appointmentsCount,
                 ], static fn ($value): bool => $value !== null), 409);

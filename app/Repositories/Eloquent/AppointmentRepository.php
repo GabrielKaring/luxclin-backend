@@ -14,11 +14,13 @@ use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class AppointmentRepository implements AppointmentRepositoryInterface
 {
-    public function hasOverlap(
+    public function firstOverlap(
         string $clinicId,
         string $column,
         string $resourceId,
@@ -26,28 +28,37 @@ class AppointmentRepository implements AppointmentRepositoryInterface
         CarbonInterface $endsAt,
         bool $lock = false,
         ?string $ignoreId = null,
-    ): bool {
+    ): ?Appointment {
         return Appointment::query()
             ->where('clinic_id', $clinicId)
             ->where($column, $resourceId)
             ->whereNotIn('status', AppointmentStatus::valuesFreeingAgenda())
             ->when($ignoreId, fn ($q) => $q->where('id', '!=', $ignoreId))
             ->overlapping($startsAt, $endsAt)
+            ->orderBy('starts_at')
+            ->orderBy('id')
             ->when($lock, fn ($q) => $q->lockForUpdate())
-            ->exists();
+            ->with(['professional', 'room'])
+            ->first();
     }
 
-    public function hasEquipmentOverlap(
+    public function firstEquipmentOverlap(
         string $clinicId,
         array $equipmentIds,
         CarbonInterface $startsAt,
         CarbonInterface $endsAt,
         bool $lock = false,
         ?string $ignoreId = null,
-    ): bool {
+    ): ?Appointment {
         if ($equipmentIds === []) {
-            return false;
+            return null;
         }
+
+        $firstReservedName = DB::table('appointment_equipment')
+            ->join('equipment', 'equipment.id', '=', 'appointment_equipment.equipment_id')
+            ->whereColumn('appointment_equipment.appointment_id', 'appointments.id')
+            ->whereIn('equipment.id', $equipmentIds)
+            ->selectRaw('min(equipment.name)');
 
         return Appointment::query()
             ->where('clinic_id', $clinicId)
@@ -55,8 +66,12 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->whereNotIn('status', AppointmentStatus::valuesFreeingAgenda())
             ->when($ignoreId, fn ($q) => $q->where('id', '!=', $ignoreId))
             ->overlapping($startsAt, $endsAt)
+            ->orderBy('starts_at')
+            ->orderBy($firstReservedName)
+            ->orderBy('id')
             ->when($lock, fn ($q) => $q->lockForUpdate())
-            ->exists();
+            ->with(['equipment' => fn (BelongsToMany $q) => $q->whereIn('equipment.id', $equipmentIds)->reorder('equipment.name')])
+            ->first();
     }
 
     public function create(array $data, array $equipmentIds = []): Appointment

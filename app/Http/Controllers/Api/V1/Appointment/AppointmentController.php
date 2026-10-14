@@ -36,6 +36,20 @@ class AppointmentController extends Controller
         'details' => ['professional_id' => ['O profissional estará ausente no período escolhido.']],
     ];
 
+    private const RESOURCE_BUSY = [
+        'error' => true,
+        'code' => 'RESOURCE_CONFLICT',
+        'message' => 'Laser 1 está reservado das 15:00 às 16:00.',
+        'conflict' => 'equipment',
+        'resource' => [
+            'id' => '01a13b6d-c3cf-71bb-b96f-3777453cfff6',
+            'name' => 'Laser 1',
+            'starts_at' => '2026-09-10T18:00:00.000000Z',
+            'ends_at' => '2026-09-10T19:00:00.000000Z',
+        ],
+        'suggestions' => ['2026-09-10T19:00:00.000000Z', '2026-09-10T19:30:00.000000Z', '2026-09-10T20:00:00.000000Z'],
+    ];
+
     public function __construct(
         private readonly AppointmentSchedulingService $scheduling,
     ) {}
@@ -54,11 +68,11 @@ class AppointmentController extends Controller
         return AppointmentResource::collection($appointments);
     }
 
-    #[Endpoint('Criar agendamento', 'Cria um agendamento validando profissional, sala e todos os equipamentos do procedimento, que ficam reservados no horário (equipment_ids na resposta). Equipamento do procedimento inativo dá 422 em procedure_id ("O equipamento <nome> está inativo."), e sala que não abriga um equipamento fixo do procedimento dá 422 em room_id ("A sala selecionada não é compatível com o equipamento <nome>."). Profissional inativo dá 422 em professional_id, e o intervalo que se sobrepõe a uma ausência do profissional também; encostar no início ou no fim da ausência é aceito')]
+    #[Endpoint('Criar agendamento', 'Cria um agendamento validando profissional, sala e todos os equipamentos do procedimento, que ficam reservados no horário (equipment_ids na resposta). Equipamento do procedimento inativo dá 422 em procedure_id ("O equipamento <nome> está inativo."), e sala que não abriga um equipamento fixo do procedimento dá 422 em room_id ("A sala selecionada não é compatível com o equipamento <nome>."). Profissional inativo dá 422 em professional_id, e o intervalo que se sobrepõe a uma ausência do profissional também; encostar no início ou no fim da ausência é aceito. Profissional, sala ou equipamento já ocupado dá 409 com conflict (o tipo), resource (o recurso e o intervalo do agendamento que o ocupa, o de início mais cedo) e a mensagem com o nome e o horário no fuso da clínica; resource fica de fora quando o agendamento concorrente que venceu a disputa não é mais encontrado')]
     #[Response(['data' => []], status: 201)]
     #[Response(self::PROFESSIONAL_INACTIVE, status: 422)]
     #[Response(self::PROFESSIONAL_ABSENT, status: 422)]
-    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'conflict' => 'room'], status: 409)]
+    #[Response(self::RESOURCE_BUSY, status: 409)]
     public function store(StoreAppointmentRequest $request): JsonResponse
     {
         $appointment = $this->scheduling->create($request->user(), $request->validated());
@@ -68,11 +82,11 @@ class AppointmentController extends Controller
         ], 201);
     }
 
-    #[Endpoint('Editar agendamento', 'Reagenda/edita um agendamento revalidando profissional, sala e todos os equipamentos do procedimento; a reserva de equipamentos acompanha o novo horário e o procedimento. Equipamento do procedimento inativo dá 422 em procedure_id ("O equipamento <nome> está inativo."), e sala que não abriga um equipamento fixo do procedimento dá 422 em room_id ("A sala selecionada não é compatível com o equipamento <nome>."). Trocar para um profissional inativo dá 422 em professional_id; manter o profissional que já está no agendamento, mesmo inativo, é aceito, para remarcar o que foi para revisão. Trocar o profissional ou o intervalo para cima de uma ausência do profissional dá 422 em professional_id; mantidos os dois, a edição passa mesmo que o agendamento já caia numa ausência')]
+    #[Endpoint('Editar agendamento', 'Reagenda/edita um agendamento revalidando profissional, sala e todos os equipamentos do procedimento; a reserva de equipamentos acompanha o novo horário e o procedimento. Equipamento do procedimento inativo dá 422 em procedure_id ("O equipamento <nome> está inativo."), e sala que não abriga um equipamento fixo do procedimento dá 422 em room_id ("A sala selecionada não é compatível com o equipamento <nome>."). Trocar para um profissional inativo dá 422 em professional_id; manter o profissional que já está no agendamento, mesmo inativo, é aceito, para remarcar o que foi para revisão. Trocar o profissional ou o intervalo para cima de uma ausência do profissional dá 422 em professional_id; mantidos os dois, a edição passa mesmo que o agendamento já caia numa ausência. O conflito de recurso dá o mesmo 409 da criação, com conflict e resource; o próprio agendamento editado não conta como conflito')]
     #[Response(['data' => []], status: 200)]
     #[Response(self::PROFESSIONAL_INACTIVE, status: 422)]
     #[Response(self::PROFESSIONAL_ABSENT, status: 422)]
-    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'conflict' => 'room'], status: 409)]
+    #[Response(self::RESOURCE_BUSY, status: 409)]
     public function update(UpdateAppointmentRequest $request, string $id): JsonResponse
     {
         $appointment = $this->scheduling->update($request->user(), $id, $request->validated());
