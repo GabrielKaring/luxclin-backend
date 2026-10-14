@@ -8,12 +8,15 @@ use App\Enums\PlanCode;
 use App\Enums\SubscriptionSource;
 use App\Exceptions\PaymentGatewayUnavailableException;
 use App\Jobs\CancelUnexpectedSubscription;
+use App\Models\Appointment;
 use App\Models\BillingCheckout;
 use App\Models\BillingPayment;
 use App\Models\BillingPrice;
 use App\Models\BillingWebhookEvent;
 use App\Models\Clinic;
+use App\Models\ClinicalRecord;
 use App\Models\ClinicSubscription;
+use App\Models\Procedure;
 use App\Models\User;
 use App\Notifications\SubscriptionPaymentConfirmedNotification;
 use App\Services\Pdf\Contracts\PdfRendererInterface;
@@ -22,11 +25,13 @@ use Carbon\CarbonImmutable;
 use Database\Seeders\BillingPriceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Spatie\Activitylog\Models\Activity;
+use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Support\FakeAbacatePay;
 use Tests\Support\FakePdfRenderer;
@@ -431,7 +436,63 @@ describe('ativação pelo pagamento confirmado no gateway', function (): void {
             'agora',
         ],
     ]);
+
+    it('devolve a escrita na hora à clínica regularizada sem perder cadastro, atendimento, prontuário, configuração nem a matriz de permissões', function (ClinicAccessStatus $stored, int $daysSincePeriodEnd, string $denial): void {
+        $clinic = Clinic::factory()->create([
+            'access_status' => $stored,
+            'timezone' => 'America/Manaus',
+            'opening_time' => '07:30',
+            'closing_time' => '19:45',
+            'uses_commission' => true,
+            'notify_appointment_reminder' => false,
+            'notify_schedule_review' => false,
+        ]);
+        ClinicSubscription::factory()->until(now()->subDays($daysSincePeriodEnd))->create(['clinic_id' => $clinic->id, 'current_period_start' => now()->subDays($daysSincePeriodEnd + 30)]);
+        $owner = webhookOwnerOf($clinic);
+        $professional = User::factory()->create(['clinic_id' => $clinic->id]);
+        $professional->assignRole('professional');
+        $client = User::factory()->create(['clinic_id' => $clinic->id]);
+        $client->assignRole('client');
+        $appointment = Appointment::factory()->create(['clinic_id' => $clinic->id, 'client_id' => $client->id, 'professional_id' => $professional->id, 'procedure_id' => Procedure::factory()->create(['clinic_id' => $clinic->id])->id]);
+        ClinicalRecord::factory()->finalized()->create(['clinic_id' => $clinic->id, 'appointment_id' => $appointment->id, 'client_id' => $client->id, 'professional_id' => $professional->id]);
+        $receptionist = Role::query()->where(['clinic_id' => $clinic->id, 'name' => 'receptionist'])->sole();
+        $receptionist->givePermissionTo('financial.view-reports');
+        $receptionist->revokePermissionTo('patients.edit');
+        $before = webhookClinicFootprint($clinic);
+        Passport::actingAs($owner);
+
+        $this->postJson('/api/v1/rooms', ['name' => 'Sala Nova', 'capacity' => 2])->assertForbidden()->assertJsonPath('code', $denial);
+
+        webhookPendingCheckout($clinic);
+        webhookPaidInGateway($this->gateway);
+        webhookPost(webhookEvent('subscription.completed'))->assertOk()->assertJson(['status' => 'processed']);
+
+        $this->postJson('/api/v1/rooms', ['name' => 'Sala Nova', 'capacity' => 2])->assertCreated();
+
+        expect(webhookClinicFootprint($clinic))->toBe($before);
+    })->with([
+        'suspensa' => [ClinicAccessStatus::Suspended, 20, 'SUBSCRIPTION_INACTIVE'],
+        'bloqueada' => [ClinicAccessStatus::Blocked, 120, 'CLINIC_ACCESS_BLOCKED'],
+    ]);
 });
+
+function webhookClinicFootprint(Clinic $clinic): array
+{
+    return [
+        'configuracao' => Clinic::query()->findOrFail($clinic->id)->only(['name', 'timezone', 'opening_time', 'closing_time', 'uses_commission', 'notify_appointment_reminder', 'notify_appointment_confirmation', 'notify_schedule_review', 'onboarding_completed_at']),
+        'usuarios' => User::query()->where('clinic_id', $clinic->id)->orderBy('id')->pluck('id')->all(),
+        'atendimentos' => DB::table('appointments')->where('clinic_id', $clinic->id)->orderBy('id')->get()->map(fn (object $row): array => (array) $row)->all(),
+        'prontuarios' => DB::table('clinical_records')->where('clinic_id', $clinic->id)->orderBy('id')->get()->map(fn (object $row): array => (array) $row)->all(),
+        'matriz' => DB::table('role_has_permissions')
+            ->join('roles', 'roles.id', '=', 'role_has_permissions.role_id')
+            ->join('permissions', 'permissions.id', '=', 'role_has_permissions.permission_id')
+            ->where('roles.clinic_id', $clinic->id)
+            ->orderBy('roles.name')->orderBy('permissions.name')
+            ->get(['roles.name as role', 'permissions.name as permission'])
+            ->map(fn (object $row): string => $row->role.':'.$row->permission)
+            ->all(),
+    ];
+}
 
 describe('id do pagamento no gateway', function (): void {
     it('preenche o id do pagamento quando quem ativou foi o checkout.completed e não o troca pelo de um evento posterior', function (): void {

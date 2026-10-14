@@ -31,12 +31,14 @@ use Database\Seeders\BillingPriceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Spatie\Activitylog\Models\Activity;
+use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Support\FakeAbacatePay;
 
@@ -983,7 +985,62 @@ describe('downgrade para o fim do período pago', function (): void {
             'postponed' => 1,
         ], ['gateway_plan_change_failed']],
     ]);
+
+    it('aplica o plano menor pela rotina sem apagar as comissões nem as permissões financeiras da matriz, só recusando o módulo na rota', function (): void {
+        config(['billing.enforce_modules' => true]);
+        $clinic = planChangeChargedDowngrade('2026-12-27 13:00:00');
+        $clinic->update(['uses_commission' => true]);
+        $owner = planChangeOwnerOf($clinic);
+        $professional = User::factory()->create(['clinic_id' => $clinic->id, 'is_active' => true]);
+        $professional->assignRole('professional');
+        $client = User::factory()->create(['clinic_id' => $clinic->id, 'is_active' => true]);
+        $client->assignRole('client');
+        $procedure = Procedure::factory()->create(['clinic_id' => $clinic->id]);
+        Commission::factory()->count(2)->create([
+            'clinic_id' => $clinic->id,
+            'professional_id' => $professional->id,
+            'procedure_id' => $procedure->id,
+            'appointment_id' => fn (): string => Appointment::factory()->create(['clinic_id' => $clinic->id, 'client_id' => $client->id, 'professional_id' => $professional->id, 'procedure_id' => $procedure->id])->id,
+        ]);
+        Role::query()->where(['clinic_id' => $clinic->id, 'name' => 'receptionist'])->sole()->givePermissionTo('financial.view-reports');
+        $commissions = planChangeCommissionsOf($clinic);
+        $financialMatrix = planChangeFinancialMatrixOf($clinic);
+
+        $this->travelTo(Carbon::parse('2026-12-27 12:59:00', 'UTC'));
+        $this->getJson('/api/v1/financial/summary')->assertOk();
+
+        $this->travelTo(Carbon::parse('2026-12-28 04:15:00', 'UTC'));
+        $this->artisan('billing:process')->assertSuccessful();
+
+        expect(planChangeSubscription()->plan)->toBe(PlanCode::Essencial);
+
+        Passport::actingAs($owner);
+        $this->getJson('/api/v1/financial/summary')->assertForbidden()->assertJsonPath('code', 'PLAN_UPGRADE_REQUIRED');
+
+        expect($commissions)->toHaveCount(2)
+            ->and(planChangeCommissionsOf($clinic))->toBe($commissions)
+            ->and($financialMatrix)->toContain('owner:financial.view-reports', 'professional:financial.view-own-commissions', 'receptionist:financial.view-reports')
+            ->and(planChangeFinancialMatrixOf($clinic))->toBe($financialMatrix);
+    });
 });
+
+function planChangeCommissionsOf(Clinic $clinic): array
+{
+    return DB::table('commissions')->where('clinic_id', $clinic->id)->orderBy('id')->get()->map(fn (object $row): array => (array) $row)->all();
+}
+
+function planChangeFinancialMatrixOf(Clinic $clinic): array
+{
+    return DB::table('role_has_permissions')
+        ->join('roles', 'roles.id', '=', 'role_has_permissions.role_id')
+        ->join('permissions', 'permissions.id', '=', 'role_has_permissions.permission_id')
+        ->where('roles.clinic_id', $clinic->id)
+        ->where('permissions.name', 'like', 'financial.%')
+        ->orderBy('roles.name')->orderBy('permissions.name')
+        ->get(['roles.name as role', 'permissions.name as permission'])
+        ->map(fn (object $row): string => $row->role.':'.$row->permission)
+        ->all();
+}
 
 it('não adia nem alerta a troca agendada ainda futura quando a reconciliação recupera uma renovação antiga sem webhook', function (): void {
     config(['billing.min_proration_cents' => 100000]);
