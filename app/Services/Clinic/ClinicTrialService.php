@@ -258,6 +258,7 @@ class ClinicTrialService
     /**
      * A data prometida sai do mesmo instante que vira a marca: com `trial_deletion_warned_at = $now`,
      * o `deletionAt` da clínica é exatamente o que o e-mail diz.
+     *
      * @return TrialRoutineOutcome|null null quando a guarda de entregabilidade descartou todos os endereços depois da escolha
      */
     private function dispatchDeletionWarning(DeletionWarning $warning, CarbonInterface $now): ?TrialRoutineOutcome

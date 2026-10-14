@@ -2,12 +2,14 @@
 
 declare(strict_types=1);
 
+use App\DTOs\Billing\GatewaySubscription;
 use App\Enums\CheckoutPurpose;
 use App\Enums\CheckoutStatus;
 use App\Enums\ClinicAccessStatus;
 use App\Enums\ClinicNotice;
 use App\Enums\PaymentConfirmation;
 use App\Enums\PaymentReversal;
+use App\Enums\SubscriptionSource;
 use App\Enums\SubscriptionStatus;
 use App\Jobs\CancelReplacedSubscription;
 use App\Models\BillingCheckout;
@@ -25,7 +27,9 @@ use App\Notifications\SubscriptionSuspendedNotification;
 use App\Repositories\Contracts\ClinicNoticeMarkRepositoryInterface;
 use App\Repositories\Contracts\UndeliverableAddressRepositoryInterface;
 use App\Repositories\Eloquent\ClinicNoticeMarkRepository;
+use App\Services\Billing\AbacatePay\HttpAbacatePayClient;
 use App\Services\Billing\BillingNoticeService;
+use App\Services\Billing\Contracts\PaymentGatewayInterface;
 use App\Services\Clinic\ClinicAccessService;
 use App\Services\Mail\DeliverabilityGuard;
 use App\Services\Pdf\Contracts\PdfRendererInterface;
@@ -313,6 +317,7 @@ describe('renovação', function (): void {
 
 it('só registra a falha de cobrança na trilha, uma vez por tentativa, sem mexer no período nem no acesso', function (string $fixture): void {
     $clinic = lifecycleSubscribedClinic('2026-11-14 12:00:00');
+    $this->gateway->withSubscription(LIFECYCLE_ACTIVATION_CHECKOUT, LIFECYCLE_SUBSCRIPTION);
 
     lifecyclePost(lifecycleEvent($fixture))->assertOk()->assertExactJson(['received' => true, 'status' => 'processed']);
     lifecyclePost(lifecycleEvent($fixture))->assertOk()->assertExactJson(['received' => true, 'status' => 'processed']);
@@ -328,6 +333,7 @@ it('só registra a falha de cobrança na trilha, uma vez por tentativa, sem mexe
 
 it('conta pelo id do evento a falha de cobrança que não identifica a tentativa', function (Closure $withoutAttempt): void {
     $clinic = lifecycleSubscribedClinic('2026-11-14 12:00:00');
+    $this->gateway->withSubscription(LIFECYCLE_ACTIVATION_CHECKOUT, LIFECYCLE_SUBSCRIPTION);
 
     lifecyclePost(lifecycleEvent('provisorias/provisoria-subscription.payment_failed-sem-payment.json', $withoutAttempt))->assertOk();
     lifecyclePost(lifecycleEvent('provisorias/provisoria-subscription.payment_failed-sem-payment.json', $withoutAttempt))->assertOk();
@@ -346,6 +352,93 @@ it('conta pelo id do evento a falha de cobrança que não identifica a tentativa
         return $event;
     }],
 ]);
+
+describe('falha de cobrança conferida no gateway', function (): void {
+    it('não registra nem avisa a falha de cobrança que o gateway não confirma e alerta o operador', function (Closure $gateway): void {
+        $clinic = lifecycleSubscribedClinic('2026-11-14 12:00:00');
+        $gateway($this->gateway);
+
+        lifecyclePost(lifecyclePaymentFailed(1))->assertOk()->assertJsonPath('status', 'rejected');
+
+        expect(lifecycleActivities($clinic, 'payment_failed'))->toBe(0)
+            ->and(DB::table('clinic_notice_marks')->exists())->toBeFalse()
+            ->and(lifecycleAlerts(($this->log)()))->toBe(['subscription_diverged']);
+        Notification::assertSentTimes(SubscriptionPaymentFailedNotification::class, 0);
+    })->with([
+        'assinatura inexistente no gateway' => [fn (FakeAbacatePay $gateway) => null],
+        'assinatura de outro cliente no gateway' => [fn (FakeAbacatePay $gateway) => $gateway->withSubscription(LIFECYCLE_ACTIVATION_CHECKOUT, LIFECYCLE_SUBSCRIPTION, ['customerId' => 'cust_outroCliente00000000000'])],
+        'valor diferente do da clínica' => [fn (FakeAbacatePay $gateway) => $gateway->withSubscription(LIFECYCLE_ACTIVATION_CHECKOUT, LIFECYCLE_SUBSCRIPTION, ['amount' => 14700])],
+    ]);
+
+    it('registra a falha de cobrança com valor diferente no gateway quando há troca de plano registrada lá', function (): void {
+        $clinic = lifecycleSubscribedClinic('2026-11-14 12:00:00', subscription: ['gateway_plan_change_price_id' => lifecycleProfissionalMensal()->id]);
+        $this->gateway->withSubscription(LIFECYCLE_ACTIVATION_CHECKOUT, LIFECYCLE_SUBSCRIPTION, ['amount' => 14700]);
+
+        lifecyclePost(lifecyclePaymentFailed(1))->assertOk()->assertJsonPath('status', 'processed');
+
+        expect(lifecycleActivities($clinic, 'payment_failed'))->toBe(1)
+            ->and(lifecycleAlerts(($this->log)()))->toBe([]);
+    });
+
+    it('responde 503 sem gravar nada com o gateway fora e processa a reentrega quando ele volta', function (): void {
+        $clinic = lifecycleSubscribedClinic('2026-11-14 12:00:00');
+        $this->gateway->withSubscription(LIFECYCLE_ACTIVATION_CHECKOUT, LIFECYCLE_SUBSCRIPTION);
+        $this->gateway->failWith(500);
+        $event = lifecyclePaymentFailed(1);
+
+        lifecyclePost($event)->assertStatus(503);
+
+        expect(lifecycleActivities($clinic, 'payment_failed'))->toBe(0);
+        Notification::assertNothingSent();
+
+        $this->gateway->recover();
+
+        lifecyclePost($event)->assertOk()->assertJsonPath('status', 'processed');
+
+        expect(lifecycleActivities($clinic, 'payment_failed'))->toBe(1);
+        Notification::assertSentTimes(SubscriptionPaymentFailedNotification::class, 1);
+    });
+
+    it('ignora sem consultar o gateway a falha de cobrança da assinatura que não é mais a vigente da clínica', function (array $subscription): void {
+        $clinic = lifecycleSubscribedClinic('2026-11-14 12:00:00', subscription: $subscription);
+        $this->gateway->withSubscription(LIFECYCLE_ACTIVATION_CHECKOUT, LIFECYCLE_SUBSCRIPTION);
+
+        lifecyclePost(lifecyclePaymentFailed(1))->assertOk()->assertJsonPath('status', 'unmatched');
+
+        expect(FakeAbacatePay::calls())->toBe([])
+            ->and(lifecycleActivities($clinic, 'payment_failed'))->toBe(0);
+        Notification::assertNothingSent();
+    })->with([
+        'encerrada' => [['status' => SubscriptionStatus::Ended, 'ended_at' => Carbon::parse(LIFECYCLE_NOW, 'UTC')]],
+        'de origem manual' => [['source' => SubscriptionSource::Manual]],
+    ]);
+
+    it('ignora a falha de cobrança da assinatura encerrada entre a confirmação no gateway e a gravação', function (): void {
+        $clinic = lifecycleSubscribedClinic('2026-11-14 12:00:00');
+        $this->gateway->withSubscription(LIFECYCLE_ACTIVATION_CHECKOUT, LIFECYCLE_SUBSCRIPTION);
+        lifecycleEndSubscriptionDuringGatewayLookup();
+
+        lifecyclePost(lifecyclePaymentFailed(1))->assertOk()->assertExactJson(['received' => true, 'status' => 'unmatched']);
+
+        expect(FakeAbacatePay::callPaths())->toBe(['GET /subscriptions/get'])
+            ->and(lifecycleActivities($clinic, 'payment_failed'))->toBe(0)
+            ->and(DB::table('clinic_notice_marks')->exists())->toBeFalse()
+            ->and(($this->log)())->toContain('Falha de cobrança de assinatura que não é mais a vigente da clínica');
+        Notification::assertNothingSent();
+    });
+
+    it('reconhece a reentrega da mesma tentativa com id de evento novo sem consultar o gateway de novo, mesmo com ele fora', function (): void {
+        $clinic = lifecycleSubscribedClinic('2026-11-14 12:00:00');
+        $this->gateway->withSubscription(LIFECYCLE_ACTIVATION_CHECKOUT, LIFECYCLE_SUBSCRIPTION);
+
+        lifecyclePost(lifecyclePaymentFailed(1))->assertOk()->assertJsonPath('status', 'processed');
+        $this->gateway->failWith(500);
+        lifecyclePost(lifecyclePaymentFailed(1))->assertOk()->assertJsonPath('status', 'processed');
+
+        expect(FakeAbacatePay::callPaths())->toBe(['GET /subscriptions/get'])
+            ->and(lifecycleActivities($clinic, 'payment_failed'))->toBe(1);
+    });
+});
 
 describe('cancelamento no gateway', function (): void {
     it('grava o cancelamento confirmado no gateway e segue a régua certa', function (string $fixture, string $periodEnd, ClinicAccessStatus $stored, ClinicAccessStatus $now, string $later, array $expectedLater): void {
@@ -701,6 +794,7 @@ function lifecyclePaymentFailed(int $retry, string $installment = 'intl_PROVISOR
 describe('avisos por e-mail dos eventos do gateway', function (): void {
     it('avisa a falha de cobrança uma vez por ciclo a todos os owners, e de novo na falha do ciclo seguinte', function (): void {
         $clinic = lifecycleSubscribedClinic('2026-11-14 12:00:00');
+        $this->gateway->withSubscription(LIFECYCLE_ACTIVATION_CHECKOUT, LIFECYCLE_SUBSCRIPTION);
         $owners = [User::query()->where('clinic_id', $clinic->id)->sole(), lifecycleOwnerOf($clinic)];
 
         lifecyclePost(lifecyclePaymentFailed(1))->assertOk();
@@ -720,6 +814,7 @@ describe('avisos por e-mail dos eventos do gateway', function (): void {
 
     it('registra com 200 a falha de cobrança da clínica já bloqueada sem mandar o aviso nem gravar a marca', function (): void {
         $clinic = lifecycleSubscribedClinic('2026-10-01 12:00:00', ClinicAccessStatus::PastDue);
+        $this->gateway->withSubscription(LIFECYCLE_ACTIVATION_CHECKOUT, LIFECYCLE_SUBSCRIPTION);
 
         lifecyclePost(lifecyclePaymentFailed(1))->assertOk()->assertJsonPath('status', 'processed');
 
@@ -840,6 +935,7 @@ describe('avisos por e-mail dos eventos do gateway', function (): void {
 
     it('na rotina do dia seguinte manda o recibo que não saiu, com o PDF da data do pagamento, e descarta sem enviar a falha de cobrança do ciclo já renovado', function (): void {
         $clinic = lifecycleSubscribedClinic('2026-11-14 12:00:00');
+        $this->gateway->withSubscription(LIFECYCLE_ACTIVATION_CHECKOUT, LIFECYCLE_SUBSCRIPTION);
         $owner = User::query()->where('clinic_id', $clinic->id)->sole();
         $renderer = new FakePdfRenderer;
         $this->app->instance(PdfRendererInterface::class, $renderer);
@@ -1031,6 +1127,25 @@ function lifecycleAfterPendingRead(Closure $interruption): void
             }
 
             return $pending;
+        }
+    });
+}
+
+function lifecycleEndSubscriptionDuringGatewayLookup(): void
+{
+    app()->bind(PaymentGatewayInterface::class, fn () => new class extends HttpAbacatePayClient
+    {
+        // Encerra a assinatura local depois de o gateway responder e antes de o serviço abrir a transação; não reproduz outro processo concorrendo, o encerramento cai nesse ponto por construção.
+        public function subscription(string $subscriptionId): ?GatewaySubscription
+        {
+            $remote = parent::subscription($subscriptionId);
+
+            ClinicSubscription::query()->where('gateway_subscription_id', $subscriptionId)->update([
+                'status' => SubscriptionStatus::Ended,
+                'ended_at' => Carbon::now(),
+            ]);
+
+            return $remote;
         }
     });
 }

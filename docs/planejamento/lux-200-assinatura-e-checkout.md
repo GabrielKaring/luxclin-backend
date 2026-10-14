@@ -80,6 +80,7 @@ pós-cancelamento (LUX-139); reembolso pela API (não suportado para assinatura)
 | Moldes: webhook Resend (`routes/api.php:31-32`, verificador + `WebhookSignatureVerdict`, na spec), cliente HTTP (`MlServiceClient`, abstrato com `Http*Client`), auditoria (`TrialAuditRepository`), lock (`lockForUpdate`, `Cache::lock`), erro de middleware (`TRIAL_EXPIRED`), anti-flood (`EnsureFeatureStoreToken:46-61`) | investigador de infraestrutura |
 | Sem canal de alerta ativo (LUX-242); dinheiro do financeiro é `decimal(10,2)` | investigador de infraestrutura |
 | CAs 10–13 da LUX-256 continuam na `develop` como o card descreve | investigador do ciclo de vida |
+| **Validação em Dev Mode (13/10/2026)**: `ANNUALLY` (o `YEARLY` é recusado); `externalId` repetido no produto dá erro (`products/get?externalId=` funciona: o catalog-sync busca antes de criar); cliente com `taxId` repetido devolve o mesmo `cust_`; assinatura aceita `card.maxInstallments: 1` e recusa >1; **PIX Automático indisponível nesta loja** (assinatura só `CARD`); `checkout.completed` chega **além** do `subscription.completed` e **duplicado com `id` diferentes** (idempotência pelo efeito, por `bill_`/pagamento, não só pelo `id` do evento); `payment.id` com prefixo `card_` (não `char_`: não depender de prefixo); nenhuma data de período no evento, no `GET` nem no `nextChargeAt`; `retryPolicy` enviado é gravado na `subs_` mas não volta no create; `metadata` e `externalId` ecoados no evento; HMAC e `webhookSecret` conferem; `devMode: true` em tudo; trial: `checkout.completed` com `PENDING` antes de `subscription.trial_started` (sem `completed`), `trialEndsAt` = fim do dia seguinte UTC; `change-plan` **aceita trocar de ciclo** e acumula vários `subu_` pendentes, invisíveis no `GET`; `plan_changed` chega na hora com `pendingUpdateId`/`changeSource`; delete de checkout é lógico (some do `list`, `GET` por id segue `PENDING`); reembolso de assinatura pela API recusado; reembolso de ONE_TIME devolve corpo vazio e dispara `checkout.refunded` com `reason`; página hospedada sem campo de cupom | `.claude/state/abacatepay-devmode/resultados.md` + fixtures `*.json`/`evt-*.json` |
 
 ## Desenho
 
@@ -295,6 +296,13 @@ failed`), payload podado após 90 dias (tem dado pessoal).
 | 58 | Dois cadastros simultâneos com aliases do mesmo e-mail ganham os dois o teste | Serialização por impressão (lock) na conferência e na gravação | 2 |
 
 ## Pré-requisito do CP7: validação em Dev Mode (fora da máquina de checkpoints)
+
+> **13/10/2026, decisão do humano (2ª):** **sem parada.** O CP9 começa com o formato documentado (fixtures provisórias, leitura tolerante); a conferência dos eventos reais vira o primeiro passo do CP12.
+>
+> **13/10/2026, decisão do humano (1ª, substituída):** a parada passa a ser **antes do CP9**. Passos 1–14, 18a, 18c e 19 feitos e
+> registrados em "Contexto verificado"; o que depende de relógio (1ª cobrança pós-trial, `payment_failed`,
+> cancelamento por tentativas, renovação semanal, expiração, cancelamento) e a P3 (suporte) só afetam o CP9–CP11.
+> Pendentes com data em `.claude/state/abacatepay-devmode/resultados.md`.
 
 Humano + Planner, antes do CP7, porque a documentação se contradiz. Precisa de chave de API de Dev Mode e endpoint
 HTTPS público (túnel ou `webhook.site`). Payloads reais salvos em `.claude/state/abacatepay-devmode/` (fixture do
@@ -549,6 +557,28 @@ nos models de billing).
 
 ### CP7 — Checkout AbacatePay
 
+- **Contrato fechado com o front em 13/10/2026 (brief v2, "Atualização de 13/10"):** o 409 do checkout só vale para assinatura de gateway ativa sem `canceled_at` (com cancelamento agendado o checkout é reativação); `GET /billing/subscription` devolve `data: null` só sem assinatura **e** sem checkout pendente — com pendente e sem assinatura, objeto com `plan`/`status` efetivos, `interval`/`current_period_end` null, `payments: []`; `status: active` com `pending_checkout` é válido.
+- **Decisões do humano sobre o CP6 (13/10/2026):** desvio 1 aceito (o ML exclui a bloqueada mesmo com a chave
+  desligada: a chave governa só os **módulos**, a régua de acesso nunca dependeu dela); desvios 2, 3 e 4 aceitos
+  pela recomendação do review. **Desvio 5: sem limite desde a criação** — fix no CP6 (#91), rodada 2:
+  `financial_module_since` nulo com o módulo = sem limite inferior (a clínica nunca perdeu o módulo desde que
+  nasceu); perder o módulo grava um instante (não volta a nulo); ganhar depois de ter perdido grava o instante do
+  ganho. O abuso do upgrade (rascunhos antigos finalizados depois do upgrade) continua barrado.
+- **Herdado (decisão do humano, 13/10/2026): corrigir nesta task, sem card novo.** `PremiumForExistingClinicsTest`,
+  caso "semeia a agenda de demonstração…", falha de forma intermitente com `appointments_professional_no_overlap`
+  no `DemoAgendaSeeder:251`, dependente do relógio real. Pré-existente ao CP6. Achar a causa (depuração
+  sistemática) e corrigir neste CP.
+- **Herdado do review do CP6:** a ativação pelo gateway precisa rodar a mudança dentro de `EntitlementService::trackFinancialModuleSince` (o `refreshFinancialModuleSince` saiu no fix do desvio 5)
+  (senão a clínica que assina Profissional pelo checkout fica sem comissão); o mesmo vale no CP8 e no CP10.
+- **Aviso ao front (pedido de 13/10/2026):** ao fechar, registrar a forma da recusa do Premium no checkout numa seção "Atualização do CP7" do `.claude/state/frontend-brief-lux-200.md` (v2) e mandar mensagem curta à sessão do frontend.
+
+- **Ajustes da validação em Dev Mode (13/10/2026):** `billing:catalog-sync` busca por `externalId`
+  (`products/get?externalId=`) antes de criar, porque o repetido dá erro; ciclo anual é `ANNUALLY`; checkout de
+  assinatura com `methods: ["CARD"]` (PIX Automático indisponível; `method` do `GET /billing/subscription` fica
+  `card` até alguém habilitar) e `card.maxInstallments: 1`; `metadata` com `clinic_id` e finalidade; leitura do
+  checkout por `subscriptions/checkouts/get` (a rota `/checkouts/get` recusa checkout de assinatura); apagar
+  pendente é lógico (o `GET` por id continua `PENDING`): o estado local manda, não o `GET`. Fixtures reais em
+  `.claude/state/abacatepay-devmode/` para os testes com `Http::fake`.
 - **Comportamento:** seção 3, "Checkout": cliente da API; `billing:catalog-sync` (cria no gateway os produtos que
   faltam, idempotente por `externalId`); `POST /billing/checkout` com lock, reaproveitamento, finalidade, 1 parcela,
   `retryPolicy`, fundadora; `GET /billing/plans` (vendáveis, preços, módulos, recomendado: Profissional se gerou
@@ -620,6 +650,18 @@ nos models de billing).
 
 ### CP9 — Webhook: ciclo de vida e reconciliação
 
+- **Decisões do humano (13/10/2026, modo escolha):** (1) **regularizar `past_due`/`suspended` = checkout novo**:
+  `POST /billing/checkout` aceito nesses estados mesmo com a `subs_` antiga ainda ativa no gateway; a antiga só é
+  cancelada no gateway **depois** que a nova for confirmada (sem cobrança em dobro; se a antiga renovar paga no meio,
+  tratar como renovação e a nova como inesperada/reembolso, com alerta). (2) **Âncora da renovação paga em retentativa =
+  fim anterior + intervalo** (`addMonthNoOverflow`/`addYearNoOverflow`), conferida no CP12. Fixtures do `renewed`,
+  `payment_failed` e `cancelled` são **provisórias** (formato documentado; leitura tolerante ao `payment` presente ou
+  ausente no `payment_failed`, contradição E3).
+
+- **Pergunta do front (13/10/2026), fecha aqui:** como o owner regulariza `past_due`/`suspended`. Hoje o checkout dá 409 enquanto a `subs_` do gateway está ativa sem `canceled_at` (as retentativas ainda correm). Decidir: (a) existe URL da AbacatePay para trocar o cartão da assinatura? (perguntar ao suporte junto com a P3); (b) checkout novo aceito em `past_due`/`suspended` cancelando a `subs_` antiga só depois do novo pago (sem cobrança em dobro); (c) depois das tentativas esgotadas (`subscription.cancelled` → `canceled_at`), o checkout novo regulariza. Atualizar o brief do front em "Atualização do CP9".
+
+- **Herdado do review do CP7:** `CheckoutService::purposeFor` dá 409 para assinatura de gateway sem `canceled_at` em qualquer status. Quando o gateway cancelar por tentativas esgotadas (`subscription.cancelled`, `max_payment_retries_exceeded`), gravar `canceled_at` (ou relaxar a regra), senão a clínica não regulariza pelo checkout.
+
 - **Comportamento:** `renewed` (via `sync`; uma vez por `char_`; âncora conforme a validação; preço esperado do
   plano agendado; renovação após cancelamento local estende + alerta); `payment_failed` registra; `cancelled`
   atualiza a `subs_`; `checkout.refunded/disputed` → alerta; comandos `billing:refund` e `billing:chargeback`;
@@ -628,14 +670,48 @@ nos models de billing).
 - **Onde, provavelmente:** `SubscriptionSynchronizer`, handlers, comandos, `routes/console.php`.
 - **Fica de fora:** conciliação por extrato (follow-up).
 
+- **Decisões do humano na rodada 1 do CP9 (13/10/2026, modo escolha):** chargeback cancela a assinatura no gateway
+  (aceito); `canceled` só quando `canceled_at <= current_period_end`, o cancelamento pelo gateway depois do fim segue a
+  régua do atraso (aceito); **renovação perdida coberta pelo `billing:reconcile`** (aplica a renovação paga que faltou);
+  **estorno de pagamento de assinatura antiga só registra** (marca o pagamento, trilha, alerta; não toca na vigente);
+  **regularização: início no pagamento** (a decisão de descontar os dias de atraso foi revista na rodada 2: a assinatura
+  nova nasce no gateway na data do pagamento e não ancora para trás, então o período local a partir do fim vencido
+  ficaria D dias atrás da cobrança em todo ciclo; risco aceito: até 7 dias de `past_due` usados ficam de graça); **`cancel_at_period_end` só quando `canceled_at <= current_period_end`**.
+
 ### CP10 — Mudanças imediatas: upgrade e mensal→anual
+
+- **Aviso ao front (pedido de 13/10/2026):** ao fechar, registrar a recusa de anual→mensal em "Atualização do CP10" do brief do front e avisar a sessão do frontend.
 
 - **Comportamento:** seção 4, "Upgrade" e "Mensal → anual", via `POST /billing/subscription/change`.
 - **Onde, provavelmente:** `PlanChangeService`, cobrança avulsa no `PaymentGatewayInterface`, handler de
   `checkout.completed` da cobrança avulsa (via `sync` da cobrança), colunas de mudança agendada.
 - **Fica de fora:** downgrade e cancelamento (CP11).
 
+- **Decisão do humano no CP10 (13/10/2026, modo escolha): pedir o `change-plan` só na véspera.** A troca agendada
+  (upgrade abaixo do mínimo no CP10; downgrade no CP11) fica só local; a rotina diária pede o `change-plan` ~1 dia
+  antes da renovação. Desfazer vale até a véspera (o `change-plan` da AbacatePay acumula `subu_` e não há como retirar
+  um). Pedido falho perto da data → (revisto na rodada 3 do CP10) a renovação no preço antigo é aceita e a troca passa
+  para a cobrança seguinte; só o upgrade pago com `change-plan` falho segue recusado com alerta.
+  Implementar na rodada 2 do CP10; o CP11 reaproveita.
+
 ### CP11 — Mudanças no fim do período: downgrade, cancelamento e reativação
+
+- **Herdados do review da rodada 4 do CP10 (decisão do humano: corrigir aqui):** (1) piso de 8 dias em
+  `GatewayPlanChangeService::nextChargeAt` sem margem — somar 1×`retry_every_days` (a última retentativa cai exatamente
+  em cobrança + 8 dias; aviso atrasado reabre o problema da retentativa recusada); (2) `SubscriptionLifecycleService::
+  postponeScheduledChange` dispara trilha e alerta falsos quando a reconciliação recupera renovação antiga e a troca
+  agendada ainda é futura — só empurrar quando a data muda/já passou; (3) `BillingRefusedRenewalRepository::record` com
+  `firstOrCreate` fora de lock dá 500 na reentrega simultânea — usar `insertOrIgnore`/`upsert`. Risco conhecido a
+  documentar (CP12): cobrança que o Luxclin não registra deixa até 8 dias de 409 no upgrade a cada ciclo, sem alerta.
+
+- **Herdado do review do CP10 (pré-existente CP8/CP9, Importante):** com crédito maior que a janela de retentativas
+  (~8 dias), o gateway cancela por tentativas esgotadas antes do fim local e a clínica cai na régua da cancelada (sem os
+  7 dias de tolerância, perde a fundadora). Corrigir aqui: gravar o motivo do cancelamento e tratar
+  `max_payment_retries_exceeded` sempre pela régua do atraso (ou dimensionar o `retryPolicy`). Também: troca agendada
+  com dias creditados vale na renovação do gateway (fim − R), antes do `effective_at` exibido — considerar no downgrade.
+
+- **Contrato fechado com o front em 13/10/2026:** no `cancel`, `comment` é opcional (ausente ou `null`; vazio vira `null`); limite de tamanho fecha aqui.
+- **Aviso ao front (pedido de 13/10/2026):** ao fechar, registrar a resposta do `DELETE scheduled-change` e a lista final de `reason` em "Atualização do CP11" do brief do front e avisar a sessão do frontend.
 
 - **Comportamento:** seção 4, "Downgrade", "Cancelamento" e "Reativação": `POST /billing/subscription/change`
   (downgrade), `DELETE /billing/subscription/scheduled-change`, `POST /billing/subscription/cancel`; aplicação no
@@ -644,7 +720,72 @@ nos models de billing).
 - **Herdado do CP3:** na spec e no Scribe do `MeController`, `scheduled_change.interval` deve ser `nullable` e as
   subpropriedades (`plan`, `interval`, `effective_at`) precisam de descrição.
 
+- **Decisões do humano na rodada 1 do CP11 (13/10/2026, modo escolha):** o plano menor do downgrade é resolvido **na
+  leitura** assim que o fim do período passa (a rotina só grava a mudança e o marco); a reativação em outro plano
+  **converte os dias pagos pelo preço** dos dois planos (aceito; avisar o front).
+
 ### CP12 — E-mails e documentação
+
+- **Organização (decisão do humano, 13/10/2026):** CP12 único, código primeiro (e-mails + herdados de código), gates;
+  depois documentação e, por último, a conferência dos eventos reais do Dev Mode (1ª cobrança 14/10 ~21h BRT; semanal
+  20/10 ~09:22 BRT; trocar a URL do webhook.site antes de 20/10 09:10 BRT).
+- **Decisões de e-mail (humano, 13/10/2026, modo escolha):**
+  - Destinatários: **todos os owners ativos** com e-mail entregável; sem nenhum, um admin ativo; sem nenhum, alerta ao
+    operador. Vale para todos os e-mails de cobrança e do teste.
+  - Falha de pagamento: **uma vez por ciclo** (1ª falha do período).
+  - D+5 contado do **fim do período local**; aviso de bloqueio **único, 7 dias antes** de `blockedAt`.
+  - Pagamento confirmado: **PDF anexo** (recibo simples via `DompdfRenderer`): dados do Luxclin e da clínica (nome,
+    CNPJ), valor, plano, ciclo, período, data, forma de pagamento, id do pagamento, "Este documento não é nota fiscal".
+    Em **todo** pagamento confirmado (ativação, reativação, regularização, renovação, diferença do upgrade, anual).
+  - Estorno → e-mail de cancelamento efetivado; chargeback → e-mail de suspensão com texto próprio.
+  - Teste: D-4, D-1 e D0 no fuso da clínica (rotina das 04:00), todos com o plano recomendado na hora do envio; D0 no
+    `expire`; clínica que já assinou não recebe.
+  - Cancelada: cancelamento efetivado, aviso de bloqueio e bloqueio (cancelada em atraso segue a régua do atraso).
+  - Downgrade aplicado: na gravação, com os módulos perdidos e lembrete de exportar. Upgrade agendado aplicado na
+    renovação: e-mail único de renovação com plano novo.
+  - Marca: tabela com índice único (clínica, marco, chave do ciclo); protocolo de 3 passos do `ClinicTrialService`.
+  - Nenhum e-mail depois do bloqueio. pt-BR, tom do `TrialDeletionWarningNotification`. Link de falha/D+5: `/billing`
+    com "Regularizar".
+
+- **Correções da rodada 1 de gates do CP12 (humano, 14/10/2026, modo escolha):**
+  1. D0 do teste que falha no despacho conta como `Failed`: `clinic:process-trials` sai 1 e alerta o operador (a clínica vence mesmo assim).
+  2. Estorno/contestação: o `PaymentReversalService` passa o tipo de estorno direto ao aviso; o texto segue o pagamento estornado, não o último.
+  3. Aviso de evento (recibo, falha, cancelamento agendado/efetivado, plano menor) que falha no despacho ganha **nova tentativa pela rotina**: fica pendente e o `billing:process` tenta de novo no dia seguinte (sem duplicar o que já saiu).
+  4. D+5 contado em **dias no fuso da clínica**, como os lembretes do teste.
+  5. Texto do cancelamento efetivado ("segue até X" × "só consulta") decidido **no instante do evento** e passado ao e-mail, não no `isFuture` da montagem.
+  6. Aviso de eliminação do teste (CP1) passa à regra de destinatários do CP12: todos os owners ativos → admin ativo → alerta.
+  - Desvios aprovados: upgrade com e-mail único e recibo; avisos de prazo só para assinatura paga pelo gateway; recibo depende de `MAIL_LEGAL_LINE` (vai ao `deploy.md`).
+- **Correções da rodada 2 de gates do CP12 (humano, 14/10/2026, modo escolha):** (1) aviso de eliminação com envio parcial grava a marca com quem já recebeu, como o `ClinicNoticeService`; (2) `payload` da marca zerado ao gravar o envio (minimização LGPD); (3) segundo evento do mesmo marco e ciclo com pendente atualiza o `payload` em vez de manter o do primeiro; (4) falha geral do `retryPendingNotices` sem rótulo no campo `clinicId` do `BillingNoticeEntry`. Para o doc 19: falha dentro da fila (SMTP/PDF no worker) fica fora da retentativa da rotina (só os `tries` do job).
+- **Correções da rodada 3 de gates do CP12 (humano, 14/10/2026, modo escolha):** (1) comentário do `ClinicNoticeMarkRepository::record` sem ambiguidade e na largura do arquivo; (2) despacho parcial do aviso de eliminação com a clínica assinando antes da marca também sai com falha (não 0); (3) a nova tentativa não sobrescreve com payload antigo o payload de um evento mais novo do mesmo marco e ciclo.
+- **Review de docs, rodada 2 (humano, 14/10/2026, modo escolha):** o `subscription.payment_failed` gravava a trilha e mandava o e-mail de falha sem consultar o gateway, contra a regra "nenhum evento tem efeito sem confirmação no gateway". Decisão: **confirmar no gateway antes de gravar e avisar** (mudança de código; reabre os gates de código do CP12). Os docs descrevem o comportamento novo.
+- **Herdados do review da rodada 3 do CP11 (Menores):** (1) `PlanChangeService::settledSubscription` — quando
+  `applyDue` devolve null, reler a assinatura (corrida com a rotina das 04:15 que aplica o downgrade entre a leitura sem
+  lock e o lock); (2) `BillingPaymentRepository::latestPeriodAmountInPlan` casa o pagamento ao plano pelo valor (preço
+  ativo ou não) — risco em reajuste futuro; caminho robusto é gravar `billing_price_id` no pagamento; (3)
+  `app/Support/Scribe/NullObjectResponseFields.php` depende dos internos do Scribe — documentar em
+  `docs/arquitetura/14-documentacao-da-api.md` e conferir a cada upgrade. Pré-existente: mensagem do 409 do `kindOf`
+  ("não pode ser desfeita") quando o pedido é de upgrade sobre downgrade já cobrado.
+
+- **Herdados do CP9 para a conferência do CP12:** formato real do `renewed`/`payment_failed`/`cancelled` (fixtures
+  `tests/Support/abacatepay/provisorias/`), se `subscriptions/checkouts/get` lê o `bill_` de renovação (senão toda
+  renovação vira 503 + alerta), formato e filtro `startDate` de `subscriptions/checkouts/list`, 404 × 400 do
+  `subscriptions/get`, status remoto fora de ACTIVE/CANCELLED, âncora na retentativa (suporte), dedupe do
+  `payment_failed` (o e-mail por falha depende dele), `readableDate` aceitando datas relativas; `CancelReplacedSubscription`
+  sem `failed()`; renovação de assinatura desconhecida só alerta.
+- **Herdados do CP10 para a conferência do CP12:** se a AbacatePay encadeia a âncora (dias 29–31) — o código assume
+  encadear; rotina `billing:reconcile` parada por mais de 36 h antes da cobrança (a troca agendada não é pedida e a
+  renovação vem no preço antigo, recusada com alerta); `subu_` órfão quando o `change-plan` passa no gateway e o commit
+  local falha; delete de checkout ONE_TIME; assinatura anual com upgrade pago bloqueia outra troca por até 12 meses
+  (relevante quando o Premium entrar à venda).
+- **Pré-existente apontado no CP10:** a recuperação de renovação perdida (`BillingReconciliationService`) só dispara com o fim local vencido; com dias creditados a recuperação atrasa até R dias e o upgrade fica em 409 nesse intervalo. Avaliar no CP11/CP12 usar a próxima cobrança calculada pela âncora.
+- **Pré-existente apontado no CP11:** `BillingReconciliationService::retryDays()` em 8 dias × piso de 10 do `nextChargeAt` — alinhar.
+- **Primeiro passo do CP12 (decisão do humano, 13/10/2026; comentário no card LUX-200):** busca dos eventos reais
+  pendentes do Dev Mode no webhook de teste (1ª cobrança pós-trial, `payment_failed` 1 e 2, `subscription.cancelled`
+  por tentativas esgotadas e pelo cancelamento manual, renovação semanal, expiração do checkout pendente, reembolso pelo
+  painel) e comparação com as fixtures provisórias dos testes do CP9–CP11; respostas do suporte (âncora na retentativa,
+  URL de troca de cartão, PIX Automático). Divergência vira correção antes do merge e do deploy da stack.
+
+- **Herdados do CP8 (review):** `deploy.md` diz que a loja da AbacatePay é exclusiva do Luxclin (o webhook cancela assinatura desconhecida); mascarar `webhookSecret` no formato de log do proxy (o gateway põe o segredo na URL; ler por header não resolve); doc de billing: o descarte de checkout segura a linha durante o delete no gateway (até ~10 s) e o webhook concorrente pode chegar a ~30 s com gateway lento; caso raro de delete ok no gateway + commit local falho (próximo `open` recebe 404 → 503); e-mail de pagamento confirmado.
 
 - **Comportamento:** e-mails ao owner (pagamento confirmado com recibo, falha com link, D+5 da tolerância,
   suspensão, aviso de bloqueio, bloqueio, cancelamento agendado e efetivado, downgrade aplicado, upgrade confirmado,
@@ -749,6 +890,8 @@ nos models de billing).
   cancelamento conferidos no dashboard da AbacatePay.
 
 ## Histórico de versões
+
+- **v1.7 (2026-10-13):** retomada em outra máquina; CP6 fechado em 3 rodadas (`6aee7f5`, `f8511f2`, `d935607`, PR #91), com o desvio 5 decidido (marco sem limite desde a criação) e o seeder corrigido; brief do front v2; validação em Dev Mode parcial (13/10) e parada movida para antes do CP9; CP7 aberto.
 
 - **v1.6 (2026-10-12):** CP4 (`b3e7f5d`) e CP5 (`b7ff86e`) fechados; CP6 implementado e commitado como WIP, sem
   gates, para o humano trocar de computador. Cópia em `docs/planejamento/` sincronizada com esta versão e handoff

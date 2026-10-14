@@ -19,6 +19,7 @@ C4Context
 
     System_Ext(mail, "Provedor de e-mail", "Resend: e-mail transacional e devolução")
     System_Ext(objectstore, "Object storage", "Cloudflare R2: fotos clínicas")
+    System_Ext(gateway, "Gateway de pagamento", "AbacatePay: checkout, assinatura e cobrança")
 
     Rel(owner, luxclin, "Administra a clínica")
     Rel(reception, luxclin, "Opera a agenda")
@@ -28,6 +29,8 @@ C4Context
     Rel(luxclin, mail, "Envia e-mail transacional", "API HTTPS")
     Rel(mail, luxclin, "Devolve bounce e reclamação", "Webhook assinado")
     Rel(luxclin, objectstore, "Grava fotos e emite URLs assinadas", "API S3 / HTTPS")
+    Rel(luxclin, gateway, "Catálogo, checkout, assinaturas, troca de plano e cancelamento", "API HTTPS")
+    Rel(gateway, luxclin, "Eventos de pagamento e assinatura", "Webhook com segredo e HMAC")
 ```
 
 ## Atores
@@ -45,14 +48,15 @@ Os quatro papéis de equipe (`owner`, `admin`, `professional`, `receptionist`) s
 
 | Sistema | Por que existe | Onde aparece no código |
 |---|---|---|
-| Provedor de e-mail (Resend) | Entrega os cinco e-mails transacionais: convite de equipe, convite de onboarding do `owner`, redefinição de senha, aviso de senha alterada e aviso de conta travada. É o que permite definir a senha no primeiro acesso. E é o único sistema externo que **chama de volta**: devolução e reclamação de spam entram por webhook assinado e viram bloqueio de endereço | `UserService::create()`, `OnboardingInvitationIssuer`, `PasswordResetService`, `PasswordChangeService`, `LoginLockService`, `ResendWebhookController` |
+| Provedor de e-mail (Resend) | Entrega os e-mails transacionais: os disparados por ação de alguém (convites, senha, conta travada, cadastro público) e os das rotinas do teste gratuito e da cobrança ([`12-email-transacional.md`](./12-email-transacional.md)). É o que permite definir a senha no primeiro acesso. Também **chama de volta**: devolução e reclamação de spam entram por webhook assinado e viram bloqueio de endereço | `UserService::create()`, `OnboardingInvitationIssuer`, `PasswordResetService`, `PasswordChangeService`, `LoginLockService`, `ClinicNoticeService`, `ResendWebhookController` |
+| Gateway de pagamento (AbacatePay) | Cobra a assinatura da clínica. A API cria os produtos do catálogo, o cliente e o checkout, lê e cancela assinaturas, pede a troca de plano (`change-plan`) e apaga checkouts pendentes. O gateway **chama de volta** pelo webhook (`POST /api/webhooks/abacatepay`), com segredo na query e HMAC do corpo; nenhum evento tem efeito sem a API conferir no próprio gateway o pagamento, o cancelamento ou a assinatura da falha de cobrança. Ver [`19-assinatura-e-cobranca.md`](./19-assinatura-e-cobranca.md) | `HttpAbacatePayClient`, `AbacatePayWebhookController`, `SubscriptionSynchronizer`, `BillingReconciliationService` |
 | Object storage S3-compatible (Cloudflare R2) | Fotos clínicas são dado sensível de saúde: ficam em bucket privado (`visibility: private`) e nunca são servidas diretamente pela API — só por URL assinada com TTL curto | `config/clinical.php`, `config/filesystems.php` (disco `clinical`), `PhotoStorageService` |
 
 Em desenvolvimento o e-mail sai por SMTP para o Mailpit do Sail (`mailpit:1025`) e nada deixa a máquina; em staging e produção o transporte é a API do Resend, sobre o domínio verificado. Quem decide é o `MAIL_MAILER` (`log` se a variável não existir). O disco em desenvolvimento pode cair para `local`, mas a decisão de arquitetura — bucket privado com URL assinada — é a mesma nos dois ambientes. Detalhes do e-mail em [`12-email-transacional.md`](./12-email-transacional.md).
 
 ## Fora do contexto hoje
 
-Não há integração de pagamento, gateway de assinatura, agenda externa (Google Calendar), WhatsApp ou SMS. O checkout com provisionamento automático é a [LUX-200](https://gabhenkar.atlassian.net/browse/LUX-200), pendente: hoje a clínica nasce por comando (`clinic:provision`), e não por compra.
+Não há agenda externa (Google Calendar), WhatsApp, SMS nem emissão de nota fiscal. O pagamento não cria clínica: ela nasce antes, pelo cadastro público com teste gratuito ou pelo `clinic:provision`, e o pagamento confirmado converte a clínica que já existe.
 
 O sistema também **não está em produção**: não há deploy em cloud (é a [LUX-99](https://gabhenkar.atlassian.net/browse/LUX-99)).
 
