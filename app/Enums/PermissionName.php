@@ -93,6 +93,49 @@ enum PermissionName: string
         };
     }
 
+    public function planModule(): ?PlanModule
+    {
+        return match ($this) {
+            self::FinancialViewReports,
+            self::FinancialViewOwnCommissions => PlanModule::Financial,
+            self::AnalyticsView => PlanModule::PredictiveAnalytics,
+            self::PatientsViewOwnPortal => PlanModule::ClientPortal,
+            self::AppointmentsViewAll,
+            self::AppointmentsCreate,
+            self::AppointmentsEdit,
+            self::AppointmentsCheckIn,
+            self::AppointmentsViewOwn,
+            self::MedicalRecordsView,
+            self::MedicalRecordsCreate,
+            self::MedicalRecordsUpdate,
+            self::MedicalRecordsFullAccess,
+            self::PatientsView,
+            self::PatientsCreate,
+            self::PatientsEdit,
+            self::PatientsDelete,
+            self::PatientsViewIdentity,
+            self::DashboardView,
+            self::PrivacyManage,
+            self::ResourcesManage,
+            self::SettingsManageServices,
+            self::SettingsViewClinic,
+            self::SettingsManageClinic,
+            self::SettingsManageTeam,
+            self::UsersView,
+            self::UsersManage,
+            self::ProfessionalsView,
+            self::ProfessionalsManage,
+            self::BillingManage => null,
+        };
+    }
+
+    public function isCoveredBy(array $modules): bool
+    {
+        $module = $this->planModule();
+
+        return $module === null || in_array($module, $modules, true);
+    }
+
     public function label(): string
     {
         return match ($this) {

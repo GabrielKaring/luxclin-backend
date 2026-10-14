@@ -30,10 +30,7 @@ enum ClinicAccessStatus: string
 
     public function followsSubscription(): bool
     {
-        return match ($this) {
-            self::Trial, self::TrialExpired => false,
-            self::Active, self::PastDue, self::Suspended, self::Canceled, self::Blocked => true,
-        };
+        return ! $this->isConvertible();
     }
 
     public function allowsWrites(): bool

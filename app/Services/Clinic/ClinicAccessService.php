@@ -5,14 +5,17 @@ declare(strict_types=1);
 namespace App\Services\Clinic;
 
 use App\Enums\ClinicAccessStatus;
+use App\Enums\GatewayCancellationReason;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
+use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\ClinicSubscriptionRepositoryInterface;
 use Carbon\CarbonInterface;
 
 class ClinicAccessService
 {
     public function __construct(
+        private readonly ClinicRepositoryInterface $clinics,
         private readonly ClinicSubscriptionRepositoryInterface $subscriptions,
         private readonly ClinicTrialService $trials,
     ) {}
@@ -56,7 +59,7 @@ class ClinicAccessService
     public function statusAt(Clinic $clinic, ?ClinicSubscription $subscription, CarbonInterface $now): ClinicAccessStatus
     {
         return match ($clinic->access_status) {
-            ClinicAccessStatus::Trial => $this->trials->isTrialRunning($clinic)
+            ClinicAccessStatus::Trial => $this->trials->isTrialRunning($clinic, $now)
                 ? ClinicAccessStatus::Trial
                 : ClinicAccessStatus::TrialExpired,
             ClinicAccessStatus::TrialExpired => ClinicAccessStatus::TrialExpired,
@@ -66,6 +69,27 @@ class ClinicAccessService
             ClinicAccessStatus::Canceled,
             ClinicAccessStatus::Blocked => $this->subscriptionStatusAt($subscription, $now),
         };
+    }
+
+    // Grava na clínica o estado que as datas da assinatura dão agora (pagamento, cancelamento, estorno).
+    public function refreshStatus(Clinic $clinic, ?ClinicSubscription $subscription): Clinic
+    {
+        $status = $this->statusAt($clinic, $subscription, now());
+
+        return $status === $clinic->access_status
+            ? $clinic
+            : $this->clinics->update($clinic, ['access_status' => $status]);
+    }
+
+    // Cancelada já em atraso segue a régua do atraso: o cancelamento não encurta a tolerância nem a
+    // leitura de quem já devia. O gateway que desiste depois das tentativas cancela por falta de
+    // pagamento mesmo antes do fim local, que fica à frente da cobrança dele pelos dias creditados.
+    public function canceledWithinPeriod(ClinicSubscription $subscription): bool
+    {
+        return $subscription->canceled_at !== null
+            && $subscription->gateway_cancel_reason !== GatewayCancellationReason::PaymentRetriesExhausted->value
+            && ($subscription->current_period_end === null
+                || $subscription->canceled_at->lessThanOrEqualTo($subscription->current_period_end));
     }
 
     public function subscriptionOf(Clinic $clinic): ?ClinicSubscription
@@ -87,7 +111,7 @@ class ClinicAccessService
             return ClinicAccessStatus::Blocked;
         }
 
-        if ($subscription->canceled_at !== null) {
+        if ($this->canceledWithinPeriod($subscription)) {
             return ClinicAccessStatus::Canceled;
         }
 
@@ -98,7 +122,7 @@ class ClinicAccessService
 
     private function graceEndsAt(?ClinicSubscription $subscription): ?CarbonInterface
     {
-        if ($subscription?->current_period_end === null || $subscription->canceled_at !== null) {
+        if ($subscription?->current_period_end === null || $this->canceledWithinPeriod($subscription)) {
             return null;
         }
 

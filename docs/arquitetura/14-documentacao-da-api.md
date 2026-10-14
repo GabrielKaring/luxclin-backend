@@ -21,7 +21,8 @@ Ela precisa estar acessível sem clonar nem rodar este projeto, e é isso que es
 
 | Arquivo | Papel |
 |---|---|
-| `config/scribe.php` | `type => 'static'`, saída em `docs/api`, chamada viva desligada |
+| `config/scribe.php` | `type => 'static'`, saída em `docs/api`, chamada viva desligada, gerador extra da spec |
+| `app/Support/Scribe/NullObjectResponseFields.php` | Gerador que corrige o tipo do objeto que sai `null` no exemplo (seção "O gerador próprio") |
 | `docs/api/openapi.yaml` | A spec, único artefato versionado |
 | `.gitignore` | Allow-list: `/docs/api/*` com exceção da spec |
 | `.github/workflows/ci.yml`, job `lint` (`Lint (Pint)`) | Depois do Pint, dois gates: falha se a spec estiver atrasada e se for inválida |
@@ -87,6 +88,43 @@ ela ser commitada. A pegadinha e o que reativar exige estão registrados no come
 Consequência aceita: o exemplo de resposta passa a vir só dos atributos `#[Response]` dos
 controllers. Hoje 9 operações não têm atributo e publicam o bloco `responses` vazio, sem nenhum
 status, e isso é dívida de contrato conhecida.
+
+## Os 403 transversais
+
+Quatro recusas valem para quase toda rota autenticada, vêm de middleware de grupo e **não** são
+declaradas operação por operação na spec. O cliente da API precisa tratá-las em qualquer chamada:
+
+| Código | Quando | Metadado no topo |
+|---|---|---|
+| `ONBOARDING_INCOMPLETE` | Clínica com o cadastro inicial pendente, em toda rota de negócio | `onboarding_step` |
+| `TRIAL_EXPIRED` | Teste gratuito vencido, em toda escrita (método que não é GET, HEAD ou OPTIONS) | `deletion_at` |
+| `SUBSCRIPTION_INACTIVE` | Assinatura `suspended` ou `canceled`, em toda escrita | `status`, `blocked_at` |
+| `CLINIC_ACCESS_BLOCKED` | Clínica `blocked`, em toda requisição fora da lista de exceções | `status` |
+
+Há uma quinta, de rota de módulo pago: `PLAN_UPGRADE_REQUIRED`, com `module` e `required_plan`, em
+`/commissions`, `/financial/*`, `/analytics/*` e nas rotas autenticadas do portal, quando o plano da
+clínica não tem o módulo.
+
+As rotas que escapam de cada uma, a ordem na cadeia de middleware e os textos estão no
+[documento 8](08-provisionamento-clinica.md) (`ONBOARDING_INCOMPLETE`), no
+[documento 18](18-teste-gratuito-ciclo-de-vida.md) (`TRIAL_EXPIRED`) e no
+[documento 19](19-assinatura-e-cobranca.md) (os outros três). Declarar essas respostas em cada
+`#[Response]` repetiria o mesmo bloco em dezenas de controllers, e a lista de exceções mudaria em
+todos eles a cada rota nova; a decisão foi documentá-las aqui, num lugar só.
+
+## O gerador próprio
+
+O Scribe tipa cada campo da resposta pelo valor do exemplo. Campo de objeto que sai `null` no exemplo,
+como o `scheduled_change` da assinatura e do `/me`, ia para a spec como `type: string`, mesmo com o
+`#[ResponseField]` dizendo `object`. O `App\Support\Scribe\NullObjectResponseFields`, registrado em
+`openapi.generators` do `config/scribe.php`, percorre o schema de cada resposta e põe `type: object` no
+campo cujo exemplo é `null` e cujo `#[ResponseField]` declara `object`.
+
+Ele estende o `OpenApiGenerator` do Scribe e lê estruturas internas dele: o array do `pathItem` e o
+`responseFields` do `OutputEndpointData`, indexado pelo caminho do campo com ponto. Nada disso é API
+pública do pacote. **A cada atualização do `knuckleswtf/scribe`** (hoje 5.9.0), regenere a spec e
+confira se o `scheduled_change` continua `object`: se o Scribe mudar esses internos, o gerador deixa de
+agir sem erro nenhum, e o gate de deriva só acusa a mudança de tipo, sem dizer a causa.
 
 ## Os dois gates do CI
 

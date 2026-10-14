@@ -4,17 +4,25 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Models\Clinic;
+use App\Models\ClinicSubscription;
 use App\OAuth\Grants\ClinicOnboardingGrant;
 use App\Policies\ProfessionalPolicy;
 use App\Repositories\Contracts\AppointmentActivityRepositoryInterface;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\BillingAuditRepositoryInterface;
+use App\Repositories\Contracts\BillingCheckoutRepositoryInterface;
+use App\Repositories\Contracts\BillingPaymentRepositoryInterface;
+use App\Repositories\Contracts\BillingPriceRepositoryInterface;
+use App\Repositories\Contracts\BillingRefusedRenewalRepositoryInterface;
+use App\Repositories\Contracts\BillingWebhookEventRepositoryInterface;
 use App\Repositories\Contracts\ClientAlertRepositoryInterface;
 use App\Repositories\Contracts\ClientDocumentRepositoryInterface;
 use App\Repositories\Contracts\ClientNoteRepositoryInterface;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use App\Repositories\Contracts\ClinicBusinessHourRepositoryInterface;
+use App\Repositories\Contracts\ClinicNoticeMarkRepositoryInterface;
 use App\Repositories\Contracts\ClinicPurgeRepositoryInterface;
 use App\Repositories\Contracts\ClinicRegistrationIntentRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
@@ -48,12 +56,18 @@ use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Repositories\Eloquent\AppointmentActivityRepository;
 use App\Repositories\Eloquent\AppointmentRepository;
 use App\Repositories\Eloquent\BillingAuditRepository;
+use App\Repositories\Eloquent\BillingCheckoutRepository;
+use App\Repositories\Eloquent\BillingPaymentRepository;
+use App\Repositories\Eloquent\BillingPriceRepository;
+use App\Repositories\Eloquent\BillingRefusedRenewalRepository;
+use App\Repositories\Eloquent\BillingWebhookEventRepository;
 use App\Repositories\Eloquent\ClientAlertRepository;
 use App\Repositories\Eloquent\ClientDocumentRepository;
 use App\Repositories\Eloquent\ClientNoteRepository;
 use App\Repositories\Eloquent\ClientRepository;
 use App\Repositories\Eloquent\ClinicalRecordRepository;
 use App\Repositories\Eloquent\ClinicBusinessHourRepository;
+use App\Repositories\Eloquent\ClinicNoticeMarkRepository;
 use App\Repositories\Eloquent\ClinicPurgeRepository;
 use App\Repositories\Eloquent\ClinicRegistrationIntentRepository;
 use App\Repositories\Eloquent\ClinicRepository;
@@ -89,6 +103,9 @@ use App\Services\Analytics\Contracts\NextProcedureClientInterface;
 use App\Services\Analytics\Contracts\PropensityClientInterface;
 use App\Services\Analytics\HttpNextProcedureClient;
 use App\Services\Analytics\HttpPropensityClient;
+use App\Services\Billing\AbacatePay\HttpAbacatePayClient;
+use App\Services\Billing\Contracts\PaymentGatewayInterface;
+use App\Services\Billing\EntitlementService;
 use App\Services\Mail\Contracts\MxResolverInterface;
 use App\Services\Mail\DnsMxResolver;
 use App\Services\Pdf\Contracts\PdfRendererInterface;
@@ -147,6 +164,12 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(BillingAuditRepositoryInterface::class, BillingAuditRepository::class);
         $this->app->bind(TrialFingerprintRepositoryInterface::class, TrialFingerprintRepository::class);
         $this->app->bind(ClinicSubscriptionRepositoryInterface::class, ClinicSubscriptionRepository::class);
+        $this->app->bind(BillingPriceRepositoryInterface::class, BillingPriceRepository::class);
+        $this->app->bind(BillingCheckoutRepositoryInterface::class, BillingCheckoutRepository::class);
+        $this->app->bind(BillingPaymentRepositoryInterface::class, BillingPaymentRepository::class);
+        $this->app->bind(BillingRefusedRenewalRepositoryInterface::class, BillingRefusedRenewalRepository::class);
+        $this->app->bind(ClinicNoticeMarkRepositoryInterface::class, ClinicNoticeMarkRepository::class);
+        $this->app->bind(BillingWebhookEventRepositoryInterface::class, BillingWebhookEventRepository::class);
         $this->app->bind(FeatureSnapshotRepositoryInterface::class, FeatureSnapshotRepository::class);
         $this->app->bind(FeatureSourceRepositoryInterface::class, FeatureSourceRepository::class);
         $this->app->bind(ProcedureSequenceRepositoryInterface::class, ProcedureSequenceRepository::class);
@@ -156,8 +179,10 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(PdfRendererInterface::class, DompdfRenderer::class);
         $this->app->bind(PropensityClientInterface::class, HttpPropensityClient::class);
         $this->app->bind(NextProcedureClientInterface::class, HttpNextProcedureClient::class);
+        $this->app->bind(PaymentGatewayInterface::class, HttpAbacatePayClient::class);
 
         $this->app->singleton(WorkerHeartbeatService::class);
+        $this->app->scoped(EntitlementService::class);
     }
 
     public function boot(): void
@@ -184,9 +209,13 @@ class AppServiceProvider extends ServiceProvider
         $this->limitTokenRefresh();
         $this->limitCredentialExchange();
         $this->limitInternalFeatureStore();
+        $this->limitBillingCheckout();
+        $this->limitBillingVerify();
+        $this->limitBillingWebhook();
         $this->definePasswordPolicy();
         $this->defineAbilities();
         $this->recordWorkerHeartbeat();
+        $this->forgetPlanModulesOnWrite();
     }
 
     private function defineAbilities(): void
@@ -205,6 +234,22 @@ class AppServiceProvider extends ServiceProvider
     private function recordWorkerHeartbeat(): void
     {
         Queue::looping(fn () => app(WorkerHeartbeatService::class)->beat());
+    }
+
+    // Os módulos que o EntitlementService guarda por clínica valem até a próxima gravação da clínica
+    // ou da assinatura dela, inclusive dentro da mesma requisição, do mesmo job ou do mesmo comando.
+    private function forgetPlanModulesOnWrite(): void
+    {
+        $forget = function (?string $clinicId): void {
+            if ($clinicId !== null && $this->app->resolved(EntitlementService::class)) {
+                $this->app->make(EntitlementService::class)->forget($clinicId);
+            }
+        };
+
+        Clinic::saved(fn (Clinic $clinic) => $forget($clinic->id));
+        Clinic::deleted(fn (Clinic $clinic) => $forget($clinic->id));
+        ClinicSubscription::saved(fn (ClinicSubscription $subscription) => $forget($subscription->clinic_id));
+        ClinicSubscription::deleted(fn (ClinicSubscription $subscription) => $forget($subscription->clinic_id));
     }
 
     private function definePasswordPolicy(): void
@@ -378,6 +423,30 @@ class AppServiceProvider extends ServiceProvider
                     ->by('internal-feature-store:ip:'.$request->ip()),
             ];
         });
+    }
+
+    private function limitBillingCheckout(): void
+    {
+        RateLimiter::for('billing-checkout', fn (Request $request): array => [
+            Limit::perMinute(5)->by(self::userKey($request, 'billing-checkout:minute')),
+            Limit::perHour(30)->by(self::userKey($request, 'billing-checkout:hour')),
+        ]);
+    }
+
+    // Cada verificação consulta o gateway: o botão não pode virar martelo na API dele.
+    private function limitBillingVerify(): void
+    {
+        RateLimiter::for('billing-verify', fn (Request $request): array => [
+            Limit::perMinute(3)->by(self::userKey($request, 'billing-verify:minute')),
+            Limit::perHour(20)->by(self::userKey($request, 'billing-verify:hour')),
+        ]);
+    }
+
+    private function limitBillingWebhook(): void
+    {
+        RateLimiter::for('billing-webhook', fn (Request $request): array => [
+            Limit::perMinute(120)->by('billing-webhook:'.$request->ip()),
+        ]);
     }
 
     /** Prefixo por balde: estourar um limiter não pode consumir o orçamento de outro. */

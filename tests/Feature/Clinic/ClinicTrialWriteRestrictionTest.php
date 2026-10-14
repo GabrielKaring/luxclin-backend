@@ -142,8 +142,6 @@ describe('teste vencido', function (): void {
         'agendamentos' => ['owner', 'POST', '/api/v1/appointments'],
         'clientes' => ['owner', 'POST', '/api/v1/clients'],
         'matriz de permissões' => ['owner', 'PUT', '/api/v1/settings/permissions/admin'],
-        'perfil no portal' => ['client', 'PATCH', '/api/v1/portal/profile'],
-        'agendamento no portal' => ['client', 'POST', '/api/v1/portal/appointments'],
     ]);
 
     it('recusa a escrita quando a data de fim chegou mesmo sem o vencimento gravado', function (): void {

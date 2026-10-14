@@ -116,7 +116,7 @@ test('nenhum job roda a suíte de um recorte à parte: os pisos dos recortes sae
     expect($running)->toBe([]);
 })->with(['phpunit.appointment.xml', 'phpunit.financial.xml']);
 
-test('cada uma das quatro fatias monta o próprio plano com os pesos restaurados do cache, sem depender de outro job nem rodar em rascunho', function () {
+test('a fatia monta o próprio plano com os pesos restaurados do cache, sem depender de outro job nem rodar em rascunho', function () {
     [$planKey, $shard] = ciJobRunning('shard.php plan');
     [$configKey] = ciJobRunning('shard.php config');
 
@@ -127,8 +127,8 @@ test('cada uma das quatro fatias monta o próprio plano com os pesos restaurados
     expect($planKey)->toBe($configKey)
         ->and(ciJobNeeds($shard))->toBe([])
         ->and($shard['if'] ?? '')->toContain(CI_DRAFT_GUARD)
-        ->and($shard['strategy']['matrix']['shard'])->toBe([1, 2, 3, 4])
-        ->and(ciJobScript($shard))->toContain('--shards=4')->toContain('--shard=${{ matrix.shard }}')
+        ->and($shard['strategy']['matrix']['shard'])->toBe([1])
+        ->and(ciJobScript($shard))->toContain('--shards=1')->toContain('--shard=${{ matrix.shard }}')
         ->and($restoreAt)->not->toBeNull()->toBeLessThan($planAt)
         ->and($steps[$restoreAt]['with']['restore-keys'])->toBe('test-weights-')
         ->and($steps[$planAt]['run'])->toContain('--weights='.$steps[$restoreAt]['with']['path'])

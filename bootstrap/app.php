@@ -5,11 +5,14 @@ declare(strict_types=1);
 use App\Exceptions\EmailChangeException;
 use App\Exceptions\MailConfigurationException;
 use App\Exceptions\MlServiceUnavailableException;
+use App\Exceptions\PaymentGatewayUnavailableException;
+use App\Exceptions\PlanModuleUnavailableException;
 use App\Exceptions\ResourceConflictException;
 use App\Http\Middleware\EnsureClinicReadable;
 use App\Http\Middleware\EnsureClinicWritable;
 use App\Http\Middleware\EnsureFeatureStoreToken;
 use App\Http\Middleware\EnsureOnboardingCompleted;
+use App\Http\Middleware\EnsurePlanModule;
 use App\Http\Middleware\ForceJsonResponse;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\SetPermissionTeamId;
@@ -62,6 +65,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'onboarding.completed' => EnsureOnboardingCompleted::class,
             'clinic.readable' => EnsureClinicReadable::class,
             'clinic.writable' => EnsureClinicWritable::class,
+            'plan.module' => EnsurePlanModule::class,
             'role' => RoleMiddleware::class,
             'permission' => PermissionMiddleware::class,
             'role_or_permission' => RoleOrPermissionMiddleware::class,
@@ -73,7 +77,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->dontReport([
             ResourceConflictException::class,
             EmailChangeException::class,
+            PlanModuleUnavailableException::class,
         ]);
+
+        $exceptions->dontReportWhen(static fn (Throwable $e): bool => $e instanceof PaymentGatewayUnavailableException && ($e->concurrent || $e->awaitingConfirmation));
 
         $isApi = static fn (Request $r): bool => $r->is('api/*') || $r->expectsJson();
 
@@ -101,6 +108,7 @@ return Application::configure(basePath: dirname(__DIR__))
                     'code' => 'RESOURCE_CONFLICT',
                     'message' => $e->getMessage(),
                     'conflict' => $e->conflict?->value,
+                    'resource' => $e->resource?->toArray(),
                     'suggestions' => $e->suggestions,
                     'appointments_count' => $e->appointmentsCount,
                 ], static fn ($value): bool => $value !== null), 409);
@@ -127,12 +135,34 @@ return Application::configure(basePath: dirname(__DIR__))
             }
         });
 
+        $exceptions->render(function (PlanModuleUnavailableException $e, Request $request) use ($isApi) {
+            if ($isApi($request)) {
+                return response()->json([
+                    'error' => true,
+                    'code' => 'PLAN_UPGRADE_REQUIRED',
+                    'message' => 'Este recurso não faz parte do plano atual da clínica.',
+                    'module' => $e->module->value,
+                    'required_plan' => $e->requiredPlan()->value,
+                ], 403);
+            }
+        });
+
         $exceptions->render(function (MlServiceUnavailableException $_, Request $request) use ($isApi) {
             if ($isApi($request)) {
                 return response()->json([
                     'error' => true,
                     'code' => 'SERVICE_UNAVAILABLE',
                     'message' => 'O serviço de recomendação está indisponível. Tente novamente em instantes.',
+                ], 503);
+            }
+        });
+
+        $exceptions->render(function (PaymentGatewayUnavailableException $_, Request $request) use ($isApi) {
+            if ($isApi($request)) {
+                return response()->json([
+                    'error' => true,
+                    'code' => 'SERVICE_UNAVAILABLE',
+                    'message' => 'O pagamento está indisponível no momento. Tente novamente em instantes.',
                 ], 503);
             }
         });

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\DTOs\Billing\ManualSubscriptionGrant;
 use App\Enums\ClinicAccessStatus;
+use App\Enums\OperatorAlertType;
 use App\Enums\PlanCode;
 use App\Enums\TrialRoutineOutcome;
 use App\Models\Appointment;
@@ -21,6 +22,8 @@ use App\Models\UndeliverableAddress;
 use App\Models\User;
 use App\Notifications\OperatorAlertNotification;
 use App\Notifications\TrialDeletionWarningNotification;
+use App\Notifications\TrialEndedNotification;
+use App\Notifications\TrialEndingNotification;
 use App\Repositories\Contracts\ClinicPurgeRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\PendingFileDeletionRepositoryInterface;
@@ -75,6 +78,15 @@ function routineStaff(Clinic $clinic, string $role, array $attributes = []): Use
     $user->assignRole($role);
 
     return $user;
+}
+
+function routineOperatorAlerts(OperatorAlertType $type): int
+{
+    return Notification::sent(
+        new AnonymousNotifiable,
+        OperatorAlertNotification::class,
+        fn (OperatorAlertNotification $notification): bool => $notification->toMail()->subject === "[Luxclin] {$type->title()}",
+    )->count();
 }
 
 function routineTrialLog(Clinic $clinic, string $description): int
@@ -399,25 +411,44 @@ describe('vencimento', function (): void {
         expect($clinic->fresh()->access_status)->toBe(ClinicAccessStatus::TrialExpired)
             ->and(routineTrialLog($clinic, 'expired'))->toBe(1);
     });
+
+    it('vence o teste mesmo com o aviso do fim do teste recusado no despacho, e termina com falha apontando o aviso', function (): void {
+        $clinic = Clinic::factory()->trial()->create();
+        $owner = routineStaff($clinic, 'owner');
+        refuseWarningMailDispatch();
+
+        $this->travelTo(routineDay(14));
+        $this->artisan('clinic:process-trials')
+            ->expectsOutputToContain(TrialRoutineOutcome::ExpiredNoticeFailed->label())
+            ->assertFailed();
+
+        expect($clinic->fresh()->access_status)->toBe(ClinicAccessStatus::TrialExpired)
+            ->and(routineTrialLog($clinic, 'expired'))->toBe(1)
+            ->and(clinicNoticesSentTo($owner))->toBe([]);
+    });
 });
 
 describe('aviso de eliminação', function (): void {
-    it('avisa só o owner, sete dias antes da eliminação e uma única vez, com a data da eliminação', function (): void {
+    it('avisa todos os owners ativos e nenhum outro papel, sete dias antes da eliminação e uma única vez, com a data da eliminação', function (): void {
         $clinic = Clinic::factory()->trial()->create();
         $owner = routineStaff($clinic, 'owner');
+        $newerOwner = routineStaff($clinic, 'owner', ['created_at' => routineDay(1)]);
         $admin = routineStaff($clinic, 'admin');
         $professional = routineStaff($clinic, 'professional');
 
         $this->travelTo(routineDay(97)->subMinute());
         runTrialRoutine();
-        Notification::assertNothingSent();
+        Notification::assertSentTimes(TrialDeletionWarningNotification::class, 0);
         expect($clinic->fresh()->trial_deletion_warned_at)->toBeNull();
 
         $this->travelTo(routineDay(97));
-        runTrialRoutine();
+        $this->artisan('clinic:process-trials')
+            ->expectsOutputToContain(TrialRoutineOutcome::Warned->label())
+            ->assertSuccessful();
         runTrialRoutine();
 
         Notification::assertSentToTimes($owner, TrialDeletionWarningNotification::class, 1);
+        Notification::assertSentToTimes($newerOwner, TrialDeletionWarningNotification::class, 1);
         Notification::assertNotSentTo($admin, TrialDeletionWarningNotification::class);
         Notification::assertNotSentTo($professional, TrialDeletionWarningNotification::class);
         Notification::assertSentTo(
@@ -492,7 +523,8 @@ describe('aviso de eliminação', function (): void {
         ];
 
         Notification::assertSentTimes(TrialDeletionWarningNotification::class, 0);
-        Notification::assertSentOnDemandTimes(OperatorAlertNotification::class, 2);
+        expect(routineOperatorAlerts(OperatorAlertType::TrialClinicRetained))->toBe(2)
+            ->and(routineOperatorAlerts(OperatorAlertType::ClinicNoticeUndelivered))->toBe(1);
         Notification::assertSentOnDemand(
             OperatorAlertNotification::class,
             function (OperatorAlertNotification $notification, array $channels, AnonymousNotifiable $notifiable) use ($clinic, $personalData): bool {
@@ -552,6 +584,32 @@ describe('aviso de eliminação', function (): void {
             ->and(routineTrialLog($clinic, 'deletion_warned'))->toBe(1);
     });
 
+    it('com o despacho caindo depois do primeiro destinatário, grava a marca, termina com falha apontando o envio parcial e não repete o aviso no dia seguinte', function (): void {
+        $clinic = Clinic::factory()->trial()->create();
+        routineStaff($clinic, 'owner');
+        routineStaff($clinic, 'owner', ['created_at' => routineDay(1)]);
+        routineStaff($clinic, 'owner', ['created_at' => routineDay(2)]);
+        $dispatches = 0;
+        duringWarningDispatch(function () use (&$dispatches): void {
+            if (++$dispatches === 2) {
+                throw new RuntimeException('transporte de e-mail caiu');
+            }
+        });
+
+        $this->travelTo(routineDay(97));
+        $this->artisan('clinic:process-trials')
+            ->expectsOutputToContain(TrialRoutineOutcome::WarnedPartially->label())
+            ->assertFailed();
+
+        Notification::assertSentTimes(TrialDeletionWarningNotification::class, 1);
+        expect($clinic->fresh()->trial_deletion_warned_at->equalTo(routineDay(97)))->toBeTrue();
+
+        $this->travelTo(routineDay(98));
+        runTrialRoutine();
+
+        Notification::assertSentTimes(TrialDeletionWarningNotification::class, 1);
+    });
+
     it('não grava a marca nem registra o aviso na trilha quando o despacho do e-mail falha', function (): void {
         $clinic = Clinic::factory()->trial()->create();
         routineStaff($clinic, 'owner');
@@ -588,9 +646,35 @@ describe('aviso de eliminação', function (): void {
 
         $this->travelTo(routineDay(97));
         $this->artisan('clinic:process-trials')
-            ->expectsOutputToContain(TrialRoutineOutcome::Unchanged->label())
+            ->expectsOutputToContain(TrialRoutineOutcome::WarnedUnrecorded->label())
             ->assertSuccessful();
 
+        expect($clinic->fresh()->access_status)->toBe(ClinicAccessStatus::Active)
+            ->and($clinic->fresh()->trial_deletion_warned_at)->toBeNull()
+            ->and(routineTrialLog($clinic, 'deletion_warned'))->toBe(0);
+    });
+
+    it('termina com falha apontando o envio parcial sem marca quando o despacho cai depois do primeiro destinatário e a clínica assina antes da marca', function (): void {
+        $clinic = Clinic::factory()->trial()->create();
+        routineStaff($clinic, 'owner');
+        routineStaff($clinic, 'owner', ['created_at' => routineDay(1)]);
+        $dispatches = 0;
+        duringWarningDispatch(function () use (&$dispatches, $clinic): void {
+            if (++$dispatches === 1) {
+                app(ClinicTrialService::class)->convert($clinic->document, new ManualSubscriptionGrant(PlanCode::Profissional, null, null));
+
+                return;
+            }
+
+            throw new RuntimeException('transporte de e-mail caiu');
+        });
+
+        $this->travelTo(routineDay(97));
+        $this->artisan('clinic:process-trials')
+            ->expectsOutputToContain(TrialRoutineOutcome::WarnedPartiallyUnrecorded->label())
+            ->assertFailed();
+
+        Notification::assertSentTimes(TrialDeletionWarningNotification::class, 1);
         expect($clinic->fresh()->access_status)->toBe(ClinicAccessStatus::Active)
             ->and($clinic->fresh()->trial_deletion_warned_at)->toBeNull()
             ->and(routineTrialLog($clinic, 'deletion_warned'))->toBe(0);
@@ -828,4 +912,48 @@ it('agenda a rotina do teste gratuito para todo dia às 4h', function (): void {
 
     expect($events)->toHaveCount(1)
         ->and($events->first()->expression)->toBe('0 4 * * *');
+});
+
+describe('lembretes do fim do teste', function (): void {
+    it('lembra os owners 4 dias e 1 dia antes do fim contados no fuso da clínica, avisa no vencimento com a data da eliminação e o plano indicado na hora, uma vez cada, e não lembra a clínica que já assinou', function (): void {
+        $endsAt = CarbonImmutable::parse('2027-01-18 01:30:00', 'UTC');
+        $clinic = Clinic::factory()->trial()->create(['timezone' => 'America/Sao_Paulo', 'trial_ends_at' => $endsAt]);
+        $owners = [routineStaff($clinic, 'owner'), routineStaff($clinic, 'owner')];
+        $admin = routineStaff($clinic, 'admin');
+        $converted = Clinic::factory()->trial()->create(['timezone' => 'America/Sao_Paulo', 'trial_ends_at' => $endsAt]);
+        $convertedOwner = routineStaff($converted, 'owner');
+        app(ClinicTrialService::class)->convert($converted->document, new ManualSubscriptionGrant(PlanCode::Profissional, null, null));
+
+        $steps = [
+            ['2027-01-12 07:00:00', []],
+            ['2027-01-13 07:00:00', ['TrialEndingNotification' => 1]],
+            ['2027-01-13 20:00:00', ['TrialEndingNotification' => 1]],
+            ['2027-01-16 07:00:00', ['TrialEndingNotification' => 2]],
+            ['2027-01-17 07:00:00', ['TrialEndingNotification' => 2]],
+            ['2027-01-18 07:00:00', ['TrialEndedNotification' => 1, 'TrialEndingNotification' => 2]],
+            ['2027-01-18 20:00:00', ['TrialEndedNotification' => 1, 'TrialEndingNotification' => 2]],
+        ];
+
+        foreach ($steps as [$instant, $expected]) {
+            if ($instant === '2027-01-16 07:00:00') {
+                routineStaff($clinic, 'client');
+            }
+
+            $this->travelTo(CarbonImmutable::parse($instant, 'UTC'));
+            runTrialRoutine();
+
+            foreach ($owners as $owner) {
+                expect(clinicNoticesSentTo($owner))->toBe($expected, "aos owners em {$instant}");
+            }
+        }
+
+        $texts = Notification::sent($owners[0], TrialEndingNotification::class)->map(fn (TrialEndingNotification $notification): string => clinicNoticeText($notification))->all();
+        $ended = clinicNoticeText(Notification::sent($owners[0], TrialEndedNotification::class)->sole());
+
+        expect($texts[0])->toContain('termina em 4 dias')->toContain('termina em 17/01/2027')->toContain('o plano indicado é o Essencial')
+            ->and($texts[1])->toContain('termina amanhã')->toContain('o plano indicado é o Profissional')
+            ->and($ended)->toContain('terminou')->toContain('eliminados de forma definitiva em 17/04/2027')->toContain('o plano indicado é o Profissional')
+            ->and(clinicNoticesSentTo($admin))->toBe([])
+            ->and(clinicNoticesSentTo($convertedOwner))->toBe([]);
+    });
 });

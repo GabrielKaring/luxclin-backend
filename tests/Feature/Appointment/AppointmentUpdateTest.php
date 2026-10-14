@@ -281,7 +281,7 @@ it('devolve 409 conflict=professional com sugestões ao reagendar sobre outro co
         ->assertJsonPath('conflict', 'professional');
 
     expect($response->json('suggestions'))->not->toBeEmpty()
-        ->and(array_keys($response->json()))->toBe(['error', 'code', 'message', 'conflict', 'suggestions']);
+        ->and(array_keys($response->json()))->toBe(['error', 'code', 'message', 'conflict', 'resource', 'suggestions']);
 
     // Nada foi alterado: o agendamento continua às 10:00.
     $this->assertDatabaseHas('appointments', [
@@ -344,7 +344,7 @@ it('devolve 409 conflict=equipment com sugestões quando só o equipamento está
         ->assertStatus(409)
         ->assertJsonPath('code', 'RESOURCE_CONFLICT')
         ->assertJsonPath('conflict', 'equipment')
-        ->assertJsonPath('message', 'O equipamento necessário está em uso nesse horário.');
+        ->assertJsonPath('message', "{$equipment->name} está reservado das 14:00 às 15:00.");
 
     // Sugestões a partir do horário pedido, já livres do equipamento ocupado até
     // as 15:00.

@@ -18,6 +18,8 @@ na mesma sprint do deploy (LUX-99). A LUX-100 só fecha quando a LUX-242 fechar.
 | `app/Services/Observability/ScrubPiiFromLogRecord.php` | Aplica a regra na linha de log |
 | `app/Services/Observability/AttachPiiScrubToHandlers.php` | Põe o filtro no handler, o último ponto antes da escrita |
 | `app/Services/Observability/RateLimitReporter.php` | Sinal de teto de requisição estourado, no canal `throttle` |
+| `app/Services/Observability/OperatorAlerter.php` | Alerta ao operador de situação que exige ação manual: `error` no log e e-mail |
+| `app/Enums/OperatorAlertType.php` | Os tipos de alerta, com título e janela anti-repetição |
 | `app/Http/Controllers/Api/V1/HealthController.php` | O que o monitor de uptime da LUX-242 vai bater |
 | `bootstrap/app.php` | `Integration::handles($exceptions)` — o que o Laravel considera reportável sobe ao Sentry |
 
@@ -171,6 +173,42 @@ que o Laravel empilha por canal remescla `Context::all()` cru depois do filtro d
 Complementos que reduzem o que chega ao painel antes de qualquer filtro: `sql_bindings => false` nos
 breadcrumbs e no tracing, `max_request_body_size => 'medium'` e `ignore_transactions` para
 `/api/health` e `/up`, que são ruído de infraestrutura.
+
+## O alerta ao operador
+
+Algumas situações não são erro de código e não se resolvem sozinhas: alguém precisa agir à mão. Para
+elas existe o `OperatorAlerter`, que faz duas coisas:
+
+1. `Log::error` com a descrição e o contexto (o tipo do alerta em `alert`), que sobe ao Sentry como
+   qualquer `error`;
+2. e-mail (`OperatorAlertNotification`) para `billing.operator_alert_email`, a variável
+   `OPERATOR_ALERT_EMAIL`. Vazia, só o log. O e-mail passa pela guarda de entregabilidade, e a falha
+   ao enfileirá-lo vira outro `error` no log, sem derrubar quem alertou.
+
+O mesmo tipo de alerta sobre o mesmo alvo (uma clínica, um checkout, uma assinatura) sai uma vez por
+janela, controlada por `Cache::add` com o prazo do `OperatorAlertType::throttleMinutes()`. Cache fora do
+ar não cala o alerta: na dúvida, ele sai. O contexto não leva dado pessoal: ids, valores e datas.
+
+| Tipo | Quando | Janela |
+|---|---|---|
+| `trial_clinic_retained` | Clínica com teste vencido sem owner nem admin ativo que receba o aviso de eliminação | 20 h |
+| `payment_webhook_not_configured` | Webhook do gateway recusado com 503 por falta do segredo ou da chave pública | 1 h |
+| `payment_webhook_refused` | Cinco ou mais recusas do webhook por segredo ou assinatura inválidos em 15 minutos | 1 h |
+| `payment_rejected` | Pagamento ou renovação que o gateway não confirma como esperado (cliente, valor ou produto) | 24 h |
+| `unexpected_subscription` | Assinatura que não devia existir (segunda do mesmo checkout, checkout descartado pago, duplicada): cancelada, conferir reembolso | 24 h |
+| `unmatched_payment` | Pagamento sem checkout nem clínica correspondente, inclusive de clínica eliminada | 24 h |
+| `unexpected_renewal` | Renovação cobrada de assinatura cancelada ou substituída | 24 h |
+| `payment_reversed` | Reembolso ou contestação recebidos do gateway, ou estorno registrado que só marcou o pagamento | 24 h |
+| `subscription_diverged` | Assinatura no gateway diverge da local (cliente, valor, cancelamento, renovação que não se identifica), inclusive a falha de cobrança que o gateway não confirma | 24 h |
+| `upgrade_charge_unapplied` | Cobrança avulsa de upgrade paga e não aplicada: conferir reembolso | 24 h |
+| `gateway_plan_change_failed` | Troca de plano não registrada no gateway a tempo da renovação | 24 h |
+| `replaced_subscription_not_canceled` | Assinatura substituída (regularização ou troca para o anual) não cancelada no gateway depois das tentativas | 24 h |
+| `clinic_notice_undelivered` | Aviso por e-mail à clínica sem destinatário | 24 h |
+| `clinic_notice_abandoned` | Aviso por e-mail à clínica abandonado depois das novas tentativas | 24 h |
+
+O que cada alerta pede ao operador está no runbook do [`deploy.md`](../deploy.md) e no
+[documento 19](19-assinatura-e-cobranca.md). Enquanto a regra de alerta do Sentry não estiver ligada,
+o e-mail é o único aviso ativo: sem `OPERATOR_ALERT_EMAIL`, o alerta fica só no log.
 
 ## O health, que é o que o monitor vai bater
 

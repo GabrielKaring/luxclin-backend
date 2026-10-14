@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services\Appointment;
 
+use App\DTOs\Appointment\ConflictingReservation;
 use App\Enums\AppointmentStatus;
 use App\Enums\PermissionName;
+use App\Enums\ResourceConflictKind;
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\Clinic;
@@ -238,12 +240,48 @@ class AppointmentSchedulingService
             });
         } catch (ResourceConflictException $e) {
             // Tanto a verificação prévia quanto a violação de constraint chegam
-            // aqui; anexa as alternativas num único ponto, fora da transação já
-            // revertida.
-            throw $e->withSuggestions(
+            // aqui; identifica o recurso e anexa as alternativas num único
+            // ponto, fora da transação já revertida.
+            throw $this->identified($e, $plan, $data, $editingId)->withSuggestions(
                 $this->nextFreeSlots($plan, $data['professional_id'], $data['room_id'], $editingId)
             );
         }
+    }
+
+    /**
+     * Aponta o agendamento que ocupa o recurso, relendo-o quando o conflito veio
+     * da constraint do banco; se ele não existe mais, o conflito segue genérico.
+     *
+     * @param array{
+     *     professional_id: string,
+     *     room_id: string
+     * } $data
+     */
+    private function identified(ResourceConflictException $e, AppointmentPlan $plan, array $data, ?string $editingId): ResourceConflictException
+    {
+        if ($e->conflict === null) {
+            return $e;
+        }
+
+        $resource = $e->resource
+            ?? $this->reservation->conflictOf($e->conflict, $data['professional_id'], $data['room_id'], $plan, $editingId);
+
+        return $resource === null
+            ? $e
+            : $e->blockedBy($resource, $this->conflictMessage($e->conflict, $resource, $plan->clinic->timezone));
+    }
+
+    private function conflictMessage(ResourceConflictKind $kind, ConflictingReservation $resource, string $timezone): string
+    {
+        $from = $resource->startsAt->copy()->setTimezone($timezone)->format('H:i');
+        $until = $resource->endsAt->copy()->setTimezone($timezone)->format('H:i');
+
+        return match ($kind) {
+            ResourceConflictKind::Professional => "{$resource->name} já tem um agendamento das {$from} às {$until}.",
+            ResourceConflictKind::Room => "{$resource->name} está ocupada das {$from} às {$until}.",
+            ResourceConflictKind::Equipment => "{$resource->name} está reservado das {$from} às {$until}.",
+            ResourceConflictKind::Appointments, ResourceConflictKind::OnboardingStep => throw new LogicException("Conflito {$kind->value} não vem da reserva da agenda."),
+        };
     }
 
     /**

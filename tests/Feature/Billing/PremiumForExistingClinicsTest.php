@@ -5,13 +5,14 @@ declare(strict_types=1);
 use App\Enums\PlanCode;
 use App\Enums\SubscriptionSource;
 use App\Enums\SubscriptionStatus;
-use App\Exceptions\ManualSubscriptionException;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
+use App\Services\Billing\EntitlementService;
 use Database\Seeders\DemoAgendaSeeder;
 use Database\Seeders\TestUsersSeeder;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 uses(RefreshDatabase::class);
@@ -51,11 +52,36 @@ it('dá Premium legado e sem data de fim às clínicas ativas que já existiam, 
         ->and(clinicSubscriptionsOf($courtesy)->sole()->source)->toBe(SubscriptionSource::Manual);
 });
 
-it('semeia a clínica dos usuários de teste com Premium e não duplica a assinatura ao semear de novo', function (): void {
-    $this->seed(TestUsersSeeder::class);
+function devClinic(): Clinic
+{
+    return Clinic::query()->where('email', 'clinica@luxclin.app.br')->sole();
+}
+
+it('semeia a clínica dos usuários de teste com Premium e sem marco do módulo financeiro, cobrindo comissão de atendimento antigo mesmo semeada de novo', function (): void {
+    config(['billing.enforce_modules' => true]);
+
     $this->seed(TestUsersSeeder::class);
 
-    expectSingleIndefinitePremium(Clinic::query()->where('email', 'clinica@luxclin.app.br')->sole());
+    expect(devClinic()->financial_module_since)->toBeNull()
+        ->and(app(EntitlementService::class)->financialModuleCovers(devClinic(), now()->subYear()))->toBeTrue();
+
+    $this->seed(TestUsersSeeder::class);
+
+    expectSingleIndefinitePremium(devClinic());
+    expect(devClinic()->financial_module_since)->toBeNull();
+});
+
+it('preserva o marco do módulo financeiro já gravado na clínica dos usuários de teste ao semear de novo', function (): void {
+    config(['billing.enforce_modules' => true]);
+    $this->seed(TestUsersSeeder::class);
+    $recordedSince = Carbon::parse('2026-01-15 09:30:00', 'UTC');
+    devClinic()->forceFill(['financial_module_since' => $recordedSince])->save();
+
+    $this->travel(1)->days();
+    $this->seed(TestUsersSeeder::class);
+
+    expectSingleIndefinitePremium(devClinic());
+    expect(devClinic()->financial_module_since->equalTo($recordedSince))->toBeTrue();
 });
 
 it('semeia a agenda de demonstração dando Premium à clínica que ainda não tem assinatura, sem duplicá-la ao semear de novo', function (): void {
@@ -67,10 +93,12 @@ it('semeia a agenda de demonstração dando Premium à clínica que ainda não t
     expectSingleIndefinitePremium($clinic);
 });
 
-it('recusa dar o Premium da agenda de demonstração à clínica em teste, sem gravar assinatura', function (): void {
+it('recusa dar o Premium da agenda de demonstração à clínica em teste com mensagem de erro, sem gravar assinatura', function (): void {
     $clinic = Clinic::factory()->trial()->create();
 
-    expect(fn () => $this->seed(DemoAgendaSeeder::class))->toThrow(ManualSubscriptionException::class);
+    $this->artisan('db:seed', ['--class' => DemoAgendaSeeder::class])
+        ->expectsOutputToContain('está em teste gratuito e não recebe assinatura manual')
+        ->assertSuccessful();
 
     expect(clinicSubscriptionsOf($clinic))->toBeEmpty();
 });

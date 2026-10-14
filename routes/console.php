@@ -25,6 +25,14 @@ Schedule::command('clinic:process-trials')
         Log::error('A rotina do teste gratuito falhou.');
     });
 
+Schedule::command('billing:reconcile')
+    ->dailyAt('04:05')
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->onFailure(function (): void {
+        Log::error('A reconciliação diária com o gateway de pagamento falhou.');
+    });
+
 Schedule::command('billing:process')
     ->dailyAt('04:15')
     ->withoutOverlapping()

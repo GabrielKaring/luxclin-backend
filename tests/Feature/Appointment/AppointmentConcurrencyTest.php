@@ -184,7 +184,10 @@ it('aceita apenas uma de duas criações concorrentes no mesmo horário', functi
     $response = postAppointment()
         ->assertStatus(409)
         ->assertJsonPath('code', 'RESOURCE_CONFLICT')
-        ->assertJsonPath('conflict', 'professional');
+        ->assertJsonPath('conflict', 'professional')
+        ->assertJsonPath('resource.id', $this->professional->id)
+        ->assertJsonPath('resource.starts_at', $this->slotStart->toISOString())
+        ->assertJsonPath('message', "{$this->professional->name} já tem um agendamento das 10:00 às 11:00.");
 
     // O conflito vindo da constraint do banco também traz as sugestões, e elas
     // saem em UTC (11:00 local = próximo slot livre após o
@@ -205,7 +208,8 @@ it('identifica a sala como recurso conflitante quando só ela colide', function 
 
     postAppointment()
         ->assertStatus(409)
-        ->assertJsonPath('conflict', 'room');
+        ->assertJsonPath('conflict', 'room')
+        ->assertJsonPath('resource.id', $this->room->id);
 
     expect(Appointment::withoutGlobalScopes()->count())->toBe(1);
 });
@@ -233,9 +237,38 @@ it('identifica o equipamento como recurso conflitante quando a rival reserva só
 
     postAppointment()
         ->assertStatus(409)
-        ->assertJsonPath('conflict', 'equipment');
+        ->assertJsonPath('conflict', 'equipment')
+        ->assertJsonPath('resource.id', $cooler->id);
 
     expect(Appointment::withoutGlobalScopes()->count())->toBe(1);
+});
+
+it('mantém o conflito genérico, sem resource, quando a reserva que venceu a disputa some antes de ser relida', function (): void {
+    bypassReceptionResourceLocks();
+
+    app()->bind(AppointmentRepositoryInterface::class, fn () => new class extends AppointmentRepository
+    {
+        public function create(array $data, array $equipmentIds = []): Appointment
+        {
+            $rivalId = (string) Str::uuid();
+            commitRivalAppointment(['id' => $rivalId]);
+
+            try {
+                return parent::create($data, $equipmentIds);
+            } finally {
+                DB::connection('concurrent')->table('appointments')->where('id', $rivalId)->delete();
+            }
+        }
+    });
+
+    $response = postAppointment()
+        ->assertStatus(409)
+        ->assertJsonPath('conflict', 'professional')
+        ->assertJsonPath('message', 'O profissional já possui um agendamento nesse horário.')
+        ->assertJsonMissingPath('resource');
+
+    expect($response->json('suggestions'))->not->toBeEmpty()
+        ->and(Appointment::withoutGlobalScopes()->count())->toBe(0);
 });
 
 it('não impede que um horário liberado por cancelamento seja reocupado', function (): void {

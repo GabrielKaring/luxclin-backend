@@ -1,12 +1,16 @@
 name: CI — Backend
 
+# Economia de minutos: o push na develop não roda (o PR já rodou o mesmo código), Markdown não dispara, e o PR
+# empilhado (base que não é main nem develop) pula todos os jobs. Draft não roda; o ready_for_review dispara a
+# rodada que o draft pulou, e o converted_to_draft cancela a que estava rodando (mesmo grupo de concurrency).
 on:
   push:
-    branches: [main, develop]
-  # Draft não roda CI; o ready_for_review dispara a rodada que o draft pulou.
+    branches: [main]
+    paths-ignore: ['**/*.md']
   pull_request:
     branches: [main, develop]
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    paths-ignore: ['**/*.md']
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
@@ -15,7 +19,7 @@ concurrency:
 jobs:
   lint:
     name: Lint (Pint)
-    if: github.event.pull_request.draft != true
+    if: github.event_name == 'push' || (github.event.pull_request.draft != true && contains(fromJSON('["main", "develop"]'), github.base_ref))
     runs-on: ubuntu-latest
 
     steps:
@@ -109,14 +113,14 @@ jobs:
   # Cada fatia calcula o plano inteiro com os pesos da última rodada da develop guardada em cache (sem
   # cache, pela contagem de testes) e roda a sua parte; o agregador confere que as partes fecham a suíte.
   test-shard:
-    name: 'Tests: shard ${{ matrix.shard }}/4'
-    if: github.event.pull_request.draft != true
+    name: 'Tests: shard ${{ matrix.shard }}/1'
+    if: github.event_name == 'push' || (github.event.pull_request.draft != true && contains(fromJSON('["main", "develop"]'), github.base_ref))
     runs-on: ubuntu-latest
 
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1]
 
     services:
       postgres:
@@ -154,10 +158,11 @@ jobs:
           key: test-weights-${{ github.sha }}
           restore-keys: test-weights-
 
-      # O número de fatias aqui e a lista da matriz andam juntos.
+      # O número de fatias aqui e a lista da matriz andam juntos. Uma fatia só: cada job é cobrado arredondado
+      # para cima e repete o setup, e quatro fatias custavam o dobro em minutos.
       - name: Configure shard
         run: |
-          php scripts/ci/shard.php plan --shards=4 --weights=coverage/test-weights.json --output=coverage/shard-plan.json
+          php scripts/ci/shard.php plan --shards=1 --weights=coverage/test-weights.json --output=coverage/shard-plan.json
           php scripts/ci/shard.php config --plan=coverage/shard-plan.json --shard=${{ matrix.shard }} --output=phpunit.shard.xml
 
       - name: Run shard tests with coverage
@@ -182,7 +187,7 @@ jobs:
   test:
     name: Tests + Coverage
     needs: [test-shard]
-    if: always() && github.event.pull_request.draft != true
+    if: always() && (github.event_name == 'push' || (github.event.pull_request.draft != true && contains(fromJSON('["main", "develop"]'), github.base_ref)))
     runs-on: ubuntu-latest
 
     steps:
@@ -261,7 +266,7 @@ jobs:
     name: SonarCloud Analysis
     runs-on: ubuntu-latest
     needs: test
-    if: github.event_name == 'pull_request' && github.event.pull_request.draft != true
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft != true && contains(fromJSON('["main", "develop"]'), github.base_ref)
 
     steps:
       - uses: actions/checkout@v4

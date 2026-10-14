@@ -6,19 +6,21 @@ Até o provisionamento existir, não havia caminho de código que criasse uma cl
 `TestUsersSeeder` ou por `INSERT` manual — não havia endpoint, comando nem serviço. Um SaaS que não
 sabe criar o próprio tenant não tem como receber cliente.
 
-A decisão de produto é onboarding **depois da compra**: o cliente fecha o negócio e recebe um e-mail
-com link para completar o cadastro. O provisionamento cria o tenant e emite o convite; a conclusão
-pelo link é outro assunto, e ganha documento próprio quando for entregue.
+A clínica nasce **antes da compra**: pelo cadastro público, em teste gratuito, ou pelo
+`clinic:provision`, que o operador roda em teste ou com uma assinatura manual. Quem vai operar a
+clínica recebe um link para completar o cadastro. A compra vem depois, pelo checkout, e converte a
+clínica que já existe ([documento 19](19-assinatura-e-cobranca.md), "A ativação"). O provisionamento
+cria o tenant e emite o convite; a conclusão pelo link é outro assunto.
 
 ## O gatilho é adaptador, o serviço é o que fica
 
 `ClinicProvisioningService` (`app/Services/Clinic/`) não conhece requisição HTTP nem payload de
-gateway. Hoje quem o chama é o comando `clinic:provision` e a confirmação do cadastro público (seção
-"Cadastro público", abaixo); quando o checkout existir, chama também o webhook de pagamento aprovado.
-Todos são adaptadores finos sobre o mesmo serviço — é o que impede que a integração de pagamento vire
-reescrita.
+gateway. Quem o chama é o comando `clinic:provision` e a confirmação do cadastro público (seção
+"Cadastro público", abaixo), adaptadores finos sobre o mesmo serviço. O pagamento não provisiona
+nada: o webhook confirmado no gateway passa pelo `SubscriptionSynchronizer`, que converte a clínica
+existente por `clinic_id` (seção "Clínica em teste gratuito").
 
-O gatilho manual não é paliativo. Mesmo com checkout no ar, sobra caso para ele: cliente vendido por
+O gatilho manual não é paliativo. Com o checkout no ar, sobra caso para ele: cliente vendido por
 fora, conta de cortesia, clínica de teste em staging, recuperação de suporte.
 
 ## A transação, e o que ela precisa lembrar
@@ -177,6 +179,13 @@ ele. A recusa é do `ClinicSettingsService::update`, que é quem conhece o CNPJ 
 chega depois da validação, e não junto com os outros erros de campo. A clínica sem CNPJ continua
 podendo mandar `null`, sem efeito, e `document` ausente não mexe no campo (`sometimes`).
 
+**Com assinatura paga pelo gateway, o CNPJ congela.** O cliente da clínica no gateway de pagamento é o
+CNPJ, e trocá-lo com a assinatura viva desencontraria a cobrança. A regra `DocumentNotFrozen` recusa um
+CNPJ diferente do atual com `422` em `details.document` ("O CNPJ não pode ser trocado enquanto a clínica
+tem assinatura paga. Fale com o suporte para trocá-lo.", `ClinicDocumentRefusal::FROZEN`). Reinformar o
+mesmo CNPJ passa. Não há comando para a troca ([documento 19](19-assinatura-e-cobranca.md), "O CNPJ
+congela").
+
 O `clinic:provision` também conta a clínica removida: o `findByDocumentIncludingTrashed` encontra a
 dona do CNPJ mesmo com `deleted_at`, e o comando termina com a mensagem de CNPJ já usado, dizendo que a
 clínica foi removida, em vez de estourar o índice na escrita.
@@ -219,9 +228,15 @@ Sem a flag a clínica nasce `active` e o comando exige o plano e o prazo de uma 
 `active` sem assinatura fica no plano Essencial. O `--trial` não vale com `--resend`, e as opções do
 plano não valem com nenhum dos dois: o comando recusa.
 
-A conversão para `active` é o `clinic:convert-trial {cnpj} --plan=... --until=...|--indefinite`, também
-por CNPJ, com as mesmas opções de plano, e cria a assinatura manual na mesma transação. O ciclo inteiro,
-do bloqueio de escrita à eliminação, está no [documento 18](18-teste-gratuito-ciclo-de-vida.md).
+A clínica sai do teste quando o owner assina pelo checkout e o pagamento é confirmado no gateway
+([documento 19](19-assinatura-e-cobranca.md)). O operador também converte à mão com o
+`clinic:convert-trial {cnpj} --plan=... --until=...|--indefinite`, por CNPJ, com as mesmas opções de
+plano, que cria a assinatura manual na mesma transação. O ciclo inteiro, do bloqueio de escrita à
+eliminação, está no [documento 18](18-teste-gratuito-ciclo-de-vida.md).
+
+O provisionamento depende do catálogo de permissões: faltando no banco alguma permissão dos defaults,
+como o `billing.manage`, que o `RolesAndPermissionsSeeder` cria, o `clinic:provision` termina com "O
+catálogo de permissões não existe neste ambiente" e a transação é desfeita.
 
 ## Cadastro público
 
@@ -263,7 +278,7 @@ se o token é de uma intenção; se for, o tenant nasce ali, e o resto segue o c
 
 1. `ClinicProvisioningService::provisionConfirmedRegistration` cria clínica, papéis e owner pela
    mesma transação do `provision`, com o nome da clínica, o nome e o e-mail da intenção, em teste
-   gratuito (ou já `trial_expired`, se o e-mail teve teste em outra clínica), e emite o convite de onboarding **sem e-mail**
+   gratuito (ou já `trial_expired`, se o e-mail já passou por outra clínica), e emite o convite de onboarding **sem e-mail**
    (`OnboardingInvitationIssuer::issueUnsentFor`). Quem confirmou já está com o link aberto, e um
    segundo e-mail traria um link que a própria confirmação gasta em seguida.
 2. A abertura avança o passo de `registered` para `setting_password` e troca o convite pelo grant
@@ -354,8 +369,10 @@ O critério é o da seção "O formulário não diz quem já é cliente", aplica
 - **Clínica inexistente** (`ClinicExists`). O `clinic_id` vem do link da clínica, é UUID v7 e não se
   adivinha; quem tem o link é paciente que a clínica convidou. Responder "esta clínica não existe" não
   conta nada sobre pessoa nenhuma.
-- **Clínica com o cadastro pendente** (`Esta clínica ainda não está atendendo pelo portal.`) **ou com o
-  teste gratuito vencido** (`Esta clínica não está aceitando novos cadastros pelo portal.`), as duas em
+- **Clínica com o cadastro pendente** (`Esta clínica ainda não está atendendo pelo portal.`) **ou que
+  não escreve, seja pelo teste gratuito vencido, seja pela assinatura suspensa, cancelada ou bloqueada,
+  ou sem o módulo `client_portal` no plano** (`Esta clínica não está aceitando novos cadastros pelo
+  portal.`, a mesma mensagem para o acesso e para o plano), as duas em
   `clinic_id`. Também revelam o estado da clínica, e não o de uma pessoa, então ficam na requisição,
   antes do dispatch: deixar para o job faria o paciente esperar um e-mail que não vem. A checagem é
   regra de negócio e mora no `PortalRegistrationService`, não no Request.
@@ -369,7 +386,8 @@ A tela `/register/patient/confirm?token=` manda `token`, `password` e `password_
 1. busca a intenção pelo hash do token, entre as ainda no prazo, e trava a linha
    (`findUnexpiredByTokenForUpdate`);
 2. confere de novo que o endereço não tem conta (`emailExistsIncludingTrashed`);
-3. confere de novo a clínica, pela mesma regra do formulário: cadastro concluído e teste gratuito válido;
+3. confere de novo a clínica, pela mesma regra do formulário: cadastro concluído, escrita liberada e o
+   módulo do portal no plano;
 4. vincula a ficha da recepção com o CPF da intenção na mesma clínica, lida com trava
    (`findByCpfAndClinicForUpdate`), se ela não tem e-mail nem senha, está ativa e não foi removida;
    sem ficha, cria o usuário com nome, e-mail, CPF e telefone da intenção.

@@ -50,6 +50,15 @@ class EquipmentRepository implements EquipmentRepositoryInterface
             ->get();
     }
 
+    public function listWithRoom(string $clinicId): Collection
+    {
+        return Equipment::query()
+            ->where('clinic_id', $clinicId)
+            ->with('room')
+            ->orderBy('name')
+            ->get();
+    }
+
     public function findForClinic(string $clinicId, string $id): ?Equipment
     {
         return Equipment::query()

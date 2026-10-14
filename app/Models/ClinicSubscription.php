@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\BillingInterval;
+use App\Enums\CancellationReason;
 use App\Enums\PlanCode;
 use App\Enums\SubscriptionSource;
 use App\Enums\SubscriptionStatus;
@@ -34,6 +35,13 @@ class ClinicSubscription extends Model
         'ended_at',
         'gateway_subscription_id',
         'gateway_customer_id',
+        'gateway_plan_change_price_id',
+        'gateway_plan_change_id',
+        'gateway_anchored_at',
+        'canceled_by_user_id',
+        'cancellation_reason',
+        'cancellation_comment',
+        'gateway_cancel_reason',
     ];
 
     protected function casts(): array
@@ -51,6 +59,8 @@ class ClinicSubscription extends Model
             'scheduled_change_at' => 'datetime',
             'canceled_at' => 'datetime',
             'ended_at' => 'datetime',
+            'gateway_anchored_at' => 'datetime',
+            'cancellation_reason' => CancellationReason::class,
         ];
     }
 }

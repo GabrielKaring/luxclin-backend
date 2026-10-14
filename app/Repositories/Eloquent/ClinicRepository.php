@@ -72,6 +72,14 @@ class ClinicRepository implements ClinicRepositoryInterface
             ->where('trial_ends_at', '<=', $cutoff));
     }
 
+    public function runningTrialIdsEndingBy(CarbonInterface $now, CarbonInterface $cutoff): array
+    {
+        return $this->idsOf(Clinic::query()
+            ->where('access_status', ClinicAccessStatus::Trial)
+            ->where('trial_ends_at', '>', $now)
+            ->where('trial_ends_at', '<=', $cutoff));
+    }
+
     public function expiredTrialIdsAwaitingWarning(CarbonInterface $endedBy): array
     {
         return $this->idsOf($this->awaitingWarning($endedBy));
@@ -109,6 +117,13 @@ class ClinicRepository implements ClinicRepositoryInterface
         $clinic->update($data);
 
         return $clinic->fresh();
+    }
+
+    public function setFinancialModuleSince(Clinic $clinic, ?CarbonInterface $since): Clinic
+    {
+        $clinic->forceFill(['financial_module_since' => $since])->save();
+
+        return $clinic;
     }
 
     public function markSettingsConfirmed(string $id, CarbonInterface $at): void

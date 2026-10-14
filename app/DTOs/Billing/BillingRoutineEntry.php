@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\DTOs\Billing;
 
 use App\Enums\ClinicAccessStatus;
+use App\Enums\PlanCode;
 
 readonly class BillingRoutineEntry
 {
@@ -13,5 +14,6 @@ readonly class BillingRoutineEntry
         public ClinicAccessStatus $from,
         public ClinicAccessStatus $to,
         public bool $founderPricingRemoved,
+        public ?PlanCode $planChangedTo = null,
     ) {}
 }

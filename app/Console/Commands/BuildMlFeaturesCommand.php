@@ -7,6 +7,7 @@ namespace App\Console\Commands;
 use App\DTOs\Ml\FeatureCompletenessData;
 use App\DTOs\Ml\FeatureStoreBuildData;
 use App\Exceptions\ClinicNotFoundException;
+use App\Exceptions\ClinicOutsideFeatureStoreException;
 use App\Services\Ml\FeatureStoreBuildService;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
@@ -16,7 +17,7 @@ class BuildMlFeaturesCommand extends Command
 {
     protected $signature = 'ml:build-features
         {--date= : Data de referência do snapshot (YYYY-MM-DD). Sem ela, o dia anterior}
-        {--clinic= : Materializa só esta clínica, em vez da base inteira}';
+        {--clinic= : Materializa só esta clínica, em vez da base inteira. Precisa ter a análise preditiva no plano e o acesso não bloqueado}';
 
     protected $description = 'Materializa a feature store da análise preditiva na data de referência';
 
@@ -32,7 +33,7 @@ class BuildMlFeaturesCommand extends Command
 
         try {
             $result = $build->buildForDate($featureDate, $clinic === null ? null : (string) $clinic);
-        } catch (ClinicNotFoundException $e) {
+        } catch (ClinicNotFoundException|ClinicOutsideFeatureStoreException $e) {
             $this->components->error($e->getMessage());
 
             return self::FAILURE;

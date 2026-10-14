@@ -560,6 +560,8 @@ flowchart LR
 
 Nome de sala, equipamento e procedimento é **único por clínica** (`UniqueNameInClinic`). Todo id referenciado é validado como pertencente à clínica ativa (`BelongsToClinic`, `ExistsInClinic`).
 
+Sala e equipamento têm cada um a sua leitura de ocupação do dia, `GET /rooms/occupancy` e `GET /equipment/occupancy`, sob `resources.manage` e sem `plan.module` (são do Essencial). As duas usam a mesma conta do `OccupancyService`: minuto reservado por agendamento que ocupa a agenda, recortado na janela de funcionamento do dia, sobre a janela × recursos **ativos**; a taxa vem nula em dia fechado. A sala inativa não aparece; o equipamento inativo aparece com `status: inactive`, sem taxa e fora do denominador. O `status` do equipamento (`EquipmentOccupancyStatus`) segue a precedência `inactive` › `maintenance` › `in_use` › `free`, e o `maintenance_upcoming` dele conta só as janelas de manutenção de equipamento, enquanto o das salas conta as de sala e de equipamento.
+
 ## 2.3 Agendar pela recepção
 
 O fluxo central do sistema. A ordem das validações em `AppointmentSchedulingService::plan()` é intencional: é ela que define qual campo recebe o erro quando o payload tem mais de um problema.
@@ -590,7 +592,7 @@ flowchart TD
 
     V5b -->|Sim| T["Transação:<br/>verifica profissional, sala<br/>e equipamentos no intervalo"]
     T --> V6{"Algum recurso<br/>ocupado?"}
-    V6 -->|Sim| S["409 RESOURCE_CONFLICT<br/>diz qual recurso<br/>+ até 3 horários alternativos<br/>na mesma sala"]
+    V6 -->|Sim| S["409 RESOURCE_CONFLICT<br/>diz qual recurso, o nome<br/>e o horário de quem o ocupa<br/>+ até 3 horários alternativos<br/>na mesma sala"]
     S --> G
     V6 -->|Não| P["INSERT status = pending"]
     P --> V7{"Exclusion constraint<br/>do Postgres violada<br/>por concorrência?"}

@@ -6,8 +6,9 @@ antes, os dados dela são eliminados de forma definitiva, banco e storage, sem t
 outra clínica.
 
 Este documento cobre o estado de acesso, o bloqueio de escrita, a rotina diária e o que a
-eliminação apaga e deixa para trás. A instalação do scheduler e o runbook operacional estão em
-[`docs/deploy.md`](../deploy.md), seção "Scheduler".
+eliminação apaga e deixa para trás. A clínica que assina sai do teste e passa à régua da assinatura,
+descrita no [documento 19](19-assinatura-e-cobranca.md). A instalação do scheduler e o runbook
+operacional estão em [`docs/deploy.md`](../deploy.md), seção "Scheduler".
 
 ## Os estados
 
@@ -20,6 +21,9 @@ O estado vive na própria clínica, na coluna `clinics.access_status`, com o enu
 | `trial_expired` | O teste terminou e a clínica não converteu | não |
 | `active` | Clínica convertida, ou que nunca esteve em teste | sim |
 
+Os estados da assinatura (`past_due`, `suspended`, `canceled` e `blocked`) estão no
+[documento 19](19-assinatura-e-cobranca.md), seção "A régua de acesso".
+
 No `clinic:provision`, o teste é **opt-in**: `clinic:provision ... --trial` cria a clínica em
 `trial` com `trial_ends_at` a 14 dias. Sem a flag ela nasce `active`, com `trial_ends_at` nulo e uma
 assinatura manual, que o comando exige (`--plan` e `--until` ou `--indefinite`).
@@ -27,25 +31,29 @@ A migration `2026_10_08_000001_add_trial_access_to_clinics_table` criou a coluna
 `active`, então toda clínica que já existia ficou fora do teste.
 
 A clínica que nasce pelo cadastro público entra em teste sem flag, a menos que o e-mail já tenha
-tido um (seção "Um teste por e-mail e por CNPJ"): é a confirmação do e-mail que a cria, e os 14 dias contam **da confirmação**, não do cadastro. O link pode ser aberto
-horas depois do formulário, e esse tempo não sai do teste de quem ainda nem tinha conta. O caminho
-está no [documento 8](08-provisionamento-clinica.md), seção "Cadastro público".
+passado por outra clínica (seção "Um teste por e-mail e por CNPJ"): é a confirmação do e-mail que a
+cria, e os 14 dias contam **da confirmação**, não do cadastro. O link pode ser aberto horas depois do
+formulário, e esse tempo não sai do teste de quem ainda nem tinha conta. O caminho está no
+[documento 8](08-provisionamento-clinica.md), seção "Cadastro público".
 
 A terceira coluna, `trial_deletion_warned_at`, guarda quando a clínica foi avisada da eliminação, no
-e-mail de um owner ou, sem owner que receba, de um admin.
+e-mail dos owners ativos ou, sem owner ativo que receba, de um admin ativo.
 
 ### O status efetivo
 
 Uma clínica `trial` cuja data de fim já chegou é tratada como `trial_expired` **antes** de a rotina
-gravar a mudança. A regra está em `ClinicTrialService::effectiveStatus`, e é ela que o `/me`, o
-bloqueio de escrita e o cadastro pelo portal consultam. Sem isso o bloqueio dependeria do horário
-do cron: a clínica escreveria entre o fim do teste e a próxima execução das 04:00 UTC.
+gravar a mudança. A regra está em `ClinicAccessService::statusAt` (com o
+`ClinicTrialService::isTrialRunning`), e é ela que o `/me`, os portões de acesso e o cadastro pelo
+portal consultam. Sem isso o bloqueio dependeria do horário do cron: a clínica escreveria entre o fim
+do teste e a próxima execução das 04:00 UTC.
 
 O status gravado continua importando para a rotina, que é quem registra a transição na trilha.
 
 ### O que o `/me` mostra
 
-O bloco `clinic` do `GET /api/v1/me` ganhou `access`, montado por `ClinicTrialService::accessOf`:
+O bloco `clinic` do `GET /api/v1/me` ganhou `access`, montado por `ClinicAccessService::accessOf`. No
+teste ele tem estas três chaves e as três datas da assinatura (`current_period_end`, `grace_ends_at` e
+`blocked_at`) nulas:
 
 ```json
 "access": {
@@ -60,6 +68,9 @@ O bloco `clinic` do `GET /api/v1/me` ganhou `access`, montado por `ClinicTrialSe
 - `active`: as duas nulas, **mesmo que a coluna `trial_ends_at` ainda guarde a data do teste
   antigo**. A conversão não apaga essa coluna, e o frontend não precisa saber dela.
 
+O plano efetivo da clínica em teste é o Profissional, e o `/me` diz em `clinic.plan.recommended` qual
+plano o uso dela indica ([documento 19](19-assinatura-e-cobranca.md), "O plano efetivo").
+
 ## Um teste por e-mail e por CNPJ
 
 O teste sai uma vez por e-mail de owner e uma vez por CNPJ, inclusive depois de a clínica que o
@@ -73,12 +84,17 @@ Cada linha guarda o tipo (`email` ou `document`, enum `TrialFingerprintKind`), o
 que informou o dado (`origin_clinic_id`) e a data. O resumo é um HMAC-SHA256
 (`TrialFingerprintDigest`) com a chave `trial.fingerprint_key`, que é a `TRIAL_FINGERPRINT_KEY` ou,
 sem ela, a `APP_KEY`. Hash sem chave não serviria: o espaço de CNPJs é pequeno o bastante para um
-dicionário. A troca da chave em uso faz o sistema esquecer quem já teve teste, e é por isso que a
-chave própria existe: com ela, a `APP_KEY` pode ser rotacionada sem levar a antifraude junto. A
+dicionário. A troca da chave em uso faz o sistema esquecer quem já passou pelo Luxclin, e é por isso
+que a chave própria existe: com ela, a `APP_KEY` pode ser rotacionada sem levar a antifraude junto. A
 condição é a `TRIAL_FINGERPRINT_KEY` estar preenchida **antes** da primeira impressão gravada, ou
-seja, antes da primeira clínica criada no ambiente. Preenchê-la depois equivale a trocar a chave em
+seja, antes de subir a versão que grava impressões. Preenchê-la depois equivale a trocar a chave em
 uso: as impressões gravadas com a `APP_KEY` deixam de casar, e a antifraude recomeça do zero
 ([deploy](../deploy.md), seção "Variáveis relevantes só em produção").
+
+As clínicas criadas antes da tabela não têm impressão: a migration
+`2026_10_09_000004_create_trial_fingerprints_table` não preenche nada para trás. O e-mail e o CNPJ
+delas só passam a contar quando forem informados de novo (no passo de dados ou nas configurações, que
+gravam o CNPJ).
 
 Antes do resumo, o CNPJ perde a máscara (`Cnpj::normalize`). O e-mail vai para minúsculas, sem
 espaços nas pontas, e a parte local perde o `+sufixo` em **qualquer** domínio, não só no Gmail. No `gmail.com` e no `googlemail.com`, que
@@ -114,7 +130,7 @@ dois ganhavam o teste. A criação trava só o e-mail. O CNPJ dispensa o lock, p
 com o onboarding e as configurações, que gravam o CNPJ antes de conferir a impressão.
 
 O que a própria clínica já informou não conta: trocar o CNPJ nas configurações e voltar ao antigo
-não reinicia nem encerra nada. O CNPJ não é recusado por já ter tido teste. A unicidade entre
+não reinicia nem encerra nada. O CNPJ não é recusado por já ter passado por outra clínica. A unicidade entre
 clínicas que existem continua sendo a única recusa. A clínica sem os 14 dias existe, termina o
 onboarding (que fica fora do bloqueio de escrita) e pode converter.
 
@@ -125,8 +141,8 @@ contam a partir do `trial_ends_at`.
 
 A resposta do `POST /auth/register-clinic` continua cega: é a mesma para e-mail novo e para e-mail
 que já passou por outra clínica. Quem descobre é o dono do endereço, no e-mail de confirmação, que
-avisa que o endereço já passou por outra clínica no Luxclin e que a conta será criada sem um novo
-período de teste. O `clinic:provision --trial` avisa o operador na saída.
+avisa que o endereço já passou por outra clínica no Luxclin e que a conta será criada sem o período de
+teste gratuito. O `clinic:provision --trial` avisa o operador na saída.
 
 Telefone e IP não entram na conferência.
 
@@ -158,7 +174,10 @@ eliminação também vale para quem já foi avisado.
 ## O bloqueio de escrita
 
 O middleware `EnsureClinicWritable` (alias `clinic.writable`, registrado em `bootstrap/app.php`)
-recusa todo método que não seja GET, HEAD ou OPTIONS quando a clínica do usuário não escreve:
+recusa todo método que não seja GET, HEAD ou OPTIONS quando a clínica do usuário não escreve. O irmão
+dele, `EnsureClinicReadable` (`clinic.readable`), recusa até a leitura, mas só da clínica `blocked`,
+que é estado da assinatura ([documento 19](19-assinatura-e-cobranca.md)). Na clínica com o teste
+vencido a recusa é esta:
 
 ```json
 {
@@ -169,16 +188,19 @@ recusa todo método que não seja GET, HEAD ou OPTIONS quando a clínica do usu�
 }
 ```
 
-O status é 403. Método seguro passa sem consultar o banco, e usuário sem `clinic_id` também passa:
-quem responde a ele é o `permission:` da rota. A regra "a clínica pode escrever?" tem uma fonte só,
-`ClinicTrialService::allowsWrites`, que o middleware e o cadastro pelo portal usam.
+O status é 403. O `clinic.writable` deixa passar o método seguro sem consultar nada, mas o
+`clinic.readable`, que roda antes dele no mesmo grupo, consulta a clínica e a assinatura em toda
+requisição; os dois guardam o acesso calculado na requisição e o calculam uma vez só. Usuário sem
+`clinic_id` passa pelos dois: quem responde a ele é o `permission:` da rota. A regra "a clínica pode
+escrever?" tem uma fonte só, o `ClinicAccessService`, que os portões e o cadastro pelo portal usam.
 
 ### Onde ele está, e a ordem
 
 - **Rotas internas:** no grupo de `routes/api.php` que já tinha o `onboarding.completed`, logo
-  depois dele.
-- **Portal:** no grupo autenticado de `routes/api/portal.php`, depois do `role:client`, da
-  permissão e do `onboarding.completed`.
+  depois dele e do `clinic.readable`.
+- **Portal:** no grupo autenticado de `routes/api/portal.php`, depois do `role:client`, do
+  `onboarding.completed` e do `clinic.readable`, e antes do `plan.module:client_portal` e da
+  permissão.
 
 A ordem na cadeia tem consequência na resposta, e foi conferida pelo kernel HTTP real:
 
@@ -196,8 +218,9 @@ A ordem na cadeia tem consequência na resposta, e foi conferida pelo kernel HTT
    o corpo não chega a ser validado: escrita com payload inválido numa clínica vencida dá 403, não
    422.
 
-No portal a ordem é a inversa da interna: quem não é cliente daquele portal recebe `FORBIDDEN`
-antes de descobrir que o teste da clínica venceu.
+No portal o `role:client` vem primeiro: quem não é cliente daquele portal recebe `FORBIDDEN` antes
+de descobrir que o teste da clínica venceu. O cliente legítimo recebe o `TRIAL_EXPIRED` com uma
+mensagem neutra e sem o `deletion_at`, porque a situação comercial da clínica não é dele.
 
 ### O que fica aberto
 
@@ -205,9 +228,9 @@ antes de descobrir que o teste da clínica venceu.
 |---|---|
 | `routes/api/auth.php` inteiro (login, refresh, logout, troca de senha) | Fora do grupo. Quem está com o teste vencido precisa entrar para exportar |
 | `GET /api/v1/me` e `POST /api/v1/me/email-change*` | Fora do grupo. O `/me` é por onde o frontend descobre o estado |
-| `routes/api/onboarding.php` | Fora do grupo **de propósito**: owner de clínica vencida com o cadastro incompleto continua gravando os passos (senha, perfil, dados da clínica e preferências). A clínica do cadastro público nasce sem CNPJ, e é o passo de dados da clínica que o grava; sem ele, a clínica vencida não teria como chegar à assinatura. Os passos só gravam o cadastro e a configuração da própria clínica e do owner: senha, perfil, dados da clínica e, nas preferências, fuso, `opening_time`, `closing_time` e `uses_commission` na clínica e a janela de
-funcionamento em `clinic_business_hours`. Nenhum deles toca agenda, cliente, prontuário ou financeiro |
-| `POST /api/v1/privacy/requests` | Direito do titular não para com o teste vencido. `withoutMiddleware('clinic.writable')` em `routes/api/privacy.php` |
+| `routes/api/onboarding.php` | Fora do grupo **de propósito**: owner de clínica vencida com o cadastro incompleto continua gravando os passos (senha, perfil, dados da clínica e preferências). A clínica do cadastro público nasce sem CNPJ, e é o passo de dados da clínica que o grava; sem ele, a clínica vencida não teria como chegar à assinatura. Os passos só gravam o cadastro e a configuração da própria clínica e do owner: senha, perfil, dados da clínica e, nas preferências, fuso, `opening_time`, `closing_time` e `uses_commission` na clínica e a janela de funcionamento em `clinic_business_hours`. Nenhum deles toca agenda, cliente, prontuário ou financeiro |
+| `/api/v1/billing/*` | Fora do grupo: a clínica vencida consulta os planos e assina pelo checkout ([documento 19](19-assinatura-e-cobranca.md)) |
+| `POST /api/v1/privacy/requests` | Direito do titular não para com o teste vencido. `withoutMiddleware(['clinic.readable', 'clinic.writable'])` no arquivo inteiro de `routes/api/privacy.php` |
 | `POST /api/v1/privacy/requests/{id}/export` e `/anonymize` | A execução do pedido do titular é obrigação da clínica. Mesma exceção |
 | `GET /api/v1/clients/{client}/medical-record.pdf`, `GET /api/v1/financial/export`, `GET /api/v1/commissions/export` | São GET, e nenhuma das três grava. É a exportação que a clínica tem até a eliminação |
 
@@ -220,7 +243,8 @@ o mesmo `TRIAL_EXPIRED` com o `deletion_at`.
 `PortalRegistrationService::register` recusa a clínica que não escreve com **422** em `clinic_id`,
 `"Esta clínica não está aceitando novos cadastros pelo portal."`, do mesmo jeito que recusa a
 clínica com o cadastro pendente, antes de enfileirar qualquer coisa
-([documento 8](08-provisionamento-clinica.md), "Autocadastro do portal").
+([documento 8](08-provisionamento-clinica.md), "Autocadastro do portal"). A mesma mensagem vale para a
+clínica sem o módulo `client_portal` no plano.
 
 A confirmação, `POST /api/v1/portal/register/confirm`, também é pública e confere a clínica de novo,
 pela mesma regra: se o teste venceu entre o cadastro e o clique no link, a conta não é criada e a
@@ -232,17 +256,27 @@ com este link. Faça o cadastro de novo ou procure a clínica."`), e não a mens
 `clinic:process-trials` (`ProcessTrialsCommand` sobre o `TrialRoutineService`) roda às 04:00 UTC,
 agendado em `routes/console.php` com `withoutOverlapping()` e `onOneServer()`. Cada execução
 começa tentando de novo os arquivos que ficaram no storage em eliminações anteriores (seção "Arquivos
-que não saem do storage") e depois faz três passos, nesta ordem:
+que não saem do storage") e depois faz quatro passos, nesta ordem:
 
-1. **Vence.** Clínica `trial` com `trial_ends_at <= agora` passa a `trial_expired`, com o evento
-   `expired` na trilha.
-2. **Avisa.** Clínica `trial_expired`, sem aviso e com `agora >= deletion_at - warning_days`
-   recebe o `TrialDeletionWarningNotification` no e-mail de um owner ativo (ou, sem owner ativo que
-   receba, de um admin ativo), com a data da eliminação no fuso da clínica e a orientação de exportar
-   ou assinar. Só com o e-mail já na fila grava, juntos, `trial_deletion_warned_at` e o evento
-   `deletion_warned`.
-3. **Elimina.** Clínica `trial_expired`, avisada, com `agora >= deletion_at` (já com o `max` da
+1. **Lembra.** Clínica `trial` a 4 dias e a 1 dia do fim (`trial.ending_reminder_days`, contados no
+   fuso da clínica) recebe o `TrialEndingNotification`, com a data do fim e o plano recomendado na hora
+   do envio. Um lembrete por marco, e sai o mais próximo do fim que já chegou: a rotina parada no D-4
+   que volta no D-3 ou no D-2 ainda manda o D-4; a que só volta no D-1 manda só o D-1.
+2. **Vence.** Clínica `trial` com `trial_ends_at <= agora` passa a `trial_expired`, com o evento
+   `expired` na trilha, e recebe o `TrialEndedNotification` (D0), com a data da eliminação e o plano
+   recomendado.
+3. **Avisa.** Clínica `trial_expired`, sem aviso e com `agora >= deletion_at - warning_days`
+   recebe o `TrialDeletionWarningNotification` (seção seguinte), com a data da eliminação no fuso da
+   clínica e a orientação de exportar ou assinar. Só com o e-mail já na fila grava, juntos,
+   `trial_deletion_warned_at` e o evento `deletion_warned`.
+4. **Elimina.** Clínica `trial_expired`, avisada, com `agora >= deletion_at` (já com o `max` da
    seção anterior), é apagada pelo `ClinicPurgeService`.
+
+O D-4, o D-1 e o D0 seguem as regras de destinatário, marca e alerta dos avisos da assinatura
+([documento 19](19-assinatura-e-cobranca.md), "E-mails"), com marca em `clinic_notice_marks`. Clínica
+que já assinou saiu do teste e não recebe nenhum deles. O D0 que falha no despacho não segura o
+vencimento: a clínica vence, a linha diz `teste vencido, mas o aviso do fim do teste falhou, ver log` e
+o comando termina com código 1.
 
 ### Recuperação
 
@@ -255,27 +289,29 @@ Cada clínica roda isolada:
 
 - **Relê com lock.** Entre a seleção e a gravação, a clínica é relida com `lockForUpdate` e a
   condição é conferida de novo. Uma conversão que chegue no meio vence, e a linha da saída diz
-  `estado mudou antes do processamento, nada feito`. No aviso a releitura acontece duas vezes: ao
-  escolher o destinatário e de novo, depois do despacho, antes de gravar a marca. Uma conversão entre
-  o despacho e a gravação vence também: o e-mail já saiu, mas a clínica convertida não recebe marca
-  de eliminação (seção "O e-mail sai antes da marca").
+  `estado mudou antes do processamento, nada feito`. No aviso de eliminação a releitura acontece duas
+  vezes: ao escolher os destinatários e de novo, depois do despacho, antes de gravar a marca. A
+  conversão que chega entre a escolha e a gravação não impede o e-mail, que já saiu ou está saindo, mas
+  a clínica convertida não recebe marca de eliminação: a linha diz `aviso de eliminação enviado, mas a
+  clínica mudou (assinou) antes da marca` (seção "O e-mail sai antes da marca").
 - **Falha numa não para as outras.** A exceção é logada com o `clinic_id` e o passo, a clínica sai
   como `falhou, ver log`, e o comando termina com `FAILURE` depois de processar o resto.
 
 ### Quem recebe o aviso, e a clínica retida
 
-O aviso vai para o primeiro destinatário que recebe e-mail, nesta ordem:
+O aviso de eliminação vai para:
 
-1. **Os owners ativos**, do mais antigo para o mais novo (`TrialRoutineOutcome::Warned`).
-2. **Os admins ativos**, na mesma ordem, quando não há owner ativo ou nenhum deles recebe
+1. **Todos os owners ativos** que recebem e-mail (`TrialRoutineOutcome::Warned`);
+2. **O admin ativo mais antigo** que recebe e-mail, quando não há owner ativo ou nenhum deles recebe
    (`TrialRoutineOutcome::WarnedAdmin`).
 
-Owner ou admin desativado fica de fora, e não toma a vez de ninguém: não consegue entrar para
-exportar o que o aviso pede, e avisá-lo deixaria a clínica dada como avisada sem que nenhuma pessoa
-ativa soubesse da eliminação.
+É a mesma regra dos avisos da assinatura (`ClinicRecipientService::noticeRecipients`). Owner ou admin
+desativado fica de fora, e não toma a vez de ninguém: não consegue entrar para exportar o que o aviso
+pede, e avisá-lo deixaria a clínica dada como avisada sem que nenhuma pessoa ativa soubesse da
+eliminação.
 
 "Recebe e-mail" é não estar bloqueado em `undeliverable_addresses`
-([documento 12](12-email-transacional.md)): o destinatário é escolhido sob o lock, sem gravar
+([documento 12](12-email-transacional.md)): os destinatários são escolhidos sob o lock, sem gravar
 nada, e o `notify` confere a guarda de novo na hora do despacho. A busca é pelo pivô de papéis com o `clinic_id`
 explícito (`UserRepository::allByRoleInClinic`), que não depende do team corrente do Spatie, e por
 isso funciona no comando artisan sem `setPermissionsTeamId`.
@@ -303,31 +339,46 @@ na hora, e uma transação revertida depois disso deixaria o e-mail saindo sem n
 gravada antes do e-mail é pior, porque marca sem e-mail leva à eliminação de quem nunca foi avisado,
 prontuário incluso. Por isso o aviso tem três passos, e nenhum deles põe e-mail dentro de transação:
 
-1. **Escolhe, sob lock, sem gravar nada:** relê a clínica, confere a condição e escolhe o destinatário.
-2. **Despacha fora de transação** o `TrialDeletionWarningNotification`.
+1. **Escolhe, sob lock, sem gravar nada:** relê a clínica, confere a condição e escolhe os destinatários.
+2. **Despacha fora de transação** o `TrialDeletionWarningNotification`, um por destinatário.
 3. **Grava, numa transação nova e sob lock:** relê a clínica, confere a condição de novo e só então
    grava **juntos** `trial_deletion_warned_at` e o evento `deletion_warned`. Se a clínica mudou no
-   meio (convertida, por exemplo), não grava nada e a linha diz `estado mudou antes do processamento,
-   nada feito`.
+   meio (convertida, por exemplo), não grava nada.
 
 A data prometida no e-mail e a marca saem do mesmo instante da execução, então o `deletion_at` que a
 clínica passa a ter é exatamente o que o e-mail diz.
 
-Toda falha deixa, no máximo, **e-mail sem marca**, e a clínica volta a ser selecionada no dia seguinte:
+Nenhuma falha deixa marca sem e-mail. O que pode acontecer:
 
-- o despacho lança exceção (fila fora, configuração de e-mail recusada): nada gravado, `falhou, ver log`;
-- a guarda descarta o endereço entre a escolha e o despacho: nada sai e nada é gravado, `estado mudou
-  antes do processamento, nada feito`;
-- o passo 3 falha, ou o processo cai entre o despacho e o passo 3: o e-mail já saiu e nada foi gravado.
+- o despacho lança exceção antes de sair para alguém (fila fora, configuração de e-mail recusada): nada
+  gravado, `falhou, ver log`, e a clínica volta no dia seguinte;
+- o despacho sai para parte dos destinatários e falha nos demais: a marca é gravada com quem já recebeu,
+  os demais ficam sem o aviso, para não repetir a quem recebeu, e a linha diz `aviso de eliminação
+  enviado só a parte dos destinatários, marca gravada` e conta como falha;
+- a guarda descarta todos os endereços entre a escolha e o despacho: nada sai e nada é gravado,
+  `estado mudou antes do processamento, nada feito`;
+- a clínica muda (assina) entre a escolha e a gravação: o e-mail saiu e a marca não é gravada, o que
+  é o certo para quem assinou;
+- o passo 3 falha, ou o processo cai entre o despacho e o passo 3: o e-mail já saiu e nada foi
+  gravado, e a clínica volta no dia seguinte.
 
-O risco que sobra é um **e-mail de aviso repetido** no dia seguinte, com a data recalculada a partir
-do novo aviso, que nunca é anterior à do primeiro. Eliminar sem aviso despachado não acontece por
-esse caminho.
+O risco que sobra é **e-mail de aviso repetido**: no dia seguinte, depois de uma falha no passo 3, com a
+data recalculada a partir do novo aviso, que nunca é anterior à do primeiro; e no mesmo dia, quando uma
+execução manual roda junto com a do agendador. O `withoutOverlapping()` só vale entre execuções do
+agendador: as duas escolhem a mesma clínica, uma depois da outra, despacham as duas, e a segunda
+encontra a marca já gravada e termina sem marca nova. Eliminar sem aviso despachado não acontece por
+nenhum desses caminhos.
 
 ## A eliminação
 
 `ClinicPurgeService::purgeIfDue` trabalha sempre com `clinic_id` explícito: fora de requisição não
 há usuário autenticado, e o `HasTenantScope` não filtra nada ([documento 2](02-multi-tenancy.md)).
+
+A clínica que já assinou nunca entra aqui. Além do prazo e do aviso, a condição exige que ela nunca
+tenha tido assinatura (`clinic_subscriptions`), pagamento (`billing_payments`) nem checkout pendente,
+e as duas tabelas têm chave estrangeira `restrict` para `clinics`. O checkout pendente de uma clínica
+cujo prazo já venceu é descartado pela rotina da assinatura (`billing:process`, às 04:15 UTC), e a
+eliminação acontece na execução seguinte ([documento 19](19-assinatura-e-cobranca.md)).
 
 Dentro de uma transação, com a clínica relida sob lock e a condição conferida de novo:
 
@@ -377,7 +428,7 @@ continua só no disco.
 
 A trilha do teste (`log_name = trial`, enum `TrialActivity`) registra `started`, `denied`,
 `converted`, `expired`, `deletion_warned` e `purged`, sem dado pessoal: só status de origem e
-destino, datas e, no `denied`, o tipo do dado que já tinha tido teste. O
+destino, datas e, no `denied`, o tipo do dado que já tinha passado por outra clínica. O
 `purged` é o único que sobrevive à eliminação, e por isso não tem subject (a clínica não existe mais
 para ser apontada). Ele leva nas propriedades o `clinic_id`, o status de origem, `trial_ends_at`,
 `trial_deletion_warned_at` e as contagens: usuários, agendamentos, prontuários, entradas de
@@ -423,15 +474,17 @@ intenção que vence sem confirmação, e que nunca virou clínica, é apagada p
 
 ## A conversão
 
-Enquanto a assinatura pelo produto não existe ([LUX-200](https://gabhenkar.atlassian.net/browse/LUX-200)),
-converter é o comando `clinic:convert-trial {cnpj} --plan=... --until=AAAA-MM-DD|--indefinite`
-(`ConvertTrialCommand` sobre `ClinicTrialService::convert`). Ele relê a clínica com lock, aceita
-`trial` ou `trial_expired`, passa para `active`, limpa `trial_deletion_warned_at`, grava o evento
-`converted` e cria a assinatura manual do plano, tudo na mesma transação. A escrita volta
-na hora, sem perda de dado. Clínica já `active` ou CNPJ inexistente terminam com mensagem em
-português e `FAILURE`.
+A clínica sai do teste de dois jeitos, ambos pelo `ClinicTrialService::convertLocked`, que aceita
+`trial` ou `trial_expired`, passa para `active`, limpa `trial_deletion_warned_at` e grava o evento
+`converted`, tudo na mesma transação da assinatura nova. A escrita volta na hora, sem perda de dado, e
+a eliminação deixa de valer.
 
-A LUX-200 troca só quem dispara: o webhook de pagamento chama o mesmo service.
+- **Pagamento pelo checkout.** O webhook (ou a verificação do owner, ou a reconciliação diária) confirma
+  o pagamento no gateway e converte a clínica por `clinic_id`, com os dias que faltavam do teste somados
+  ao primeiro período ([documento 19](19-assinatura-e-cobranca.md), "A ativação").
+- **Comando do operador.** `clinic:convert-trial {cnpj} --plan=... --until=AAAA-MM-DD|--indefinite`
+  (`ConvertTrialCommand`) relê a clínica com lock pelo CNPJ e cria uma assinatura manual do plano.
+  Clínica já `active` ou CNPJ inexistente terminam com mensagem em português e `FAILURE`.
 
 ## Ressalva jurídica
 
@@ -442,9 +495,12 @@ jurídica precisa acontecer antes de o primeiro teste real chegar a 90 dias venc
 ---
 
 *Referência de implementação: estado em `app/Enums/ClinicAccessStatus.php` e na migration
-`2026_10_08_000001_add_trial_access_to_clinics_table`, regra em
+`2026_10_08_000001_add_trial_access_to_clinics_table`, status efetivo em
+`app/Services/Clinic/ClinicAccessService.php`, regra em
 `app/Services/Clinic/ClinicTrialService.php`, rotina em `app/Services/Clinic/TrialRoutineService.php`
-e `app/Console/Commands/ProcessTrialsCommand.php`, retidas em
+e `app/Console/Commands/ProcessTrialsCommand.php`, lembretes em
+`app/Services/Clinic/TrialReminderService.php`, destinatários em
+`app/Services/Clinic/ClinicRecipientService.php`, retidas em
 `app/Console/Commands/ListRetainedTrialsCommand.php`, alerta em
 `app/Services/Observability/OperatorAlerter.php`, eliminação em
 `app/Services/Clinic/ClinicPurgeService.php` e `app/Repositories/Eloquent/ClinicPurgeRepository.php`,
@@ -452,7 +508,8 @@ impressões em `app/Services/Clinic/TrialFingerprintService.php`, `app/Support/T
 e `app/Repositories/Eloquent/TrialFingerprintRepository.php`,
 arquivos pendentes em `app/Services/Storage/PendingFileDeletionService.php`,
 trilha em `app/Repositories/Eloquent/TrialAuditRepository.php`, bloqueio em
-`app/Http/Middleware/EnsureClinicWritable.php`, aviso em
+`app/Http/Middleware/ClinicAccessGate.php` e `app/Http/Middleware/EnsureClinicWritable.php`, avisos em
+`app/Notifications/TrialEndingNotification.php`, `app/Notifications/TrialEndedNotification.php` e
 `app/Notifications/TrialDeletionWarningNotification.php`. Testes em
 `tests/Feature/Clinic/ClinicTrialCommandsTest.php`, `tests/Feature/Clinic/ClinicTrialWriteRestrictionTest.php`,
 `tests/Feature/Clinic/ClinicTrialRoutineTest.php`, `tests/Feature/Auth/MeClinicAccessTest.php` e

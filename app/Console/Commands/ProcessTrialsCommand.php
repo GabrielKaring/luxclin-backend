@@ -6,7 +6,6 @@ namespace App\Console\Commands;
 
 use App\DTOs\Clinic\TrialRoutineEntry;
 use App\DTOs\Storage\FileDeletionResult;
-use App\Enums\TrialRoutineOutcome;
 use App\Services\Clinic\TrialRoutineService;
 use Illuminate\Console\Command;
 
@@ -14,7 +13,7 @@ class ProcessTrialsCommand extends Command
 {
     protected $signature = 'clinic:process-trials';
 
-    protected $description = 'Vence os testes gratuitos, avisa owner ou admin antes da eliminação, elimina as clínicas não convertidas e tenta de novo os arquivos que ficaram no storage';
+    protected $description = 'Lembra os owners de que o teste gratuito está acabando e de que acabou, vence os testes, avisa owner ou admin antes da eliminação, elimina as clínicas não convertidas e tenta de novo os arquivos que ficaram no storage';
 
     public function handle(TrialRoutineService $routine): int
     {
@@ -27,7 +26,7 @@ class ProcessTrialsCommand extends Command
 
         $failed = array_filter(
             $report->entries,
-            fn (TrialRoutineEntry $entry): bool => $entry->outcome === TrialRoutineOutcome::Failed,
+            fn (TrialRoutineEntry $entry): bool => $entry->outcome->failed(),
         );
 
         if ($failed !== [] || $filesFailed) {

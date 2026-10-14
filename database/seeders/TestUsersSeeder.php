@@ -10,13 +10,14 @@ use App\Enums\PlanCode;
 use App\Models\Clinic;
 use App\Models\User;
 use App\Repositories\Contracts\RoleRepositoryInterface;
+use App\Services\Billing\EntitlementService;
 use App\Services\Billing\ManualSubscriptionService;
 use Illuminate\Database\Seeder;
 use Spatie\Permission\PermissionRegistrar;
 
 class TestUsersSeeder extends Seeder
 {
-    public function run(RoleRepositoryInterface $roles, ManualSubscriptionService $subscriptions): void
+    public function run(RoleRepositoryInterface $roles, ManualSubscriptionService $subscriptions, EntitlementService $entitlements): void
     {
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
@@ -31,7 +32,16 @@ class TestUsersSeeder extends Seeder
         );
 
         $roles->provisionClinicRoles($clinic->id);
-        $subscriptions->grantUnlessSubscribed($clinic, new ManualSubscriptionGrant(PlanCode::Premium, null, null));
+
+        $grantPremium = function () use ($clinic, $subscriptions): Clinic {
+            $subscriptions->grantUnlessSubscribed($clinic, new ManualSubscriptionGrant(PlanCode::Premium, null, null));
+
+            return $clinic;
+        };
+
+        $clinic = $clinic->wasRecentlyCreated
+            ? $entitlements->settleFinancialModuleSinceAtBirth($clinic, $grantPremium)
+            : $grantPremium();
 
         app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
 

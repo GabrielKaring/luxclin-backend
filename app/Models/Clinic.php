@@ -67,6 +67,7 @@ class Clinic extends Model
             'setup_guide_completed_at' => 'datetime',
             'terms_accepted_at' => 'datetime',
             'founder_pricing' => 'boolean',
+            'financial_module_since' => 'datetime',
         ];
     }
 

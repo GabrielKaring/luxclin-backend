@@ -41,6 +41,8 @@ interface ClinicRepositoryInterface
      */
     public function trialIdsEndedBy(CarbonInterface $cutoff): array;
 
+    public function runningTrialIdsEndingBy(CarbonInterface $now, CarbonInterface $cutoff): array;
+
     /**
      * @return list<string>
      */
@@ -76,6 +78,8 @@ interface ClinicRepositoryInterface
      * @param  array<string, mixed>  $data
      */
     public function update(Clinic $clinic, array $data): Clinic;
+
+    public function setFinancialModuleSince(Clinic $clinic, ?CarbonInterface $since): Clinic;
 
     /**
      * Grava só o primeiro salvamento: a marca nunca é sobrescrita.

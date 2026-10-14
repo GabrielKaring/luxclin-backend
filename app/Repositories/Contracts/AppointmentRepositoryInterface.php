@@ -13,9 +13,12 @@ use Illuminate\Support\Collection;
 interface AppointmentRepositoryInterface
 {
     /**
-     * @param  bool  $lock  aplica lock pessimista (FOR UPDATE) — RN05
+     * O agendamento de início mais cedo que ocupa o recurso no intervalo, com
+     * profissional e sala carregados.
+     *
+     * @param  bool  $lock  aplica lock pessimista (FOR UPDATE)
      */
-    public function hasOverlap(
+    public function firstOverlap(
         string $clinicId,
         string $column,
         string $resourceId,
@@ -23,22 +26,24 @@ interface AppointmentRepositoryInterface
         CarbonInterface $endsAt,
         bool $lock = false,
         ?string $ignoreId = null,
-    ): bool;
+    ): ?Appointment;
 
     /**
-     * Se algum dos equipamentos já está reservado no intervalo.
+     * O agendamento de início mais cedo que reserva algum dos equipamentos no
+     * intervalo; no empate, o do equipamento de menor nome. Carrega só os
+     * equipamentos pedidos que ele reserva, por nome.
      *
      * @param  list<string>  $equipmentIds
      * @param  bool  $lock  aplica lock pessimista (FOR UPDATE)
      */
-    public function hasEquipmentOverlap(
+    public function firstEquipmentOverlap(
         string $clinicId,
         array $equipmentIds,
         CarbonInterface $startsAt,
         CarbonInterface $endsAt,
         bool $lock = false,
         ?string $ignoreId = null,
-    ): bool;
+    ): ?Appointment;
 
     /**
      * @param  array<string, mixed>  $data

@@ -25,10 +25,11 @@ class MaintenanceWindowRepository implements MaintenanceWindowRepositoryInterfac
             ->paginate(15);
     }
 
-    public function startingBetween(string $clinicId, CarbonInterface $from, CarbonInterface $to): Collection
+    public function startingBetween(string $clinicId, CarbonInterface $from, CarbonInterface $to, ?string $maintainableType = null): Collection
     {
         return MaintenanceWindow::query()
             ->where('clinic_id', $clinicId)
+            ->when($maintainableType, fn ($q) => $q->where('maintainable_type', $maintainableType))
             ->where('starts_at', '>=', $from)
             ->where('starts_at', '<', $to)
             ->with('maintainable')
@@ -36,10 +37,11 @@ class MaintenanceWindowRepository implements MaintenanceWindowRepositoryInterfac
             ->get();
     }
 
-    public function activeAt(string $clinicId, CarbonInterface $moment): Collection
+    public function activeAt(string $clinicId, CarbonInterface $moment, ?string $maintainableType = null): Collection
     {
         return MaintenanceWindow::query()
             ->where('clinic_id', $clinicId)
+            ->when($maintainableType, fn ($q) => $q->where('maintainable_type', $maintainableType))
             ->where('starts_at', '<=', $moment)
             ->where('ends_at', '>', $moment)
             ->get();

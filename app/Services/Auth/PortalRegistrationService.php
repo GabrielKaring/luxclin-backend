@@ -6,6 +6,7 @@ namespace App\Services\Auth;
 
 use App\DTOs\Portal\PortalRegistrationIntentData;
 use App\Enums\PasswordChangeOrigin;
+use App\Enums\PlanModule;
 use App\Jobs\ProcessPortalRegistration;
 use App\Models\Clinic;
 use App\Models\PortalRegistrationIntent;
@@ -15,6 +16,7 @@ use App\Notifications\PortalRegistrationConfirmationNotification;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\PortalRegistrationIntentRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Services\Billing\EntitlementService;
 use App\Services\Clinic\ClinicAccessService;
 use App\Services\Mail\DeliverabilityGuard;
 use App\Support\Cpf;
@@ -40,6 +42,7 @@ class PortalRegistrationService
         private readonly AuthService $auth,
         private readonly PasswordAuditLog $audit,
         private readonly PermissionRegistrar $permissions,
+        private readonly EntitlementService $entitlements,
     ) {}
 
     /**
@@ -47,7 +50,7 @@ class PortalRegistrationService
      * clínica, igual para qualquer pessoa. O que depende do endereço vai para o
      * job, para a resposta não mudar com ele.
      *
-     * @throws ValidationException quando a clínica ainda não concluiu o cadastro ou não aceita escrita (teste vencido, assinatura suspensa, cancelada ou bloqueada)
+     * @throws ValidationException quando a clínica ainda não concluiu o cadastro, não aceita escrita (teste vencido, assinatura suspensa, cancelada ou bloqueada) ou não tem o portal no plano
      */
     public function register(string $clinicId, string $name, string $email, string $cpf, ?string $phone): void
     {
@@ -60,7 +63,8 @@ class PortalRegistrationService
     {
         $clinic = $this->clinics->find($clinicId);
 
-        if ($clinic === null) {
+        // A clínica pode ter mudado entre a requisição e o job: sem intenção e sem e-mail se agora ela recusaria.
+        if ($clinic === null || $this->clinicRefusal($clinic) !== null) {
             return;
         }
 
@@ -193,7 +197,8 @@ class PortalRegistrationService
             return 'Esta clínica ainda não está atendendo pelo portal.';
         }
 
-        if (! $this->access->allowsWrites($clinic)) {
+        // Mesma mensagem para o acesso e para o plano: o paciente não fica sabendo qual dos dois falta.
+        if (! $this->access->allowsWrites($clinic) || ! $this->entitlements->hasModule($clinic, PlanModule::ClientPortal)) {
             return 'Esta clínica não está aceitando novos cadastros pelo portal.';
         }
 

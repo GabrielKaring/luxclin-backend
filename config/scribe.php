@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\Scribe\NullObjectResponseFields;
 use Knuckles\Scribe\Config\AuthIn;
 use Knuckles\Scribe\Config\Defaults;
 use Knuckles\Scribe\Extracting\Strategies;
@@ -178,7 +179,9 @@ return [
 
         // Additional generators to use when generating the OpenAPI spec.
         // Should extend `Knuckles\Scribe\Writing\OpenApiSpecGenerators\OpenApiGenerator`.
-        'generators' => [],
+        'generators' => [
+            NullObjectResponseFields::class,
+        ],
     ],
 
     'groups' => [

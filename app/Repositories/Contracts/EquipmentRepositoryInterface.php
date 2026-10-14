@@ -21,6 +21,13 @@ interface EquipmentRepositoryInterface extends HasUniqueNamePerClinic, ScopedByC
      */
     public function lookup(string $clinicId): Collection;
 
+    /**
+     * Equipamentos não excluídos da clínica, ativos e inativos, com a sala, ordenados por nome.
+     *
+     * @return Collection<int, Equipment>
+     */
+    public function listWithRoom(string $clinicId): Collection;
+
     public function findForClinic(string $clinicId, string $id): ?Equipment;
 
     /**
