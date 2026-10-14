@@ -701,8 +701,12 @@ cancelamento.
   falhou (a leitura disponível só traz checkouts pagos), então o `payment_failed` confere que a
   assinatura existe, é da clínica e cobra o valor dela, mas não que uma cobrança falhou de fato. Quem
   tem o segredo do webhook consegue forjar uma falha para uma assinatura real: o efeito é uma entrada na
-  trilha e um e-mail de falha indevido por período, sem mudar o acesso. O formato real do evento ainda
-  não foi visto em Dev Mode.
+  trilha e um e-mail de falha indevido por período, sem mudar o acesso.
+- **Formato dos eventos de ciclo de vida sem evento real conferido.** `subscription.renewed`,
+  `subscription.payment_failed` e `subscription.cancelled` por tentativas esgotadas seguem o exemplo da
+  página de eventos de assinatura da documentação da AbacatePay, não um evento recebido de verdade. O
+  `payment_failed` é aceito com e sem o objeto `payment`, porque a documentação se contradiz: dele só são
+  lidos `data.subscription.id`, `retryNumber` e `installmentId`.
 
 - **Checkout pendente apagado no gateway e não aqui.** Ver "O descarte de checkout e o webhook
   concorrente": se o gateway recusar o segundo delete, a clínica fica com o checkout em 503 até o
