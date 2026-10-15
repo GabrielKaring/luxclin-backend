@@ -1,0 +1,183 @@
+# Pilha de produção numa VPS só. Só o nginx publica porta; o resto conversa pela rede interna.
+# Na VPS o arquivo mantém este nome, ao lado do .env, do web.env, do ml.env e de uma cópia da árvore
+# docker/ (as montagens do nginx e do Postgres saem dela): todo comando leva -f docker-compose.prod.yml.
+# A interpolação lê o .env ao lado deste arquivo, que é o mesmo .env do backend: DB_PASSWORD e
+# REDIS_QUEUE_PASSWORD têm uma fonte só para o Postgres, o Redis e a aplicação.
+# Chaves e valores exigidos: .env.production.example.
+
+x-logging: &logging
+    driver: json-file
+    options:
+        max-size: 10m
+        max-file: '3'
+
+services:
+    nginx:
+        image: 'nginx:1.28.0-alpine'
+        restart: unless-stopped
+        ports:
+            - '80:80'
+            - '443:443'
+        environment:
+            APP_DOMAIN: '${APP_DOMAIN:?defina APP_DOMAIN}'
+            API_DOMAIN: '${API_DOMAIN:?defina API_DOMAIN}'
+        volumes:
+            - './docker/nginx/templates:/etc/nginx/templates:ro'
+            - './docker/nginx/snippets:/etc/nginx/snippets:ro'
+            - 'letsencrypt:/etc/letsencrypt:ro'
+            - 'certbot-webroot:/var/www/certbot:ro'
+        networks:
+            - internal
+        depends_on:
+            - app
+            - web
+        deploy:
+            resources:
+                limits:
+                    memory: 128M
+        logging: *logging
+
+    app:
+        image: 'ghcr.io/gabrielkaring/luxclin-backend:${BACKEND_TAG:?defina BACKEND_TAG}'
+        command: app
+        restart: unless-stopped
+        env_file: .env
+        networks:
+            - internal
+        depends_on:
+            pgsql:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+        deploy:
+            resources:
+                limits:
+                    memory: 512M
+        logging: *logging
+
+    worker:
+        image: 'ghcr.io/gabrielkaring/luxclin-backend:${BACKEND_TAG:?defina BACKEND_TAG}'
+        command: worker
+        restart: unless-stopped
+        stop_grace_period: 70s
+        env_file: .env
+        networks:
+            - internal
+        depends_on:
+            pgsql:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+        deploy:
+            resources:
+                limits:
+                    memory: 192M
+        logging: *logging
+
+    pgsql:
+        image: 'postgres:17.7-trixie'
+        command: ['postgres', '-c', 'config_file=/etc/postgresql/postgresql.conf']
+        restart: unless-stopped
+        # Consulta paralela usa o /dev/shm, e o default de 64m do Docker é o que dá "could not resize
+        # shared memory segment". É tmpfs: conta no limite de 512M só pelo que está em uso.
+        shm_size: 128m
+        environment:
+            POSTGRES_DB: '${DB_DATABASE:?defina DB_DATABASE}'
+            POSTGRES_USER: '${DB_USERNAME:?defina DB_USERNAME}'
+            POSTGRES_PASSWORD: '${DB_PASSWORD:?defina DB_PASSWORD}'
+        volumes:
+            - 'pgsql-data:/var/lib/postgresql/data'
+            - './docker/postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro'
+        networks:
+            - internal
+        healthcheck:
+            test: ['CMD', 'pg_isready', '-q', '-d', '${DB_DATABASE}', '-U', '${DB_USERNAME}']
+            interval: 10s
+            timeout: 5s
+            retries: 3
+            start_period: 10s
+        deploy:
+            resources:
+                limits:
+                    memory: 512M
+        logging: *logging
+
+    redis:
+        image: 'redis:7.4.11-alpine'
+        command:
+            - redis-server
+            - '--appendonly'
+            - 'yes'
+            - '--maxmemory'
+            - '96mb'
+            - '--maxmemory-policy'
+            - 'noeviction'
+            - '--requirepass'
+            - '${REDIS_QUEUE_PASSWORD:?defina REDIS_QUEUE_PASSWORD}'
+        restart: unless-stopped
+        volumes:
+            - 'redis-data:/data'
+        networks:
+            - internal
+        healthcheck:
+            test: ['CMD', 'redis-cli', '-a', '${REDIS_QUEUE_PASSWORD}', '--no-auth-warning', 'ping']
+            interval: 10s
+            timeout: 5s
+            retries: 3
+            start_period: 10s
+        deploy:
+            resources:
+                limits:
+                    memory: 128M
+        logging: *logging
+
+    web:
+        image: 'ghcr.io/gabrielkaring/luxclin-frontend:${FRONTEND_TAG:?defina FRONTEND_TAG}'
+        restart: unless-stopped
+        env_file: web.env
+        networks:
+            - internal
+        deploy:
+            resources:
+                limits:
+                    memory: 512M
+        logging: *logging
+
+    ml:
+        image: 'ghcr.io/gabrielkaring/luxclin-ml-service:${ML_TAG:?defina ML_TAG}'
+        restart: unless-stopped
+        env_file: ml.env
+        networks:
+            - internal
+        deploy:
+            resources:
+                limits:
+                    memory: 384M
+        logging: *logging
+
+    # Não sobe com a pilha: roda sob demanda na emissão e na renovação (docker/certbot/renew.cron).
+    certbot:
+        image: 'certbot/certbot:v4.0.0'
+        profiles: ['certbot']
+        volumes:
+            - 'letsencrypt:/etc/letsencrypt'
+            - 'certbot-webroot:/var/www/certbot'
+        logging: *logging
+
+# Sub-rede fixa fora dos pools padrão do Docker. Os containers recebem endereço só na metade de
+# cima (ip_range), e o gateway .1 fica de fora: é por ele que entra o cliente que o docker-proxy
+# encaminha (IPv6, loopback). TRUSTED_PROXIES confia exatamente no ip_range.
+networks:
+    internal:
+        driver: bridge
+        ipam:
+            config:
+                - subnet: 10.73.0.0/24
+                  ip_range: 10.73.0.128/25
+                  gateway: 10.73.0.1
+
+volumes:
+    pgsql-data:
+    redis-data:
+    letsencrypt:
+    certbot-webroot:

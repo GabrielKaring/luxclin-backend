@@ -1,0 +1,99 @@
+# ${APP_DOMAIN} e ${API_DOMAIN} são preenchidos na subida do container (envsubst da imagem oficial);
+# as variáveis do próprio nginx ficam intactas. O nome do arquivo substitui o default.conf da imagem.
+# O certificado é um só, emitido com o nome do APP_DOMAIN, e cobre os dois hosts.
+
+# Nome de serviço com resolução fixa na subida para de funcionar quando o container é recriado com
+# outro IP (o deploy recria app e worker juntos). Com o DNS do Docker e os upstreams em variável, o
+# nginx resolve de novo a cada 10s e sobe mesmo antes de o serviço existir.
+resolver 127.0.0.11 valid=10s ipv6=off;
+
+server_tokens off;
+client_max_body_size 64M;
+
+ssl_protocols TLSv1.2 TLSv1.3;
+ssl_prefer_server_ciphers off;
+ssl_session_cache shared:SSL:10m;
+ssl_session_timeout 1d;
+ssl_session_tickets off;
+
+server {
+    listen 80 default_server;
+    server_name _;
+    return 444;
+}
+
+server {
+    listen 80;
+    server_name ${APP_DOMAIN} ${API_DOMAIN};
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl default_server;
+    server_name _;
+    ssl_reject_handshake on;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${APP_DOMAIN};
+
+    ssl_certificate /etc/letsencrypt/live/${APP_DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${APP_DOMAIN}/privkey.pem;
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    location / {
+        # Sem parte de URI depois do host, o proxy_pass com variável repassa o URI original intacto.
+        set $web_upstream http://web:3000;
+        proxy_pass $web_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+
+# Host público da API: só os webhooks dos provedores. O navegador nunca fala com a API; quem fala
+# é o servidor Next, pelo listener interno abaixo.
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${API_DOMAIN};
+
+    ssl_certificate /etc/letsencrypt/live/${APP_DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${APP_DOMAIN}/privkey.pem;
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    location ^~ /api/webhooks/ {
+        if ($request_method != POST) {
+            return 404;
+        }
+
+        include snippets/laravel-fastcgi.conf;
+    }
+
+    location / {
+        return 404;
+    }
+}
+
+# API inteira para a rede interna (Next e serviço de ML). A porta não é publicada no compose.
+server {
+    listen 8080;
+    server_name _;
+
+    location / {
+        include snippets/laravel-fastcgi.conf;
+    }
+}

@@ -1,0 +1,33 @@
+# Ensaio da pilha de produção na máquina de desenvolvimento, sem DNS nem Let's Encrypt. Troca o
+# certificado por um autoassinado com os dois hosts e tira o nginx das portas 80 e 443, que o Sail
+# costuma ocupar. Nunca entra na VPS.
+#
+# O diretório do ensaio imita o da VPS: .env, web.env e ml.env de teste e um link para docker/.
+# Rodar da raiz do repositório leria o .env de desenvolvimento.
+#   docker compose -p luxclin-prod-local --project-directory <dir> \
+#       -f docker-compose.prod.yml -f docker-compose.prod.local.yml up -d
+
+services:
+    nginx:
+        ports: !override
+            - '${PROD_LOCAL_HTTP_PORT:-18080}:80'
+            - '${PROD_LOCAL_HTTPS_PORT:-18443}:443'
+        depends_on:
+            selfsigned-cert:
+                condition: service_completed_successfully
+
+    selfsigned-cert:
+        image: 'certbot/certbot:v4.0.0'
+        entrypoint: ['sh', '-c']
+        command:
+            - >-
+                mkdir -p "/etc/letsencrypt/live/$$APP_DOMAIN"
+                && openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj "/CN=$$APP_DOMAIN"
+                -addext "subjectAltName=DNS:$$APP_DOMAIN,DNS:$$API_DOMAIN"
+                -keyout "/etc/letsencrypt/live/$$APP_DOMAIN/privkey.pem"
+                -out "/etc/letsencrypt/live/$$APP_DOMAIN/fullchain.pem"
+        environment:
+            APP_DOMAIN: '${APP_DOMAIN:?defina APP_DOMAIN}'
+            API_DOMAIN: '${API_DOMAIN:?defina API_DOMAIN}'
+        volumes:
+            - 'letsencrypt:/etc/letsencrypt'
