@@ -189,6 +189,11 @@ function runWorkflowStep(array $step, string $cwd, string $fake, array $env): Pr
 {
     $script = "{$fake}/step-".bin2hex(random_bytes(4)).'.sh';
     File::put($script, $step['run']);
+    $workflow = deployWorkflow();
+    $shell = match ($step['shell'] ?? $workflow['jobs']['deploy']['defaults']['run']['shell'] ?? $workflow['defaults']['run']['shell'] ?? null) {
+        null => ['bash', '-e'],
+        'bash' => ['bash', '--noprofile', '--norc', '-eo', 'pipefail'],
+    };
 
     return Process::path($cwd)->env([
         'PATH' => "{$fake}/bin:".getenv('PATH'),
@@ -196,7 +201,7 @@ function runWorkflowStep(array $step, string $cwd, string $fake, array $env): Pr
         'FAKE_PYLIB' => "{$fake}/pylib",
         'GITHUB_OUTPUT' => "{$fake}/github-output",
         ...$env,
-    ])->timeout(60)->run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', $script]);
+    ])->timeout(60)->run([...$shell, $script]);
 }
 
 function fixtureGit(string $dir, string ...$args): string
@@ -257,7 +262,7 @@ describe('guarda da ponta da main', function (): void {
         File::deleteDirectory($this->sandbox);
     });
 
-    $checkoutAndRunGuard = function (array $after, ?string $originUrl = null): array {
+    $checkoutAndRunGuard = function (array $after, ?string $originUrl = null, ?string $sha = null): array {
         foreach ($after as $files) {
             fixtureCommit($this->work, $files);
         }
@@ -271,7 +276,7 @@ describe('guarda da ponta da main', function (): void {
             fixtureGit($this->checkout, 'remote', 'set-url', 'origin', $originUrl);
         }
 
-        $result = runWorkflowStep(deployWorkflowStepRunning('git ls-remote'), $this->checkout, $this->fake, ['SHA' => $this->sha]);
+        $result = runWorkflowStep(deployWorkflowStepRunning('git ls-remote'), $this->checkout, $this->fake, ['SHA' => $sha ?? $this->sha]);
         $output = file_exists("{$this->fake}/github-output") ? File::get("{$this->fake}/github-output") : '';
 
         return [$result, $output];
@@ -299,6 +304,19 @@ describe('guarda da ponta da main', function (): void {
     })->with([
         'origin inalcançável' => [[['README.md' => "# x\n"]], true],
         'a ponta sem ci.yml' => [[['.github/workflows/ci.yml' => null]], false],
+        'paths-ignore escalar na ponta' => [[['.github/workflows/ci.yml' => '{"name": "CI", "on": {"push": {"paths-ignore": "*.md"}}}']], false],
+        'paths-ignore em mapa na ponta' => [[['.github/workflows/ci.yml' => '{"name": "CI", "on": {"push": {"paths-ignore": {"docs": "*.md"}}}}']], false],
+    ]);
+
+    it('fica vermelho com erro anotado, sem decidir entre publicar e pular, quando o git não consegue comparar: :dataset', function (array $after, ?string $sha) use ($checkoutAndRunGuard): void {
+        [$result, $output] = $checkoutAndRunGuard->call($this, $after, sha: $sha);
+
+        expect($result->exitCode())->not->toBe(0)
+            ->and($output)->not->toContain('current=')
+            ->and($result->output())->toContain('::error');
+    })->with([
+        'commit que o clone não conhece' => [[['README.md' => "# x\n"]], str_repeat('ab', 20)],
+        'paths-ignore fora do repositório' => [[['.github/workflows/ci.yml' => '{"name": "CI", "on": {"push": {"paths-ignore": ["../fora"]}}}']], null],
     ]);
 });
 
@@ -322,10 +340,10 @@ describe('cópia dos arquivos da pilha', function (): void {
         File::deleteDirectory($this->sandbox);
     });
 
-    $runCopy = function (?string $deployPath = null, array $env = []): ProcessResult {
+    $runCopy = function (?string $deployPath = null, array $env = [], ?string $cwd = null): ProcessResult {
         $deployPath ??= $this->deployPath;
 
-        return runWorkflowStep(deployWorkflowStepRunning('tar -czf'), base_path(), $this->fake, [
+        return runWorkflowStep(deployWorkflowStepRunning('tar -czf'), $cwd ?? base_path(), $this->fake, [
             'DEPLOY_PATH' => $deployPath,
             'INCOMING' => "{$deployPath}/.incoming-7-1",
             'SSH_CONFIG' => "{$this->fake}/ssh-config",
@@ -358,4 +376,18 @@ describe('cópia dos arquivos da pilha', function (): void {
             ->and(glob("{$this->deployPath}/.incoming-*"))->toBe([])
             ->and(file_exists("{$this->fake}/ssh.log"))->toBe($failure !== 'DEPLOY_PATH vazio');
     })->with(['DEPLOY_PATH vazio', 'extração falha na VPS', 'cp falha sob o lock']);
+
+    it('fica vermelho sem publicar nada nem deixar o diretório de chegada quando o tar local não acha um dos caminhos', function () use ($runCopy): void {
+        $checkout = "{$this->sandbox}/checkout";
+        File::ensureDirectoryExists($checkout);
+        File::copy(base_path('docker-compose.prod.yml'), "{$checkout}/docker-compose.prod.yml");
+        File::copyDirectory(base_path('deploy'), "{$checkout}/deploy");
+        File::copyDirectory(base_path('docker'), "{$checkout}/docker");
+        File::deleteDirectory("{$checkout}/docker/scheduler");
+
+        $result = $runCopy->call($this, cwd: $checkout);
+
+        expect($result->exitCode())->not->toBe(0)
+            ->and(array_diff(scandir($this->deployPath), ['.', '..']))->toBe([]);
+    });
 });
