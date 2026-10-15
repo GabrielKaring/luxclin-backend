@@ -98,12 +98,12 @@ it('aponta todo job do cron do host para o compose de produção, direto ou por 
 
     expect(hostCronJobs($cronFile))->not->toBeEmpty()
         ->and($offTarget)->toBe([]);
-})->with(['docker/certbot/renew.cron', 'docker/scheduler/luxclin.cron', 'deploy/maintenance.cron']);
+})->with(['docker/certbot/renew.cron', 'docker/scheduler/luxclin.cron', 'deploy/maintenance.cron', 'deploy/backup.cron']);
 
-it('não descarta a saída dos jobs do cron de renovação e de manutenção: :dataset', function (string $cronFile): void {
+it('não descarta a saída dos jobs do cron de renovação, de manutenção e de backup: :dataset', function (string $cronFile): void {
     expect(hostCronJobs($cronFile))->not->toBeEmpty()
         ->each->not->toContain('/dev/null');
-})->with(['docker/certbot/renew.cron', 'deploy/maintenance.cron']);
+})->with(['docker/certbot/renew.cron', 'deploy/maintenance.cron', 'deploy/backup.cron']);
 
 it('monta cada template do nginx por arquivo, para que um template apagado do repositório não seja carregado na VPS', function (): void {
     $volumes = productionCompose()['services']['nginx']['volumes'];

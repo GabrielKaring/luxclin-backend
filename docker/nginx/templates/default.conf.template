@@ -16,6 +16,16 @@ ssl_session_cache shared:SSL:10m;
 ssl_session_timeout 1d;
 ssl_session_tickets off;
 
+# Teto do health público, por IP: o monitor de uptime consulta poucas vezes por minuto.
+limit_req_zone $binary_remote_addr zone=api_health:1m rate=2r/s;
+
+# Confere a URI como chegou: o nginx normaliza /api//health e /api/%2e/health antes de escolher a
+# location, mas o Laravel recebe o caminho cru.
+map "$request_method $request_uri" $api_health_allowed {
+    "~^(GET|HEAD) /api/health(\?.*)?$" 1;
+    default 0;
+}
+
 server {
     listen 80 default_server;
     server_name _;
@@ -63,8 +73,8 @@ server {
     }
 }
 
-# Host público da API: só os webhooks dos provedores. O navegador nunca fala com a API; quem fala
-# é o servidor Next, pelo listener interno abaixo.
+# Host público da API: só os webhooks dos provedores e o health do monitor de uptime. O navegador
+# nunca fala com a API; quem fala é o servidor Next, pelo listener interno abaixo.
 server {
     listen 443 ssl;
     http2 on;
@@ -80,6 +90,16 @@ server {
             return 404;
         }
 
+        include snippets/laravel-fastcgi.conf;
+    }
+
+    location = /api/health {
+        if ($api_health_allowed = 0) {
+            return 404;
+        }
+
+        limit_req zone=api_health burst=5 nodelay;
+        limit_req_status 429;
         include snippets/laravel-fastcgi.conf;
     }
 

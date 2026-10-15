@@ -35,6 +35,8 @@ readonly SYSTEM_DIRS_EXACT='^/(bin|boot|dev|etc|home|lib|lib32|lib64|libx32|medi
 readonly SYSTEM_DIRS_BELOW='^/(bin|boot|dev|etc|lib|lib32|lib64|libx32|proc|root|run|sbin|snap|sys|tmp|usr|var)/|^/home/[^/]+$'
 
 PENDING=()
+# Sem destino ou sem chave pública o backup.sh falharia toda noite: o cron dele só entra com os dois.
+BACKUP_CONFIGURED=true
 
 # O deploy.log é do usuário de deploy: este script, como root, escreve só na saída e no syslog.
 log() {
@@ -373,6 +375,7 @@ configure_backup_remote() {
         values+=("$(cfg "$key")")
         if [[ -z ${values[-1]} ]]; then
             pending "bucket de backup: preencha as chaves BACKUP_S3_*"
+            BACKUP_CONFIGURED=false
             return 0
         fi
     done
@@ -401,6 +404,7 @@ configure_backup_recipient() {
     read -r -a recipients <<< "$(cfg BACKUP_AGE_RECIPIENT)"
     if ((${#recipients[@]} == 0)); then
         pending "chave pública do backup: preencha BACKUP_AGE_RECIPIENT; sem ela o backup.sh não envia nada"
+        BACKUP_CONFIGURED=false
         return 0
     fi
     for recipient in "${recipients[@]}"; do
@@ -496,15 +500,22 @@ render_cron() {
 }
 
 install_crons() {
-    local tmp
-    log "cron: scheduler, renovação do certificado, backup e limpeza de imagens"
+    local tmp template templates=(docker/scheduler/luxclin.cron docker/certbot/renew.cron deploy/maintenance.cron)
+
+    if $BACKUP_CONFIGURED; then
+        templates+=(deploy/backup.cron)
+        log "cron: scheduler, renovação do certificado, limpeza de imagens e backup"
+    else
+        log "cron: scheduler, renovação do certificado e limpeza de imagens"
+        pending "cron do backup: fica de fora até o bucket e a chave pública existirem; rode o bootstrap de novo depois de preencher"
+    fi
     tmp=$(mktemp)
     {
         printf '# Gerado pelo deploy/bootstrap.sh a partir dos .cron do repositório; rode o bootstrap de novo para atualizar.\n'
         printf 'SHELL=/bin/bash\n'
-        render_cron docker/scheduler/luxclin.cron
-        render_cron docker/certbot/renew.cron
-        render_cron deploy/maintenance.cron
+        for template in "${templates[@]}"; do
+            render_cron "$template"
+        done
     } > "$tmp"
     install -m 644 "$tmp" "$CRON_FILE"
     rm -f "$tmp"

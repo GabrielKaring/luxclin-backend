@@ -391,3 +391,141 @@ describe('cópia dos arquivos da pilha', function (): void {
             ->and(array_diff(scandir($this->deployPath), ['.', '..']))->toBe([]);
     });
 });
+
+const FAKE_GH = <<<'BASH'
+#!/usr/bin/env bash
+# Dublê do gh: "api --paginate <versões>?per_page=100 --jq <programa>" lê as páginas de $FAKE_DIR/pages e
+# "api --method DELETE <versões>/<id>" apaga uma versão. Limites: não confere token nem escopo, e o --jq só
+# reproduz o programa que o passo usa hoje, página a página como o gh; outro programa sai com 64.
+set -euo pipefail
+printf 'gh %s\n' "$*" >> "$FAKE_DIR/gh.log"
+[[ $1 == api ]] || exit 64
+shift
+if [[ $1 == --method ]]; then
+    [[ $2 == DELETE && ${3%/*} == "$FAKE_VERSIONS_API" ]] || { echo 'HTTP 404: Not Found' >&2; exit 1; }
+    grep -qx "${3##*/}" "$FAKE_DIR/ids" || { echo 'HTTP 404: Not Found' >&2; exit 1; }
+    echo "${3##*/}" >> "$FAKE_DIR/deleted"
+    exit 0
+fi
+[[ $1 == --paginate && $2 == "$FAKE_VERSIONS_API?per_page=100" && $3 == --jq ]] || { echo 'HTTP 404: Not Found' >&2; exit 1; }
+[[ -z ${FAKE_LIST_FAIL:-} ]] || { echo 'HTTP 401: Bad credentials' >&2; exit 1; }
+[[ $4 == '.[] | [.created_at, .id, .name, (.metadata.container.tags | join(","))] | @tsv' ]] || exit 64
+for page in "$FAKE_DIR"/pages/*.json; do
+    python3 -c 'import json, sys
+for v in json.load(open(sys.argv[1])):
+    print("\t".join([v["created_at"], str(v["id"]), v["name"], ",".join(v["metadata"]["container"]["tags"])]))' "$page"
+done
+BASH;
+
+const FAKE_IMAGETOOLS = <<<'BASH'
+#!/usr/bin/env bash
+# Dublê do docker: só "buildx imagetools inspect --raw <imagem>@<digest>", com o manifesto de
+# $FAKE_DIR/manifests/<digest>.json; digest sem manifesto falha como o registry. Limite: não autentica.
+set -euo pipefail
+printf 'docker %s\n' "$*" >> "$FAKE_DIR/docker.log"
+[[ "$1 $2 $3 $4" == 'buildx imagetools inspect --raw' && ${5%@*} == "$FAKE_IMAGE" ]] || exit 64
+[[ -z ${FAKE_INSPECT_FAIL:-} ]] || { echo 'ERROR: unexpected status 401' >&2; exit 1; }
+[[ -f $FAKE_DIR/manifests/${5#*@}.json ]] || { echo "ERROR: ${5}: not found" >&2; exit 1; }
+cat "$FAKE_DIR/manifests/${5#*@}.json"
+BASH;
+
+describe('limpeza do GHCR', function (): void {
+    beforeEach(function (): void {
+        $this->fake = sys_get_temp_dir().'/deploy-ghcr-'.bin2hex(random_bytes(6));
+
+        File::ensureDirectoryExists("{$this->fake}/bin");
+        File::ensureDirectoryExists("{$this->fake}/pages");
+        File::ensureDirectoryExists("{$this->fake}/manifests");
+        File::put("{$this->fake}/bin/gh", FAKE_GH);
+        File::put("{$this->fake}/bin/docker", FAKE_IMAGETOOLS);
+        chmod("{$this->fake}/bin/gh", 0755);
+        chmod("{$this->fake}/bin/docker", 0755);
+    });
+
+    afterEach(function (): void {
+        File::deleteDirectory($this->fake);
+    });
+
+    $publishDeploys = function (int $deploys, bool $orphan = false): void {
+        $versions = [];
+        $id = 5000;
+        $version = function (string $digest, array $tags, string $createdAt) use (&$versions, &$id): void {
+            $versions[] = ['id' => ++$id, 'name' => $digest, 'created_at' => $createdAt, 'metadata' => ['package_type' => 'container', 'container' => ['tags' => $tags]]];
+        };
+
+        if ($orphan) {
+            $version('sha256:orfao', [], '2026-09-01T00:00:00Z');
+        }
+        for ($deploy = 1; $deploy <= $deploys; $deploy++) {
+            $n = sprintf('%02d', $deploy);
+            $createdAt = "2026-10-{$n}T12:00:00Z";
+            $version("sha256:img{$n}", [], $createdAt);
+            $version("sha256:att{$n}", [], $createdAt);
+            $version("sha256:idx{$n}", ["sha{$n}"], $createdAt);
+            File::put("{$this->fake}/manifests/sha256:idx{$n}.json", json_encode([
+                'mediaType' => 'application/vnd.oci.image.index.v1+json',
+                'manifests' => [['digest' => "sha256:img{$n}"], ['digest' => "sha256:att{$n}"]],
+            ]));
+        }
+
+        $newestFirst = array_reverse($versions);
+        foreach (array_chunk($newestFirst, 16) as $page => $chunk) {
+            File::put("{$this->fake}/pages/{$page}.json", json_encode($chunk));
+        }
+        File::put("{$this->fake}/ids", implode("\n", array_column($versions, 'id'))."\n");
+        $this->digestsById = array_column($versions, 'name', 'id');
+    };
+
+    $runCleanup = function (string $sha, array $env = []): ProcessResult {
+        $step = deployWorkflowStepRunning('imagetools inspect');
+        $image = deployWorkflow()['env']['IMAGE'];
+        [, $owner, $package] = explode('/', $image);
+
+        return runWorkflowStep($step, $this->fake, $this->fake, [
+            'IMAGE' => $image,
+            'SHA' => $sha,
+            'KEEP' => (string) $step['env']['KEEP'],
+            'GH_TOKEN' => 'token-do-teste',
+            'FAKE_IMAGE' => $image,
+            'FAKE_VERSIONS_API' => "/users/{$owner}/packages/container/{$package}/versions",
+            ...$env,
+        ]);
+    };
+
+    $deletedDigests = function (): array {
+        $ids = file_exists("{$this->fake}/deleted") ? file("{$this->fake}/deleted", FILE_IGNORE_NEW_LINES) : [];
+        $digests = array_map(fn (string $id): string => $this->digestsById[(int) $id], $ids);
+        sort($digests);
+
+        return $digests;
+    };
+
+    it('mantém as 10 tags mais novas com a imagem e a atestação de cada uma e apaga o resto, inclusive versão órfã', function () use ($publishDeploys, $runCleanup, $deletedDigests): void {
+        $publishDeploys->call($this, 13, orphan: true);
+
+        $result = $runCleanup->call($this, 'sha13');
+
+        expect($result->exitCode())->toBe(0, $result->errorOutput())
+            ->and($deletedDigests->call($this))->toBe([
+                'sha256:att01', 'sha256:att02', 'sha256:att03',
+                'sha256:idx01', 'sha256:idx02', 'sha256:idx03',
+                'sha256:img01', 'sha256:img02', 'sha256:img03',
+                'sha256:orfao',
+            ]);
+    });
+
+    it('fica vermelho sem apagar nada: :dataset', function (string $sha, array $env, string $reason) use ($publishDeploys, $runCleanup): void {
+        $publishDeploys->call($this, 13, orphan: true);
+
+        $result = $runCleanup->call($this, $sha, $env);
+
+        expect($result->exitCode())->not->toBe(0)
+            ->and($result->output().$result->errorOutput())->toContain($reason)
+            ->and("{$this->fake}/deleted")->not->toBeFile();
+    })->with([
+        'SHA publicado fora das 10 tags mais novas' => ['sha02', [], '::error'],
+        'SHA publicado ausente do registry' => ['sha99', [], '::error'],
+        'listagem recusada' => ['sha13', ['FAKE_LIST_FAIL' => '1'], 'HTTP 401: Bad credentials'],
+        'inspect de um índice recusado' => ['sha13', ['FAKE_INSPECT_FAIL' => '1'], 'ERROR: unexpected status 401'],
+    ]);
+});

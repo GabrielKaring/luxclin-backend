@@ -1,10 +1,8 @@
-# Backup diário do banco e limpeza semanal de imagens na VPS. O bootstrap.sh instala estas linhas em
-# /etc/cron.d/luxclin, com o usuário de deploy, junto das de docker/scheduler e docker/certbot.
+# Limpeza semanal de imagens na VPS. O bootstrap.sh instala esta linha em /etc/cron.d/luxclin, com o
+# usuário de deploy, junto das de docker/scheduler, docker/certbot e deploy/backup.cron.
 #
-# A saída vai para o syslog (journalctl -t luxclin-backup, journalctl -t luxclin-prune): é ali que a
-# falha de um backup aparece, com a linha ERRO e o motivo.
+# A saída vai para o syslog (journalctl -t luxclin-prune).
 #
 # Troque antes de instalar:
 #   <DIR_DO_DEPLOY>  diretório da VPS com o docker-compose.prod.yml, o .env e a árvore docker/
-30 3 * * * <DIR_DO_DEPLOY>/deploy/backup.sh 2>&1 | logger -t luxclin-backup
 45 4 * * 0 <DIR_DO_DEPLOY>/deploy/prune-images.sh 2>&1 | logger -t luxclin-prune

@@ -539,13 +539,15 @@ describe('bootstrap.sh', function (): void {
             render_cron docker/scheduler/luxclin.cron
             render_cron docker/certbot/renew.cron
             render_cron deploy/maintenance.cron
+            render_cron deploy/backup.cron
             BASH);
         $lines = explode("\n", trim($result->output()));
 
         expect($result->exitCode())->toBe(0)
             ->and($lines)->toHaveCount(4)
             ->each->toMatch('/^(\S+\s+){5}deploy \S/')
-            ->and($result->output())->not->toContain('<')->toContain("cd {$this->vps} &&")->toContain("{$this->vps}/deploy/backup.sh")
+            ->and($result->output())->not->toContain('<')->toContain("cd {$this->vps} &&")
+            ->toContain("{$this->vps}/deploy/backup.sh")->toContain("{$this->vps}/deploy/prune-images.sh")
             ->toContain('exec -T app php artisan schedule:run');
     });
 
@@ -563,6 +565,69 @@ describe('bootstrap.sh', function (): void {
         '@reboot' => ['@reboot <DIR_DO_DEPLOY>/deploy/backup.sh'],
         'variável de ambiente' => ['MAILTO=root'],
     ]);
+
+    $cronInSandbox = function (): void {
+        File::copyDirectory(base_path('docker/scheduler'), "{$this->vps}/docker/scheduler");
+        File::copyDirectory(base_path('docker/certbot'), "{$this->vps}/docker/certbot");
+        $functions = str_replace('readonly CRON_FILE=/etc/cron.d/luxclin', "readonly CRON_FILE={$this->sandbox}/cron.d-luxclin", File::get("{$this->vps}/deploy/bootstrap-funcoes.sh"), $replaced);
+        expect($replaced)->toBe(1);
+        File::put("{$this->vps}/deploy/bootstrap-funcoes.sh", $functions);
+    };
+
+    $installCrons = function (string $config): array {
+        File::put("{$this->sandbox}/bootstrap.env", $config);
+
+        $result = runBootstrapFunctions($this->vps, <<<BASH
+            # Dublê do write_as: grava como o usuário do teste, sem runuser nem chown.
+            write_as() { mkdir -p "\$(dirname "\$2")"; cat > "\$2"; }
+            # Dublê do as_deploy: o bucket sempre existe e aceita a credencial; não fala com o rclone.
+            as_deploy() { :; }
+            # Dublê do age: aceita toda chave que passou pela regex do bootstrap; não valida a chave de fato.
+            age() { :; }
+            CONFIG={$this->sandbox}/bootstrap.env DEPLOY_USER=deploy DEPLOY_HOME={$this->sandbox}/home DEPLOY_PATH={$this->vps}
+            configure_backup_remote
+            configure_backup_recipient
+            install_crons
+            BASH);
+
+        expect($result->exitCode())->toBe(0, $result->errorOutput());
+
+        return [File::get("{$this->sandbox}/cron.d-luxclin"), $result->errorOutput()];
+    };
+
+    $backupBucket = "BACKUP_S3_ENDPOINT=https://conta.r2.cloudflarestorage.com\nBACKUP_S3_ACCESS_KEY_ID=id\nBACKUP_S3_SECRET_ACCESS_KEY=segredo\nBACKUP_S3_BUCKET=luxclin-db-backup\n";
+    $backupKey = "BACKUP_AGE_RECIPIENT=age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p\n";
+
+    it('instala o cron do backup só com o bucket e a chave pública configurados, e sempre o da limpeza de imagens: :dataset', function (string $config, bool $withBackup) use ($cronInSandbox, $installCrons): void {
+        $cronInSandbox->call($this);
+        [$cron, $log] = $installCrons->call($this, $config);
+
+        expect($cron)->toMatch("#^(\\S+\\s+){5}deploy {$this->vps}/deploy/prune-images\\.sh #m")
+            ->and(preg_match("#^(\\S+\\s+){5}deploy {$this->vps}/deploy/backup\\.sh #m", $cron))->toBe($withBackup ? 1 : 0)
+            ->and(str_contains($log, 'PENDENTE: cron do backup'))->toBe(! $withBackup);
+    })->with([
+        'nada configurado' => ['', false],
+        'só o bucket' => [$backupBucket, false],
+        'só a chave pública' => [$backupKey, false],
+        'o bucket sem o nome' => [str_replace("BACKUP_S3_BUCKET=luxclin-db-backup\n", '', $backupBucket).$backupKey, false],
+        'bucket e chave pública' => [$backupBucket.$backupKey, true],
+    ]);
+
+    it('rodado de novo, põe a linha do backup quando a configuração chega, mantém o arquivo idêntico sem mudança e tira a linha quando a configuração sai', function () use ($cronInSandbox, $installCrons, $backupBucket, $backupKey): void {
+        $cronInSandbox->call($this);
+        $backupJob = "#^(\\S+\\s+){5}deploy {$this->vps}/deploy/backup\\.sh #m";
+
+        [$pending] = $installCrons->call($this, $backupBucket);
+        [$configured] = $installCrons->call($this, $backupBucket.$backupKey);
+        [$again] = $installCrons->call($this, $backupBucket.$backupKey);
+        [$withdrawn] = $installCrons->call($this, $backupBucket);
+
+        expect($pending)->not->toMatch($backupJob)
+            ->and($configured)->toMatch($backupJob)
+            ->and($again)->toBe($configured)
+            ->and($withdrawn)->not->toMatch($backupJob)
+            ->and($withdrawn)->toBe($pending);
+    });
 });
 
 describe('scripts de deploy/', function (): void {

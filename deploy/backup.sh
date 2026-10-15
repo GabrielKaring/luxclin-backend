@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Backup do Postgres da VPS: backup.sh, sem argumentos, pelo cron do host (deploy/maintenance.cron).
+# Backup do Postgres da VPS: backup.sh, sem argumentos, pelo cron do host (deploy/backup.cron).
 #
 #   1. pg_dump em formato custom de dentro do container do pgsql e conferência com pg_restore --list,
 #      as duas sob o lock das publicações;
