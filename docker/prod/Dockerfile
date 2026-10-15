@@ -2,14 +2,16 @@
 # Imagem de produção do backend, construída só no CI (a VPS nunca faz build).
 # A mesma imagem atende os papéis app, worker e migrate (ver entrypoint.sh).
 
-ARG PHP_IMAGE=php:8.4.26-fpm-trixie
-ARG COMPOSER_IMAGE=composer:2.10.3
-ARG EXTENSION_INSTALLER_IMAGE=mlocati/php-extension-installer:2.12.0
+# Imagens fixadas por digest (o índice multiplataforma): a tag do Docker Hub pode ser republicada.
+ARG PHP_IMAGE=docker.io/library/php:8.4.26-fpm-trixie
+ARG PHP_IMAGE_DIGEST=sha256:1071b5609d16d60674f78eea8cf9bd7e9e79169ecb566d015c931c5ee789bb13
+ARG COMPOSER_IMAGE=docker.io/library/composer:2.10.3@sha256:af98f42dfff7c68ba8d53c2164fd9fde1087b7d449514baa38c418b1f6bc4bac
+ARG EXTENSION_INSTALLER_IMAGE=docker.io/mlocati/php-extension-installer:2.12.0@sha256:1afade3e29cfc97362cf5885e5ac333bf2faab1146cb28ebbb59b17e68f87e88
 
 FROM ${COMPOSER_IMAGE} AS composer
 FROM ${EXTENSION_INSTALLER_IMAGE} AS extension-installer
 
-FROM ${PHP_IMAGE} AS php
+FROM ${PHP_IMAGE}@${PHP_IMAGE_DIGEST} AS php
 
 COPY --from=extension-installer /usr/bin/install-php-extensions /usr/local/bin/
 
@@ -61,6 +63,13 @@ RUN rm -rf docker \
     && composer dump-autoload --no-dev --optimize --classmap-authoritative --no-interaction
 
 FROM base AS runtime
+
+ARG PHP_IMAGE
+ARG PHP_IMAGE_DIGEST
+
+# O achatamento em scratch apaga a ligação com a imagem oficial; os rótulos a refazem.
+LABEL org.opencontainers.image.base.name="${PHP_IMAGE}" \
+      org.opencontainers.image.base.digest="${PHP_IMAGE_DIGEST}"
 
 COPY docker/prod/php.ini "$PHP_INI_DIR/conf.d/zz-luxclin.ini"
 COPY docker/prod/php-fpm.conf /usr/local/etc/php-fpm.d/zz-luxclin.conf

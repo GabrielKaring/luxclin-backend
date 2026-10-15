@@ -23,6 +23,7 @@ phpunit*.xml
 sonar-project.properties
 docker-compose*.yml
 reset.sh
+deploy
 **/*.md
 .editorconfig
 .gitattributes

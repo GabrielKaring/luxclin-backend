@@ -131,7 +131,7 @@ it('instala sem os pacotes de documentação, WebSocket, Sail e teste quando o c
     expect(array_values(array_intersect(DEV_ONLY_PACKAGES, $productionPackages)))->toBe([]);
 });
 
-it('deixa fora do contexto da imagem as factories, os seeders de teste, o Scribe e o docker/ que não é de produção', function (string $path): void {
+it('deixa fora do contexto da imagem as factories, os seeders de teste, o Scribe, os scripts da VPS e o docker/ que não é de produção', function (string $path): void {
     expect(file_exists(base_path($path)))->toBeTrue()
         ->and(excludedFromImageContext($path))->toBeTrue();
 })->with([
@@ -143,6 +143,7 @@ it('deixa fora do contexto da imagem as factories, os seeders de teste, o Scribe
     'config/scribe.php',
     'app/Support/Scribe/NullObjectResponseFields.php',
     'docker/scheduler/luxclin.cron',
+    'deploy/deploy.sh',
 ]);
 
 it('mantém no contexto da imagem tudo o que a produção executa', function (): void {

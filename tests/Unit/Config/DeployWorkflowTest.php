@@ -1,0 +1,361 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Contracts\Process\ProcessResult;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Process;
+use Symfony\Component\Yaml\Yaml;
+
+const FAKE_YAML_MODULE = <<<'PY'
+# Dublê do PyYAML, que o container dos testes não tem. Limite: o safe_load só lê JSON (que é YAML válido) e o
+# ci.yml da fixture é gravado em JSON, então a chave on chega como texto e nunca como o True do YAML 1.1.
+import json
+
+
+def safe_load(stream):
+    return json.load(stream)
+PY;
+
+const FAKE_PYTHON = <<<'BASH'
+#!/usr/bin/env bash
+# Dublê de entrada do python3: tira o -I só para o yaml.py do dublê entrar pelo PYTHONPATH. Limite: o resto do
+# isolamento do -I (site do usuário, variáveis PYTHON*) não vale aqui.
+args=()
+for arg in "$@"; do [[ $arg == -I ]] || args+=("$arg"); done
+PYTHONPATH="$FAKE_PYLIB" exec /usr/bin/python3 "${args[@]}"
+BASH;
+
+const FAKE_SSH = <<<'BASH'
+#!/usr/bin/env bash
+# Dublê do ssh: roda o comando remoto no bash local, com a entrada padrão repassada. Limites: não há rede nem
+# outro host, a VPS é o mesmo sistema de arquivos, e o lado remoto põe FAKE_REMOTE_BIN na frente do PATH (é por
+# ali que um tar da VPS falha).
+printf '%s\n' "$*" >> "$FAKE_DIR/ssh.log"
+while [[ $# -gt 0 && $1 != vps ]]; do shift; done
+shift
+PATH="${FAKE_REMOTE_BIN:+$FAKE_REMOTE_BIN:}$PATH" exec bash -c "$*"
+BASH;
+
+function deployWorkflow(): array
+{
+    return Yaml::parseFile(base_path('.github/workflows/deploy.yml'));
+}
+
+function deployWorkflowStepRunning(string $command): array
+{
+    $steps = array_values(array_filter(
+        deployWorkflow()['jobs']['deploy']['steps'],
+        fn (array $step): bool => str_contains($step['run'] ?? '', $command),
+    ));
+
+    expect($steps)->toHaveCount(1);
+
+    return $steps[0];
+}
+
+function productionDockerfile(): string
+{
+    return file_get_contents(base_path('docker/prod/Dockerfile'));
+}
+
+function productionDockerfileArgs(): array
+{
+    preg_match_all('/^ARG (\w+)=(\S+)$/m', productionDockerfile(), $matches);
+
+    return array_combine($matches[1], $matches[2]);
+}
+
+it('publica só o commit da main que passou no CI por push, e é esse SHA que vai para checkout, imagem e VPS', function (): void {
+    $workflow = deployWorkflow();
+    $trigger = $workflow['on']['workflow_run'];
+    $job = $workflow['jobs']['deploy'];
+    $checkout = array_values(array_filter($job['steps'], fn (array $step): bool => str_starts_with($step['uses'] ?? '', 'actions/checkout')));
+
+    expect($trigger['workflows'])->toBe([Yaml::parseFile(base_path('.github/workflows/ci.yml'))['name']])
+        ->and($trigger['types'])->toBe(['completed'])
+        ->and($trigger['branches'])->toBe(['main'])
+        ->and($job['if'])->toContain("github.event.workflow_run.conclusion == 'success'")
+        ->and($job['if'])->toContain("github.event.workflow_run.event == 'push'")
+        ->and($workflow['env']['SHA'])->toBe('${{ github.event.workflow_run.head_sha }}')
+        ->and($checkout[0]['with']['ref'])->toBe('${{ env.SHA }}')
+        ->and(deployWorkflowStepRunning('deploy.sh')['run'])->toContain("backend '\$SHA'")
+        ->and(file_get_contents(base_path('.github/workflows/deploy.yml')))->not->toContain('github.sha');
+});
+
+it('confere se o commit ainda é a ponta da main depois do checkout e antes do build, e condiciona a ela todo passo seguinte que não seja limpeza', function (): void {
+    $steps = deployWorkflow()['jobs']['deploy']['steps'];
+    $index = fn (callable $match): int|false => array_search(true, array_map($match, $steps), true);
+    $tip = $index(fn (array $step): bool => ($step['id'] ?? null) === 'tip');
+    $checkout = $index(fn (array $step): bool => str_starts_with($step['uses'] ?? '', 'actions/checkout'));
+    $build = $index(fn (array $step): bool => str_starts_with($step['uses'] ?? '', 'docker/build-push-action'));
+    $after = array_slice($steps, $tip + 1);
+    $cleanup = array_filter($after, fn (array $step): bool => ($step['if'] ?? null) === 'always()');
+
+    expect($tip)->toBeInt()
+        ->and($checkout)->toBeLessThan($tip)
+        ->and($tip)->toBeLessThan($build)
+        ->and($steps[$tip]['run'])->toContain('git ls-remote --exit-code origin refs/heads/main')
+        ->and(array_column(array_diff_key($after, $cleanup), 'if'))
+        ->toHaveCount(count($after) - count($cleanup))
+        ->each->toBe("steps.tip.outputs.current == 'true'")
+        ->and($cleanup)->each(fn ($step) => $step->run->toStartWith('rm -rf "$RUNNER_TEMP/'));
+});
+
+it('fala com a VPS só pela config de SSH do RUNNER_TEMP, sem tocar no ~/.ssh do runner', function (): void {
+    $runs = implode("\n", array_column(deployWorkflow()['jobs']['deploy']['steps'], 'run'));
+    preg_match_all('/\bssh\b(?! -F "\$SSH_CONFIG" vps )(?!-deploy)/', $runs, $bareSsh);
+
+    expect($runs)->not->toMatch('#(~|\$HOME|\$\{HOME\})/\.ssh#')
+        ->and(deployWorkflowStepRunning('known_hosts_deploy')['run'])->toContain('dir="$RUNNER_TEMP/ssh-deploy"')
+        ->and($bareSsh[0])->toBe([]);
+});
+
+it('troca os arquivos da pilha só sob o lock das publicações, depois de recebê-los fora do diretório publicado', function (): void {
+    $run = deployWorkflowStepRunning('tar -czf')['run'];
+    preg_match("/tar -xzf - -C '([^']+)'/", $run, $extractTo);
+    $incoming = $extractTo[1] ?? null;
+
+    expect($incoming)->not->toBeNull()->not->toBe('$DEPLOY_PATH')
+        ->and($run)->toMatch("/flock -w \\d+ '\\\$DEPLOY_PATH\/\\.deploy\\.lock' cp -a /")
+        ->and($run)->toContain("cp -a '{$incoming}/.' '\$DEPLOY_PATH/'");
+});
+
+it('roda um deploy por vez sem cancelar o que está em curso, com runner trocável por variável', function (): void {
+    $workflow = deployWorkflow();
+
+    expect($workflow['concurrency']['cancel-in-progress'])->toBeFalse()
+        ->and($workflow['jobs']['deploy']['runs-on'])->toStartWith('${{ vars.DEPLOY_RUNS_ON');
+});
+
+it('pede ao token só leitura do código e escrita de pacote, e confere a chave do host no SSH', function (): void {
+    $sshConfig = deployWorkflowStepRunning('known_hosts_deploy')['run'];
+
+    expect(deployWorkflow()['permissions'])->toBe(['contents' => 'read', 'packages' => 'write'])
+        ->and($sshConfig)->toContain('StrictHostKeyChecking yes')
+        ->and(file_get_contents(base_path('.github/workflows/deploy.yml')))->not->toMatch('/StrictHostKeyChecking\s*=?\s*(no|accept-new)/i');
+});
+
+it('copia para a VPS o compose, os scripts e toda pasta de docker/ que o compose de produção monta', function (): void {
+    preg_match('/tar -czf - (.+?)\s*\|/s', deployWorkflowStepRunning('tar -czf')['run'], $match);
+    $copied = preg_split('/[\s\\\\]+/', trim($match[1] ?? ''), -1, PREG_SPLIT_NO_EMPTY);
+
+    $mounts = [];
+    foreach (Yaml::parseFile(base_path('docker-compose.prod.yml'))['services'] as $service) {
+        foreach ($service['volumes'] ?? [] as $volume) {
+            if (str_starts_with($volume, './')) {
+                $mounts[] = substr(explode(':', $volume)[0], 2);
+            }
+        }
+    }
+    $uncopied = array_filter($mounts, fn (string $mount): bool => ! array_filter(
+        $copied,
+        fn (string $path): bool => $mount === $path || str_starts_with($mount, "{$path}/"),
+    ));
+
+    expect($copied)->toContain('docker-compose.prod.yml')->toContain('deploy')
+        ->and($mounts)->not->toBe([])
+        ->and($uncopied)->toBe([]);
+});
+
+it('publica a imagem que o compose de produção roda no app e no worker', function (): void {
+    $services = Yaml::parseFile(base_path('docker-compose.prod.yml'))['services'];
+    $repository = fn (string $service): string => strstr($services[$service]['image'], ':', true);
+
+    expect($repository('app'))->toBe(deployWorkflow()['env']['IMAGE'])
+        ->and($repository('worker'))->toBe(deployWorkflow()['env']['IMAGE']);
+});
+
+it('fixa toda imagem externa do Dockerfile por digest e rotula a imagem final com o digest da base php', function (): void {
+    $args = productionDockerfileArgs();
+    preg_match_all('/^FROM (\S+)/m', productionDockerfile(), $froms);
+    $stages = preg_match_all('/^FROM \S+ AS (\S+)/m', productionDockerfile(), $names) ? $names[1] : [];
+
+    $external = array_values(array_filter(
+        array_map(fn (string $image): string => preg_replace_callback('/\$\{(\w+)\}/', fn (array $arg): string => $args[$arg[1]] ?? '', $image), $froms[1]),
+        fn (string $image): bool => $image !== 'scratch' && ! in_array($image, $stages, true),
+    ));
+    preg_match('/^FROM \$\{PHP_IMAGE\}@(\S+) AS php$/m', productionDockerfile(), $phpFrom);
+    preg_match('/org\.opencontainers\.image\.base\.digest="([^"]+)"/', productionDockerfile(), $label);
+
+    expect($external)->toHaveCount(3)
+        ->each->toMatch('/@sha256:[0-9a-f]{64}$/')
+        ->and($phpFrom[1] ?? null)->toBe('${PHP_IMAGE_DIGEST}')
+        ->and($label[1] ?? null)->toBe('${PHP_IMAGE_DIGEST}')
+        ->and(productionDockerfile())->toMatch('/^FROM base AS runtime\n(?:.*\n)*?ARG PHP_IMAGE_DIGEST$/m');
+});
+
+function runWorkflowStep(array $step, string $cwd, string $fake, array $env): ProcessResult
+{
+    $script = "{$fake}/step-".bin2hex(random_bytes(4)).'.sh';
+    File::put($script, $step['run']);
+
+    return Process::path($cwd)->env([
+        'PATH' => "{$fake}/bin:".getenv('PATH'),
+        'FAKE_DIR' => $fake,
+        'FAKE_PYLIB' => "{$fake}/pylib",
+        'GITHUB_OUTPUT' => "{$fake}/github-output",
+        ...$env,
+    ])->timeout(60)->run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', $script]);
+}
+
+function fixtureGit(string $dir, string ...$args): string
+{
+    $result = Process::path($dir)->env([
+        'GIT_AUTHOR_NAME' => 'fixture', 'GIT_AUTHOR_EMAIL' => 'fixture@example.com',
+        'GIT_COMMITTER_NAME' => 'fixture', 'GIT_COMMITTER_EMAIL' => 'fixture@example.com',
+    ])->run(['git', '-c', 'init.defaultBranch=main', '-c', 'commit.gpgsign=false', ...$args]);
+
+    expect($result->exitCode())->toBe(0, $result->errorOutput());
+
+    return trim($result->output());
+}
+
+function fixtureCommit(string $work, array $files): string
+{
+    foreach ($files as $path => $content) {
+        if ($content === null) {
+            File::delete("{$work}/{$path}");
+        } else {
+            File::ensureDirectoryExists(dirname("{$work}/{$path}"));
+            File::put("{$work}/{$path}", $content);
+        }
+    }
+    fixtureGit($work, 'add', '-A');
+    fixtureGit($work, 'commit', '-q', '-m', 'fixture');
+
+    return fixtureGit($work, 'rev-parse', 'HEAD');
+}
+
+describe('guarda da ponta da main', function (): void {
+    beforeEach(function (): void {
+        $this->sandbox = sys_get_temp_dir().'/deploy-guard-'.bin2hex(random_bytes(6));
+        $this->fake = "{$this->sandbox}/fake";
+        $this->origin = "{$this->sandbox}/origin.git";
+        $this->work = "{$this->sandbox}/work";
+        $this->checkout = "{$this->sandbox}/checkout";
+
+        File::ensureDirectoryExists("{$this->fake}/bin");
+        File::ensureDirectoryExists("{$this->fake}/pylib");
+        File::put("{$this->fake}/bin/python3", FAKE_PYTHON);
+        chmod("{$this->fake}/bin/python3", 0755);
+        File::put("{$this->fake}/pylib/yaml.py", FAKE_YAML_MODULE);
+        File::ensureDirectoryExists($this->work);
+        File::ensureDirectoryExists($this->checkout);
+
+        $push = Yaml::parseFile(base_path('.github/workflows/ci.yml'))['on']['push'];
+        $this->ciYml = json_encode(['name' => 'CI', 'on' => ['push' => $push]], JSON_PRETTY_PRINT)."\n";
+
+        fixtureGit($this->sandbox, 'init', '-q', '--bare', $this->origin);
+        fixtureGit($this->work, 'init', '-q');
+        fixtureGit($this->work, 'remote', 'add', 'origin', "file://{$this->origin}");
+        fixtureCommit($this->work, ['.github/workflows/ci.yml' => $this->ciYml, 'app/Service.php' => "<?php\n"]);
+        $this->sha = fixtureCommit($this->work, ['app/Service.php' => "<?php\n// v2\n"]);
+    });
+
+    afterEach(function (): void {
+        File::deleteDirectory($this->sandbox);
+    });
+
+    $checkoutAndRunGuard = function (array $after, ?string $originUrl = null): array {
+        foreach ($after as $files) {
+            fixtureCommit($this->work, $files);
+        }
+        fixtureGit($this->work, 'push', '-q', 'origin', 'HEAD:refs/heads/main');
+
+        fixtureGit($this->checkout, 'init', '-q');
+        fixtureGit($this->checkout, 'remote', 'add', 'origin', "file://{$this->origin}");
+        fixtureGit($this->checkout, 'fetch', '-q', '--no-tags', '--depth=1', 'origin', $this->sha);
+        fixtureGit($this->checkout, 'checkout', '-q', '--detach', 'FETCH_HEAD');
+        if ($originUrl !== null) {
+            fixtureGit($this->checkout, 'remote', 'set-url', 'origin', $originUrl);
+        }
+
+        $result = runWorkflowStep(deployWorkflowStepRunning('git ls-remote'), $this->checkout, $this->fake, ['SHA' => $this->sha]);
+        $output = file_exists("{$this->fake}/github-output") ? File::get("{$this->fake}/github-output") : '';
+
+        return [$result, $output];
+    };
+
+    it('publica ou pula conforme o que mudou na main depois do commit, sempre verde: :dataset', function (array $after, string $current, string $annotation) use ($checkoutAndRunGuard): void {
+        [$result, $output] = $checkoutAndRunGuard->call($this, $after);
+
+        expect($result->exitCode())->toBe(0, $result->errorOutput())
+            ->and($output)->toBe("current={$current}\n")
+            ->and($result->output())->toContain($annotation);
+    })->with([
+        'o commit é a ponta' => [[], 'true', ''],
+        'só Markdown na raiz depois' => [[['README.md' => "# x\n"]], 'true', '::notice'],
+        'só Markdown em subpasta depois, em dois commits' => [[['docs/a.md' => "a\n"], ['docs/deep/b.md' => "b\n"]], 'true', '::notice'],
+        'código depois' => [[['README.md' => "# x\n"], ['app/Service.php' => "<?php\n// v3\n"]], 'false', '::warning'],
+        'a ponta muda o próprio ci.yml' => [[['.github/workflows/ci.yml' => "{\"name\": \"CI\", \"on\": {\"push\": {}}}\n"]], 'false', '::warning'],
+    ]);
+
+    it('fica vermelho sem decidir publicar quando não consegue ler a main ou o filtro do CI: :dataset', function (array $after, bool $unreachable) use ($checkoutAndRunGuard): void {
+        [$result, $output] = $checkoutAndRunGuard->call($this, $after, $unreachable ? "file://{$this->sandbox}/sumiu.git" : null);
+
+        expect($result->exitCode())->not->toBe(0)
+            ->and($output)->not->toContain('current=true');
+    })->with([
+        'origin inalcançável' => [[['README.md' => "# x\n"]], true],
+        'a ponta sem ci.yml' => [[['.github/workflows/ci.yml' => null]], false],
+    ]);
+});
+
+describe('cópia dos arquivos da pilha', function (): void {
+    beforeEach(function (): void {
+        $this->sandbox = sys_get_temp_dir().'/deploy-copy-'.bin2hex(random_bytes(6));
+        $this->fake = "{$this->sandbox}/fake";
+        $this->deployPath = "{$this->sandbox}/vps";
+
+        File::ensureDirectoryExists("{$this->fake}/bin");
+        File::ensureDirectoryExists("{$this->fake}/remote-bin");
+        File::put("{$this->fake}/bin/ssh", FAKE_SSH);
+        chmod("{$this->fake}/bin/ssh", 0755);
+        File::put("{$this->fake}/remote-bin/tar", "#!/usr/bin/env bash\n/usr/bin/tar \"\$@\"\nexit 2\n");
+        chmod("{$this->fake}/remote-bin/tar", 0755);
+        File::ensureDirectoryExists($this->deployPath);
+        chmod($this->deployPath, 0750);
+    });
+
+    afterEach(function (): void {
+        File::deleteDirectory($this->sandbox);
+    });
+
+    $runCopy = function (?string $deployPath = null, array $env = []): ProcessResult {
+        $deployPath ??= $this->deployPath;
+
+        return runWorkflowStep(deployWorkflowStepRunning('tar -czf'), base_path(), $this->fake, [
+            'DEPLOY_PATH' => $deployPath,
+            'INCOMING' => "{$deployPath}/.incoming-7-1",
+            'SSH_CONFIG' => "{$this->fake}/ssh-config",
+            ...$env,
+        ]);
+    };
+
+    it('põe os arquivos no DEPLOY_PATH sem mudar o modo dele e sem deixar o diretório de chegada', function () use ($runCopy): void {
+        $result = $runCopy->call($this);
+
+        expect($result->exitCode())->toBe(0, $result->errorOutput())
+            ->and(fileperms($this->deployPath) & 0777)->toBe(0750)
+            ->and(File::get("{$this->deployPath}/docker-compose.prod.yml"))->toBe(File::get(base_path('docker-compose.prod.yml')))
+            ->and("{$this->deployPath}/deploy/deploy.sh")->toBeFile()
+            ->and(glob("{$this->deployPath}/.incoming-*"))->toBe([]);
+    });
+
+    it('fica vermelho sem deixar o diretório de chegada na VPS: :dataset', function (string $failure) use ($runCopy): void {
+        $result = match ($failure) {
+            'DEPLOY_PATH vazio' => $runCopy->call($this, ''),
+            'extração falha na VPS' => $runCopy->call($this, env: ['FAKE_REMOTE_BIN' => "{$this->fake}/remote-bin"]),
+            'cp falha sob o lock' => (function () use ($runCopy): ProcessResult {
+                File::put("{$this->deployPath}/deploy", 'arquivo no lugar do diretório');
+
+                return $runCopy->call($this);
+            })->call($this),
+        };
+
+        expect($result->exitCode())->not->toBe(0)
+            ->and(glob("{$this->deployPath}/.incoming-*"))->toBe([])
+            ->and(file_exists("{$this->fake}/ssh.log"))->toBe($failure !== 'DEPLOY_PATH vazio');
+    })->with(['DEPLOY_PATH vazio', 'extração falha na VPS', 'cp falha sob o lock']);
+});
