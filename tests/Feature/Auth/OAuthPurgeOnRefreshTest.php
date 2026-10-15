@@ -23,6 +23,7 @@ use Tests\Support\FailingSecondLockCache;
 use Tests\Support\HookedRotationRepository;
 use Tests\Support\OAuthTokenRow;
 use Tests\Support\PassportProxyClient;
+use Tests\Support\StubHealthProbes;
 
 uses(RefreshDatabase::class);
 
@@ -300,6 +301,7 @@ it('devolve o par novo, mantém o expurgo funcionando e registra avisos distinto
 
 it('acende consecutive_failures em /api/health quando a faxina falha na renovação e apaga na renovação seguinte bem-sucedida', function (): void {
     config(['auth.oauth_purge.failure_backoff_minutes' => 5]);
+    StubHealthProbes::bind();
 
     $calls = 0;
 

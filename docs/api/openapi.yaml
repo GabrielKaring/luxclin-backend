@@ -11557,7 +11557,7 @@ paths:
     get:
       summary: 'Health Check'
       operationId: healthCheck
-      description: 'Verifica a saúde dos serviços do sistema'
+      description: 'Verifica a saúde dos serviços do sistema. Banco ou Redis fora devolvem 503; storage fora mantém 200 com status degraded.'
       parameters: []
       responses:
         200:
@@ -11565,26 +11565,160 @@ paths:
           content:
             application/json:
               schema:
+                oneOf:
+                  -
+                    description: 'Todos os serviços respondendo'
+                    type: object
+                    example:
+                      status: ok
+                      timestamp: '2026-09-03T10:00:00-03:00'
+                      services:
+                        database: ok
+                        redis: ok
+                        storage: ok
+                      queue:
+                        worker: ok
+                        workers_alive: 1
+                        last_heartbeat_at: '2026-09-03T10:00:00-03:00'
+                      oauth_cleanup:
+                        consecutive_failures: 0
+                        failing_since: null
+                    properties:
+                      status:
+                        type: string
+                        example: ok
+                      timestamp:
+                        type: string
+                        example: '2026-09-03T10:00:00-03:00'
+                      services:
+                        type: object
+                        properties:
+                          database:
+                            type: string
+                            example: ok
+                          redis:
+                            type: string
+                            example: ok
+                          storage:
+                            type: string
+                            example: ok
+                      queue:
+                        type: object
+                        properties:
+                          worker:
+                            type: string
+                            example: ok
+                          workers_alive:
+                            type: integer
+                            example: 1
+                          last_heartbeat_at:
+                            type: string
+                            example: '2026-09-03T10:00:00-03:00'
+                      oauth_cleanup:
+                        type: object
+                        properties:
+                          consecutive_failures:
+                            type: integer
+                            example: 0
+                          failing_since:
+                            type: string
+                            example: null
+                            nullable: true
+                  -
+                    description: 'Storage fora'
+                    type: object
+                    example:
+                      status: degraded
+                      timestamp: '2026-09-03T10:00:00-03:00'
+                      services:
+                        database: ok
+                        redis: ok
+                        storage: error
+                      queue:
+                        worker: ok
+                        workers_alive: 1
+                        last_heartbeat_at: '2026-09-03T10:00:00-03:00'
+                      oauth_cleanup:
+                        consecutive_failures: 0
+                        failing_since: null
+                    properties:
+                      status:
+                        type: string
+                        example: degraded
+                      timestamp:
+                        type: string
+                        example: '2026-09-03T10:00:00-03:00'
+                      services:
+                        type: object
+                        properties:
+                          database:
+                            type: string
+                            example: ok
+                          redis:
+                            type: string
+                            example: ok
+                          storage:
+                            type: string
+                            example: error
+                      queue:
+                        type: object
+                        properties:
+                          worker:
+                            type: string
+                            example: ok
+                          workers_alive:
+                            type: integer
+                            example: 1
+                          last_heartbeat_at:
+                            type: string
+                            example: '2026-09-03T10:00:00-03:00'
+                      oauth_cleanup:
+                        type: object
+                        properties:
+                          consecutive_failures:
+                            type: integer
+                            example: 0
+                          failing_since:
+                            type: string
+                            example: null
+                            nullable: true
+        503:
+          description: 'Banco ou Redis fora'
+          content:
+            application/json:
+              schema:
                 type: object
                 example:
-                  status: ok
+                  status: unavailable
+                  timestamp: '2026-09-03T10:00:00-03:00'
                   services:
                     database: ok
+                    redis: error
+                    storage: ok
                   queue:
-                    worker: ok
-                    workers_alive: 1
-                    last_heartbeat_at: '2026-09-03T10:00:00-03:00'
+                    worker: unknown
+                    workers_alive: 0
+                    last_heartbeat_at: null
                   oauth_cleanup:
-                    consecutive_failures: 0
+                    consecutive_failures: null
                     failing_since: null
                 properties:
                   status:
                     type: string
-                    example: ok
+                    example: unavailable
+                  timestamp:
+                    type: string
+                    example: '2026-09-03T10:00:00-03:00'
                   services:
                     type: object
                     properties:
                       database:
+                        type: string
+                        example: ok
+                      redis:
+                        type: string
+                        example: error
+                      storage:
                         type: string
                         example: ok
                   queue:
@@ -11592,19 +11726,21 @@ paths:
                     properties:
                       worker:
                         type: string
-                        example: ok
+                        example: unknown
                       workers_alive:
                         type: integer
-                        example: 1
+                        example: 0
                       last_heartbeat_at:
                         type: string
-                        example: '2026-09-03T10:00:00-03:00'
+                        example: null
+                        nullable: true
                   oauth_cleanup:
                     type: object
                     properties:
                       consecutive_failures:
-                        type: integer
-                        example: 0
+                        type: string
+                        example: null
+                        nullable: true
                       failing_since:
                         type: string
                         example: null
