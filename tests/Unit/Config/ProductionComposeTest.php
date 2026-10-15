@@ -76,25 +76,42 @@ it('dá ao pgsql mais memória compartilhada que os 64m default do Docker', func
     expect($bytes)->toBeGreaterThan(64 * 1024 ** 2);
 });
 
-it('aponta todo docker compose do cron do host para o compose de produção', function (string $cronFile): void {
-    $jobs = array_filter(
+function hostCronJobs(string $cronFile): array
+{
+    return array_values(array_filter(
         file(base_path($cronFile), FILE_IGNORE_NEW_LINES),
         fn (string $line): bool => trim($line) !== '' && ! str_starts_with(ltrim($line), '#'),
-    );
+    ));
+}
 
-    $commands = implode("\n", $jobs);
+it('aponta todo job do cron do host para o compose de produção, direto ou por um script de deploy/ que roda contra ele', function (string $cronFile): void {
+    $offTarget = array_filter(hostCronJobs($cronFile), function (string $job): bool {
+        $composeCalls = substr_count($job, 'docker compose');
+        if ($composeCalls > 0) {
+            return substr_count($job, 'docker compose -f docker-compose.prod.yml ') !== $composeCalls;
+        }
 
-    expect($jobs)->not->toBeEmpty()
-        ->and(substr_count($commands, 'docker compose'))->toBeGreaterThan(0)
-        ->and(substr_count($commands, 'docker compose -f docker-compose.prod.yml '))->toBe(substr_count($commands, 'docker compose'));
-})->with(['docker/certbot/renew.cron', 'docker/scheduler/luxclin.cron']);
+        return ! preg_match('#<DIR_DO_DEPLOY>/deploy/([a-z-]+\.sh)\b#', $job, $script)
+            || ! is_file(base_path("deploy/{$script[1]}"))
+            || ! preg_match('/^\s*use_stack$/m', file_get_contents(base_path("deploy/{$script[1]}")));
+    });
 
-it('não descarta a saída da renovação do certificado', function (): void {
-    $jobs = array_filter(
-        file(base_path('docker/certbot/renew.cron'), FILE_IGNORE_NEW_LINES),
-        fn (string $line): bool => trim($line) !== '' && ! str_starts_with(ltrim($line), '#'),
-    );
+    expect(hostCronJobs($cronFile))->not->toBeEmpty()
+        ->and($offTarget)->toBe([]);
+})->with(['docker/certbot/renew.cron', 'docker/scheduler/luxclin.cron', 'deploy/maintenance.cron']);
 
-    expect($jobs)->not->toBeEmpty()
+it('não descarta a saída dos jobs do cron de renovação e de manutenção: :dataset', function (string $cronFile): void {
+    expect(hostCronJobs($cronFile))->not->toBeEmpty()
         ->each->not->toContain('/dev/null');
+})->with(['docker/certbot/renew.cron', 'deploy/maintenance.cron']);
+
+it('monta cada template do nginx por arquivo, para que um template apagado do repositório não seja carregado na VPS', function (): void {
+    $volumes = productionCompose()['services']['nginx']['volumes'];
+    $templates = array_map('basename', glob(base_path('docker/nginx/templates/*')));
+
+    expect($templates)->not->toBeEmpty()
+        ->and(array_filter($volumes, fn (string $volume): bool => str_starts_with($volume, './docker/nginx/templates:')))->toBe([]);
+    foreach ($templates as $template) {
+        expect($volumes)->toContain("./docker/nginx/templates/{$template}:/etc/nginx/templates/{$template}:ro");
+    }
 });

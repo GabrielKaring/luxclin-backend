@@ -70,19 +70,31 @@ wait_health() {
     done
 }
 
-# A credencial vale só para este pull: sai do ~/.docker/config.json logo depois.
+# A credencial do pipeline vale só para este pull, num DOCKER_CONFIG descartável: a credencial de
+# pull da VPS, no ~/.docker do usuário de deploy, continua lá para o rollback e para o que roda à mão.
 registry_login() {
     local token
 
     token=$(cat)
     [[ -n $token ]] || abort 2 "--registry-user sem token na entrada padrão"
-    printf '%s' "$token" | docker login "$REGISTRY" --username "$REGISTRY_USER" --password-stdin > /dev/null \
-        || abort 4 "login em $REGISTRY recusado"
+    # Cancelamento do job ou queda do SSH (HUP, INT, TERM) também passam pelo EXIT, que apaga a credencial.
+    trap 'rm -rf "$PULL_CONFIG"' EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    PULL_CONFIG=$(mktemp -d)
+    if ! printf '%s' "$token" | DOCKER_CONFIG=$PULL_CONFIG docker login "$REGISTRY" --username "$REGISTRY_USER" \
+        --password-stdin > /dev/null; then
+        rm -rf "$PULL_CONFIG"
+        abort 4 "login em $REGISTRY recusado"
+    fi
 }
 
 registry_logout() {
-    if [[ -n $REGISTRY_USER ]]; then
-        docker logout "$REGISTRY" > /dev/null || true
+    if [[ -n $PULL_CONFIG ]]; then
+        DOCKER_CONFIG=$PULL_CONFIG docker logout "$REGISTRY" > /dev/null || true
+        rm -rf "$PULL_CONFIG"
+        PULL_CONFIG=
     fi
 }
 
@@ -122,6 +134,7 @@ main() {
     TAG=$2
     REGISTRY_USER=${4:-}
     REGISTRY=${DEPLOY_REGISTRY:-ghcr.io}
+    PULL_CONFIG=
 
     case $SERVICE in
         backend) SERVICES=(app worker) TAG_KEY=BACKEND_TAG ENV_FILE=.env ;;
@@ -137,11 +150,7 @@ main() {
     HEALTH_INTERVAL=${DEPLOY_HEALTH_INTERVAL:-3}
     ((HEALTH_TIMEOUT > NGINX_RESOLVER_TTL)) || die 2 "DEPLOY_HEALTH_TIMEOUT precisa passar de ${NGINX_RESOLVER_TTL}s"
 
-    cd "$DEPLOY_DIR"
-    [[ -f .env ]] || die 2 "$DEPLOY_DIR/.env não existe"
-    export COMPOSE_FILE=${COMPOSE_FILE:-docker-compose.prod.yml}
-    # A tag sai do .env; uma variável herdada da sessão venceria a interpolação.
-    unset "${MANAGED_KEYS[@]}"
+    use_stack
 
     acquire_lock
 
@@ -157,7 +166,7 @@ main() {
     if [[ -n $REGISTRY_USER ]]; then
         registry_login
     fi
-    if ! env "$TAG_KEY=$TAG" docker compose pull "${SERVICES[@]}"; then
+    if ! env "$TAG_KEY=$TAG" ${PULL_CONFIG:+"DOCKER_CONFIG=$PULL_CONFIG"} docker compose pull "${SERVICES[@]}"; then
         registry_logout
         abort 4 "pull falhou; tag e config continuam as publicadas"
     fi

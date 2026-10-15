@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Contracts\Process\ProcessResult;
+use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 
@@ -16,14 +17,27 @@ const FAKE_DOCKER = <<<'BASH'
 # de ambiente da chave do serviço, ou a do .env do diretório corrente (a interpolação do Compose). O "up"
 # grava essa tag como a que está no ar e copia FAKE_CONFIG_FILE como a config que o container leu (o
 # env_file só é lido ao recriar). O health responde 200 só se a tag no ar estiver em FAKE_HEALTHY_TAGS e a
-# config no ar não contiver a linha FAKE_BROKEN_CONFIG.
+# config no ar não contiver a linha FAKE_BROKEN_CONFIG. O login grava a credencial no DOCKER_CONFIG em
+# vigor (o padrão é ~/.docker), o logout a apaga, e o pull só passa com credencial no DOCKER_CONFIG dele.
+# Com FAKE_HOLD_PULL, o pull grava o pid de quem o chamou e só termina quando o arquivo release aparece.
 env_tag() { awk -v key="$FAKE_TAG_KEY" 'index($0, key "=") == 1 { v = substr($0, length(key) + 2) } END { print v }' .env; }
 effective=${!FAKE_TAG_KEY:-$(env_tag)}
-printf '%s|effective=%s|env_file=%s|compose_file=%s\n' "$*" "$effective" "$(env_tag)" "${COMPOSE_FILE:-}" >> "$FAKE_DIR/calls.log"
+credentials=${DOCKER_CONFIG:-$HOME/.docker}/config.json
+printf '%s|effective=%s|env_file=%s|docker_config=%s|compose_file=%s\n' "$*" "$effective" "$(env_tag)" "${DOCKER_CONFIG:-padrão}" "${COMPOSE_FILE:-}" >> "$FAKE_DIR/calls.log"
 case "$*" in
-    login*) cat > "$FAKE_DIR/login-stdin"; [[ ${FAKE_FAIL:-} == login ]] && exit 1; exit 0 ;;
-    logout*) exit 0 ;;
-    'compose pull'*) [[ ${FAKE_FAIL:-} == pull ]] && exit 1; exit 0 ;;
+    login*)
+        cat > "$FAKE_DIR/login-stdin"
+        [[ ${FAKE_FAIL:-} == login ]] && exit 1
+        mkdir -p "$(dirname "$credentials")"
+        printf 'ghcr.io=%s' "$4" > "$credentials"
+        exit 0 ;;
+    logout*) rm -f "$credentials"; exit 0 ;;
+    'compose pull'*)
+        if [[ -n ${FAKE_HOLD_PULL:-} ]]; then
+            printf '%s' "$PPID" > "$FAKE_DIR/deploy.pid"
+            for _ in $(seq 200); do [[ -e $FAKE_DIR/release ]] && break; sleep 0.1; done
+        fi
+        [[ ${FAKE_FAIL:-} == pull || ! -s $credentials ]] && exit 1; exit 0 ;;
     'compose run'*) [[ ${FAKE_FAIL:-} == migrate ]] && exit 1; exit 0 ;;
     'compose up'*) printf '%s' "$effective" > "$FAKE_DIR/running"; cp "$FAKE_CONFIG_FILE" "$FAKE_DIR/running-config"; exit 0 ;;
     'compose exec'*)
@@ -51,6 +65,9 @@ beforeEach(function (): void {
     File::put("{$this->vps}/web.env", DEPLOY_SERVER_WEB_ENV);
     chmod("{$this->vps}/web.env", 0600);
     File::ensureDirectoryExists("{$this->fake}/bin");
+    File::ensureDirectoryExists("{$this->fake}/tmp");
+    File::ensureDirectoryExists("{$this->fake}/home/.docker");
+    File::put("{$this->fake}/home/.docker/config.json", 'ghcr.io=permanente');
     File::put("{$this->fake}/bin/docker", FAKE_DOCKER);
     chmod("{$this->fake}/bin/docker", 0755);
 });
@@ -61,19 +78,26 @@ afterEach(function (): void {
 
 function runDeploy(string $vps, string $fake, array $args, array $scenario = [], string $stdin = ''): ProcessResult
 {
+    return deployProcess($vps, $fake, $args, $scenario, $stdin)->run();
+}
+
+function deployProcess(string $vps, string $fake, array $args, array $scenario = [], string $stdin = ''): PendingProcess
+{
     $tagKey = ['backend' => 'BACKEND_TAG', 'web' => 'FRONTEND_TAG', 'ml' => 'ML_TAG'][$args[0] ?? ''] ?? 'BACKEND_TAG';
     File::put("{$fake}/running", ['BACKEND_TAG' => 'old-sha', 'FRONTEND_TAG' => 'web-old', 'ML_TAG' => 'ml-old'][$tagKey]);
 
     return Process::env([
         'PATH' => "{$fake}/bin:".getenv('PATH'),
         'FAKE_DIR' => $fake,
+        'HOME' => "{$fake}/home",
+        'TMPDIR' => "{$fake}/tmp",
         'FAKE_TAG_KEY' => $tagKey,
         'FAKE_CONFIG_FILE' => ['backend' => '.env', 'web' => 'web.env', 'ml' => 'ml.env'][$args[0] ?? ''] ?? '.env',
         'FAKE_HEALTHY_TAGS' => 'new-sha web-new old-sha web-old',
         'DEPLOY_HEALTH_TIMEOUT' => '11',
         'DEPLOY_HEALTH_INTERVAL' => '1',
         ...$scenario,
-    ])->input($stdin)->timeout(60)->run(['bash', "{$vps}/deploy/deploy.sh", ...$args]);
+    ])->input($stdin)->timeout(60)->command(['bash', "{$vps}/deploy/deploy.sh", ...$args]);
 }
 
 function fakeDockerCalls(string $fake): array
@@ -181,6 +205,50 @@ describe('deploy.sh', function (): void {
             ->and(deployEnvValue($this->vps, 'SENTRY_RELEASE'))->toBe('new-sha')
             ->and(deployEnvValue($this->vps, 'APP_KEY'))->toBe('base64:server')
             ->and(fileperms("{$this->vps}/.env") & 0777)->toBe(0600);
+    });
+
+    it('faz login e pull do --registry-user num DOCKER_CONFIG descartável, apagado no fim, sem tocar na credencial permanente: :dataset', function (array $scenario, int $exitCode): void {
+        $result = runDeploy($this->vps, $this->fake, ['backend', 'new-sha', '--registry-user', 'bot'], $scenario, 'ghcr-token');
+        $registryCalls = array_values(array_filter(fakeDockerCalls($this->fake), fn (string $call): bool => preg_match('/^(login|logout|compose pull)/', $call) === 1));
+        preg_match_all('/\|docker_config=([^|]*)\|/', implode("\n", $registryCalls), $configs);
+
+        expect($result->exitCode())->toBe($exitCode)
+            ->and($registryCalls)->not->toBeEmpty()
+            ->and(array_unique($configs[1]))->toHaveCount(1)
+            ->and($configs[1][0])->toStartWith("{$this->fake}/tmp/")
+            ->and(File::get("{$this->fake}/home/.docker/config.json"))->toBe('ghcr.io=permanente')
+            ->and(File::directories("{$this->fake}/tmp"))->toBe([]);
+    })->with([
+        'publica' => [[], 0],
+        'login recusado' => [['FAKE_FAIL' => 'login'], 4],
+        'pull recusado' => [['FAKE_FAIL' => 'pull'], 4],
+    ]);
+
+    it('apaga a credencial de uso único quando o deploy é encerrado por SIGTERM no meio do pull', function (): void {
+        $running = deployProcess($this->vps, $this->fake, [], ['FAKE_HOLD_PULL' => '1'], 'ghcr-token')
+            ->command(['bash', '-c', '"$@"; exit $?', 'deploy', 'bash', "{$this->vps}/deploy/deploy.sh", 'backend', 'new-sha', '--registry-user', 'bot'])
+            ->start();
+        for ($tries = 0; ! file_exists("{$this->fake}/deploy.pid") && $tries < 100; $tries++) {
+            usleep(100_000);
+        }
+
+        posix_kill((int) File::get("{$this->fake}/deploy.pid"), SIGTERM);
+        File::put("{$this->fake}/release", '');
+        $result = $running->wait();
+
+        expect($result->exitCode())->not->toBe(0)
+            ->and(File::directories("{$this->fake}/tmp"))->toBe([])
+            ->and(File::get("{$this->fake}/home/.docker/config.json"))->toBe('ghcr.io=permanente');
+    });
+
+    it('sem --registry-user, puxa com a credencial permanente e não faz login nem logout', function (): void {
+        $result = runDeploy($this->vps, $this->fake, ['backend', 'new-sha']);
+        $calls = fakeDockerCalls($this->fake);
+
+        expect($result->exitCode())->toBe(0)
+            ->and(array_filter($calls, fn (string $call): bool => str_starts_with($call, 'log')))->toBe([])
+            ->and($calls[0])->toStartWith('compose pull app worker|')->toContain('|docker_config=padrão|')
+            ->and(File::get("{$this->fake}/home/.docker/config.json"))->toBe('ghcr.io=permanente');
     });
 
     it('publica o web recriando só o web e sem migrate, com o backend intocado no .env', function (): void {

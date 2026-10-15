@@ -21,8 +21,10 @@ services:
         environment:
             APP_DOMAIN: '${APP_DOMAIN:?defina APP_DOMAIN}'
             API_DOMAIN: '${API_DOMAIN:?defina API_DOMAIN}'
+        # O template entra por arquivo, não pelo diretório: a cópia do pipeline não apaga da VPS o que
+        # sai do repositório, e um template velho que continuasse na pasta seria carregado.
         volumes:
-            - './docker/nginx/templates:/etc/nginx/templates:ro'
+            - './docker/nginx/templates/default.conf.template:/etc/nginx/templates/default.conf.template:ro'
             - './docker/nginx/snippets:/etc/nginx/snippets:ro'
             - 'letsencrypt:/etc/letsencrypt:ro'
             - 'certbot-webroot:/var/www/certbot:ro'

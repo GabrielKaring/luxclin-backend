@@ -1,6 +1,7 @@
-# Renovação do certificado na VPS: o cron do host roda o certbot do compose (modo webroot, o mesmo da
-# emissão) e recarrega o nginx, que só lê o certificado novo no reload. O certbot só renova a menos
-# de 30 dias do vencimento; nas outras noites a linha não troca nada.
+# Renovação do certificado na VPS: o cron do host roda o certbot do compose (modo webroot; a primeira
+# emissão é standalone, e o bootstrap.sh já deixa a renovação no webroot) e recarrega o nginx, que só
+# lê o certificado novo no reload. O certbot só renova a menos de 30 dias do vencimento; nas outras
+# noites a linha não troca nada.
 #
 # A saída vai para o syslog (journalctl -t luxclin-certbot): o Let's Encrypt não avisa mais por e-mail
 # que o certificado vai vencer, então a falha de renovação só aparece ali.

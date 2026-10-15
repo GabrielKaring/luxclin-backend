@@ -1,13 +1,14 @@
 # shellcheck shell=bash
-# Comum a deploy.sh e write-env.sh. Os dois rodam na VPS, com deploy/ ao lado do docker-compose.prod.yml.
+# Comum aos scripts de deploy/. Rodam na VPS, com deploy/ ao lado do docker-compose.prod.yml.
 
 DEPLOY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly DEPLOY_DIR
 readonly DEPLOY_LOG="$DEPLOY_DIR/deploy.log"
 readonly DEPLOY_LOCK="$DEPLOY_DIR/.deploy.lock"
 
-# Chaves que só a publicação escreve: o secret do .env não as conhece.
-# shellcheck disable=SC2034 # lida por deploy.sh e write-env.sh
+# Chaves que só a publicação escreve: o secret do .env não as conhece. O write-env.sh as mantém, o
+# use_stack as tira da sessão e o bootstrap.sh semeia as *_TAG.
+# shellcheck disable=SC2034 # lida pelos scripts que carregam este arquivo
 readonly MANAGED_KEYS=(BACKEND_TAG FRONTEND_TAG ML_TAG SENTRY_RELEASE)
 
 log() {
@@ -21,7 +22,17 @@ die() {
     exit "$code"
 }
 
-# Um lock só para as publicações dos três serviços: todas reescrevem o mesmo .env.
+# Todo script que fala com a pilha roda do DEPLOY_DIR, contra o compose de produção. A tag sai do
+# .env: uma *_TAG herdada da sessão venceria a interpolação.
+use_stack() {
+    cd "$DEPLOY_DIR" || die 1 "sem acesso a $DEPLOY_DIR"
+    [[ -f .env ]] || die 2 "$DEPLOY_DIR/.env não existe"
+    export COMPOSE_FILE=${COMPOSE_FILE:-docker-compose.prod.yml}
+    unset "${MANAGED_KEYS[@]}"
+}
+
+# Um lock só para tudo o que mexe na pilha (publicação, backup, restore, limpeza de imagens,
+# recriação): todos dependem do mesmo .env, dos mesmos containers e do mesmo banco.
 acquire_lock() {
     local timeout=${DEPLOY_LOCK_TIMEOUT:-900}
 
