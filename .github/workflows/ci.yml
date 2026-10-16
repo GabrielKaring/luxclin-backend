@@ -122,21 +122,6 @@ jobs:
       matrix:
         shard: [1]
 
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_DB: luxclin_testing
-          POSTGRES_USER: sail
-          POSTGRES_PASSWORD: secret
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
     env:
       DB_CONNECTION: pgsql
       DB_HOST: 127.0.0.1
@@ -146,10 +131,25 @@ jobs:
       DB_PASSWORD: secret
 
     steps:
+      # Por docker run, e não por services:, porque o services: não aceita os -c do servidor e segura o job
+      # até o healthcheck. Em background, o pull e o start correm junto com o PHP e o Composer, e o
+      # setup-backend espera o banco antes das migrations. Dados em tmpfs, sem durabilidade: morrem com o job.
+      - name: Start Postgres in background
+        run: |
+          nohup docker run -d --name postgres -p 5432:5432 \
+            --tmpfs /var/lib/postgresql/data \
+            -e POSTGRES_DB=luxclin_testing -e POSTGRES_USER=sail -e POSTGRES_PASSWORD=secret \
+            postgres:17 \
+            -c fsync=off -c synchronous_commit=off -c full_page_writes=off \
+            -c max_locks_per_transaction=256 \
+            > "$RUNNER_TEMP/postgres-start.log" 2>&1 &
+
       - uses: actions/checkout@v4
 
       - name: Setup backend
         uses: ./.github/actions/setup-backend
+        with:
+          postgres-container: postgres
 
       - name: Restore test weights
         uses: actions/cache/restore@v4
@@ -166,6 +166,7 @@ jobs:
           php scripts/ci/shard.php config --plan=coverage/shard-plan.json --shard=${{ matrix.shard }} --output=phpunit.shard.xml
 
       - name: Run shard tests with coverage
+        id: tests
         run: |
           ./vendor/bin/pest --parallel --processes=2 --configuration=phpunit.shard.xml \
             --coverage-php=coverage/shard-${{ matrix.shard }}.cov \
@@ -173,6 +174,11 @@ jobs:
         env:
           PASSPORT_PROXY_CLIENT_ID: ${{ secrets.PASSPORT_PROXY_CLIENT_ID }}
           PASSPORT_PROXY_CLIENT_SECRET: ${{ secrets.PASSPORT_PROXY_CLIENT_SECRET }}
+
+      # A duração do TeamCity começa depois do setUp: ordena o corpo dos testes, sem o RefreshDatabase.
+      - name: Summarize slowest test files
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        run: php scripts/ci/shard.php slowest --top=30 coverage/shard-${{ matrix.shard }}.teamcity >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload shard coverage and timings
         uses: actions/upload-artifact@v4

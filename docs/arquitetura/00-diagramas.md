@@ -907,7 +907,7 @@ gitGraph
 ```mermaid
 flowchart TD
     A(["push ou PR em main/develop<br/>concurrency: push novo no PR cancela<br/>a rodada anterior; develop e main nunca"]) --> B["Job: Lint (Pint)<br/>pint --test --parallel --cache-file<br/>spec: scribe:generate, deriva e redocly lint"]
-    A --> S["Job: Tests: shard 1..4<br/>cada fatia: shard.php plan com os pesos do cache<br/>e shard.php config da sua parte<br/>pest --parallel --processes=2<br/>--coverage-php e --log-teamcity"]
+    A --> S["Job: Tests: shard 1/1<br/>cada fatia: shard.php plan com os pesos do cache<br/>e shard.php config da sua parte<br/>pest --parallel --processes=2<br/>--coverage-php e --log-teamcity"]
 
     S --> T["Job: Tests + Coverage (agregador)<br/>if: always(), exige needs.*.result == success<br/>shard.php verify: cada arquivo rodou uma vez<br/>phpcov merge → coverage.xml<br/>coverage.php check: 80 global,<br/>90 agendamento e 90 financeiro (--source)"]
 
@@ -920,7 +920,7 @@ flowchart TD
     B --> G
 
     H["As fatias não são checks obrigatórios;<br/>o agregador reprova se qualquer fatia<br/>não passou ou foi pulada."] -.- T
-    I["Postgres de cada fatia com fsync,<br/>synchronous_commit e full_page_writes off<br/>(.github/actions/setup-backend)"] -.- S
+    I["Postgres de cada fatia por docker run em tmpfs,<br/>fsync, synchronous_commit e full_page_writes off<br/>(o setup-backend espera o pg_isready)"] -.- S
 
     classDef obrigatorio fill:#ede9fe,stroke:#7c3aed,color:#2e1065
     classDef ok fill:#dcfce7,stroke:#16a34a,color:#14532d

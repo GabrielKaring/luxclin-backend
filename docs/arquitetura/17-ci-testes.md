@@ -28,8 +28,8 @@ números medidos e o que pesa em cada teste.
 | Arquivo | Papel |
 |---|---|
 | `.github/workflows/ci.yml` | Jobs `lint` (`Lint (Pint)`), `test-shard`, `test` (`Tests + Coverage`) e `sonarcloud` |
-| `.github/actions/setup-backend/action.yml` | Preparo comum das fatias: ajuste do Postgres, PHP com pcov, dependências, `.env`, migrations e chaves do Passport |
-| `scripts/ci/shard.php` | Plano de fatias, configuração de cada fatia, pesos tirados do log TeamCity e verificação de que cada arquivo rodou uma vez |
+| `.github/actions/setup-backend/action.yml` | Preparo comum das fatias: PHP com pcov, espera do Postgres que o job subiu, dependências, `.env`, migrations e chaves do Passport |
+| `scripts/ci/shard.php` | Plano de fatias, configuração de cada fatia, pesos tirados do log TeamCity, verificação de que cada arquivo rodou uma vez e o ranking dos arquivos mais lentos |
 | `scripts/ci/coverage.php` | Piso de cobertura sobre o clover juntado, do projeto inteiro ou só dos arquivos do `<source>` de um phpunit xml |
 | `scripts/ci/src/` | As classes dos dois scripts, no namespace `Ci\` (PSR-4 em `autoload-dev` do `composer.json`) |
 | `phpunit.xml` | A suíte inteira |
@@ -132,6 +132,14 @@ O número de fatias aparece em três lugares que andam juntos: o `--shards=1` do
 matriz `shard: [1]` do `test-shard` e o nome `Tests: shard ${{ matrix.shard }}/1`. O `CiWorkflowTest`
 trava a matriz e o `--shards`.
 
+**Voltar a duas fatias é a próxima alavanca de tempo.** Cada fatia paga ~50 s de custo fixo (runner,
+PHP, Composer, migrations) e é cobrada arredondada para o minuto de cima. Duas fatias tiram cerca de
+metade da suíte da parede do PR e acrescentam ao menos ~50 s de máquina por rodada, mais o
+arredondamento. O critério: subir para 2 quando a parede do PR pesar mais que a cota do Actions, com o
+tempo do `Tests: shard 1/1` medido no runner depois da semente única, do lote de papéis e do Postgres
+em tmpfs (out/2026). A mudança é a matriz `[1, 2]`, o `--shards=2`, o `/2` do nome do job e as
+asserções do `CiWorkflowTest` sobre os dois, juntos.
+
 ### Pesos do log TeamCity, não do JUnit
 
 Os pesos saem do `--log-teamcity` que cada fatia grava. O JUnit seria o caminho natural, mas com
@@ -142,6 +150,14 @@ falha.
 O log TeamCity é texto por linha e não passa por esse merge. O paratest intercala os processos num log
 só, e o `Ci\Sharding\TeamCityLog` atribui cada duração ao arquivo do último teste iniciado no mesmo
 `flowId`. O mesmo log diz ao `verify` quais arquivos rodaram em cada fatia.
+
+### Os arquivos mais lentos no resumo da rodada
+
+Depois dos testes, cada fatia roda `shard.php slowest --top=30` sobre o próprio log TeamCity e grava no
+`GITHUB_STEP_SUMMARY` uma tabela com os 30 arquivos que mais somaram segundos, com o número de testes de
+cada um (`Ci\Sharding\SlowestFilesReport`). O passo roda também com teste vermelho, desde que o passo
+de testes tenha rodado. A duração do TeamCity começa no `testPrepared`, depois do `setUp`: o ranking
+ordena o corpo dos testes e não mostra o boot nem o `RefreshDatabase`.
 
 ### `phpunit.shard.xml`
 
@@ -208,10 +224,14 @@ com `cancel-in-progress` só quando o evento é `pull_request`. Um push novo no 
 anterior, que já não vale nada. No push da `develop` e da `main` o grupo é o `run_id`, único por
 rodada, então nada é cancelado: é dali que saem os pesos.
 
-**Postgres.** O `services:` do Actions não aceita argumentos de comando para o container, então o
-`setup-backend` ajusta o servidor depois de ele subir, com `ALTER SYSTEM SET` e `pg_reload_conf()`:
-`fsync = off`, `synchronous_commit = off` e `full_page_writes = off`. O banco é descartado no fim do job,
-então durabilidade em queda de energia não tem valor ali.
+**Postgres.** O `services:` do Actions não aceita argumentos de comando para o container e segura o
+job em "Initialize containers" até o healthcheck passar, o que custava de 25 a 33 s por fatia. O
+`test-shard` sobe o `postgres:17` no primeiro passo, por `docker run` em background, com os dados em
+`--tmpfs` e o servidor iniciado com `fsync=off`, `synchronous_commit=off`, `full_page_writes=off` e
+`max_locks_per_transaction=256`. O pull e a subida correm enquanto o `setup-backend` instala o PHP e o
+Composer; antes das migrations, ele espera o `pg_isready` por TCP e imprime os quatro ajustes com
+`SHOW`. Se o banco não ficar pronto em 90 s, o passo mostra o log do `docker run` e o do container e
+falha. O banco é descartado no fim do job, então durabilidade em queda de energia não tem valor ali.
 
 ## O que a `develop` precisa ter rodado
 
@@ -251,6 +271,9 @@ sail php vendor/bin/pest --configuration=phpunit.shard.xml
 
 # cada arquivo da suíte rodou exatamente uma vez nos logs informados
 sail php scripts/ci/shard.php verify coverage/local.teamcity
+
+# os 30 arquivos mais lentos, em Markdown, como sai no resumo da rodada
+sail php scripts/ci/shard.php slowest --top=30 coverage/local.teamcity
 
 # os três pisos sobre um clover da suíte inteira
 sail php vendor/bin/pest --parallel --coverage --coverage-clover=coverage.xml

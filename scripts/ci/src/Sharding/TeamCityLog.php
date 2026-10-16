@@ -23,26 +23,27 @@ final class TeamCityLog
      */
     public function secondsByFile(string $path): array
     {
-        $fileByFlow = [];
         $seconds = [];
 
-        foreach ($this->messages($path) as [$type, $attributes]) {
-            $flow = $attributes['flowId'] ?? '';
-
-            if ($type === 'testStarted') {
-                $fileByFlow[$flow] = $this->fileOf($attributes['locationHint'] ?? '');
-
-                continue;
-            }
-
-            $file = $fileByFlow[$flow] ?? null;
-
-            if ($file !== null && isset($attributes['duration'])) {
-                $seconds[$file] = ($seconds[$file] ?? 0.0) + (int) $attributes['duration'] / 1000;
-            }
+        foreach ($this->finishedTests($path) as [$file, $duration]) {
+            $seconds[$file] = ($seconds[$file] ?? 0.0) + $duration;
         }
 
         return $seconds;
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    public function testsByFile(string $path): array
+    {
+        $tests = [];
+
+        foreach ($this->finishedTests($path) as [$file]) {
+            $tests[$file] = ($tests[$file] ?? 0) + 1;
+        }
+
+        return $tests;
     }
 
     /**
@@ -61,6 +62,30 @@ final class TeamCityLog
         }
 
         return array_keys($files);
+    }
+
+    /**
+     * @return Generator<int, array{string, float}>
+     */
+    private function finishedTests(string $path): Generator
+    {
+        $fileByFlow = [];
+
+        foreach ($this->messages($path) as [$type, $attributes]) {
+            $flow = $attributes['flowId'] ?? '';
+
+            if ($type === 'testStarted') {
+                $fileByFlow[$flow] = $this->fileOf($attributes['locationHint'] ?? '');
+
+                continue;
+            }
+
+            $file = $fileByFlow[$flow] ?? null;
+
+            if ($file !== null && isset($attributes['duration'])) {
+                yield [$file, (int) $attributes['duration'] / 1000];
+            }
+        }
     }
 
     /**
