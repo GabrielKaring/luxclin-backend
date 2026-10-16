@@ -16,24 +16,26 @@ use Knuckles\Scribe\Attributes\Response;
 #[Group('Sistema', 'Endpoints de sistema e monitoramento')]
 class HealthController extends Controller
 {
+    private const EXAMPLE_TIMESTAMP = '2026-09-03T10:00:00-03:00';
+
     #[Endpoint('Health Check', 'Verifica a saúde dos serviços do sistema. Banco ou Redis fora devolvem 503; storage fora mantém 200 com status degraded.')]
     #[Response([
         'status' => 'ok',
-        'timestamp' => '2026-09-03T10:00:00-03:00',
+        'timestamp' => self::EXAMPLE_TIMESTAMP,
         'services' => ['database' => 'ok', 'redis' => 'ok', 'storage' => 'ok'],
-        'queue' => ['worker' => 'ok', 'workers_alive' => 1, 'last_heartbeat_at' => '2026-09-03T10:00:00-03:00'],
+        'queue' => ['worker' => 'ok', 'workers_alive' => 1, 'last_heartbeat_at' => self::EXAMPLE_TIMESTAMP],
         'oauth_cleanup' => ['consecutive_failures' => 0, 'failing_since' => null],
     ], status: 200, description: 'Todos os serviços respondendo')]
     #[Response([
         'status' => 'degraded',
-        'timestamp' => '2026-09-03T10:00:00-03:00',
+        'timestamp' => self::EXAMPLE_TIMESTAMP,
         'services' => ['database' => 'ok', 'redis' => 'ok', 'storage' => 'error'],
-        'queue' => ['worker' => 'ok', 'workers_alive' => 1, 'last_heartbeat_at' => '2026-09-03T10:00:00-03:00'],
+        'queue' => ['worker' => 'ok', 'workers_alive' => 1, 'last_heartbeat_at' => self::EXAMPLE_TIMESTAMP],
         'oauth_cleanup' => ['consecutive_failures' => 0, 'failing_since' => null],
     ], status: 200, description: 'Storage fora')]
     #[Response([
         'status' => 'unavailable',
-        'timestamp' => '2026-09-03T10:00:00-03:00',
+        'timestamp' => self::EXAMPLE_TIMESTAMP,
         'services' => ['database' => 'ok', 'redis' => 'error', 'storage' => 'ok'],
         'queue' => ['worker' => 'unknown', 'workers_alive' => 0, 'last_heartbeat_at' => null],
         'oauth_cleanup' => ['consecutive_failures' => null, 'failing_since' => null],
