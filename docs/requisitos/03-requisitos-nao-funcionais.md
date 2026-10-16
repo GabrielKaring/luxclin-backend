@@ -22,7 +22,7 @@ ou o documento de arquitetura que detalha a decisão.
 |---|---|---|---|---|
 | RNF-08 | Mudanças em dados de negócio devem ficar registradas na trilha de auditoria, com autor e data, mandando para o histórico só os campos previstos por model | Essencial | Entregue | [07-lgpd-privacidade.md](../arquitetura/07-lgpd-privacidade.md) |
 | RNF-09 | Nenhum dado pessoal deve sair da aplicação para logs ou para a ferramenta de observabilidade | Essencial | Entregue | [15-observabilidade.md](../arquitetura/15-observabilidade.md); `SentryScrubber` |
-| RNF-10 | A análise preditiva deve usar só dados de pacientes com consentimento e nunca acessar o banco transacional diretamente | Essencial | Entregue | [16-feature-store-ml.md](../arquitetura/16-feature-store-ml.md) |
+| RNF-10 | A análise preditiva deve usar só dados de pacientes com consentimento e nunca acessar o banco transacional diretamente | Essencial | Entregue | [16-feature-store-ml.md](../arquitetura/16-feature-store-ml.md); do lado do serviço de ML, RNF-26 |
 
 ## Multi-tenancy
 
@@ -53,7 +53,7 @@ ou o documento de arquitetura que detalha a decisão.
 |---|---|---|---|---|
 | RNF-19 | O backend deve ter cobertura de testes de pelo menos 80% no total e 90% nos módulos de agendamento e financeiro, medida no CI | Essencial | Entregue | [17-ci-testes.md](../arquitetura/17-ci-testes.md) |
 | RNF-20 | O frontend deve ter testes unitários com cobertura mínima de 25% de linhas, medida no CI | Importante | Entregue | `jest.config` do repositório `luxclin-frontend` |
-| RNF-21 | O código dos dois repositórios deve passar por lint e análise estática com portão de qualidade antes da integração | Importante | Entregue | CI de cada repositório; SonarCloud (`sonar-project.properties`) |
+| RNF-21 | O código dos três repositórios deve passar por lint e análise estática com portão de qualidade antes da integração. O backend e o frontend usam o SonarCloud; o serviço de análise preditiva não usa análise estática externa, por decisão, e o portão dele é o do próprio CI: `ruff check` e `ruff format --check`, `mypy` estrito, `pytest --cov` com piso de 85% e `poetry check --lock` (RNF-30) | Importante | Entregue | CI de cada repositório; SonarCloud (`sonar-project.properties` do backend e do frontend); no serviço de ML, [ADR 0007](https://github.com/GabrielKaring/luxclin-ml-service/blob/develop/docs/adr/0007-sem-analise-estatica-externa.md) |
 
 ## Usabilidade
 
@@ -76,6 +76,18 @@ ou o documento de arquitetura que detalha a decisão.
 
 ## Serviço de análise preditiva
 
-O serviço de análise preditiva fica em repositório próprio, com CI, testes e observabilidade próprios, e
-seus requisitos não funcionais são mantidos na documentação dele. Do lado da API valem o RNF-10 e o
-contrato das rotas internas descrito em [16-feature-store-ml.md](../arquitetura/16-feature-store-ml.md).
+Requisitos do serviço de análise preditiva, o
+[`luxclin-ml-service`](https://github.com/GabrielKaring/luxclin-ml-service) (FastAPI, repositório e
+publicação próprios). Na coluna **Onde está**, caminhos e ADR são daquele repositório. O detalhe de
+cada decisão está nos [ADR](https://github.com/GabrielKaring/luxclin-ml-service/tree/develop/docs/adr)
+e em [`docs/arquitetura`](https://github.com/GabrielKaring/luxclin-ml-service/tree/develop/docs/arquitetura)
+do serviço; do lado da API valem o RNF-10 e o contrato das rotas internas descrito em
+[16-feature-store-ml.md](../arquitetura/16-feature-store-ml.md).
+
+| ID | Requisito | Prioridade | Status | Onde está |
+|---|---|---|---|---|
+| RNF-26 | O serviço de ML não deve acessar o banco transacional: lê só o que a API expõe nas rotas internas da feature store, por um gateway único. Toda rota de negócio exige a clínica no `X-Tenant-Id` (sem ele, `400`), e a resposta da fonte que declara outra clínica ou outra paciente é recusada. Na VPS, ele fica só na rede interna, sem porta publicada | Essencial | Entregue | ADR 0001, 0002 e 0014; `app/core/tenancy.py`; `app/gateways/feature_store.py`; [02-multi-tenancy.md](https://github.com/GabrielKaring/luxclin-ml-service/blob/develop/docs/arquitetura/02-multi-tenancy.md); serviço `ml` do `docker-compose.prod.yml` deste repositório |
+| RNF-27 | As rotas `/api/ml` e o `/metrics` devem exigir token de serviço (`Authorization: Bearer`), aceitar mais de um token para trocar o segredo sem janela de falha e comparar em tempo constante; sem token configurado, respondem `503`. O `/health` fica aberto e só devolve o estado do processo | Essencial | Entregue | ADR 0010 e 0019; `app/core/security.py`; rotação no README do serviço; do lado da API, `config('services.ml_service')` |
+| RNF-28 | Recomendação sustentada por amostra abaixo do piso de divulgação (`ML_PROPENSITY_MIN_DISCLOSURE_SAMPLE`, padrão 10) não deve ser publicada, nem o score nem a evidência, para não identificar paciente; o mesmo piso vale para os próximos procedimentos | Essencial | Entregue | ADR 0015 e 0020; `app/services/propensity_service.py` e `app/services/next_procedure_service.py` |
+| RNF-29 | Nenhum dado pessoal deve entrar no log do serviço de ML: o log estruturado só acrescenta os campos de contexto de uma lista fechada (`request_id` e `tenant_id`), e o erro não tratado não devolve detalhe interno fora do ambiente local | Essencial | Entregue | ADR 0009; `app/core/logging.py`; [05-lgpd-e-logs.md](https://github.com/GabrielKaring/luxclin-ml-service/blob/develop/docs/arquitetura/05-lgpd-e-logs.md) |
+| RNF-30 | O serviço de ML deve ter CI próprio (lint, formatação, checagem de tipos, testes com cobertura mínima de 85% e lockfile conferido) e publicação própria na VPS, disparada pelo CI verde de um push na `main`, com espera do health e reversão automática pelo `deploy.sh` da VPS | Importante | Entregue | `.github/workflows/ci.yml` e `.github/workflows/deploy.yml`; [08-pipeline-de-deploy.md](https://github.com/GabrielKaring/luxclin-ml-service/blob/develop/docs/arquitetura/08-pipeline-de-deploy.md) |

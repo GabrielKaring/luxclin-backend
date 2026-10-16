@@ -11,7 +11,7 @@ stories com critérios de aceite e histórico, os requisitos não funcionais e a
 | Este arquivo | Introdução, atores, convenções, controle de versões e matriz de rastreabilidade |
 | [01-requisitos-funcionais.md](01-requisitos-funcionais.md) | Requisitos funcionais (RF) por módulo, com prioridade, status e onde estão no sistema |
 | [02-user-stories.md](02-user-stories.md) | User stories por módulo, com critérios de aceite e histórico datado |
-| [03-requisitos-nao-funcionais.md](03-requisitos-nao-funcionais.md) | Requisitos não funcionais (RNF): segurança, LGPD, multi-tenancy, desempenho, testes, observabilidade, CI/CD e deploy |
+| [03-requisitos-nao-funcionais.md](03-requisitos-nao-funcionais.md) | Requisitos não funcionais (RNF): segurança, LGPD, multi-tenancy, desempenho, testes, observabilidade, CI/CD e deploy, e os do serviço de análise preditiva |
 
 ## Controle de versões
 
@@ -32,6 +32,7 @@ especificação ou foi entregue até aquela data.
 | 0.10 | 08/10/2026 | Permissões configuráveis por clínica, troca de e-mail, guia de onboarding e ciclo de vida do teste gratuito |
 | 1.0 | 09/10/2026 | Cadastro público de clínica com teste gratuito; especificação consolidada no repositório |
 | 1.1 | 16/10/2026 | Especificação alinhada ao código depois da LUX-260 (autocadastro no portal, próximos procedimentos na tela e teto por usuário nas rotas de sessões), da LUX-200 (módulo 15, assinatura e cobrança, com os portões de plano e de acesso nos módulos afetados) e da LUX-99 (publicação na VPS, health, trava de configuração e backup) |
+| 1.2 | 16/10/2026 | Serviço de análise preditiva (`luxclin-ml-service`, FastAPI) descrito como parte do sistema: as rotas dele que calculam cada recomendação no módulo 13 e os requisitos não funcionais já entregues por ele (RNF-26 a RNF-30); o RNF-21 passa a cobrir os três repositórios |
 
 ## 1. Introdução
 
@@ -58,10 +59,18 @@ O Luxclin é um sistema de gestão para clínicas de estética, oferecido como s
 - portal do cliente para agendamento self-service;
 - dashboards e análise preditiva de procedimentos por faixa etária.
 
-O sistema é composto por uma API (Laravel, este repositório), uma aplicação web (Next.js, repositório
-`luxclin-frontend`), que é o único ponto exposto ao navegador, e um serviço de análise preditiva em
-repositório próprio. A página pública de apresentação do produto fica em site separado e não faz parte
-desta especificação.
+O sistema é composto por três partes, cada uma com repositório, CI e publicação próprios, todas na
+mesma VPS:
+
+- **API** (Laravel, este repositório): regra de negócio, banco transacional e as rotas `/api/v1`;
+- **aplicação web** (Next.js, repositório `luxclin-frontend`), que é o único ponto exposto ao navegador;
+- **serviço de análise preditiva** (FastAPI, repositório
+  [`luxclin-ml-service`](https://github.com/GabrielKaring/luxclin-ml-service)), que calcula as
+  recomendações do módulo 13. Ele não acessa o banco transacional: lê as features que a API materializa
+  e expõe por rotas internas, e fica na rede interna da VPS, sem porta publicada. Quem pede as
+  recomendações a ele é a API; o front nunca fala com ele.
+
+A página pública de apresentação do produto fica em site separado e não faz parte desta especificação.
 
 **Fora do escopo atual:** pagamento de procedimentos pelo paciente, emissão de nota fiscal, aplicativo
 móvel nativo e integração com agendas externas.
@@ -101,7 +110,7 @@ móvel nativo e integração com agendas externas.
 | Cliente | Paciente com conta no portal. Agenda, acompanha o histórico e exerce os direitos de titular | Portal do cliente |
 | Visitante | Pessoa sem conta que cadastra uma clínica nova em teste gratuito | Página de cadastro |
 | Operador da plataforma | Equipe que opera o Luxclin. Provisiona clínicas em teste gratuito ou com assinatura manual, converte o teste em acesso ativo, concede ou revoga assinatura manual, dá o preço de fundadora, registra reembolso e contestação e recebe os alertas de cobrança | Comandos de linha de comando; e-mail de alerta |
-| Serviço de análise preditiva | Sistema externo que calcula as recomendações a partir das features servidas pela API | Rotas internas com token de serviço |
+| Serviço de análise preditiva | Componente do próprio sistema (seção 1.2), não pessoa nem sistema de terceiros. Para a API, é quem lê as features pelas rotas internas e quem responde às consultas de recomendação | Rotas internas com token de serviço |
 | Provedor de e-mail | Entrega o e-mail transacional e informa devoluções e reclamações | Webhook assinado |
 | Gateway de pagamento (AbacatePay) | Processa o checkout e as cobranças da assinatura e informa os eventos de pagamento, que só têm efeito depois de conferidos no próprio gateway | Webhook com segredo e assinatura do corpo |
 
@@ -128,7 +137,7 @@ móvel nativo e integração com agendas externas.
 
 Situação das user stories: 15 Entregue.
 
-Requisitos não funcionais: 25, em [03-requisitos-nao-funcionais.md](03-requisitos-nao-funcionais.md): 22
+Requisitos não funcionais: 30, em [03-requisitos-nao-funcionais.md](03-requisitos-nao-funcionais.md): 27
 Entregue, 2 Em andamento (RNF-05, IP real do cliente provado na produção publicada; e RNF-25, primeira
 publicação na VPS e destino do backup) e 1 Planejado (RNF-24, regra de alerta e monitor de
 disponibilidade no painel de observabilidade).
@@ -165,6 +174,7 @@ RF-04.05 (US-07), RF-05.05 (US-10), RF-14.01 (US-01) e RF-01.09, RF-02.10 e RF-0
 ## Referências
 
 - Arquitetura do backend: [`docs/arquitetura/`](../arquitetura/README.md)
+- Serviço de análise preditiva: [`luxclin-ml-service`](https://github.com/GabrielKaring/luxclin-ml-service), com as decisões em `docs/adr/` e os padrões em `docs/arquitetura/`
 - Especificação da API (OpenAPI): [`docs/api/openapi.yaml`](../api/openapi.yaml)
 - Guia de deploy: [`docs/deploy.md`](../deploy.md)
 - IEEE Std 830-1998, *Recommended Practice for Software Requirements Specifications*
