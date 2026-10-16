@@ -17,6 +17,10 @@ use Spatie\Permission\PermissionRegistrar;
 
 uses(RefreshDatabase::class);
 
+beforeEach(function (): void {
+    $this->useRealRoleProvisioning();
+});
+
 const CLINIC_MATRIX = [
     'analytics.view',
     'appointments.check-in',

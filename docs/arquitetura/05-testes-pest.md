@@ -39,7 +39,8 @@ com banco dispara: o `TestCase` declara `$seeder = RolesAndPermissionsSeeder::cl
 teste, e o rollback do `RefreshDatabase` o devolve intacto ao teste seguinte. Ele cria o catálogo de
 permissões e o papel global `client`. Os papéis de equipe (`owner`, `admin`, `professional`,
 `receptionist`) são da clínica e nascem com ela: o `afterCreating` da `ClinicFactory` chama
-`RoleRepository::provisionClinicRoles` (documento 4).
+`RoleRepository::provisionClinicRoles` (documento 4), que nos testes vai pelo lote descrito em
+"Papéis da clínica em lote", abaixo.
 
 Antes, quem limpava o cache de permissões a cada teste era o próprio seeder. Agora o `setUp` base
 (`tests/TestCase.php`) chama `forgetCachedPermissions()` a cada teste que declara trait de banco
@@ -100,9 +101,26 @@ processo carrega a config e compila as rotas, e os seguintes reaproveitam o resu
 - Rota registrada em tempo de execução (`Route::get(...)` no `beforeEach`, como no `TrustedProxyTest`)
   continua sendo encontrada: a coleção compilada recorre às rotas dinâmicas.
 
+### Papéis da clínica em lote
+
+O `TestCase` liga o `RoleRepositoryInterface` ao `Tests\Support\BatchRoleRepository`, que grava os quatro
+papéis da clínica nova num insert só e as permissões deles em outro, no lugar do `firstOrCreate` e do
+`syncPermissions` por papel. O resto do repositório é o de produção, herdado.
+
+- Clínica que já tem papel, ou catálogo que não cobre os defaults, vai pelo caminho real, com o mesmo
+  erro de produção (`PermissionDoesNotExist`).
+- O cache de permissões é limpo na hora e de novo depois do commit, como no caminho real.
+- O `ClinicProvisioningService` recebe sempre o `RoleRepository` real, por binding contextual: os testes
+  do provisionamento (`ClinicProvisioningTest`, comando `clinic:provision`, cadastro público) exercitam o
+  código de produção.
+- Teste que verifica os papéis que a clínica da factory recebe chama `$this->useRealRoleProvisioning()`
+  no `beforeEach`, como o `ClinicRolesTest` e o `PermissionDrivenDecisionsTest`.
+- O `tests/Feature/Harness/BatchRoleProvisioningParityTest.php` compara, papel a papel, o lote com o
+  caminho real, e cobre os dois desvios para o caminho real.
+
 ### Desligar os atalhos: `TEST_SHORTCUTS_OFF`
 
-Os três atalhos podem ser desligados pela variável `TEST_SHORTCUTS_OFF`, uma lista separada por vírgula
+Os quatro atalhos podem ser desligados pela variável `TEST_SHORTCUTS_OFF`, uma lista separada por vírgula
 (`tests/Support/TestShortcuts.php`):
 
 | Valor | Volta a |
@@ -110,7 +128,8 @@ Os três atalhos podem ser desligados pela variável `TEST_SHORTCUTS_OFF`, uma l
 | `seed` | semear o catálogo no `setUp` de cada teste com banco |
 | `boot` | carregar config e rotas a cada teste |
 | `truncation` | truncar tabela por tabela, como o `DatabaseTruncation` puro |
-| `all` | os três de uma vez |
+| `roles` | provisionar os papéis da clínica da factory pelo caminho real |
+| `all` | os quatro de uma vez |
 
 Serve para separar um defeito do atalho de um defeito do código: se o teste passa com a chave e cai sem
 ela, o problema está no atalho.

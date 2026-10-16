@@ -17,10 +17,10 @@ use Spatie\Permission\PermissionRegistrar;
 
 class RoleRepository implements RoleRepositoryInterface
 {
-    private const GUARD = 'api';
+    protected const GUARD = 'api';
 
     public function __construct(
-        private readonly PermissionRegistrar $registrar,
+        protected readonly PermissionRegistrar $registrar,
     ) {}
 
     public function provisionClinicRoles(string $clinicId): void
@@ -76,7 +76,7 @@ class RoleRepository implements RoleRepositoryInterface
         $this->forgetCachedPermissionsAfterCommit();
     }
 
-    private function forgetCachedPermissionsAfterCommit(): void
+    protected function forgetCachedPermissionsAfterCommit(): void
     {
         DB::afterCommit(fn () => $this->registrar->forgetCachedPermissions());
     }
@@ -91,7 +91,7 @@ class RoleRepository implements RoleRepositoryInterface
             ->where('guard_name', self::GUARD);
     }
 
-    private function teamKey(): string
+    protected function teamKey(): string
     {
         return config('permission.column_names.team_foreign_key');
     }
@@ -116,7 +116,7 @@ class RoleRepository implements RoleRepositoryInterface
      *
      * @return Collection<string, Permission>
      */
-    private function catalog(): Collection
+    protected function catalog(): Collection
     {
         return Permission::query()
             ->where('guard_name', self::GUARD)

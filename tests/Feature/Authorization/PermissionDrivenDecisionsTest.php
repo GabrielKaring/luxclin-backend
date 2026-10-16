@@ -18,6 +18,10 @@ use Spatie\Permission\PermissionRegistrar;
 
 uses(RefreshDatabase::class);
 
+beforeEach(function (): void {
+    $this->useRealRoleProvisioning();
+});
+
 const DECISION_ROLES = ['owner', 'admin', 'professional', 'receptionist', 'client'];
 
 it('decide pela permissão do papel na clínica: os defaults dão o acesso de hoje e revogar a permissão do papel tira o acesso', function (string $permission, array $rolesWithAccess, string $revokedFrom, Closure $decides): void {

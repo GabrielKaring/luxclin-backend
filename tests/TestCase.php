@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Tests;
 
+use App\Repositories\Contracts\RoleRepositoryInterface;
+use App\Repositories\Eloquent\RoleRepository;
+use App\Services\Clinic\ClinicProvisioningService;
 use App\Services\Mail\Contracts\MxResolverInterface;
 use Database\Factories\AppointmentFactory;
 use Database\Seeders\RolesAndPermissionsSeeder;
@@ -17,6 +20,7 @@ use Illuminate\Foundation\Testing\WithCachedConfig;
 use Illuminate\Foundation\Testing\WithCachedRoutes;
 use Illuminate\Support\Arr;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\BatchRoleRepository;
 use Tests\Support\FakeMxResolver;
 use Tests\Support\TestShortcuts;
 
@@ -61,6 +65,26 @@ abstract class TestCase extends BaseTestCase
 
             $this->app->make(PermissionRegistrar::class)->forgetCachedPermissions();
         }
+
+        if (TestShortcuts::enabled('roles')) {
+            $this->useBatchRoleProvisioning();
+        }
+    }
+
+    /**
+     * A clínica da factory ganha os papéis pelo lote. O provisionamento de produção continua no caminho real.
+     */
+    protected function useBatchRoleProvisioning(): void
+    {
+        $this->app->bind(RoleRepositoryInterface::class, BatchRoleRepository::class);
+        $this->app->when(ClinicProvisioningService::class)
+            ->needs(RoleRepositoryInterface::class)
+            ->give(RoleRepository::class);
+    }
+
+    protected function useRealRoleProvisioning(): void
+    {
+        $this->app->bind(RoleRepositoryInterface::class, RoleRepository::class);
     }
 
     protected function setUpWithCachedConfig(): void

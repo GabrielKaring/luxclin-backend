@@ -6,8 +6,8 @@ namespace Tests\Support;
 
 /**
  * Atalhos de velocidade da suíte, desligáveis por `TEST_SHORTCUTS_OFF` (lista separada por vírgula, ou `all`):
- * `seed` volta a semear o catálogo a cada teste, `boot` deixa de reaproveitar config e rotas, e `truncation`
- * volta a truncar tabela por tabela.
+ * `seed` volta a semear o catálogo a cada teste, `boot` deixa de reaproveitar config e rotas, `truncation` volta
+ * a truncar tabela por tabela e `roles` volta a dar à clínica da factory os papéis pelo caminho real.
  */
 final class TestShortcuts
 {
