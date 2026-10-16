@@ -417,9 +417,11 @@ um paciente, **para** planejar a oferta e o atendimento com base no histórico d
    à data de referência.
 2. O serviço de análise lê as features, o agregado de propensão e as sequências por rotas internas
    protegidas por token de serviço.
-3. A tela de análise mostra a recomendação por faixa etária e a recomendação para um paciente.
+3. A tela de análise mostra a recomendação por faixa etária e a recomendação para um paciente, calculadas
+   pelo serviço de análise preditiva (`luxclin-ml-service`) a pedido da API.
 4. Faixa etária sem dados suficientes é sinalizada como de baixa confiança, e não como recomendação.
-5. A tela de análise mostra os próximos procedimentos mais prováveis por faixa etária e para um paciente.
+5. A tela de análise mostra os próximos procedimentos mais prováveis por faixa etária e para um paciente,
+   também calculados pelo serviço de análise preditiva.
 
 **Status:** Entregue.
 
