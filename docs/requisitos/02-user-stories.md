@@ -23,15 +23,18 @@ contratar.
 2. O owner recebe um convite por e-mail e conclui o cadastro em passos: senha, perfil, dados da clínica e
    preferências. CNPJ inválido ou já usado por outra clínica é recusado.
 3. Enquanto o onboarding não termina, o restante da API responde `ONBOARDING_INCOMPLETE`.
-4. A clínica do cadastro público tem 14 dias de teste gratuito. Vencido o prazo, perde a escrita
-   (`TRIAL_EXPIRED`) e continua podendo ler; o owner é avisado antes da eliminação, e a clínica não
-   convertida é eliminada 90 dias após o fim do teste.
-5. O operador converte a clínica em teste para acesso ativo.
+4. A clínica do cadastro público tem 14 dias de teste gratuito. O owner, ou o administrador na falta de
+   owner que receba e-mail, é lembrado do fim 4 dias e 1 dia antes e avisado no dia do fim. Vencido o
+   prazo, a clínica perde a escrita (`TRIAL_EXPIRED`) e continua podendo ler; os mesmos destinatários são
+   avisados antes da eliminação, e a clínica não convertida é eliminada 90 dias após o fim do teste.
+5. O operador converte a clínica em teste para acesso ativo, com uma assinatura manual do plano escolhido.
 6. Depois do onboarding, o owner vê o guia de configuração com o progresso de cada passo e pode fazer o
    tour guiado das áreas.
-7. A contratação da assinatura pelo próprio sistema (checkout) ainda não existe.
+7. O owner contrata a assinatura pelo próprio sistema (checkout), e o pagamento confirmado no gateway
+   converte a clínica em teste para acesso ativo, sem ação do operador (o restante da assinatura está na
+   US-15).
 
-**Status:** Em andamento — falta o checkout e a assinatura (RF-01.09).
+**Status:** Entregue.
 
 **Histórico**
 
@@ -44,7 +47,9 @@ contratar.
 | 18/08/2026 | Onboarding em passos a partir do link do convite, na API e na tela |
 | 08/10/2026 | Guia de onboarding com o mapa das áreas; fim do teste gratuito e eliminação da conta não convertida |
 | 09/10/2026 | Cadastro público de clínica com confirmação de e-mail e teste gratuito de 14 dias |
-| Concluída em | — |
+| 13/10/2026 | Provisionamento e conversão do teste com assinatura manual do plano; aviso de eliminação ao administrador na falta de owner, e clínica retida, com alerta ao operador, quando ninguém recebe o aviso |
+| 14/10/2026 | Checkout da assinatura, com a conversão do teste no pagamento confirmado; lembretes do fim do teste |
+| Concluída em | 14/10/2026 |
 
 ---
 
@@ -132,7 +137,7 @@ vínculos entre eles, **para** que a agenda só ofereça combinações que a cl�
    equipamentos que exige.
 4. Uma janela de manutenção tira a sala ou o equipamento de operação no período, e os agendamentos da sala
    naquele período voltam para revisão.
-5. O gestor vê a ocupação das salas.
+5. O gestor vê a ocupação do dia das salas e dos equipamentos.
 
 **Status:** Entregue.
 
@@ -147,7 +152,8 @@ vínculos entre eles, **para** que a agenda só ofereça combinações que a cl�
 | 23/07/2026 | Vínculos procedimento-profissional e procedimento-sala para filtrar a agenda |
 | 20/08/2026 | Validação do formulário de procedimentos corrigida |
 | 28/09/2026 | Janelas de manutenção e ocupação das salas |
-| Concluída em | 28/09/2026 |
+| 14/10/2026 | Ocupação do dia por equipamento |
+| Concluída em | 14/10/2026 |
 
 ---
 
@@ -294,7 +300,8 @@ gestor, quero executar esses pedidos, **para** que a clínica cumpra a LGPD.
 2. O gestor vê as solicitações de cada paciente e executa a exportação.
 3. A exclusão anonimiza o titular, preserva o prontuário exigido por lei e não grava os dados pessoais
    antigos no histórico de alterações.
-4. Pedido e execução funcionam mesmo com o teste gratuito vencido.
+4. Pedido e execução funcionam mesmo com o teste gratuito vencido e com a assinatura suspensa, cancelada
+   ou bloqueada.
 
 **Status:** Entregue.
 
@@ -305,7 +312,8 @@ gestor, quero executar esses pedidos, **para** que a clínica cumpra a LGPD.
 | 17/07/2026 | Criada: exportação e exclusão de prontuários por solicitação do titular |
 | 23/07/2026 | Exportação e exclusão na API; solicitação no portal e execução no painel |
 | 01/10/2026 | Anonimização do titular sem os dados pessoais antigos no histórico de alterações |
-| Concluída em | 01/10/2026 |
+| 13/10/2026 | Direitos do titular fora dos portões de leitura e de escrita da assinatura |
+| Concluída em | 13/10/2026 |
 
 ---
 
@@ -355,9 +363,10 @@ depender do horário de atendimento da recepção.
 3. Ao agendar um procedimento que já tem marcado, o cliente é avisado.
 4. O cliente vê os próximos agendamentos e o histórico e cancela um agendamento.
 5. O cliente consulta e edita o próprio perfil.
+6. O cliente cria a própria conta pelo link da clínica, e a conta só nasce depois da confirmação por
+   e-mail; pedido não confirmado no prazo é apagado.
 
-**Status:** Em andamento — a criação de conta pelo próprio cliente existe na API, mas a tela de cadastro
-no portal ainda não (RF-11.01).
+**Status:** Entregue.
 
 **Histórico**
 
@@ -367,7 +376,8 @@ no portal ainda não (RF-11.01).
 | 11/04/2026 | Autenticação e agendamento self-service na API |
 | 19/08/2026 | Aplicação web do portal; procedimentos agendáveis, disponibilidade e recusa de procedimento não liberado online |
 | 25/08/2026 | Aviso de procedimento repetido |
-| Concluída em | — |
+| 09/10/2026 | Autocadastro do cliente pelo link da clínica com confirmação por e-mail, na API e na tela |
+| Concluída em | 09/10/2026 |
 
 ---
 
@@ -409,9 +419,9 @@ um paciente, **para** planejar a oferta e o atendimento com base no histórico d
    protegidas por token de serviço.
 3. A tela de análise mostra a recomendação por faixa etária e a recomendação para um paciente.
 4. Faixa etária sem dados suficientes é sinalizada como de baixa confiança, e não como recomendação.
+5. A tela de análise mostra os próximos procedimentos mais prováveis por faixa etária e para um paciente.
 
-**Status:** Em andamento — falta exibir os próximos procedimentos por coorte etária na tela da clínica
-(RF-13.05).
+**Status:** Entregue.
 
 **Histórico**
 
@@ -424,7 +434,8 @@ um paciente, **para** planejar a oferta e o atendimento com base no histórico d
 | 21/09/2026 | Agregado de propensão por faixa etária servido pelo backend |
 | 23/09/2026 | Sequências de procedimento materializadas; próximos procedimentos por coorte no serviço de análise |
 | 29/09/2026 | Painel de recomendação de procedimentos por faixa etária |
-| Concluída em | — |
+| 09/10/2026 | Próximos procedimentos por faixa etária e por paciente, na API e na tela |
+| Concluída em | 09/10/2026 |
 
 ---
 
@@ -451,3 +462,40 @@ entrada e com a cara do Luxclin, **para** confiar na mensagem e concluir o que e
 | 08/09/2026 | Identidade visual dos e-mails e defesa contra devolução |
 | 21/09/2026 | Envio a partir de ambiente de desenvolvimento bloqueado |
 | Concluída em | 21/09/2026 |
+
+---
+
+## US-15 — Assinar um plano e manter a clínica em dia
+
+**Como** owner, **quero** escolher um plano, pagar pelo próprio sistema, trocar de plano e cancelar quando
+precisar, **para** continuar usando o Luxclin depois do teste sem depender da operação da plataforma.
+
+**Critérios de aceite**
+
+1. O owner vê os planos à venda, com os módulos e os preços mensal e anual, e o plano recomendado no fim
+   do teste. Só o owner gerencia a assinatura; os outros papéis veem quem é o responsável.
+2. A assinatura é paga com cartão no checkout do gateway e só vale depois que o gateway confirma o
+   pagamento, pelo webhook, pela verificação na volta do checkout ou pela reconciliação diária.
+3. A clínica usa só os módulos pagos do seu plano: fora do plano, a rota responde `PLAN_UPGRADE_REQUIRED`.
+4. Sem pagamento, a clínica mantém o acesso total por 7 dias, fica só em consulta por mais 30
+   (`SUBSCRIPTION_INACTIVE`) e então é bloqueada (`CLINIC_ACCESS_BLOCKED`); nenhum dado é apagado, e a
+   clínica bloqueada ainda alcança a assinatura, as exportações e os direitos do titular.
+5. O plano maior vale na hora, com a cobrança da diferença; se a diferença fica abaixo de R$ 5, o plano
+   maior fica agendado e vale na próxima cobrança, já pelo preço novo. O plano menor fica agendado para o
+   fim do período, com a lista dos módulos que saem, e a troca agendada pode ser desfeita.
+6. O cancelamento pede o motivo e mantém o acesso até o fim do período pago; reativar credita os dias
+   pagos que faltavam.
+7. A clínica recebe por e-mail cada marco da assinatura, com recibo em PDF no pagamento confirmado.
+8. O operador concede assinatura manual, dá o preço de fundadora e registra reembolso e contestação, e é
+   alertado por e-mail quando a cobrança exige ação manual.
+
+**Status:** Entregue.
+
+**Histórico**
+
+| Data | Evento |
+|---|---|
+| 04/08/2026 | Criada: checkout com assinatura, especificado com o provisionamento por convite |
+| 13/10/2026 | Planos por clínica, assinatura manual pelo operador, plano no perfil e régua de acesso com os portões de leitura e escrita; telas de planos, retorno do checkout, minha assinatura, troca e cancelamento |
+| 14/10/2026 | Checkout no gateway, webhook confirmado no gateway, módulos por plano, renovação, falha de cobrança, troca de plano, cancelamento, reativação, reconciliação diária e e-mails com recibo; regularização na tela |
+| Concluída em | 14/10/2026 |

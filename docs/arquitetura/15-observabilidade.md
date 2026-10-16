@@ -213,10 +213,13 @@ o e-mail é o único aviso ativo: sem `OPERATOR_ALERT_EMAIL`, o alerta fica só 
 
 ## O health, que é o que o monitor vai bater
 
-`GET /api/health` (`routes/api.php:23`) — **sem** `/v1`, registrado de propósito fora do grupo
+`GET /api/health` (`routes/api.php:27`) — **sem** `/v1`, registrado de propósito fora do grupo
 versionado pelo mesmo raciocínio do webhook do Resend: health é infraestrutura, não contrato
-versionado da API. O endpoint responde banco (via PDO), heartbeat do worker e sinal de faxina do
-OAuth, e está coberto por `tests/Feature/HealthTest.php`.
+versionado da API. O endpoint sonda banco, Redis e storage, que vêm em `services`: banco ou Redis fora
+responde `503` com `status: "unavailable"`, e storage fora responde `200` com `status: "degraded"`
+(`HealthCheckService`). O heartbeat do worker (`queue`) e o sinal de faxina do OAuth (`oauth_cleanup`)
+vêm no corpo só como informação e não mudam o código de resposta. O contrato completo está no
+[`deploy.md`](../deploy.md), seção 12, e o endpoint está coberto por `tests/Feature/HealthTest.php`.
 
 ## O que a LUX-242 vai ligar no painel
 

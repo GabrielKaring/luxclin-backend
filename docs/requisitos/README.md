@@ -31,6 +31,7 @@ especificação ou foi entregue até aquela data.
 | 0.9 | 29/09/2026 | Análise preditiva, identidade visual nova das telas e ficha completa do paciente |
 | 0.10 | 08/10/2026 | Permissões configuráveis por clínica, troca de e-mail, guia de onboarding e ciclo de vida do teste gratuito |
 | 1.0 | 09/10/2026 | Cadastro público de clínica com teste gratuito; especificação consolidada no repositório |
+| 1.1 | 16/10/2026 | Especificação alinhada ao código depois da LUX-260 (autocadastro no portal, próximos procedimentos na tela e teto por usuário nas rotas de sessões), da LUX-200 (módulo 15, assinatura e cobrança, com os portões de plano e de acesso nos módulos afetados) e da LUX-99 (publicação na VPS, health, trava de configuração e backup) |
 
 ## 1. Introdução
 
@@ -46,6 +47,7 @@ O Luxclin é um sistema de gestão para clínicas de estética, oferecido como s
 (cada clínica é um inquilino isolado). Cobre:
 
 - cadastro da clínica, teste gratuito de 14 dias e onboarding guiado;
+- assinatura e cobrança: planos, checkout, módulos pagos por plano e régua de acesso por pagamento;
 - equipe, papéis e permissões configuráveis por clínica;
 - salas, equipamentos e procedimentos;
 - pacientes e a ficha do paciente;
@@ -72,6 +74,9 @@ móvel nativo e integração com agendas externas.
 | Owner | Dono da clínica, com acesso integral e fixo |
 | Paciente / cliente | Pessoa atendida pela clínica. "Cliente" é o termo usado no portal |
 | Teste gratuito | Período de 14 dias de uso pleno de uma clínica nova, antes da conversão |
+| Assinatura | Contrato da clínica com um plano (Essencial, Profissional ou Premium), pago pelo checkout do gateway ou concedido manualmente pelo operador |
+| Módulo pago | Parte do sistema que depende do plano: financeiro (`financial`), portal do cliente (`client_portal`) e análise preditiva (`predictive_analytics`) |
+| Régua de acesso | Sequência de estados da clínica sem pagamento: acesso total por 7 dias, só consulta por 30 dias e bloqueio |
 | Prontuário | Registro clínico de um atendimento: evolução, produtos aplicados, fotos e adendos |
 | Revisão | Situação de um agendamento que perdeu uma condição (profissional, sala, dia de atuação) e voltou a pendente com o motivo |
 | Titular | A pessoa a quem os dados pessoais se referem, no sentido da LGPD |
@@ -89,15 +94,16 @@ móvel nativo e integração com agendas externas.
 
 | Ator | Descrição | Como acessa |
 |---|---|---|
-| Owner | Dono da clínica. Conclui o onboarding, tem a matriz inteira de permissões e é o único que cria ou altera outro owner | Aplicação web |
+| Owner | Dono da clínica. Conclui o onboarding, tem a matriz inteira de permissões, é o único que cria ou altera outro owner e o único que gerencia a assinatura (`billing.manage`) | Aplicação web |
 | Administrador | Gestor da clínica. Permissões padrão de gestão, editáveis pela clínica | Aplicação web |
 | Profissional | Quem executa os procedimentos. Vê a própria agenda, registra prontuário e consulta as próprias comissões | Aplicação web |
 | Recepcionista | Opera a agenda e o cadastro de pacientes | Aplicação web |
 | Cliente | Paciente com conta no portal. Agenda, acompanha o histórico e exerce os direitos de titular | Portal do cliente |
 | Visitante | Pessoa sem conta que cadastra uma clínica nova em teste gratuito | Página de cadastro |
-| Operador da plataforma | Equipe que opera o Luxclin. Provisiona clínicas e converte o teste em acesso ativo | Comandos de linha de comando |
+| Operador da plataforma | Equipe que opera o Luxclin. Provisiona clínicas em teste gratuito ou com assinatura manual, converte o teste em acesso ativo, concede ou revoga assinatura manual, dá o preço de fundadora, registra reembolso e contestação e recebe os alertas de cobrança | Comandos de linha de comando; e-mail de alerta |
 | Serviço de análise preditiva | Sistema externo que calcula as recomendações a partir das features servidas pela API | Rotas internas com token de serviço |
 | Provedor de e-mail | Entrega o e-mail transacional e informa devoluções e reclamações | Webhook assinado |
+| Gateway de pagamento (AbacatePay) | Processa o checkout e as cobranças da assinatura e informa os eventos de pagamento, que só têm efeito depois de conferidos no próprio gateway | Webhook com segredo e assinatura do corpo |
 
 ## 3. Visão geral dos requisitos
 
@@ -117,23 +123,17 @@ móvel nativo e integração com agendas externas.
 | 12. Dashboard e métricas | 3 | US-12 |
 | 13. Análise preditiva | 5 | US-13 |
 | 14. Comunicação por e-mail | 4 | US-14 |
-| **Total** | **93** | **14** |
+| 15. Assinatura e cobrança | 13 | US-15 |
+| **Total** | **106** | **15** |
 
-Situação das user stories: 11 Entregue e 3 Em andamento (US-01, US-11 e US-13, cada uma com um RF
-pendente).
+Situação das user stories: 15 Entregue.
 
-Requisitos não funcionais: 25, em [03-requisitos-nao-funcionais.md](03-requisitos-nao-funcionais.md): 21
-Entregue, 3 Em andamento (RNF-03, teto por usuário ainda fora das rotas de sessões; RNF-05, IP real do
-cliente em produção; e RNF-25, publicação em nuvem com CI/CD, HTTPS, verificação de saúde e reversão) e
-1 Planejado (RNF-24, alertas e monitor de disponibilidade).
+Requisitos não funcionais: 25, em [03-requisitos-nao-funcionais.md](03-requisitos-nao-funcionais.md): 22
+Entregue, 2 Em andamento (RNF-05, IP real do cliente provado na produção publicada; e RNF-25, primeira
+publicação na VPS e destino do backup) e 1 Planejado (RNF-24, regra de alerta e monitor de
+disponibilidade no painel de observabilidade).
 
-Situação dos RF: 90 Entregue, 2 Em andamento e 1 Planejado. Os que não estão entregues:
-
-| RF | Situação | Motivo |
-|---|---|---|
-| RF-01.09 | Planejado | Checkout e assinatura com provisionamento automático ainda não foram iniciados |
-| RF-11.01 | Em andamento | A API de cadastro do cliente no portal existe; a tela de cadastro no portal, não |
-| RF-13.05 | Em andamento | As sequências de procedimento já são materializadas e servidas ao serviço de análise; a exibição dos próximos procedimentos na tela da clínica ainda não existe |
+Situação dos RF: 106 Entregue.
 
 ## 4. Matriz de rastreabilidade US ↔ RF
 
@@ -156,10 +156,11 @@ um RF pode aparecer em mais de uma quando a história o exercita.
 | US-12 Acompanhar o dia da clínica no painel | RF-12.01, RF-12.02, RF-12.03 |
 | US-13 Receber recomendação de procedimentos | RF-13.01, RF-13.02, RF-13.03, RF-13.04, RF-13.05 |
 | US-14 Receber e-mails confiáveis do sistema | RF-14.01, RF-14.02, RF-14.03, RF-14.04 |
+| US-15 Assinar um plano e manter a clínica em dia | RF-15.01, RF-15.02, RF-15.03, RF-15.04, RF-15.05, RF-15.06, RF-15.07, RF-15.08, RF-15.09, RF-15.10, RF-15.11, RF-15.12, RF-15.13, RF-01.09, RF-02.10, RF-09.04 |
 
 Leitura inversa, do RF para a história: o prefixo do RF indica o módulo, e o módulo `MM` corresponde à
 `US-MM`. As exceções, RF exercitados também por outra história, são RF-02.05 (US-03), RF-03.07 e
-RF-04.05 (US-07), RF-05.05 (US-10) e RF-14.01 (US-01).
+RF-04.05 (US-07), RF-05.05 (US-10), RF-14.01 (US-01) e RF-01.09, RF-02.10 e RF-09.04 (US-15).
 
 ## Referências
 
