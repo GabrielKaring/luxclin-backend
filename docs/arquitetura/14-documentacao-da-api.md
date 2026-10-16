@@ -46,7 +46,8 @@ Quatro dependências de ambiente foram fechadas. Três delas não divergiam de f
   Sem o `?:`, a spec gerada no CI sairia com `servers[0].url: ''` e o gate falharia sempre.
 - **`title`** vinha de `config('app.name')`. Hoje é literal.
 - **Exemplo de parâmetro com `Rule::in`** era sorteado a cada geração, fora da semente do Faker
-  (`Arr::random` usa o RNG global). O `IndexProcedureRequest` fixa o exemplo em `queryParameters()`.
+  (`Arr::random` usa o RNG global). O trait `InteractsWithListingQuery` fixa o exemplo em
+  `listingQueryParameters()`, que os três FormRequests de listagem usam no `queryParameters()`.
 - **`app.locale`** define o idioma das mensagens de validação que o Laravel traduz, e boa parte
   das descrições sai delas (o resto é texto do Scribe, em inglês, que não reage ao locale). O
   default em `config/app.php` passou de `en` para `pt_BR`, e o job do CI fixa `APP_LOCALE=pt_BR`.

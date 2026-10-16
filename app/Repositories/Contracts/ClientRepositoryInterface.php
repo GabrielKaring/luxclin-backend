@@ -14,7 +14,7 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 interface ClientRepositoryInterface
 {
     /** @return LengthAwarePaginator<int, ClientListEntry> */
-    public function paginate(string $clinicId, ?string $search = null, ?bool $active = null, ?string $attendedBy = null): LengthAwarePaginator;
+    public function paginate(string $clinicId, int $perPage, ?string $search = null, ?bool $active = null, ?string $attendedBy = null): LengthAwarePaginator;
 
     public function create(array $data): User;
 

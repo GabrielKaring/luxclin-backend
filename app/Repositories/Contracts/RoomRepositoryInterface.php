@@ -11,7 +11,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 
 interface RoomRepositoryInterface extends HasUniqueNamePerClinic, ScopedByClinic
 {
-    public function list(string $clinicId, ?string $search = null): LengthAwarePaginator;
+    public function list(string $clinicId, int $perPage, ?string $search = null, ?bool $active = null): LengthAwarePaginator;
 
     /**
      * Salas ativas da clínica, ordenadas por nome.

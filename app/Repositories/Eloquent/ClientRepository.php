@@ -29,7 +29,7 @@ class ClientRepository implements ClientRepositoryInterface
             ->whereHas('roles', fn ($q) => $q->where('name', 'client'));
     }
 
-    public function paginate(string $clinicId, ?string $search = null, ?bool $active = null, ?string $attendedBy = null): LengthAwarePaginator
+    public function paginate(string $clinicId, int $perPage, ?string $search = null, ?bool $active = null, ?string $attendedBy = null): LengthAwarePaginator
     {
         $visits = $this->selectCompletedVisits(
             Appointment::query()
@@ -62,7 +62,7 @@ class ClientRepository implements ClientRepositoryInterface
                     ->whereIn('status', AppointmentStatus::valuesAttended()),
             ))
             ->orderBy('users.name')
-            ->paginate(15)
+            ->paginate($perPage)
             ->through(fn (User $client): ClientListEntry => new ClientListEntry(
                 client: $client,
                 completedSessions: (int) $client->getAttribute('completed_sessions'),

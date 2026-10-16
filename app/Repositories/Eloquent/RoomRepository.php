@@ -28,13 +28,14 @@ class RoomRepository implements RoomRepositoryInterface
         return $this->nameExistsInClinicIn(Room::class, $name, $clinicId, $ignoreId);
     }
 
-    public function list(string $clinicId, ?string $search = null): LengthAwarePaginator
+    public function list(string $clinicId, int $perPage, ?string $search = null, ?bool $active = null): LengthAwarePaginator
     {
         return Room::query()
             ->where('clinic_id', $clinicId)
             ->when($search, fn ($q) => $q->whereRaw('LOWER(name) LIKE ?', ['%'.mb_strtolower($search).'%']))
+            ->when($active !== null, fn ($q) => $q->where('is_active', $active))
             ->orderBy('name')
-            ->paginate(15);
+            ->paginate($perPage);
     }
 
     public function activeForClinic(string $clinicId): Collection

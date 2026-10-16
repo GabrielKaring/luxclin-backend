@@ -18,9 +18,9 @@ class ProcedureService
         private readonly ProcedureRepositoryInterface $procedures,
     ) {}
 
-    public function list(User $admin, ?string $search = null, ?bool $active = null): LengthAwarePaginator
+    public function list(User $admin, int $perPage, ?string $search = null, ?bool $active = null): LengthAwarePaginator
     {
-        return $this->procedures->list($admin->clinic_id, $search, $active);
+        return $this->procedures->list($admin->clinic_id, $perPage, $search, $active);
     }
 
     /**

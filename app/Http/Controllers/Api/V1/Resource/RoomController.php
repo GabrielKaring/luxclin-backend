@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1\Resource;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Resource\IndexRoomRequest;
 use App\Http\Requests\Resource\StoreRoomRequest;
 use App\Http\Requests\Resource\UpdateRoomRequest;
 use App\Http\Resources\RoomResource;
@@ -24,13 +25,15 @@ class RoomController extends Controller
         private readonly RoomService $roomService,
     ) {}
 
-    #[Endpoint('Listar salas', 'Retorna salas da clínica com paginação e busca opcional')]
+    #[Endpoint('Listar salas', 'Retorna salas da clínica com paginação, busca e filtro por ativo')]
     #[Response(['data' => []], status: 200)]
-    public function index(Request $request): AnonymousResourceCollection
+    public function index(IndexRoomRequest $request): AnonymousResourceCollection
     {
         $rooms = $this->roomService->list(
             admin: $request->user(),
+            perPage: $request->perPage(),
             search: $request->query('search'),
+            active: $request->activeFilter(),
         );
 
         return RoomResource::collection($rooms);

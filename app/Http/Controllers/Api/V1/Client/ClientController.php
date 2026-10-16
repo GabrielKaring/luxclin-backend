@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api\V1\Client;
 use App\Enums\AppointmentStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Client\ClientAppointmentsRequest;
+use App\Http\Requests\Client\IndexClientRequest;
 use App\Http\Requests\Client\StoreClientRequest;
 use App\Http\Requests\Client\UpdateClientRequest;
 use App\Http\Resources\ClientAppointmentResource;
@@ -57,18 +58,13 @@ class ClientController extends Controller
     #[ResponseField('data.completed_sessions', 'integer', 'Quantidade de atendimentos concluídos')]
     #[ResponseField('data.last_visit', 'string', 'Início do concluído mais recente; null sem concluídos', nullable: true)]
     #[ResponseField('data.is_new', 'boolean', 'Primeiro concluído nos últimos 30 dias ou, sem concluídos, cadastro nos últimos 30 dias, no fuso da clínica')]
-    public function index(Request $request): AnonymousResourceCollection
+    public function index(IndexClientRequest $request): AnonymousResourceCollection
     {
-        $active = match ($request->query('active')) {
-            'true', '1' => true,
-            'false', '0' => false,
-            default => null,
-        };
-
         $clients = $this->clientService->list(
             actor: $request->user(),
+            perPage: $request->perPage(),
             search: $request->query('search'),
-            active: $active,
+            active: $request->activeFilter(),
         );
 
         return ClientListItemResource::collection($clients);
