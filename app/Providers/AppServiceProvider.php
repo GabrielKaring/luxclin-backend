@@ -4,19 +4,29 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Models\Clinic;
+use App\Models\ClinicSubscription;
 use App\OAuth\Grants\ClinicOnboardingGrant;
 use App\Policies\ProfessionalPolicy;
 use App\Repositories\Contracts\AppointmentActivityRepositoryInterface;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
+use App\Repositories\Contracts\BillingAuditRepositoryInterface;
+use App\Repositories\Contracts\BillingCheckoutRepositoryInterface;
+use App\Repositories\Contracts\BillingPaymentRepositoryInterface;
+use App\Repositories\Contracts\BillingPriceRepositoryInterface;
+use App\Repositories\Contracts\BillingRefusedRenewalRepositoryInterface;
+use App\Repositories\Contracts\BillingWebhookEventRepositoryInterface;
 use App\Repositories\Contracts\ClientAlertRepositoryInterface;
 use App\Repositories\Contracts\ClientDocumentRepositoryInterface;
 use App\Repositories\Contracts\ClientNoteRepositoryInterface;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use App\Repositories\Contracts\ClinicBusinessHourRepositoryInterface;
+use App\Repositories\Contracts\ClinicNoticeMarkRepositoryInterface;
 use App\Repositories\Contracts\ClinicPurgeRepositoryInterface;
 use App\Repositories\Contracts\ClinicRegistrationIntentRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
+use App\Repositories\Contracts\ClinicSubscriptionRepositoryInterface;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
 use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
 use App\Repositories\Contracts\EquipmentRepositoryInterface;
@@ -26,7 +36,9 @@ use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
 use App\Repositories\Contracts\LoginAuditLogRepositoryInterface;
 use App\Repositories\Contracts\MaintenanceWindowRepositoryInterface;
 use App\Repositories\Contracts\MedicalRecordAuditRepositoryInterface;
+use App\Repositories\Contracts\PendingFileDeletionRepositoryInterface;
 use App\Repositories\Contracts\PermissionAuditRepositoryInterface;
+use App\Repositories\Contracts\PortalRegistrationIntentRepositoryInterface;
 use App\Repositories\Contracts\PrivacyAuditRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\ProcedureSequenceRepositoryInterface;
@@ -38,19 +50,28 @@ use App\Repositories\Contracts\RoomRepositoryInterface;
 use App\Repositories\Contracts\SetupGuideRepositoryInterface;
 use App\Repositories\Contracts\TokenRepositoryInterface;
 use App\Repositories\Contracts\TrialAuditRepositoryInterface;
+use App\Repositories\Contracts\TrialFingerprintRepositoryInterface;
 use App\Repositories\Contracts\UndeliverableAddressRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Repositories\Eloquent\AppointmentActivityRepository;
 use App\Repositories\Eloquent\AppointmentRepository;
+use App\Repositories\Eloquent\BillingAuditRepository;
+use App\Repositories\Eloquent\BillingCheckoutRepository;
+use App\Repositories\Eloquent\BillingPaymentRepository;
+use App\Repositories\Eloquent\BillingPriceRepository;
+use App\Repositories\Eloquent\BillingRefusedRenewalRepository;
+use App\Repositories\Eloquent\BillingWebhookEventRepository;
 use App\Repositories\Eloquent\ClientAlertRepository;
 use App\Repositories\Eloquent\ClientDocumentRepository;
 use App\Repositories\Eloquent\ClientNoteRepository;
 use App\Repositories\Eloquent\ClientRepository;
 use App\Repositories\Eloquent\ClinicalRecordRepository;
 use App\Repositories\Eloquent\ClinicBusinessHourRepository;
+use App\Repositories\Eloquent\ClinicNoticeMarkRepository;
 use App\Repositories\Eloquent\ClinicPurgeRepository;
 use App\Repositories\Eloquent\ClinicRegistrationIntentRepository;
 use App\Repositories\Eloquent\ClinicRepository;
+use App\Repositories\Eloquent\ClinicSubscriptionRepository;
 use App\Repositories\Eloquent\CommissionRepository;
 use App\Repositories\Eloquent\DataSubjectRequestRepository;
 use App\Repositories\Eloquent\EquipmentRepository;
@@ -60,7 +81,9 @@ use App\Repositories\Eloquent\InvitationTokenRepository;
 use App\Repositories\Eloquent\LoginAuditLogRepository;
 use App\Repositories\Eloquent\MaintenanceWindowRepository;
 use App\Repositories\Eloquent\MedicalRecordAuditRepository;
+use App\Repositories\Eloquent\PendingFileDeletionRepository;
 use App\Repositories\Eloquent\PermissionAuditRepository;
+use App\Repositories\Eloquent\PortalRegistrationIntentRepository;
 use App\Repositories\Eloquent\PrivacyAuditRepository;
 use App\Repositories\Eloquent\ProcedureRepository;
 use App\Repositories\Eloquent\ProcedureSequenceRepository;
@@ -72,11 +95,17 @@ use App\Repositories\Eloquent\RoomRepository;
 use App\Repositories\Eloquent\SetupGuideRepository;
 use App\Repositories\Eloquent\TokenRepository;
 use App\Repositories\Eloquent\TrialAuditRepository;
+use App\Repositories\Eloquent\TrialFingerprintRepository;
 use App\Repositories\Eloquent\UndeliverableAddressRepository;
 use App\Repositories\Eloquent\UserRepository;
 use App\Rules\BcryptSafeLength;
+use App\Services\Analytics\Contracts\NextProcedureClientInterface;
 use App\Services\Analytics\Contracts\PropensityClientInterface;
+use App\Services\Analytics\HttpNextProcedureClient;
 use App\Services\Analytics\HttpPropensityClient;
+use App\Services\Billing\AbacatePay\HttpAbacatePayClient;
+use App\Services\Billing\Contracts\PaymentGatewayInterface;
+use App\Services\Billing\EntitlementService;
 use App\Services\Mail\Contracts\MxResolverInterface;
 use App\Services\Mail\DnsMxResolver;
 use App\Services\Pdf\Contracts\PdfRendererInterface;
@@ -118,10 +147,12 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(ClientRepositoryInterface::class, ClientRepository::class);
         $this->app->bind(ClinicRepositoryInterface::class, ClinicRepository::class);
         $this->app->bind(ClinicRegistrationIntentRepositoryInterface::class, ClinicRegistrationIntentRepository::class);
+        $this->app->bind(PortalRegistrationIntentRepositoryInterface::class, PortalRegistrationIntentRepository::class);
         $this->app->bind(ClinicBusinessHourRepositoryInterface::class, ClinicBusinessHourRepository::class);
         $this->app->bind(ClinicPurgeRepositoryInterface::class, ClinicPurgeRepository::class);
         $this->app->bind(DataSubjectRequestRepositoryInterface::class, DataSubjectRequestRepository::class);
         $this->app->bind(UndeliverableAddressRepositoryInterface::class, UndeliverableAddressRepository::class);
+        $this->app->bind(PendingFileDeletionRepositoryInterface::class, PendingFileDeletionRepository::class);
         $this->app->bind(TokenRepositoryInterface::class, TokenRepository::class);
         $this->app->bind(RefreshTokenRotationRepositoryInterface::class, RefreshTokenRotationRepository::class);
         $this->app->bind(InvitationTokenRepositoryInterface::class, InvitationTokenRepository::class);
@@ -130,6 +161,15 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(PrivacyAuditRepositoryInterface::class, PrivacyAuditRepository::class);
         $this->app->bind(PermissionAuditRepositoryInterface::class, PermissionAuditRepository::class);
         $this->app->bind(TrialAuditRepositoryInterface::class, TrialAuditRepository::class);
+        $this->app->bind(BillingAuditRepositoryInterface::class, BillingAuditRepository::class);
+        $this->app->bind(TrialFingerprintRepositoryInterface::class, TrialFingerprintRepository::class);
+        $this->app->bind(ClinicSubscriptionRepositoryInterface::class, ClinicSubscriptionRepository::class);
+        $this->app->bind(BillingPriceRepositoryInterface::class, BillingPriceRepository::class);
+        $this->app->bind(BillingCheckoutRepositoryInterface::class, BillingCheckoutRepository::class);
+        $this->app->bind(BillingPaymentRepositoryInterface::class, BillingPaymentRepository::class);
+        $this->app->bind(BillingRefusedRenewalRepositoryInterface::class, BillingRefusedRenewalRepository::class);
+        $this->app->bind(ClinicNoticeMarkRepositoryInterface::class, ClinicNoticeMarkRepository::class);
+        $this->app->bind(BillingWebhookEventRepositoryInterface::class, BillingWebhookEventRepository::class);
         $this->app->bind(FeatureSnapshotRepositoryInterface::class, FeatureSnapshotRepository::class);
         $this->app->bind(FeatureSourceRepositoryInterface::class, FeatureSourceRepository::class);
         $this->app->bind(ProcedureSequenceRepositoryInterface::class, ProcedureSequenceRepository::class);
@@ -138,8 +178,11 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(MxResolverInterface::class, DnsMxResolver::class);
         $this->app->bind(PdfRendererInterface::class, DompdfRenderer::class);
         $this->app->bind(PropensityClientInterface::class, HttpPropensityClient::class);
+        $this->app->bind(NextProcedureClientInterface::class, HttpNextProcedureClient::class);
+        $this->app->bind(PaymentGatewayInterface::class, HttpAbacatePayClient::class);
 
         $this->app->singleton(WorkerHeartbeatService::class);
+        $this->app->scoped(EntitlementService::class);
     }
 
     public function boot(): void
@@ -166,9 +209,13 @@ class AppServiceProvider extends ServiceProvider
         $this->limitTokenRefresh();
         $this->limitCredentialExchange();
         $this->limitInternalFeatureStore();
+        $this->limitBillingCheckout();
+        $this->limitBillingVerify();
+        $this->limitBillingWebhook();
         $this->definePasswordPolicy();
         $this->defineAbilities();
         $this->recordWorkerHeartbeat();
+        $this->forgetPlanModulesOnWrite();
     }
 
     private function defineAbilities(): void
@@ -187,6 +234,22 @@ class AppServiceProvider extends ServiceProvider
     private function recordWorkerHeartbeat(): void
     {
         Queue::looping(fn () => app(WorkerHeartbeatService::class)->beat());
+    }
+
+    // Os módulos que o EntitlementService guarda por clínica valem até a próxima gravação da clínica
+    // ou da assinatura dela, inclusive dentro da mesma requisição, do mesmo job ou do mesmo comando.
+    private function forgetPlanModulesOnWrite(): void
+    {
+        $forget = function (?string $clinicId): void {
+            if ($clinicId !== null && $this->app->resolved(EntitlementService::class)) {
+                $this->app->make(EntitlementService::class)->forget($clinicId);
+            }
+        };
+
+        Clinic::saved(fn (Clinic $clinic) => $forget($clinic->id));
+        Clinic::deleted(fn (Clinic $clinic) => $forget($clinic->id));
+        ClinicSubscription::saved(fn (ClinicSubscription $subscription) => $forget($subscription->clinic_id));
+        ClinicSubscription::deleted(fn (ClinicSubscription $subscription) => $forget($subscription->clinic_id));
     }
 
     private function definePasswordPolicy(): void
@@ -238,25 +301,18 @@ class AppServiceProvider extends ServiceProvider
 
     private function limitPortalRegister(): void
     {
-        RateLimiter::for('portal-register', fn (Request $request): array => [
+        RateLimiter::for('portal-register', fn (Request $request): array => self::withAddressLimit($request, 'portal-register', [
             Limit::perMinute(30)->by('portal-register:minute:'.$request->ip()),
             Limit::perHour(60)->by('portal-register:hour:'.$request->ip()),
-        ]);
+        ]));
     }
 
     private function limitClinicRegistration(): void
     {
-        RateLimiter::for('clinic-registration', function (Request $request): array {
-            $email = $request->input('email');
-
-            return array_values(array_filter([
-                Limit::perMinute(5)->by('clinic-registration:ip:minute:'.$request->ip()),
-                Limit::perHour(20)->by('clinic-registration:ip:hour:'.$request->ip()),
-                is_string($email) && $email !== ''
-                    ? Limit::perHour(3)->by('clinic-registration:email:'.Email::fingerprint($email))
-                    : null,
-            ], static fn (?Limit $limit): bool => $limit !== null));
-        });
+        RateLimiter::for('clinic-registration', fn (Request $request): array => self::withAddressLimit($request, 'clinic-registration', [
+            Limit::perMinute(5)->by('clinic-registration:ip:minute:'.$request->ip()),
+            Limit::perHour(20)->by('clinic-registration:ip:hour:'.$request->ip()),
+        ]));
     }
 
     private function limitPasswordReset(): void
@@ -369,10 +425,53 @@ class AppServiceProvider extends ServiceProvider
         });
     }
 
+    private function limitBillingCheckout(): void
+    {
+        RateLimiter::for('billing-checkout', fn (Request $request): array => [
+            Limit::perMinute(5)->by(self::userKey($request, 'billing-checkout:minute')),
+            Limit::perHour(30)->by(self::userKey($request, 'billing-checkout:hour')),
+        ]);
+    }
+
+    // Cada verificação consulta o gateway: o botão não pode virar martelo na API dele.
+    private function limitBillingVerify(): void
+    {
+        RateLimiter::for('billing-verify', fn (Request $request): array => [
+            Limit::perMinute(3)->by(self::userKey($request, 'billing-verify:minute')),
+            Limit::perHour(20)->by(self::userKey($request, 'billing-verify:hour')),
+        ]);
+    }
+
+    private function limitBillingWebhook(): void
+    {
+        RateLimiter::for('billing-webhook', fn (Request $request): array => [
+            Limit::perMinute(120)->by('billing-webhook:'.$request->ip()),
+        ]);
+    }
+
     /** Prefixo por balde: estourar um limiter não pode consumir o orçamento de outro. */
     private static function userKey(Request $request, string $bucket): string
     {
         return $bucket.':'.$request->user()->getAuthIdentifier();
+    }
+
+    /**
+     * Acrescenta aos tetos por IP o de 3 por hora por endereço digitado. A
+     * chave é o `Email::fingerprint`, sem consulta ao banco: endereço com e sem
+     * conta gastam o balde do mesmo jeito.
+     *
+     * @param  list<Limit>  $ipLimits
+     * @return list<Limit>
+     */
+    private static function withAddressLimit(Request $request, string $bucket, array $ipLimits): array
+    {
+        $email = $request->input('email');
+
+        if (! is_string($email) || $email === '') {
+            return $ipLimits;
+        }
+
+        return [...$ipLimits, Limit::perHour(3)->by($bucket.':email:'.Email::fingerprint($email))];
     }
 
     private static function emailKey(Request $request): string

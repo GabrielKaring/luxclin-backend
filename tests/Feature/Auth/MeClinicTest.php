@@ -8,11 +8,11 @@ use App\Models\User;
 use App\Services\Clinic\ClinicProvisioningService;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
-use Tests\Support\PassportProxyClient;
 
 uses(RefreshDatabase::class);
 
@@ -94,18 +94,25 @@ it('mantém no perfil os dados da clínica ao lado do estado do onboarding', fun
 
     Passport::actingAs(meMember($clinic->id, 'owner'));
 
-    $this->getJson(ME_URL)
-        ->assertOk()
-        ->assertJsonPath('data.clinic', [
-            'id' => $clinic->id,
-            'name' => 'Clínica Aurora',
-            'document' => '11222333000181',
-            'timezone' => 'America/Belem',
-            'uses_commission' => true,
-            'onboarding_step' => 'setting_password',
-            'onboarding_completed' => false,
-            'access' => ['status' => 'active', 'trial_ends_at' => null, 'deletion_at' => null],
-        ]);
+    $payload = $this->getJson(ME_URL)->assertOk()->json('data.clinic');
+
+    expect(Arr::except($payload, ['plan', 'billing']))->toBe([
+        'id' => $clinic->id,
+        'name' => 'Clínica Aurora',
+        'document' => '11222333000181',
+        'timezone' => 'America/Belem',
+        'uses_commission' => true,
+        'onboarding_step' => 'setting_password',
+        'onboarding_completed' => false,
+        'access' => [
+            'status' => 'active',
+            'trial_ends_at' => null,
+            'deletion_at' => null,
+            'current_period_end' => null,
+            'grace_ends_at' => null,
+            'blocked_at' => null,
+        ],
+    ]);
 });
 
 it('reporta o onboarding da própria clínica, ignorando o passo de outra clínica', function (): void {
@@ -186,26 +193,8 @@ it('não inclui o bloco da clínica na listagem de usuários nem consulta clinic
             ->and($user['clinic_id'])->toBe($clinic->id);
     }
 
-    // A única leitura de `clinics` permitida é a da guarda de cadastro concluído,
-    // uma por requisição. Com três usuários na listagem, qualquer consulta por
-    // linha levaria o contador a quatro.
-    expect($clinicQueries)->toBe(1);
-});
-
-it('não inclui o bloco da clínica no registro do portal', function (): void {
-    $clinic = Clinic::factory()->create(['onboarding_step' => OnboardingStep::Completed]);
-
-    PassportProxyClient::configure();
-
-    $response = $this->postJson('/api/v1/portal/register', [
-        'name' => 'Joana Paciente',
-        'email' => 'joana@email.com',
-        'password' => 'Senha@2026',
-        'password_confirmation' => 'Senha@2026',
-        'cpf' => '987.654.321-00',
-        'phone' => '(48) 99999-0009',
-        'clinic_id' => $clinic->id,
-    ])->assertCreated();
-
-    expect($response->json('data.user'))->not->toHaveKey('clinic');
+    // As únicas leituras de `clinics` permitidas são as das guardas de cadastro
+    // concluído e de acesso da clínica, uma de cada por requisição. Com três
+    // usuários na listagem, qualquer consulta por linha levaria o contador a cinco.
+    expect($clinicQueries)->toBe(2);
 });

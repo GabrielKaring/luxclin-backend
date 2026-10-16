@@ -6,8 +6,12 @@ namespace App\Services\Ml;
 
 use App\DTOs\Ml\FeatureCompletenessData;
 use App\DTOs\Ml\FeatureStoreBuildData;
+use App\Enums\PlanModule;
 use App\Exceptions\ClinicNotFoundException;
+use App\Exceptions\ClinicOutsideFeatureStoreException;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
+use App\Services\Billing\EntitlementService;
+use App\Services\Clinic\ClinicAccessService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -17,6 +21,8 @@ class FeatureStoreBuildService
     public function __construct(
         private readonly ClinicRepositoryInterface $clinics,
         private readonly FeatureMaterializationService $materialization,
+        private readonly EntitlementService $entitlements,
+        private readonly ClinicAccessService $access,
     ) {}
 
     public function buildForDate(CarbonImmutable $featureDate, ?string $clinicId = null): FeatureStoreBuildData
@@ -42,14 +48,28 @@ class FeatureStoreBuildService
     private function resolveClinics(?string $clinicId): array
     {
         if ($clinicId === null) {
-            return $this->clinics->activeIds();
+            return array_values(array_filter($this->clinics->activeIds(), fn (string $id): bool => $this->isServed($id)));
         }
 
         if (! Str::isUuid($clinicId) || ! $this->clinics->exists($clinicId)) {
             throw ClinicNotFoundException::withId($clinicId);
         }
 
+        if (! $this->isServed($clinicId)) {
+            throw ClinicOutsideFeatureStoreException::withId($clinicId);
+        }
+
         return [$clinicId];
+    }
+
+    // Só materializa para quem pode ler o resultado: módulo no plano e acesso não bloqueado.
+    private function isServed(string $clinicId): bool
+    {
+        $clinic = $this->clinics->find($clinicId);
+
+        return $clinic !== null
+            && $this->entitlements->hasModule($clinic, PlanModule::PredictiveAnalytics)
+            && $this->access->accessOf($clinic)->status->allowsReads();
     }
 
     private function report(

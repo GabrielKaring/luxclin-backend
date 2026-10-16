@@ -153,7 +153,7 @@ class ClinicalRecordService
                     "Clínica do agendamento {$appointment->id} não encontrada."
                 );
 
-                if ($clinic->uses_commission) {
+                if ($this->commissions->generatesCommissionFor($clinic, $appointment)) {
                     $this->commissions->generateForAppointment($appointment);
                 }
             }

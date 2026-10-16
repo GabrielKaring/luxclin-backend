@@ -3,7 +3,12 @@
 declare(strict_types=1);
 
 use App\DTOs\Ml\FeatureCompletenessData;
+use App\Enums\ClinicAccessStatus;
+use App\Models\Clinic;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
+use App\Services\Billing\EntitlementService;
+use App\Services\Clinic\ClinicAccess;
+use App\Services\Clinic\ClinicAccessService;
 use App\Services\Ml\FeatureMaterializationService;
 use App\Services\Ml\FeatureStoreBuildService;
 use Carbon\CarbonImmutable;
@@ -34,7 +39,13 @@ beforeEach(function (): void {
     $this->featureDate = CarbonImmutable::parse('2026-06-15');
     $this->clinics = Mockery::mock(ClinicRepositoryInterface::class);
     $this->materialization = Mockery::mock(FeatureMaterializationService::class);
-    $this->service = new FeatureStoreBuildService($this->clinics, $this->materialization);
+    $entitlements = Mockery::mock(EntitlementService::class);
+    $access = Mockery::mock(ClinicAccessService::class);
+    $this->service = new FeatureStoreBuildService($this->clinics, $this->materialization, $entitlements, $access);
+
+    $this->clinics->shouldReceive('find')->andReturn(new Clinic);
+    $entitlements->shouldReceive('hasModule')->andReturnTrue();
+    $access->shouldReceive('accessOf')->andReturn(new ClinicAccess(ClinicAccessStatus::Active));
 
     config(['ml.min_completeness' => 0.8, 'ml.min_history_days' => 90]);
 });

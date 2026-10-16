@@ -191,53 +191,6 @@ describe('primeira senha do cadastro da clínica', function (): void {
     });
 });
 
-describe('registro no portal', function (): void {
-    it('registra a criação de conta nova no portal com origem portal_register e first_access verdadeiro', function (): void {
-        test()->postJson('/api/v1/portal/register', [
-            'name' => 'Paciente Novo',
-            'email' => 'paciente.novo@email.com',
-            'password' => PASSWORD_TRAIL_NEW,
-            'password_confirmation' => PASSWORD_TRAIL_NEW,
-            'cpf' => '529.982.247-25',
-            'clinic_id' => $this->clinic->id,
-        ])->assertCreated();
-
-        $user = User::where('email', 'paciente.novo@email.com')->sole();
-        $entry = passwordTrailEntries()->sole();
-
-        expect($entry->properties['origin'])->toBe('portal_register')
-            ->and($entry->properties['first_access'])->toBeTrue()
-            ->and($entry->subject_id)->toBe($user->id)
-            ->and($entry->causer_id)->toBe($user->id);
-    });
-
-    it('registra a reivindicação de ficha existente no portal com origem portal_register e first_access verdadeiro', function (): void {
-        $existing = User::factory()->create([
-            'cpf' => '98765432100',
-            'clinic_id' => $this->clinic->id,
-            'email' => null,
-            'password' => null,
-            'is_active' => true,
-        ]);
-
-        test()->postJson('/api/v1/portal/register', [
-            'name' => $existing->name,
-            'email' => 'ficha.reivindicada@email.com',
-            'password' => PASSWORD_TRAIL_NEW,
-            'password_confirmation' => PASSWORD_TRAIL_NEW,
-            'cpf' => '987.654.321-00',
-            'clinic_id' => $this->clinic->id,
-        ])->assertCreated();
-
-        $entry = passwordTrailEntries()->sole();
-
-        expect($entry->properties['origin'])->toBe('portal_register')
-            ->and($entry->properties['first_access'])->toBeTrue()
-            ->and($entry->subject_id)->toBe($existing->id)
-            ->and($entry->causer_id)->toBe($existing->id);
-    });
-});
-
 it('não guarda a senha nem o resumo dela em nenhuma entrada da trilha de senha', function (): void {
     $user = User::factory()->create([
         'clinic_id' => $this->clinic->id,

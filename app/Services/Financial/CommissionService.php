@@ -8,11 +8,14 @@ use App\DTOs\Financial\CommissionListData;
 use App\DTOs\Financial\FinancialScope;
 use App\Enums\CommissionStatus;
 use App\Enums\CommissionType;
+use App\Enums\PlanModule;
 use App\Models\Appointment;
+use App\Models\Clinic;
 use App\Models\Commission;
 use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
+use App\Services\Billing\EntitlementService;
 use App\Services\Clinic\ClinicProfile;
 use Carbon\CarbonInterface;
 use DomainException;
@@ -27,6 +30,7 @@ class CommissionService
         private readonly CommissionRepositoryInterface $commissions,
         private readonly ClinicProfile $clinic,
         private readonly AppointmentRepositoryInterface $appointments,
+        private readonly EntitlementService $entitlements,
     ) {}
 
     public function list(User $actor, ?string $professionalId = null, ?string $period = null): CommissionListData
@@ -89,6 +93,14 @@ class CommissionService
         ];
     }
 
+    // Atendimento de antes do módulo financeiro não gera comissão: um rascunho antigo
+    // finalizado depois de um upgrade não vira repasse de um período que não foi pago.
+    public function generatesCommissionFor(Clinic $clinic, Appointment $appointment): bool
+    {
+        return $clinic->uses_commission
+            && $this->entitlements->financialModuleCovers($clinic, $appointment->starts_at);
+    }
+
     public function generateForAppointment(Appointment $appointment): Commission
     {
         if (! $appointment->isCompleted()) {
@@ -129,7 +141,7 @@ class CommissionService
 
     public function closePeriod(string $clinicId, string $period): array
     {
-        if (! $this->clinic->usesCommission($clinicId)) {
+        if (! $this->worksWithCommission($clinicId)) {
             throw ValidationException::withMessages(['period' => 'Esta clínica não trabalha com comissão.']);
         }
 
@@ -178,8 +190,14 @@ class CommissionService
 
     public function tracksCommissionIn(string $clinicId, string $period): bool
     {
-        return $this->clinic->usesCommission($clinicId)
+        return $this->worksWithCommission($clinicId)
             || $this->commissions->existsForPeriod($clinicId, $period);
+    }
+
+    private function worksWithCommission(string $clinicId): bool
+    {
+        return $this->clinic->usesCommission($clinicId)
+            && $this->entitlements->hasModuleInClinic($clinicId, PlanModule::Financial);
     }
 
     private function monthOf(Appointment $appointment): CarbonInterface

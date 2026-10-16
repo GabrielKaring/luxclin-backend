@@ -24,6 +24,7 @@ class ClinicSettingsService
         private readonly ClinicRepositoryInterface $clinics,
         private readonly ClinicBusinessHourRepositoryInterface $businessHours,
         private readonly AppointmentReviewFlagging $reviewFlagging,
+        private readonly ClinicTrialService $trials,
     ) {}
 
     /**
@@ -81,8 +82,14 @@ class ClinicSettingsService
 
             $this->clinics->markSettingsConfirmed($clinic->id, now());
 
+            $updated = $this->updateClinic($clinic, $data);
+
+            if (isset($data['document'])) {
+                $updated = $this->trials->documentInformed($updated);
+            }
+
             return new ClinicSettingsUpdate(
-                $this->withSchedule($this->updateClinic($clinic, $data)),
+                $this->withSchedule($updated),
                 $this->flaggedPayload($flagged),
             );
         });

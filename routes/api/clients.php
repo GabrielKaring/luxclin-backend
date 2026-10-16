@@ -20,10 +20,12 @@ use Illuminate\Support\Facades\Route;
 | paciente pelo prontuário; nesse caminho, sem medical-records.full-access, o
 | ClientService só entrega quem ele atendeu.
 | Clientes são usuários com o papel 'client'.
+| Com a clínica bloqueada, a listagem e o PDF do prontuário continuam
+| abertos: são o caminho para levar os prontuários embora.
 |
 */
 
-Route::get('/clients', [ClientController::class, 'index'])->middleware('permission:patients.view|medical-records.view');
+Route::get('/clients', [ClientController::class, 'index'])->middleware('permission:patients.view|medical-records.view')->withoutMiddleware('clinic.readable');
 Route::post('/clients', [ClientController::class, 'store'])->middleware('permission:patients.create');
 Route::get('/clients/{client}', [ClientController::class, 'show'])->middleware('permission:patients.view|medical-records.view');
 Route::get('/clients/{client}/appointments', [ClientController::class, 'appointments'])->middleware('permission:patients.view|medical-records.view');
@@ -36,7 +38,7 @@ Route::get('/clients/{client}/notes', [ClientNoteController::class, 'index'])->m
 Route::post('/clients/{client}/notes', [ClientNoteController::class, 'store'])->middleware('permission:medical-records.create');
 Route::put('/clients/{client}/notes/{id}', [ClientNoteController::class, 'update'])->middleware('permission:medical-records.update')->whereUuid('id');
 Route::delete('/clients/{client}/notes/{id}', [ClientNoteController::class, 'destroy'])->middleware('permission:medical-records.update')->whereUuid('id');
-Route::get('/clients/{client}/medical-record.pdf', MedicalRecordExportController::class)->middleware(['permission:medical-records.view', 'throttle:medical-record-export']);
+Route::get('/clients/{client}/medical-record.pdf', MedicalRecordExportController::class)->middleware(['permission:medical-records.view', 'throttle:medical-record-export'])->withoutMiddleware('clinic.readable');
 Route::get('/clients/{client}/documents', [ClientDocumentController::class, 'index'])->middleware('permission:medical-records.view');
 Route::post('/clients/{client}/documents', [ClientDocumentController::class, 'store'])->middleware(['permission:medical-records.create', 'throttle:clinical-upload']);
 Route::delete('/clients/{client}/documents/{id}', [ClientDocumentController::class, 'destroy'])->middleware('permission:medical-records.update')->whereUuid('id');

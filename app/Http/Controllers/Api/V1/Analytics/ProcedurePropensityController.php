@@ -15,7 +15,7 @@ use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
 use Knuckles\Scribe\Attributes\Response;
 
-#[Group('Analytics', 'Recomendação de procedimentos: as faixas etárias que a recebem e a propensão calculada pelo serviço de ML')]
+#[Group('Analytics', 'Recomendação de procedimentos: as faixas etárias que a recebem, a propensão e os próximos procedimentos calculados pelo serviço de ML')]
 class ProcedurePropensityController extends Controller
 {
     public function __construct(

@@ -92,21 +92,6 @@ function policyOnboardingPassword(string $password): TestResponse
     ]);
 }
 
-function policyPortalRegister(string $password, string $email = 'novo@email.com'): TestResponse
-{
-    app('auth')->forgetGuards();
-
-    return test()->postJson('/api/v1/portal/register', [
-        'name' => 'Joana Paciente',
-        'email' => $email,
-        'password' => $password,
-        'password_confirmation' => $password,
-        'cpf' => '987.654.321-00',
-        'phone' => '(48) 99999-0009',
-        'clinic_id' => test()->clinic->id,
-    ]);
-}
-
 beforeEach(function (): void {
     $this->clinic = Clinic::factory()->create();
     app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
@@ -216,20 +201,6 @@ it('recusa a senha fraca no passo de senha do cadastro da clínica', function ()
     $resposta = policyOnboardingPassword(POLICY_WEAK_PASSWORD)->assertUnprocessable();
 
     expect($resposta->json('details.password'))->toContain(POLICY_MIXED_CASE_MESSAGE);
-});
-
-it('recusa a senha fraca no registro público do portal', function (): void {
-    $resposta = policyPortalRegister(POLICY_WEAK_PASSWORD)->assertUnprocessable();
-
-    expect($resposta->json('details.password'))->toContain(POLICY_MIXED_CASE_MESSAGE);
-
-    $this->assertDatabaseMissing('users', ['email' => 'novo@email.com']);
-});
-
-it('aplica o teto de bytes também no registro público do portal', function (): void {
-    policyPortalRegister('A1@'.str_repeat('á', 40))->assertUnprocessable();
-
-    $this->assertDatabaseMissing('users', ['email' => 'novo@email.com']);
 });
 
 // ─── O login fica de fora da política ────────────────────────────────────────

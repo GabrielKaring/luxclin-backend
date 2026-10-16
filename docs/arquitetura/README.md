@@ -24,7 +24,8 @@ ela funciona por dentro, sempre apontando para os arquivos reais do código.
 | 15 | [Observabilidade: APM, log estruturado e o que fica para o painel](15-observabilidade.md) | Por que Sentry, onde o log JSON vai parar com retenção e o que impede dado pessoal de sair da aplicação |
 | 16 | [Feature store de ML: materialização, rotas internas e dicionário](16-feature-store-ml.md) | Como a API calcula e serve as features e os agregados que o serviço de ML consome, e o que o snapshot de uma data realmente descreve. Também mostra como a API consulta a recomendação de volta |
 | 17 | [CI do backend: lint, fatias de teste e pisos de cobertura](17-ci-testes.md) | Por que o CI roda cada teste uma vez, em fatias paralelas, com os três pisos medidos no clover juntado e a spec dentro do lint, os tempos de cada desenho e o que pesa em cada teste |
-| 18 | [Teste gratuito: ciclo de vida da clínica em teste](18-teste-gratuito-ciclo-de-vida.md) | Estados de acesso, o bloqueio de escrita `TRIAL_EXPIRED`, a rotina que vence, avisa e elimina, e o que a eliminação apaga e deixa para trás |
+| 18 | [Teste gratuito: ciclo de vida da clínica em teste](18-teste-gratuito-ciclo-de-vida.md) | Estados de acesso, o bloqueio de escrita `TRIAL_EXPIRED`, a rotina que lembra, vence, avisa e elimina, e o que a eliminação apaga e deixa para trás |
+| 19 | [Assinatura e cobrança: planos, régua de acesso e o gateway](19-assinatura-e-cobranca.md) | Planos e módulos pagos, a régua `past_due` → `suspended` → `blocked`, checkout e webhook da AbacatePay, renovação, troca de plano, cancelamento, e-mails da cobrança e os riscos aceitos |
 
 Os requisitos funcionais, as user stories, os requisitos não funcionais e a matriz de rastreabilidade
 estão em [`docs/requisitos/`](../requisitos/README.md).
@@ -40,6 +41,9 @@ documentação deve ser atualizada.
 - Respostas de sucesso: `{"data": ...}`. Erros padronizados (handlers em `bootstrap/app.php`):
   `{"error": true, "code": "...", "message": "...", "details": {...}}` com os códigos
   `VALIDATION_ERROR` (422), `RESOURCE_CONFLICT` (409), `NOT_FOUND` (404), `UNAUTHENTICATED` (401),
-  `FORBIDDEN` (403), `ONBOARDING_INCOMPLETE` (403), `TRIAL_EXPIRED` (403), `TOO_MANY_REQUESTS` (429),
-  `MAIL_CONFIGURATION_ERROR` (500) e `SERVICE_UNAVAILABLE` (503).
+  `INVALID_SIGNATURE` (401), `FORBIDDEN` (403), `ONBOARDING_INCOMPLETE` (403), `TRIAL_EXPIRED` (403),
+  `SUBSCRIPTION_INACTIVE` (403), `CLINIC_ACCESS_BLOCKED` (403), `PLAN_UPGRADE_REQUIRED` (403),
+  `TOO_MANY_REQUESTS` (429), `MAIL_CONFIGURATION_ERROR` (500) e `SERVICE_UNAVAILABLE` (503). Os 403 que
+  valem para quase toda rota estão juntos no [documento 14](14-documentacao-da-api.md), "Os 403
+  transversais".
 - Ambiente via Laravel Sail (Docker): `sail up -d` antes de qualquer comando.

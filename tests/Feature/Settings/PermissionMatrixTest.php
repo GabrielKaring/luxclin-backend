@@ -3,7 +3,10 @@
 declare(strict_types=1);
 
 use App\Enums\PermissionName;
+use App\Enums\PlanCode;
+use App\Enums\SubscriptionStatus;
 use App\Models\Clinic;
+use App\Models\ClinicSubscription;
 use App\Models\User;
 use App\Repositories\Contracts\PermissionAuditRepositoryInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -130,7 +133,7 @@ it('recusa editar o owner com FORBIDDEN, sem tirar dele a gestão da equipe nem 
         ->assertJsonPath('error', true)
         ->assertJsonPath('code', 'FORBIDDEN');
 
-    expect(permissionMatrixGranted($this->clinic, 'owner'))->toBe(permissionMatrixCatalog())
+    expect(permissionMatrixGranted($this->clinic, 'owner'))->toBe(permissionMatrixSorted([...permissionMatrixCatalog(), 'billing.manage']))
         ->and(permissionMatrixTrail()->count())->toBe(0);
 
     $this->getJson('/api/v1/settings/permissions')->assertOk();
@@ -185,6 +188,7 @@ it('rejeita com VALIDATION_ERROR o conjunto que não é uma lista de permissões
 })->with([
     'permissão fora do catálogo' => [['permissions' => ['appointments.view-all', 'appointments.delete']]],
     'permissão do portal do paciente' => [['permissions' => ['patients.view-own-portal']]],
+    'permissão da assinatura, que é só do owner' => [['permissions' => ['appointments.view-all', 'billing.manage']]],
     'permissão repetida' => [['permissions' => ['appointments.edit', 'appointments.edit']]],
     'campo ausente' => [[]],
     'objeto associativo em vez de lista' => [['permissions' => ['a' => 'dashboard.view']]],
@@ -324,4 +328,64 @@ it('aceita o papel e o corpo de exemplo que a spec publica para a troca de permi
         ->assertOk()
         ->assertJsonPath('data.name', $exampleRole)
         ->assertJsonPath('data.permissions', $exampleBody['permissions']);
+});
+
+describe('com a limitação por plano ligada', function (): void {
+    beforeEach(function (): void {
+        config(['billing.enforce_modules' => true]);
+    });
+
+    it('mostra em cada módulo da matriz se ele faz parte do plano da clínica e, quando não faz, o menor plano que o inclui', function (): void {
+        ClinicSubscription::factory()->plan(PlanCode::Profissional)->create(['clinic_id' => $this->clinic->id]);
+
+        Passport::actingAs($this->owner);
+
+        $availability = collect($this->getJson('/api/v1/settings/permissions')->assertOk()->json('data.modules'))
+            ->mapWithKeys(fn (array $module): array => [$module['key'] => [$module['available'], $module['required_plan']]]);
+
+        expect($availability->only(['financial', 'analytics'])->all())->toBe(['financial' => [true, null], 'analytics' => [false, 'premium']])
+            ->and($availability->except(['financial', 'analytics'])->unique()->values()->all())->toBe([[true, null]]);
+    });
+
+    it('recusa com VALIDATION_ERROR na posição do item conceder permissão de módulo fora do plano, sem gravar a troca inteira nem registrar trilha', function (): void {
+        $before = permissionMatrixGranted($this->clinic, 'receptionist');
+
+        Passport::actingAs($this->owner);
+
+        $details = $this->putJson('/api/v1/settings/permissions/receptionist', [
+            'permissions' => [...$before, 'resources.manage', 'analytics.view'],
+        ])->assertUnprocessable()->assertJsonPath('code', 'VALIDATION_ERROR')->json('details');
+
+        expect(array_keys($details))->toBe(['permissions.'.(count($before) + 1)])
+            ->and(permissionMatrixGranted($this->clinic, 'receptionist'))->toBe($before)
+            ->and(permissionMatrixTrail()->count())->toBe(0);
+    });
+
+    it('mantém gravada no downgrade a permissão de módulo fora do plano que o papel já tinha, sem trilha de revogação, e devolve o acesso quando o plano volta', function (Closure $request): void {
+        $premium = ClinicSubscription::factory()->plan(PlanCode::Premium)->create(['clinic_id' => $this->clinic->id]);
+        $admin = permissionMatrixMember($this->clinic, 'admin');
+        $granted = permissionMatrixGranted($this->clinic, 'admin');
+
+        Passport::actingAs($admin);
+        $this->getJson('/api/v1/financial/summary')->assertOk();
+
+        $premium->forceFill(['status' => SubscriptionStatus::Ended, 'ended_at' => now()])->save();
+        $this->getJson('/api/v1/financial/summary')->assertForbidden()->assertJsonPath('code', 'PLAN_UPGRADE_REQUIRED');
+
+        Passport::actingAs($this->owner);
+        $this->putJson('/api/v1/settings/permissions/admin', ['permissions' => $request($granted)])->assertOk();
+
+        expect($granted)->toContain('financial.view-reports', 'financial.view-own-commissions', 'analytics.view')
+            ->and(permissionMatrixGranted($this->clinic, 'admin'))->toBe(array_values(array_diff($granted, ['resources.manage'])))
+            ->and(permissionMatrixTrail()->get()->pluck('properties.permission')->all())->toBe(['resources.manage']);
+
+        ClinicSubscription::factory()->plan(PlanCode::Premium)->create(['clinic_id' => $this->clinic->id]);
+        Passport::actingAs(User::query()->findOrFail($admin->id));
+
+        $this->getJson('/api/v1/financial/summary')->assertOk();
+        $this->getJson('/api/v1/analytics/age-bands')->assertOk();
+    })->with([
+        'pedido sem as permissões travadas' => [fn (array $granted): array => array_values(array_diff($granted, ['resources.manage', 'financial.view-reports', 'financial.view-own-commissions', 'analytics.view']))],
+        'pedido reenviando as permissões travadas como a matriz as mostra' => [fn (array $granted): array => array_values(array_diff($granted, ['resources.manage']))],
+    ]);
 });

@@ -50,6 +50,7 @@ class Clinic extends Model
         'terms_version',
         'terms_accepted_at',
         'terms_accepted_ip',
+        'founder_pricing',
     ];
 
     protected function casts(): array
@@ -65,6 +66,8 @@ class Clinic extends Model
             'clinic_settings_confirmed_at' => 'datetime',
             'setup_guide_completed_at' => 'datetime',
             'terms_accepted_at' => 'datetime',
+            'founder_pricing' => 'boolean',
+            'financial_module_since' => 'datetime',
         ];
     }
 

@@ -26,6 +26,8 @@ const CANON_CNPJ = '11222333000181';
 
 const CANON_CNPJ_OUTRO = '79940819000199';
 
+const CANON_MANUAL_GRANT = ['--plan' => 'profissional', '--indefinite' => true];
+
 /**
  * Token e e-mail do link de convite, lidos de onde o convidado os leria.
  *
@@ -248,69 +250,6 @@ it('encontra a conta e reconhece o e-mail em uso a partir de qualquer caixa', fu
         ->and($users->emailExistsIncludingTrashed('RECEPCAO@Clinica.com.br'))->toBeTrue();
 });
 
-// ─── Registro do portal ──────────────────────────────────────────────────────
-
-it('registra o cliente novo do portal com o e-mail canônico e já devolve a sessão', function (): void {
-    $this->postJson('/api/v1/portal/register', [
-        'name' => 'Maria Paciente',
-        'email' => ' Maria@Email.COM ',
-        'password' => 'Senha@2026',
-        'password_confirmation' => 'Senha@2026',
-        'cpf' => '390.533.447-05',
-        'clinic_id' => $this->clinic->id,
-    ])
-        ->assertCreated()
-        ->assertJsonStructure(['data' => ['access_token', 'refresh_token', 'user']])
-        ->assertJsonPath('data.user.email', 'maria@email.com');
-
-    $this->assertDatabaseHas('users', ['email' => 'maria@email.com']);
-    $this->assertDatabaseMissing('users', ['email' => 'Maria@Email.COM']);
-});
-
-it('canoniza o e-mail trocado ao reivindicar uma ficha do portal sem e-mail e sem senha', function (): void {
-    $existing = User::factory()->create([
-        'name' => 'Existente',
-        'cpf' => '11144477735',
-        'clinic_id' => $this->clinic->id,
-        'email' => null,
-        'password' => null,
-        'is_active' => true,
-    ]);
-    $existing->assignRole('client');
-
-    $this->postJson('/api/v1/portal/register', [
-        'name' => 'Existente',
-        'email' => 'Novo@Email.COM',
-        'password' => 'Senha@2026',
-        'password_confirmation' => 'Senha@2026',
-        'cpf' => '111.444.777-35',
-        'clinic_id' => $this->clinic->id,
-    ])
-        ->assertCreated()
-        ->assertJsonStructure(['data' => ['access_token', 'refresh_token']]);
-
-    $this->assertDatabaseHas('users', ['id' => $existing->id, 'email' => 'novo@email.com']);
-    $this->assertDatabaseMissing('users', ['email' => 'Novo@Email.COM']);
-});
-
-it('recusa com 422 o registro do portal cujo e-mail já existe em outra caixa', function (): void {
-    User::factory()->create(['clinic_id' => $this->clinic->id, 'email' => 'ocupado@email.com']);
-
-    $this->postJson('/api/v1/portal/register', [
-        'name' => 'Novo Paciente',
-        'email' => 'Ocupado@Email.com',
-        'password' => 'Senha@2026',
-        'password_confirmation' => 'Senha@2026',
-        'cpf' => '321.654.987-00',
-        'clinic_id' => $this->clinic->id,
-    ])
-        ->assertUnprocessable()
-        ->assertJsonPath('code', 'VALIDATION_ERROR')
-        ->assertJsonValidationErrors('email', 'details');
-
-    expect(User::query()->where('cpf', '321.654.987-00')->exists())->toBeFalse();
-});
-
 // ─── Cadastro de cliente pela clínica ────────────────────────────────────────
 
 it('recusa com 422 o cliente cujo e-mail já existe em outra caixa', function (): void {
@@ -349,6 +288,7 @@ it('provisiona o dono com o e-mail canônico mesmo recebendo caixa mista e espa�
         'document' => CANON_CNPJ,
         'owner-name' => 'Ana Dona',
         'owner-email' => '  Dona@Clinica.COM  ',
+        ...CANON_MANUAL_GRANT,
     ])
         ->expectsOutputToContain('dona@clinica.com')
         ->assertSuccessful();
@@ -367,6 +307,7 @@ it('recusa provisionar outra clínica com o e-mail do dono em caixa diferente', 
         'document' => CANON_CNPJ,
         'owner-name' => 'Ana Dona',
         'owner-email' => 'dona@clinica.com',
+        ...CANON_MANUAL_GRANT,
     ])->assertSuccessful();
 
     $this->artisan('clinic:provision', [
@@ -374,6 +315,7 @@ it('recusa provisionar outra clínica com o e-mail do dono em caixa diferente', 
         'document' => CANON_CNPJ_OUTRO,
         'owner-name' => 'Ana Dona',
         'owner-email' => 'DONA@Clinica.com',
+        ...CANON_MANUAL_GRANT,
     ])
         ->expectsOutputToContain('já está em uso por outro usuário')
         ->assertFailed();

@@ -18,13 +18,17 @@ use Illuminate\Support\Facades\Route;
 | que a próxima rota do portal não nasça sem ela — e para não proteger a leitura
 | do cadastro deixando a escrita aberta. Clínica que não concluiu o cadastro não
 | atende ninguém pelo portal — nem para registrar, nem para agendar. Clínica com
-| o teste gratuito vencido só deixa o cliente consultar.
+| o teste gratuito vencido ou a assinatura suspensa só deixa o cliente consultar,
+| e a bloqueada nem isso. O portal é o módulo client_portal do plano, checado
+| depois do acesso da clínica e antes da permissão, na mesma ordem das rotas
+| internas.
 |
 */
 
 Route::post('/register', [PortalAuthController::class, 'register'])->middleware('throttle:portal-register');
+Route::post('/register/confirm', [PortalAuthController::class, 'confirm'])->middleware('throttle:credential-exchange');
 
-Route::middleware(['auth:api', 'throttle:authenticated', 'role:client', 'permission:patients.view-own-portal', 'onboarding.completed', 'clinic.writable'])->group(function (): void {
+Route::middleware(['auth:api', 'throttle:authenticated', 'role:client', 'onboarding.completed', 'clinic.readable', 'clinic.writable', 'plan.module:client_portal', 'permission:patients.view-own-portal'])->group(function (): void {
     Route::get('/profile', [PortalProfileController::class, 'show']);
     Route::patch('/profile', [PortalProfileController::class, 'update']);
     Route::get('/procedures', [PortalProcedureController::class, 'index']);

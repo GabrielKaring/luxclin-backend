@@ -23,6 +23,8 @@ class UserRepository implements UserRepositoryInterface
 
     private const PROFESSIONAL_ROLES = ['professional', 'owner'];
 
+    private const CLIENT_ROLE = 'client';
+
     public function existsInClinic(string $id, string $clinicId): bool
     {
         return $this->existsInClinicIn(User::class, $id, $clinicId);
@@ -55,6 +57,14 @@ class UserRepository implements UserRepositoryInterface
             ->where('clinic_id', $clinicId)
             ->role($role)
             ->first();
+    }
+
+    public function allByRoleInClinic(string $clinicId, string $role): Collection
+    {
+        return $this->withRoleInClinic($clinicId, [$role])
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get();
     }
 
     public function professionalsForClinic(string $clinicId): Collection
@@ -176,6 +186,13 @@ class UserRepository implements UserRepositoryInterface
             ->count();
     }
 
+    public function hasPortalAccountInClinic(string $clinicId): bool
+    {
+        return $this->withRoleInClinic($clinicId, [self::CLIENT_ROLE])
+            ->whereNotNull('users.password')
+            ->exists();
+    }
+
     public function isProfessionalInClinic(string $userId, string $clinicId): bool
     {
         return $this->hasRoleInClinic($userId, $clinicId, self::PROFESSIONAL_ROLES);
@@ -186,11 +203,12 @@ class UserRepository implements UserRepositoryInterface
         return $this->withRoleInClinic($clinicId, $roles)->whereKey($userId)->exists();
     }
 
-    public function findByCpfAndClinic(string $cpf, string $clinicId): ?User
+    public function findByCpfAndClinicForUpdate(string $cpf, string $clinicId): ?User
     {
         return User::withTrashed()
             ->where('cpf', $cpf)
             ->where('clinic_id', $clinicId)
+            ->lockForUpdate()
             ->first();
     }
 }

@@ -24,14 +24,24 @@ class PermissionMatrixController extends Controller
         private readonly PermissionMatrixService $service,
     ) {}
 
-    #[Endpoint('Consultar matriz de permissões', 'Retorna o catálogo agrupado por módulo, na ordem de exibição, e o conjunto de permissões de cada papel de equipe da clínica: sempre owner, admin, professional e receptionist, nessa ordem. O owner traz todas as permissões do catálogo e editable false. O papel client e a permissão do portal ficam fora')]
+    #[Endpoint('Consultar matriz de permissões', 'Retorna o catálogo agrupado por módulo, na ordem de exibição, e o conjunto de permissões de cada papel de equipe da clínica: sempre owner, admin, professional e receptionist, nessa ordem. O owner traz todas as permissões do catálogo e editable false. O papel client e a permissão do portal ficam fora. Cada módulo diz se faz parte do plano da clínica (available) e, quando não faz, o menor plano que o inclui (required_plan: profissional ou premium). Os papéis trazem o que está gravado, inclusive permissão de módulo fora do plano, que não vale enquanto o plano não incluir o módulo')]
     #[Response(['data' => [
         'modules' => [[
             'key' => 'appointments',
             'label' => 'Agenda',
+            'available' => true,
+            'required_plan' => null,
             'permissions' => [
                 ['key' => 'appointments.view-all', 'label' => 'Ver a agenda da clínica'],
                 ['key' => 'appointments.edit', 'label' => 'Editar agendamentos'],
+            ],
+        ], [
+            'key' => 'analytics',
+            'label' => 'Análises',
+            'available' => false,
+            'required_plan' => 'premium',
+            'permissions' => [
+                ['key' => 'analytics.view', 'label' => 'Ver análises e recomendações'],
             ],
         ]],
         'roles' => [
@@ -49,12 +59,13 @@ class PermissionMatrixController extends Controller
         ]);
     }
 
-    #[Endpoint('Atualizar permissões do papel', 'Substitui o conjunto inteiro de permissões do papel na clínica do usuário autenticado; lista vazia deixa o papel sem permissão. Vale a partir da próxima requisição de quem tem o papel. Cada permissão concedida ou revogada fica registrada na trilha de auditoria. O owner não é editável, e papel fora dos quatro de equipe, inclusive o client, não existe nesta rota')]
+    #[Endpoint('Atualizar permissões do papel', 'Substitui o conjunto inteiro de permissões do papel na clínica do usuário autenticado; lista vazia deixa o papel sem permissão. Vale a partir da próxima requisição de quem tem o papel. Cada permissão concedida ou revogada fica registrada na trilha de auditoria. O owner não é editável, e papel fora dos quatro de equipe, inclusive o client, não existe nesta rota. Módulo fora do plano da clínica fica congelado: conceder permissão dele responde 422, e a que o papel já tinha continua gravada mesmo ausente da lista')]
     #[UrlParam('role', 'string', 'Papel de equipe: owner, admin, professional ou receptionist. O owner não é editável e responde 403', example: 'receptionist')]
     #[Response(['data' => ['name' => 'receptionist', 'editable' => true, 'permissions' => ['appointments.view-all', 'appointments.edit']]], status: 200)]
     #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403, description: 'sem settings.manage-team, ou o papel é owner')]
     #[Response(['error' => true, 'code' => 'NOT_FOUND', 'message' => 'Recurso não encontrado.'], status: 404, description: 'papel fora de owner, admin, professional e receptionist')]
     #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['permissions.0' => ['A permissão informada não faz parte da matriz de permissões da equipe.']]], status: 422)]
+    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['permissions.1' => ['A permissão informada é de um módulo que não faz parte do plano da clínica.']]], status: 422, description: 'permissão nova de módulo fora do plano da clínica')]
     public function update(UpdatePermissionMatrixRequest $request, ClinicRole $role): JsonResponse
     {
         return response()->json([

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Appointment;
 
+use App\DTOs\Appointment\ConflictingReservation;
 use App\Enums\ResourceConflictKind;
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
@@ -85,15 +86,18 @@ class AppointmentResourceReservation
 
         $this->assertEquipmentOutOfMaintenance($clinicId, $plan);
 
-        if ($this->appointments->hasOverlap($clinicId, 'professional_id', $professionalId, $plan->startsAt, $plan->endsAt, lock: true, ignoreId: $ignoreId)) {
-            throw new ResourceConflictException('O profissional já possui um agendamento nesse horário.', ResourceConflictKind::Professional);
+        $busyProfessional = $this->professionalConflict($clinicId, $professionalId, $plan, $ignoreId, lock: true);
+
+        if ($busyProfessional !== null) {
+            throw new ResourceConflictException('O profissional já possui um agendamento nesse horário.', ResourceConflictKind::Professional, resource: $busyProfessional);
         }
 
-        $roomId = $this->firstFreeRoom($clinicId, $roomIds, $plan, $ignoreId)
-            ?? throw new ResourceConflictException('A sala já está ocupada nesse horário.', ResourceConflictKind::Room);
+        $roomId = $this->firstFreeRoom($clinicId, $roomIds, $plan, $ignoreId);
 
-        if ($this->appointments->hasEquipmentOverlap($clinicId, $plan->equipmentIds, $plan->startsAt, $plan->endsAt, lock: true, ignoreId: $ignoreId)) {
-            throw new ResourceConflictException('O equipamento necessário está em uso nesse horário.', ResourceConflictKind::Equipment);
+        $busyEquipment = $this->equipmentConflict($clinicId, $plan, $ignoreId, lock: true);
+
+        if ($busyEquipment !== null) {
+            throw new ResourceConflictException('O equipamento necessário está em uso nesse horário.', ResourceConflictKind::Equipment, resource: $busyEquipment);
         }
 
         try {
@@ -154,16 +158,82 @@ class AppointmentResourceReservation
     }
 
     /**
-     * @param  list<string>  $roomIds
+     * O agendamento que ocupa o recurso do conflito, lido sem trava — é o que
+     * se consegue apontar depois que a transação perdeu a corrida para a
+     * constraint do banco.
      */
-    private function firstFreeRoom(string $clinicId, array $roomIds, AppointmentPlan $plan, ?string $ignoreId): ?string
+    public function conflictOf(
+        ResourceConflictKind $kind,
+        string $professionalId,
+        string $roomId,
+        AppointmentPlan $plan,
+        ?string $ignoreId,
+    ): ?ConflictingReservation {
+        $clinicId = $plan->clinic->id;
+
+        return match ($kind) {
+            ResourceConflictKind::Professional => $this->professionalConflict($clinicId, $professionalId, $plan, $ignoreId, lock: false),
+            ResourceConflictKind::Room => $this->roomConflict($clinicId, $roomId, $plan, $ignoreId, lock: false),
+            ResourceConflictKind::Equipment => $this->equipmentConflict($clinicId, $plan, $ignoreId, lock: false),
+            ResourceConflictKind::Appointments, ResourceConflictKind::OnboardingStep => null,
+        };
+    }
+
+    /**
+     * A primeira sala livre entre as candidatas; com todas ocupadas, o
+     * conflito aponta a da primeira candidata.
+     *
+     * @param  list<string>  $roomIds
+     *
+     * @throws ResourceConflictException
+     */
+    private function firstFreeRoom(string $clinicId, array $roomIds, AppointmentPlan $plan, ?string $ignoreId): string
     {
+        $busyRoom = null;
+
         foreach ($roomIds as $roomId) {
-            if (! $this->appointments->hasOverlap($clinicId, 'room_id', $roomId, $plan->startsAt, $plan->endsAt, lock: true, ignoreId: $ignoreId)) {
+            $conflict = $this->roomConflict($clinicId, $roomId, $plan, $ignoreId, lock: true);
+
+            if ($conflict === null) {
                 return $roomId;
             }
+
+            $busyRoom ??= $conflict;
         }
 
-        return null;
+        throw new ResourceConflictException('A sala já está ocupada nesse horário.', ResourceConflictKind::Room, resource: $busyRoom);
+    }
+
+    private function professionalConflict(string $clinicId, string $professionalId, AppointmentPlan $plan, ?string $ignoreId, bool $lock): ?ConflictingReservation
+    {
+        $blocking = $this->appointments->firstOverlap($clinicId, 'professional_id', $professionalId, $plan->startsAt, $plan->endsAt, $lock, $ignoreId);
+
+        return $blocking === null ? null : new ConflictingReservation(
+            $blocking->professional->id,
+            $blocking->professional->name,
+            $blocking->starts_at,
+            $blocking->ends_at,
+        );
+    }
+
+    private function roomConflict(string $clinicId, string $roomId, AppointmentPlan $plan, ?string $ignoreId, bool $lock): ?ConflictingReservation
+    {
+        $blocking = $this->appointments->firstOverlap($clinicId, 'room_id', $roomId, $plan->startsAt, $plan->endsAt, $lock, $ignoreId);
+
+        return $blocking === null ? null : new ConflictingReservation(
+            $blocking->room->id,
+            $blocking->room->name,
+            $blocking->starts_at,
+            $blocking->ends_at,
+        );
+    }
+
+    private function equipmentConflict(string $clinicId, AppointmentPlan $plan, ?string $ignoreId, bool $lock): ?ConflictingReservation
+    {
+        $blocking = $this->appointments->firstEquipmentOverlap($clinicId, $plan->equipmentIds, $plan->startsAt, $plan->endsAt, $lock, $ignoreId);
+
+        $equipment = $blocking?->equipment->first();
+
+        return $equipment === null ? null : new ConflictingReservation($equipment->id, $equipment->name, $blocking->starts_at, $blocking->ends_at);
     }
 }

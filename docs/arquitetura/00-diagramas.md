@@ -32,7 +32,7 @@ graph TB
         refresh["/api/auth/refresh-token"]
     end
 
-    subgraph back["luxclin-backend — Laravel 12 / PHP 8.3 (:8000)"]
+    subgraph back["luxclin-backend — Laravel 12 / PHP 8.4 (:8000)"]
         api["API REST /api/v1<br/>Passport OAuth2"]
     end
 
@@ -59,6 +59,7 @@ graph TB
 - O browser **nunca** fala direto com o Laravel. Tudo passa pelo proxy BFF, que lê o cookie `httpOnly` e injeta o `Authorization: Bearer`.
 - `client_id`/`client_secret` do Password Grant vivem só no backend (`PASSPORT_PROXY_*`).
 - Cache e session usam driver `database`; a **fila usa Redis** desde a [LUX-194](https://gabhenkar.atlassian.net/browse/LUX-194), consumida por um worker supervisionado (`queue:work` + `queue:heartbeat-check`). Ver [`09-fila-e-worker.md`](./09-fila-e-worker.md).
+- Esta visão é a lógica, com as portas de desenvolvimento. A topologia de produção (nginx na frente, rede interna, GHCR, Actions, R2, backup e Sentry) está em [`11-c4-container.md`](./11-c4-container.md#topologia-de-produção).
 
 ## 1.2 Autenticação (Passport Proxy)
 
@@ -170,7 +171,7 @@ graph TB
         r_onb["onboarding.php<br/>session · resend<br/>password · profile<br/>clinic · preferences"]
         r_dash["dashboard.php<br/>dashboard · dashboard/activity<br/>dashboard/professional"]
         r_prof["professionals.php<br/>lookup da equipe"]
-        r_portal["portal.php<br/>register · appointments · cancel"]
+        r_portal["portal.php<br/>register · register/confirm<br/>appointments · cancel"]
         r_appt["appointments.php<br/>index · store · update<br/>confirm · cancel · check-in<br/>availability · lookups"]
         r_clients["clients.php<br/>CRUD + appointments"]
         r_clinical["clinical.php<br/>records · photos · finalize<br/>addenda · timeline · compare"]
@@ -181,7 +182,7 @@ graph TB
     end
 
     subgraph services["app/Services/"]
-        s_auth["Auth/<br/>AuthService · PortalAuthService<br/>LoginLock · LoginThrottle · LoginAudit<br/>PasswordReset · PasswordChange<br/>OAuthCleanupSignal"]
+        s_auth["Auth/<br/>AuthService · PortalRegistrationService<br/>LoginLock · LoginThrottle · LoginAudit<br/>PasswordReset · PasswordChange<br/>OAuthCleanupSignal"]
         s_onb["Clinic/<br/>ClinicProvisioningService<br/>ClinicOnboardingService<br/>OnboardingInvitationIssuer"]
         s_dash["Dashboard/<br/>DashboardService<br/>DashboardActivityService<br/>ProfessionalDashboardService"]
         s_queue["Queue/<br/>WorkerHeartbeatService"]
@@ -560,6 +561,8 @@ flowchart LR
 
 Nome de sala, equipamento e procedimento é **único por clínica** (`UniqueNameInClinic`). Todo id referenciado é validado como pertencente à clínica ativa (`BelongsToClinic`, `ExistsInClinic`).
 
+Sala e equipamento têm cada um a sua leitura de ocupação do dia, `GET /rooms/occupancy` e `GET /equipment/occupancy`, sob `resources.manage` e sem `plan.module` (são do Essencial). As duas usam a mesma conta do `OccupancyService`: minuto reservado por agendamento que ocupa a agenda, recortado na janela de funcionamento do dia, sobre a janela × recursos **ativos**; a taxa vem nula em dia fechado. A sala inativa não aparece; o equipamento inativo aparece com `status: inactive`, sem taxa e fora do denominador. O `status` do equipamento (`EquipmentOccupancyStatus`) segue a precedência `inactive` › `maintenance` › `in_use` › `free`, e o `maintenance_upcoming` dele conta só as janelas de manutenção de equipamento, enquanto o das salas conta as de sala e de equipamento.
+
 ## 2.3 Agendar pela recepção
 
 O fluxo central do sistema. A ordem das validações em `AppointmentSchedulingService::plan()` é intencional: é ela que define qual campo recebe o erro quando o payload tem mais de um problema.
@@ -590,7 +593,7 @@ flowchart TD
 
     V5b -->|Sim| T["Transação:<br/>verifica profissional, sala<br/>e equipamentos no intervalo"]
     T --> V6{"Algum recurso<br/>ocupado?"}
-    V6 -->|Sim| S["409 RESOURCE_CONFLICT<br/>diz qual recurso<br/>+ até 3 horários alternativos<br/>na mesma sala"]
+    V6 -->|Sim| S["409 RESOURCE_CONFLICT<br/>diz qual recurso, o nome<br/>e o horário de quem o ocupa<br/>+ até 3 horários alternativos<br/>na mesma sala"]
     S --> G
     V6 -->|Não| P["INSERT status = pending"]
     P --> V7{"Exclusion constraint<br/>do Postgres violada<br/>por concorrência?"}
@@ -737,9 +740,17 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A(["Cliente acessa /register"]) --> B["POST /api/v1/portal/register<br/>público<br/>nome · cpf · e-mail · senha · clinic_id"]
-    B --> C{"CPF já existe<br/>nesta clínica?"}
-    C -->|Sim| D["Atualiza e-mail, senha e telefone<br/>paciente já cadastrado<br/>pela recepção assume a conta"]
+    A(["Cliente acessa /register/patient?clinic=uuid"]) --> B["POST /api/v1/portal/register<br/>público, sem senha<br/>nome · cpf · e-mail · telefone · clinic_id"]
+    B --> B1["202 igual para todo endereço<br/>job ProcessPortalRegistration"]
+    B1 --> B2{"E-mail já tem conta?<br/>inclui removida"}
+    B2 -->|Sim| B3(["E-mail: entre pelo login<br/>ou recupere a senha"])
+    B2 -->|Não| B4["Intenção por clínica e e-mail<br/>48h · e-mail com link<br/>/register/patient/confirm"]
+    B4 --> B5["POST /api/v1/portal/register/confirm<br/>token · senha"]
+    B5 --> B6{"Intenção no prazo, e-mail ainda sem conta<br/>e clínica aceitando cadastro?"}
+    B6 -->|Não| R(["422 em token<br/>recusa única"])
+    B6 -->|Sim| C{"CPF já existe<br/>nesta clínica?"}
+    C -->|Sim, sem acesso| D["Atualiza e-mail, senha e telefone<br/>paciente já cadastrado<br/>pela recepção assume a conta"]
+    C -->|Sim, com acesso| R
     C -->|Não| E["Cria usuário"]
     D --> F["assignRole('client')<br/>se ainda não tem"]
     E --> F

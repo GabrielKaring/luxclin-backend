@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\Client\ClientDocumentFileController;
 use App\Http\Controllers\Api\V1\Clinical\ClinicalPhotoController;
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\UserController;
+use App\Http\Controllers\Api\Webhooks\AbacatePayWebhookController;
 use App\Http\Controllers\Api\Webhooks\ResendWebhookController;
 use Illuminate\Support\Facades\Route;
 
@@ -30,6 +31,11 @@ Route::get('/health', HealthController::class);
 // porque a versão do payload é do provedor, não do contrato desta API.
 Route::post('/webhooks/resend', ResendWebhookController::class)
     ->middleware('throttle:mail-webhook');
+
+// Webhook do gateway de pagamento. Público pelo mesmo motivo: o segredo na query
+// prova a origem, e o pagamento é conferido no gateway antes de qualquer efeito.
+Route::post('/webhooks/abacatepay', AbacatePayWebhookController::class)
+    ->middleware('throttle:billing-webhook');
 
 Route::prefix('v1')->group(function () {
     // Autenticação (pública)
@@ -62,9 +68,13 @@ Route::prefix('v1')->group(function () {
             Route::post('/me/email-change/resend', [EmailChangeController::class, 'resend']);
         });
 
-        // O resto da API só atende clínica com o cadastro concluído, e só escreve
-        // enquanto o teste gratuito não venceu.
-        Route::middleware(['onboarding.completed', 'clinic.writable'])->group(function (): void {
+        // Assinatura (billing.manage aplicada dentro do arquivo), fora dos portões de acesso da clínica
+        require base_path('routes/api/billing.php');
+
+        // O resto da API só atende clínica com o cadastro concluído; só escreve
+        // enquanto o teste ou a assinatura permitem e só lê enquanto a clínica não
+        // está bloqueada. As exceções (exportações, LGPD) ficam declaradas na rota.
+        Route::middleware(['onboarding.completed', 'clinic.readable', 'clinic.writable'])->group(function (): void {
 
             // Gestão de Usuários (users.view para listar, users.manage para cadastrar e editar)
             Route::get('/users', [UserController::class, 'index'])->middleware('permission:users.view');
@@ -79,7 +89,7 @@ Route::prefix('v1')->group(function () {
             // Profissionais da clínica (proteção professionals.* aplicada dentro do arquivo)
             require base_path('routes/api/professionals.php');
 
-            // Módulo Financeiro (proteção permission:financial.* aplicada dentro do arquivo)
+            // Módulo Financeiro (módulo financial do plano e permission:financial.* aplicados dentro do arquivo)
             require base_path('routes/api/financial.php');
 
             // Módulo de Recursos Físicos (proteção resources.manage e settings.manage-services aplicada dentro do arquivo)
@@ -100,7 +110,7 @@ Route::prefix('v1')->group(function () {
             // Módulo de Privacidade/LGPD (papel client para o titular, privacy.manage para a execução)
             require base_path('routes/api/privacy.php');
 
-            // Analytics e recomendação (proteção analytics.view aplicada dentro do arquivo)
+            // Analytics e recomendação (módulo predictive_analytics do plano e analytics.view aplicados dentro do arquivo)
             require base_path('routes/api/analytics.php');
 
             // Matriz de permissões da equipe (proteção settings.manage-team aplicada dentro do arquivo)

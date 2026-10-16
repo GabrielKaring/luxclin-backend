@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Clinic;
 
 use App\DTOs\Clinic\ClinicRegistrationIntentData;
+use App\Enums\TrialFingerprintKind;
 use App\Jobs\ProcessClinicRegistration;
 use App\Notifications\ClinicRegistrationAccountExistsNotification;
 use App\Notifications\ClinicRegistrationConfirmationNotification;
@@ -13,8 +14,6 @@ use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Mail\DeliverabilityGuard;
 use App\Support\Email;
 use Carbon\CarbonInterface;
-use Illuminate\Notifications\Notification as BaseNotification;
-use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 
 /**
@@ -30,6 +29,7 @@ class ClinicRegistrationService
         private readonly UserRepositoryInterface $users,
         private readonly DeliverabilityGuard $deliverability,
         private readonly ClinicProvisioningService $provisioning,
+        private readonly TrialFingerprintService $fingerprints,
     ) {}
 
     public function register(string $clinicName, string $ownerName, string $email, string $acceptedFromIp): void
@@ -42,7 +42,7 @@ class ClinicRegistrationService
         $address = Email::normalize($email);
 
         if ($this->users->emailExistsIncludingTrashed($address)) {
-            $this->send($address, new ClinicRegistrationAccountExistsNotification($address));
+            $this->deliverability->notifyAddress($address, new ClinicRegistrationAccountExistsNotification($address));
 
             return;
         }
@@ -61,7 +61,9 @@ class ClinicRegistrationService
             expiresAt: $acceptedAt->copy()->addHours($expireHours),
         ));
 
-        $this->send($address, new ClinicRegistrationConfirmationNotification($token, $clinicName, $address, $expireHours));
+        $emailUsedByAnotherClinic = $this->fingerprints->usedByAnotherClinic(TrialFingerprintKind::Email, $address, null);
+
+        $this->deliverability->notifyAddress($address, new ClinicRegistrationConfirmationNotification($token, $clinicName, $address, $expireHours, $emailUsedByAnotherClinic));
     }
 
     public function confirm(string $token): ?string
@@ -85,14 +87,5 @@ class ClinicRegistrationService
     public function discardExpired(): int
     {
         return $this->intents->deleteExpiredBy(now());
-    }
-
-    private function send(string $address, BaseNotification $notification): void
-    {
-        if (! $this->deliverability->allows($address, $notification::class)) {
-            return;
-        }
-
-        Notification::route('mail', $address)->notify($notification);
     }
 }

@@ -4,41 +4,18 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
-use App\Repositories\Contracts\ClinicRepositoryInterface;
-use App\Services\Clinic\ClinicAccess;
-use App\Services\Clinic\ClinicTrialService;
-use Closure;
+use App\Enums\ClinicAccessStatus;
 use Illuminate\Http\Request;
-use Symfony\Component\HttpFoundation\Response;
 
-class EnsureClinicWritable
+class EnsureClinicWritable extends ClinicAccessGate
 {
-    public function __construct(
-        private readonly ClinicRepositoryInterface $clinics,
-        private readonly ClinicTrialService $trial,
-    ) {}
-
-    public function handle(Request $request, Closure $next): Response
+    protected function guards(Request $request): bool
     {
-        $clinicId = $request->user()?->clinic_id;
-        $access = $request->isMethodSafe() || $clinicId === null ? null : $this->accessOf($clinicId);
-
-        if ($access === null || $access->status->allowsWrites()) {
-            return $next($request);
-        }
-
-        return response()->json([
-            'error' => true,
-            'code' => 'TRIAL_EXPIRED',
-            'message' => 'O período de teste terminou. Seus dados seguem disponíveis para consulta e exportação.',
-            'deletion_at' => $access->deletionAt?->toISOString(),
-        ], 403);
+        return ! $request->isMethodSafe();
     }
 
-    private function accessOf(string $clinicId): ?ClinicAccess
+    protected function allows(ClinicAccessStatus $status): bool
     {
-        $clinic = $this->clinics->find($clinicId);
-
-        return $clinic === null ? null : $this->trial->accessOf($clinic);
+        return $status->allowsWrites();
     }
 }

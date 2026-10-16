@@ -4,6 +4,12 @@ Este documento é a decisão de referência sobre **como o consumidor da fila ro
 produção e quem garante que ele continua rodando**. Ele existe para que o provisionamento
 (LUX-99) e a troca do driver para Redis (LUX-194) sejam executados sem reabrir escolhas.
 
+**Como ficou na produção:** os blocos das decisões abaixo são o desenho de referência. O que roda
+na VPS é o [`docker-compose.prod.yml`](../../docker-compose.prod.yml), publicado pelo
+`deploy/deploy.sh`, e a operação está em [`docs/deploy.md`](../deploy.md), seção 14. Na VPS, todo
+comando `docker compose` leva `-f docker-compose.prod.yml`, que é o nome do arquivo lá; os
+comandos deste documento já vêm assim.
+
 ## O problema
 
 **Esta seção descreve o estado de antes da LUX-194**, que é o que motivou o documento; o que foi
@@ -128,6 +134,12 @@ worker:
     #     start_period: 30s
 ```
 
+No `docker-compose.prod.yml` o worker não repete o `queue:work` no `command`: a imagem de produção
+(PHP 8.4, `docker/prod/Dockerfile`) tem um entrypoint com três papéis, e o serviço declara só
+`command: worker`. Os flags são os mesmos do bloco acima, em `docker/prod/entrypoint.sh`, e a imagem é
+`ghcr.io/gabrielkaring/luxclin-backend:${BACKEND_TAG}`, a mesma do `app`. O `healthcheck` comentado
+não foi para o compose de produção: ligá-lo continua sendo a decisão da decisão 3.
+
 Pontos do serviço de Redis que **não** podem ser copiados do Compose local:
 
 - **Sem `ports` em produção.** O bloco local publica `${FORWARD_REDIS_PORT:-6379}:6379` porque é
@@ -192,7 +204,7 @@ Pontos do worker que não são estéticos e precisam ser respeitados:
   `healthcheck` nenhum, e o de produção o traz desligado. O comando `queue:heartbeat-check` existe
   desde a LUX-194, então a ausência não é mais falta de ferramenta: é que o Compose **não**
   reinicia container `unhealthy` por si próprio, e sem autoheal nem alerta o estado só existe para
-  quem rodar `docker compose ps` — a mesma audiência do campo `queue` do `/api/health`, que não
+  quem rodar `docker compose -f docker-compose.prod.yml ps` — a mesma audiência do campo `queue` do `/api/health`, que não
   gasta processo nenhum. Ligar antes disso é pagar um bootstrap de Laravel por minuto dentro do
   cap de memória do worker em troca de um sinal que ninguém lê.
 - **`image` literal e ausência de `build` no bloco local.** No Compose local o worker declara
@@ -207,8 +219,8 @@ Pontos do worker que não são estéticos e precisam ser respeitados:
 **O caminho oficial é recriar o container do worker na publicação**, junto da aplicação:
 
 ```bash
-docker compose pull
-docker compose up -d --no-deps app worker
+docker compose -f docker-compose.prod.yml pull app worker
+docker compose -f docker-compose.prod.yml up -d --no-deps app worker
 ```
 
 Recriar o container é o que garante que o código novo entra: o processo PHP carrega o código uma
@@ -221,12 +233,15 @@ compartilharem o mesmo store de cache e de o processo estar sob supervisão que 
 Fica registrado como saída de emergência: se em algum momento a publicação não recriar o worker,
 `queue:restart` é o comando que evita código antigo em execução.
 
-Ordem da publicação, para a LUX-99 executar direto:
+Ordem da publicação, que o `deploy/deploy.sh backend <tag>` executa:
 
-1. `docker compose pull` da imagem nova.
-2. `php artisan migrate --force` em container efêmero da imagem nova.
-3. `docker compose up -d --no-deps app worker`.
-4. Health check da aplicação (LUX-99, CA 04) e verificação do worker (decisão 3).
+1. `pull` da imagem nova.
+2. `migrate --force` em container efêmero da imagem nova
+   (`docker compose -f docker-compose.prod.yml run --rm --no-deps -T app migrate`).
+3. `up -d --no-deps app worker`.
+4. Espera do `/api/health` pela rede interna; sem resposta `2xx` nem `3xx` no prazo, volta à tag e à config
+   anteriores ([`deploy.md`](../deploy.md), seção 14.4). O estado do worker não entra nessa decisão
+   (decisão 3).
 
 Migração antes do worker novo importa porque job serializado pela versão anterior é desserializado
 pela versão nova: o schema precisa já aceitar os dois.
@@ -298,7 +313,7 @@ decisão 1, e o Compose local não o declara.
 
 **Por que nasce desligado.** O Compose não reinicia container `unhealthy` por conta própria (isso
 é Swarm), e não há autoheal nem alerta no projeto. Sem alguém que aja sobre o estado, o
-`unhealthy` só é visto por quem rodar `docker compose ps` — a mesma audiência do campo do
+`unhealthy` só é visto por quem rodar `docker compose -f docker-compose.prod.yml ps` — a mesma audiência do campo do
 `/api/health` — e cada execução custa um bootstrap completo do Laravel dentro do container do
 worker, disputando o cap de 192M com o próprio worker. Numa VPS de 2 GB isso é gasto recorrente
 sem consumidor. **Ligar o `healthcheck` é a mesma decisão que adotar o autoheal**, e as duas
@@ -329,10 +344,10 @@ Enquanto o `healthcheck` não é adotado, a checagem de dentro do container é m
 
 ```bash
 # deploy inteiro: 0 se qualquer worker bateu na janela
-docker compose exec worker php artisan queue:heartbeat-check
+docker compose -f docker-compose.prod.yml exec worker php artisan queue:heartbeat-check
 
 # só o worker deste container, que é o modo do healthcheck
-docker compose exec worker php artisan queue:heartbeat-check --this-worker
+docker compose -f docker-compose.prod.yml exec worker php artisan queue:heartbeat-check --this-worker
 
 # 1 = parado ou ilegível, nos dois modos
 ```
@@ -370,7 +385,7 @@ recuperação automática precisa de um dos dois:
 - um sidecar de autoheal, que observa containers `unhealthy` e os reinicia. Custo: um container
   minúsculo, e ele precisa do socket do Docker montado, o que é uma superfície de risco a
   aceitar consciente;
-- ou reinício manual (`docker compose restart worker`) a partir do alarme.
+- ou reinício manual (`docker compose -f docker-compose.prod.yml restart worker`) a partir do alarme.
 
 **Recomendação:** subir sem o sidecar e sem o `healthcheck` num primeiro momento, lendo o estado
 pelo campo `queue` do `/api/health`, e adotar os dois juntos se worker pendurado acontecer na
@@ -382,8 +397,9 @@ máximo de um worker ruim a uma hora, o que torna o risco tolerável para a esca
 do endpoint. A LUX-99 faz rollback automático quando o health check falha (CA 05), e worker parado
 não deve derrubar o deploy de uma aplicação que está respondendo bem. Por isso o `queue` do
 `HealthController` (`app/Http/Controllers/Api/V1/HealthController.php`) é um campo de topo, **fora
-do `services`**, que é o array de onde sai o código de resposta. Quando a LUX-99 acrescentar os
-checks de `redis` e de `storage` ao CA 04, eles entram em `services`; o `queue` continua de fora.
+do `services`**, que é o array de onde sai o código de resposta. Os checks de `redis` e de
+`storage` entraram em `services` com a LUX-99 (Redis fora derruba para `503`, storage fora mantém
+`200` com `degraded`); o `queue` continuou de fora.
 
 ## Decisão 4: tetos de recursos e orçamento de memória
 
@@ -396,7 +412,9 @@ Limites propostos por serviço, para que um worker em fuga não estrangule o Pos
 | redis (fila) | 128 MB | `maxmemory` em 96 MB, `noeviction`, persistência ligada |
 | worker | 192 MB | `--memory=128` faz o worker sair antes de o container ser morto |
 
-Soma dos limites: cerca de 1,3 GB. O `--memory=128` do worker existe justamente para o processo se
+Soma dos limites: cerca de 1,3 GB. No `docker-compose.prod.yml` o nginx saiu do `app` para um serviço
+próprio, de 128 MB, e entraram o front (`web`, 512 MB) e o ML (`ml`, 384 MB): a soma da pilha inteira
+é de cerca de 2,4 GB. O `--memory=128` do worker existe justamente para o processo se
 encerrar por decisão própria antes de o kernel matá-lo por exceder o limite do container: worker
 morto pelo OOM killer pode deixar job em estado reservado até o `retry_after`.
 
@@ -506,17 +524,19 @@ nunca na VPS.
 ## Decisão 5: leitura do log de falha de entrega
 
 Em container o log precisa sair pelo stdout/stderr, não para arquivo dentro do container, que
-desaparece a cada recriação. Em staging e produção:
+desaparece a cada recriação. Em staging e produção (decisão de 01/10/2026, que substituiu o
+`LOG_STACK=stderr` original deste documento):
 
 ```dotenv
 LOG_CHANNEL=stack
-LOG_STACK=stderr
+LOG_STACK=json,sentry_logs
 LOG_LEVEL=info
 ```
 
-O canal `stderr` já existe em `config/logging.php` e escreve em `php://stderr`, que o Docker
-captura. Com o `logging: json-file` da decisão 1, a rotação fica em 3 arquivos de 10 MB por
-serviço, o que impede o log de encher o disco da VPS.
+O canal `json` escreve uma linha JSON por evento em `php://stderr`, que o Docker captura, e o
+`sentry_logs` manda ao Sentry o recorte a partir de `warning`, com a retenção de 30 dias
+([documento 15](15-observabilidade.md)). Com o `logging: json-file` da decisão 1, a rotação fica
+em 3 arquivos de 10 MB por serviço, o que impede o log de encher o disco da VPS.
 
 O registro entregue na LUX-193 (`app/Notifications/Concerns/LogsDeliveryFailure.php`) grava
 `Falha ao entregar e-mail transacional.` com a notificação, o destinatário, a clínica e a exceção.
@@ -524,13 +544,13 @@ Comandos para consultá-lo:
 
 ```bash
 # acompanhar o worker em tempo real
-docker compose logs -f --tail=100 worker
+docker compose -f docker-compose.prod.yml logs -f --tail=100 worker
 
 # procurar falhas de entrega nas últimas 24 horas
-docker compose logs --since 24h worker | grep 'Falha ao entregar e-mail transacional'
+docker compose -f docker-compose.prod.yml logs --since 24h worker | grep 'Falha ao entregar e-mail transacional'
 
 # jobs que esgotaram as tentativas
-docker compose exec app php artisan queue:failed
+docker compose -f docker-compose.prod.yml exec app php artisan queue:failed
 ```
 
 O `queue:failed` é a contraparte obrigatória: o log diz **por que** falhou, a tabela
@@ -557,9 +577,10 @@ próprio é o worker, que roda `queue:work`, e o `ml:build-features` só rodava 
 lembrar de rodá-la, então o scheduler passou a ter caminho de produção.
 
 **O cron do host chama `schedule:run` a cada minuto dentro do container da aplicação**, com
-`docker compose exec -T`. A linha está versionada em `docker/scheduler/luxclin.cron`, com o
-diretório do deploy e o nome do serviço como placeholders, porque o Compose de produção é da
-LUX-99. A instalação e a conferência estão em [`docs/deploy.md`](../deploy.md), seção "Scheduler".
+`docker compose -f docker-compose.prod.yml exec -T app`. A linha está versionada em
+`docker/scheduler/luxclin.cron`, com o diretório do deploy e o nome do serviço como placeholders, e o
+`deploy/bootstrap.sh` a instala em `/etc/cron.d/luxclin` com o `DEPLOY_PATH` e o serviço `app`. A
+conferência está em [`docs/deploy.md`](../deploy.md), seção "Scheduler".
 
 A alternativa descartada é um container dedicado com `schedule:work`, no molde do worker. O motivo
 é memória, e é a tabela de faixas da decisão 4 que decide: a VPS contratada é de 2 GB, faixa que
@@ -583,6 +604,10 @@ O que essa escolha custa:
 O gatilho para rever: VPS de 4 GB ou mais, ou rotina agendada que precise rodar em intervalo menor
 que um minuto ou com supervisão própria. Nesse dia o container com `schedule:work` entra no molde
 do worker da decisão 1, com teto de memória próprio.
+
+**Nota de 15/10/2026:** a VPS prevista passou a ser a Hostinger KVM 2, de 8 GB, o que atinge o
+gatilho de memória. A revisão não foi feita na LUX-99: o cron do host continua, e a pilha foi
+dimensionada com ele.
 
 ## Pré-requisitos que a LUX-194 precisa cobrir
 
@@ -615,24 +640,24 @@ Levantados na verificação do código durante este estudo. O estado descrito em
 
 ## Resumo executável para a LUX-99
 
-1. Publicar a imagem no registry pelo CI. A VPS nunca faz build.
-2. Adicionar os serviços `redis` e `worker` ao Compose de produção conforme a decisão 1,
-   respeitando os desvios ali listados: Redis **sem `ports`** e **com `requirepass`** (e o `-a`
-   no healthcheck), e worker com `image` do registry e `env_file`. Aplicação, worker e Redis
-   precisam compartilhar uma rede interna — os blocos da decisão 1 não declaram `networks:`
-   porque a topologia é definida pela LUX-99.
-3. Publicação: `pull`, `migrate --force`, `up -d --no-deps app worker`. Nunca deixar o worker
-   antigo sobreviver ao deploy.
-4. Definir os limites de memória da decisão 4 nos quatro serviços.
-5. Configurar `LOG_STACK=stderr` e a rotação `json-file` da decisão 5.
-6. Manter um worker só e não incluir o worker no status HTTP do `/api/health` — o campo `queue`
-   de lá é informativo, e é por ele que o estado do worker é lido hoje. O endpoint tem um segundo
-   campo informativo de topo, `oauth_cleanup`, descrito em
-   [03-autenticacao-passport.md](03-autenticacao-passport.md); ele também não altera o status.
-   O `healthcheck` de heartbeat vem **comentado** no bloco do worker: ligar é a mesma decisão que
-   adotar o autoheal, porque o Compose não reinicia container `unhealthy` por si próprio, e sem
-   consumidor o `healthcheck` só gasta um bootstrap de Laravel por minuto dentro do cap do worker.
-   Ver a decisão 3.
-7. Instalar a linha de `docker/scheduler/luxclin.cron` no crontab do usuário do deploy, com o
-   diretório e o nome do serviço da aplicação definidos aqui, e conferir com `schedule:list`. Ver a
-   decisão 7 e o `deploy.md`, seção "Scheduler".
+O que a LUX-99 entregou, item a item, com o caminho de cada um. A operação está em
+[`docs/deploy.md`](../deploy.md), seção 14.
+
+1. **Build só no CI.** O `.github/workflows/deploy.yml` constrói a imagem de `docker/prod/Dockerfile`
+   (PHP 8.4) e a publica no GHCR com a tag do SHA. A VPS só baixa.
+2. **Redis e worker no `docker-compose.prod.yml`**, conforme a decisão 1: Redis **sem `ports`**, **com
+   `requirepass`** interpolado da `REDIS_QUEUE_PASSWORD` (e o `-a` no healthcheck), AOF e volume
+   `redis-data`; worker com a imagem do `app`, `command: worker`, `env_file: .env` e
+   `stop_grace_period: 70s`. Todos na rede `internal`.
+3. **Publicação** pelo `deploy/deploy.sh backend <tag>`: `pull`, `migrate --force` em container efêmero,
+   `up -d --no-deps app worker`, espera do health e rollback de tag e config. Nenhum worker antigo
+   sobrevive, e não há `artisan down`.
+4. **Limites de memória** da decisão 4 nos quatro serviços, mais nginx (128M), `web` (512M) e `ml` (384M).
+5. **Log** com `LOG_STACK=json,sentry_logs` e rotação `json-file` de 3 × 10 MB (decisão 5).
+6. **Um worker só**, fora do status HTTP do `/api/health`: o campo `queue` é informativo, assim como o
+   `oauth_cleanup` ([03-autenticacao-passport.md](03-autenticacao-passport.md)). O `healthcheck` de
+   heartbeat ficou fora do compose de produção; ligá-lo é a mesma decisão que adotar o autoheal
+   (decisão 3).
+7. **Scheduler** pelo cron do host: o `deploy/bootstrap.sh` instala a linha de
+   `docker/scheduler/luxclin.cron` em `/etc/cron.d/luxclin`, e a conferência é o `schedule:list`
+   ([`deploy.md`](../deploy.md), seção "Scheduler").

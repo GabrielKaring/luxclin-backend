@@ -21,10 +21,10 @@ problema, não a solução. A janela entre a leitura e a escrita continua existi
 
 O módulo de agendamento fecha a janela no banco, respeitando as camadas (documento 1):
 
-- **Repository** — `AppointmentRepository::hasOverlap()`
-  (`app/Repositories/Eloquent/AppointmentRepository.php`) verifica sobreposição de horário para um
-  recurso (`professional_id`, sala etc.), ignorando status que não ocupam agenda
-  (`cancelled`, `no_show`), e aceita um flag `lock`:
+- **Repository** — `AppointmentRepository::firstOverlap()` e `firstEquipmentOverlap()`
+  (`app/Repositories/Eloquent/AppointmentRepository.php`) devolvem o agendamento de início mais cedo
+  que ocupa o recurso (`professional_id`, sala ou algum dos equipamentos) no intervalo, ignorando
+  status que não ocupam agenda (`cancelled`, `no_show`), e aceitam um flag `lock`:
 
   ```php
   ->when($lock, fn ($q) => $q->lockForUpdate())   // SELECT ... FOR UPDATE
@@ -32,8 +32,8 @@ O módulo de agendamento fecha a janela no banco, respeitando as camadas (docume
 
 - **Service** — `AppointmentSchedulingService`
   (`app/Services/Appointment/AppointmentSchedulingService.php`) executa a criação dentro de
-  `DB::transaction(...)` e, dentro dela, chama `hasOverlap($clinicId, ..., lock: true)` para cada
-  recurso antes de gravar. Conflito → exceção que vira `409 RESOURCE_CONFLICT`.
+  `DB::transaction(...)` e, dentro dela, verifica cada recurso com `lock: true` antes de gravar.
+  Conflito → exceção que vira `409 RESOURCE_CONFLICT`.
 
 O `SELECT ... FOR UPDATE` faz o PostgreSQL **bloquear as linhas lidas** até o `COMMIT`. A segunda
 transação concorrente fica em espera na verificação; quando prossegue, já enxerga o agendamento
@@ -42,7 +42,7 @@ criado pela primeira e recebe o conflito. O resultado é determinístico: uma re
 
 ### O `FOR UPDATE` da verificação não basta: travas de linha nos recursos
 
-O `hasOverlap(lock: true)` só trava linhas que **existem**. Com o horário livre não há agendamento
+A verificação com `lock: true` só trava linhas que **existem**. Com o horário livre não há agendamento
 para travar, e duas gravações seguem juntas até a constraint `EXCLUDE` do banco. Ela recusa a
 segunda, mas também pode fechar deadlock: dois `UPDATE` concorrentes esperam um pelo outro na
 checagem da constraint, e o lado abortado sai com `40P01`, que vira 500. E o que não é agendamento
@@ -55,10 +55,10 @@ lê o que ela gravou.
 
 | quem | o que trava, nesta ordem |
 |---|---|
-| agendamento pela recepção, criação e edição (`AppointmentSchedulingService::reserve`, via `AppointmentResourceReservation`) | profissional → salas (a escolhida e, na edição, a de onde o agendamento sai), por id → equipamentos do procedimento, por id → na edição, o próprio agendamento → agendamentos (`hasOverlap`) |
+| agendamento pela recepção, criação e edição (`AppointmentSchedulingService::reserve`, via `AppointmentResourceReservation`) | profissional → salas (a escolhida e, na edição, a de onde o agendamento sai), por id → equipamentos do procedimento, por id → na edição, o próprio agendamento → agendamentos (`firstOverlap`, `firstEquipmentOverlap`) |
 | mudança de status pela recepção (`AppointmentSchedulingService::cancel`, `confirm`, `markNoShow`, `checkIn`) | o agendamento |
 | cancelamento pelo portal (`AppointmentService::cancelForClient`) | o agendamento |
-| agendamento pelo portal (`AppointmentService::create`, via `AppointmentResourceReservation`) | profissional → todas as salas compatíveis com o procedimento, por id, antes de escolher a primeira livre → equipamentos do procedimento, por id → agendamentos (`hasOverlap`) |
+| agendamento pelo portal (`AppointmentService::create`, via `AppointmentResourceReservation`) | profissional → todas as salas compatíveis com o procedimento, por id, antes de escolher a primeira livre → equipamentos do procedimento, por id → agendamentos (`firstOverlap`, `firstEquipmentOverlap`) |
 | ausência do profissional (`ProfessionalAbsenceService`) | profissional |
 | manutenção criada ou reagendada (`MaintenanceService::schedule`, `reschedule`) | a sala **ou** o equipamento da janela → agendamentos da sala marcados para revisão, por id |
 | horário da clínica salvo (`AppointmentReviewFlagging::flagOutsideSchedule`) | profissionais dos agendamentos que saem da grade, por id (`FOR NO KEY UPDATE`) → esses agendamentos, por id |
@@ -94,7 +94,7 @@ com a linha relida, como na edição de equipamento.
 A marcação para revisão também decide sobre as linhas travadas: o `FOR UPDATE` reavalia o filtro
 de status na versão já gravada, então um cancelamento ou check-in commitado enquanto ela esperava
 fica de fora, em vez de voltar para pendente. Ela trava o profissional antes dos agendamentos porque
-a edição segura a própria linha antes de travar, no `hasOverlap`, o agendamento com que conflita;
+a edição segura a própria linha antes de travar, na verificação de sobreposição, o agendamento com que conflita;
 marcar agendamento por agendamento sem essa trava fechava ciclo com ela. O modo é `FOR NO KEY
 UPDATE`: espera quem agenda (`FOR UPDATE`), mas não quem só grava vínculo com o profissional pela
 chave estrangeira (`FOR KEY SHARE`), como o procedimento, que grava os vínculos fora da ordem por id.
@@ -104,6 +104,24 @@ profissional antigo não a espera.
 Um caminho novo sobre esses recursos precisa se encaixar na mesma ordem. Segurar o equipamento e
 depois pedir uma sala ou um profissional, ainda que só pela chave estrangeira, fecha deadlock com o
 agendamento.
+
+### O que o 409 da agenda interna diz
+
+Na criação e na edição pela recepção, o 409 aponta o recurso ocupado: `conflict` diz o tipo
+(`professional`, `room`, `equipment`) e `resource` traz o `id` e o `name` do profissional, da sala ou
+do equipamento, com o `starts_at` e o `ends_at` do agendamento que o ocupa — o de início mais cedo
+quando há mais de um; entre equipamentos ocupados por agendamentos que começam juntos, o de menor
+nome. A `message` repete nome e horário (`H:i`) no fuso da clínica, como em
+"Laser 1 está reservado das 15:00 às 16:00.".
+
+Quando o conflito chega pela constraint `EXCLUDE` (a corrida que a verificação não viu), a exceção
+só sabe o tipo. O `AppointmentSchedulingService` relê o agendamento que ocupa o recurso depois do
+rollback, já fora da transação, no mesmo ponto em que anexa as `suggestions`; se a outra transação
+também caiu e nada ocupa o recurso, `resource` fica de fora do corpo e a mensagem segue a genérica
+do tipo.
+
+O portal não muda: a mesma reserva roda lá, mas o `AppointmentService` converte o conflito em 422 em
+`starts_at` com a mensagem genérica, sem nome nem horário de outra cliente.
 
 ### Por que dentro de `DB::transaction()`?
 

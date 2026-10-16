@@ -6,6 +6,7 @@ namespace App\Repositories\Contracts;
 
 use App\Models\Clinic;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Collection;
 
 interface ClinicRepositoryInterface
 {
@@ -40,20 +41,33 @@ interface ClinicRepositoryInterface
      */
     public function trialIdsEndedBy(CarbonInterface $cutoff): array;
 
+    public function runningTrialIdsEndingBy(CarbonInterface $now, CarbonInterface $cutoff): array;
+
     /**
      * @return list<string>
      */
     public function expiredTrialIdsAwaitingWarning(CarbonInterface $endedBy): array;
 
     /**
+     * Mesma seleção de `expiredTrialIdsAwaitingWarning`, com as clínicas inteiras.
+     *
+     * @return Collection<int, Clinic>
+     */
+    public function expiredTrialsAwaitingWarning(CarbonInterface $endedBy): Collection;
+
+    /**
      * @return list<string>
      */
     public function expiredTrialIdsWarnedBy(CarbonInterface $endedBy, CarbonInterface $warnedBy): array;
+
+    public function idsFollowingSubscription(): array;
 
     /**
      * @return list<string>
      */
     public function activeIds(): array;
+
+    public function allByName(): Collection;
 
     /**
      * @param  array<string, mixed>  $data
@@ -64,6 +78,8 @@ interface ClinicRepositoryInterface
      * @param  array<string, mixed>  $data
      */
     public function update(Clinic $clinic, array $data): Clinic;
+
+    public function setFinancialModuleSince(Clinic $clinic, ?CarbonInterface $since): Clinic;
 
     /**
      * Grava só o primeiro salvamento: a marca nunca é sobrescrita.

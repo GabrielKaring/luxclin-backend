@@ -48,9 +48,21 @@ const CLINIC_MATRIX = [
     'users.view',
 ];
 
+const CLINIC_OWNER_PERMISSIONS = [
+    ...CLINIC_MATRIX,
+    'billing.manage',
+];
+
 function clinicRole(string $clinicId, string $name): Role
 {
     return Role::query()->where('clinic_id', $clinicId)->where('name', $name)->sole();
+}
+
+function clinicRolesSorted(array $permissions): array
+{
+    sort($permissions);
+
+    return $permissions;
 }
 
 function permissionNames(Role $role): array
@@ -76,9 +88,9 @@ function reseedCatalog(): void
 it('cria para toda clínica nova o papel de equipe próprio com as permissões default', function (string $role, array $expected): void {
     $clinic = Clinic::factory()->create();
 
-    expect(permissionNames(clinicRole($clinic->id, $role)))->toBe($expected);
+    expect(permissionNames(clinicRole($clinic->id, $role)))->toBe(clinicRolesSorted($expected));
 })->with([
-    'owner com a matriz inteira' => ['owner', CLINIC_MATRIX],
+    'owner com a matriz inteira e a gestão da assinatura' => ['owner', CLINIC_OWNER_PERMISSIONS],
     'admin com tudo menos a agenda própria' => ['admin', array_values(array_diff(CLINIC_MATRIX, ['appointments.view-own']))],
     'professional' => ['professional', [
         'appointments.check-in',
@@ -137,19 +149,20 @@ it('ressemear não duplica papéis nem permissões e preserva a matriz que a cl�
     reseedCatalog();
 
     expect(Role::query()->where('clinic_id', $clinic->id)->count())->toBe(4)
-        ->and(Permission::query()->count())->toBe(count(CLINIC_MATRIX) + 1)
+        ->and(Permission::query()->count())->toBe(count(CLINIC_OWNER_PERMISSIONS) + 1)
         ->and(permissionNames(clinicRole($clinic->id, 'admin')))->not->toContain('resources.manage')
         ->and(permissionNames(clinicRole($clinic->id, 'professional')))->toContain('patients.view')
         ->and(permissionNames(clinicRole($clinic->id, 'receptionist')))->not->toContain('dashboard.view');
 });
 
-it('ressemear entrega ao owner de clínica existente a permissão que entrou no catálogo', function (): void {
+it('ressemear entrega ao owner de clínica existente a permissão que entrou no catálogo, sem estendê-la ao admin', function (): void {
     $clinic = Clinic::factory()->create();
-    Permission::query()->where('name', 'analytics.view')->delete();
+    Permission::query()->where('name', 'billing.manage')->delete();
 
     reseedCatalog();
 
-    expect(permissionNames(clinicRole($clinic->id, 'owner')))->toBe(CLINIC_MATRIX);
+    expect(permissionNames(clinicRole($clinic->id, 'owner')))->toBe(clinicRolesSorted(CLINIC_OWNER_PERMISSIONS))
+        ->and(permissionNames(clinicRole($clinic->id, 'admin')))->not->toContain('billing.manage');
 });
 
 it('dá ao owner provisionado de uma segunda clínica o mesmo acesso administrativo, só aos dados dela', function (): void {

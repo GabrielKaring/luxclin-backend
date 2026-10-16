@@ -2,8 +2,8 @@
 # a cada minuto, e o routes/console.php decide o que roda. Instalação em docs/deploy.md, seção "Scheduler".
 #
 # Troque antes de instalar:
-#   <DIR_DO_DEPLOY>  diretório do docker-compose.yml de produção na VPS
+#   <DIR_DO_DEPLOY>  diretório da VPS com o docker-compose.prod.yml, o .env e a árvore docker/
 #   <SERVICO_APP>    nome do serviço da aplicação nesse Compose (não o worker)
 #
 # O -T é obrigatório: o cron não tem TTY.
-* * * * * cd <DIR_DO_DEPLOY> && docker compose exec -T <SERVICO_APP> php artisan schedule:run >> /dev/null 2>&1
+* * * * * cd <DIR_DO_DEPLOY> && docker compose -f docker-compose.prod.yml exec -T <SERVICO_APP> php artisan schedule:run >> /dev/null 2>&1

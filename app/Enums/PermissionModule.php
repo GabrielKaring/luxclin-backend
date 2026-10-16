@@ -17,6 +17,7 @@ enum PermissionModule: string
     case Settings = 'settings';
     case Users = 'users';
     case Professionals = 'professionals';
+    case Billing = 'billing';
 
     public function label(): string
     {
@@ -32,7 +33,16 @@ enum PermissionModule: string
             self::Settings => 'Configurações',
             self::Users => 'Usuários',
             self::Professionals => 'Profissionais',
+            self::Billing => 'Assinatura',
         };
+    }
+
+    public static function matrix(): array
+    {
+        return array_values(array_filter(
+            self::cases(),
+            fn (self $module): bool => $module->matrixPermissions() !== [],
+        ));
     }
 
     /**

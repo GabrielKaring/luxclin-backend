@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Enums\Gender;
 use App\Enums\PermissionName;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Services\Billing\EntitlementService;
 use App\Services\Mail\DeliverabilityGuard;
 use App\Services\Mail\MailConfigurationGuard;
 use App\Support\Email;
@@ -31,8 +32,11 @@ use Spatie\Permission\Traits\HasRoles;
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
-    use HasApiTokens, HasFactory, HasRoles, HasUuids, LogsActivity, SoftDeletes;
+    use HasApiTokens, HasFactory, HasUuids, LogsActivity, SoftDeletes;
 
+    use HasRoles {
+        hasPermissionTo as private hasPermissionToIgnoringPlan;
+    }
     use Notifiable {
         notify as protected notifyWithoutDeliverabilityGuard;
         notifyNow as protected notifyNowWithoutDeliverabilityGuard;
@@ -97,6 +101,19 @@ class User extends Authenticatable
         }
 
         return Hash::check($password, $this->getAuthPassword());
+    }
+
+    // Ponto único de checagem do Spatie: o Gate::before dele, o middleware permission: e o can() passam por
+    // aqui. A permissão gravada fica intacta; só o plano da clínica a desliga enquanto o módulo estiver fora.
+    public function hasPermissionTo($permission, $guardName = null): bool
+    {
+        if (! $this->hasPermissionToIgnoringPlan($permission, $guardName)) {
+            return false;
+        }
+
+        $module = PermissionName::tryFrom($this->filterPermission($permission, $guardName)->name)?->planModule();
+
+        return $module === null || app(EntitlementService::class)->hasModuleInClinic($this->clinic_id, $module);
     }
 
     public function notify($instance): bool

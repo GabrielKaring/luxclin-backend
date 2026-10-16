@@ -181,6 +181,10 @@ própria linha da intenção e, na confirmação, passam para a clínica. E a li
 apagada na confirmação e, vencida, pela varredura diária (ver "O que a eliminação não alcança"); um log dela
 sobreviveria a esse descarte, sem `clinic_id` e fora da eliminação da clínica.
 
+A intenção de autocadastro do portal (`PortalRegistrationIntent`) também fica fora do histórico, pelo
+mesmo motivo: `token_hash` é credencial, e `name`, `email`, `cpf` e `phone` são PII de quem ainda não
+tem conta. A linha é apagada ao vencer, e um log dela sobreviveria ao descarte.
+
 A `Clinic` segue com `logFillable()`, mas com `logExcept(['terms_accepted_ip'])`. A versão e a data do aceite
 entram no log de criação da clínica do cadastro público; o IP não. A prova do aceite é a própria linha da
 clínica, que guarda os três campos, e uma cópia do IP no histórico seria dado pessoal do owner sem finalidade
@@ -208,10 +212,14 @@ ela recebeu. Por isso a eliminação só acontece depois de a clínica ter tido 
 
 - desde o fim do teste até a eliminação, a clínica continua lendo e tem as três exportações (o
   prontuário de cada cliente em PDF, o relatório financeiro e o extrato de comissões);
-- o owner é avisado por e-mail sete dias antes, com a data e a orientação de exportar ou assinar, e
-  sem o aviso despachado a eliminação não acontece;
-- os direitos do titular continuam atendidos até o fim: as rotas de privacidade ficam fora do
-  bloqueio de escrita.
+- os owners ativos (ou, sem nenhum que receba, um admin ativo) são avisados por e-mail sete dias
+  antes, com a data e a orientação de exportar ou assinar, e sem o aviso despachado a eliminação não
+  acontece;
+- os direitos do titular continuam atendidos até o fim: as rotas de privacidade ficam fora dos
+  bloqueios de escrita e de leitura.
+
+A clínica que já pagou nunca é eliminada por esse caminho: a eliminação exige que ela nunca tenha tido
+assinatura, pagamento nem checkout pendente ([documento 19](19-assinatura-e-cobranca.md)).
 
 **Ressalva jurídica pendente.** Essa leitura não passou por revisão jurídica. O projeto ainda não
 tem dado real de clínica em teste, e a revisão precisa acontecer **antes de o primeiro teste real
@@ -232,11 +240,57 @@ O mesmo vale para os endereços em `undeliverable_addresses`, tabela global, e p
 `failed_jobs` — inclusive o do `ProcessClinicRegistration`, que leva o que o formulário de cadastro
 público recebeu, com o IP do aceite. A lista completa do que sobra está no documento 18.
 
+As impressões de quem já passou pelo Luxclin (`trial_fingerprints`) também ficam, de propósito. Cada linha é
+o HMAC-SHA256 do e-mail do owner que criou a clínica ou do CNPJ informado, com chave própria
+(`TRIAL_FINGERPRINT_KEY`, ou a `APP_KEY` sem ela), mais o tipo, a clínica de origem e a data. O dado em
+claro não é guardado, e a chave impede o dicionário, que sobre CNPJ seria viável com hash puro. O e-mail
+é normalizado antes do resumo, sem `+sufixo` em qualquer domínio e, só no Gmail, também sem pontos, e isso só serve para reconhecer
+o mesmo endereço por trás de um apelido. A finalidade é impedir que a mesma pessoa ou empresa ganhe um
+teste gratuito novo depois de já ter passado por outra clínica, inclusive uma clínica já eliminada, e a
+base é a prevenção a fraude, por legítimo interesse (art. 7º, IX, da LGPD). O resumo continua sendo dado
+pessoal pseudonimizado: quem tem a chave e o e-mail consegue conferir se ele já passou pelo Luxclin. As
+clínicas criadas antes da tabela não têm impressão, porque não houve preenchimento retroativo: o e-mail e
+o CNPJ delas só passam a contar quando forem informados de novo. Hoje a tabela não tem descarte, e as linhas ficam
+por tempo indeterminado. ⚖️ **O prazo de retenção precisa de validação jurídica**, junto da ressalva
+da eliminação acima, e o descarte por idade entra quando o prazo for definido. O desenho está no
+[documento 18](18-teste-gratuito-ciclo-de-vida.md), seção "Um teste por e-mail e por CNPJ".
+
 A intenção de cadastro (`clinic_registration_intents`) guarda nome e e-mail de quem será o owner e o
 IP do aceite dos termos, sem `clinic_id`, e por isso a eliminação da clínica não a alcança. Ela não
 precisa: a confirmação copia o aceite para a clínica e apaga a intenção na mesma transação que cria a
 clínica, e a que vence sem confirmação é apagada pela rotina diária
 `clinic:discard-expired-registrations`. O que fica dela é, no máximo, um dia além do `expires_at`.
+
+A intenção de autocadastro do portal (`portal_registration_intents`) guarda nome, e-mail, CPF e
+telefone de quem ainda não confirmou o endereço. Ela tem `clinic_id` com chave estrangeira em cascata,
+então a eliminação da clínica a leva junto; a que vence sem confirmação é apagada pela rotina diária
+`portal:discard-expired-registrations`, com a mesma folga de no máximo um dia. O payload do
+`ProcessPortalRegistration`, que leva o CPF, é cifrado na fila (`ShouldBeEncrypted`), então o que
+sobra em `failed_jobs` não é legível sem a `APP_KEY`.
+
+## Assinatura e cobrança
+
+O billing guarda pouco dado pessoal, e cada um tem prazo ou motivo:
+
+- **O corpo dos eventos do webhook** (`billing_webhook_events.payload`) traz nome, e-mail e documento
+  do pagador. A rotina diária `billing:process` o apaga depois de 90 dias
+  (`billing.webhook.payload_retention_days`) e mantém só o registro do evento (id, tipo, status e
+  datas).
+- **A marca de um aviso por e-mail** (`clinic_notice_marks.payload`) guarda o que é preciso para
+  remontar o aviso que não saiu; no recibo, o nome, a razão social e o CNPJ da clínica. O `payload` é
+  zerado quando o envio é gravado, e a linha do aviso que deixou de ser devido é apagada. O do aviso
+  abandonado depois das novas tentativas fica guardado, sem descarte por idade.
+- **O cancelamento pelo owner** grava na assinatura quem pediu (`canceled_by_user_id`), o motivo de
+  lista fechada e o comentário livre (`cancellation_comment`, até 1000 caracteres). A trilha
+  `log_name = billing` (`cancellation_requested`) leva só o id de quem pediu e o motivo, sem o
+  comentário: texto livre fica fora do histórico, como na regra de `logOnly()` acima. Os models de
+  billing não usam `LogsActivity`; a trilha é gravada à mão pelo `BillingAuditRepository`.
+- **O alerta ao operador** sai sem dado pessoal: ids de clínica e do gateway, valores e datas.
+- **O cliente no gateway** é criado com o CNPJ, a razão social e o e-mail do owner que abriu o
+  checkout. Esse dado vive na AbacatePay, sob o contrato dela.
+
+⚖️ O prazo de guarda dos dados de uma clínica depois do cancelamento da assinatura ainda não foi
+definido: hoje nada é apagado por falta de pagamento, e a clínica bloqueada continua com todos os dados.
 
 ## Em uma frase
 

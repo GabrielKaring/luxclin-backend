@@ -15,4 +15,6 @@ enum ActivityLogName: string
     case Permissions = 'permissions';
 
     case Trial = 'trial';
+
+    case Billing = 'billing';
 }

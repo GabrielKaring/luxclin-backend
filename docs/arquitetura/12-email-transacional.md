@@ -1,9 +1,21 @@
 # 12. E-mail transacional e entregabilidade
 
-O sistema manda cinco e-mails, todos disparados por ação de alguém e nenhum por campanha: convite
-de usuário interno, convite de onboarding da clínica, redefinição de senha, aviso de senha alterada
-e aviso de conta travada. Os cinco são `ShouldQueue`, saem pelo Resend em staging e produção, e
-pelo Mailpit no ambiente local.
+O sistema não manda e-mail de campanha. Os e-mails são de quatro tipos:
+
+- **por ação de alguém na API:** convites, senha, conta travada, troca de e-mail, cadastro público da
+  clínica e do paciente, e o cancelamento da assinatura pedido pelo owner;
+- **por evento do gateway ou do operador:** pagamento confirmado com o recibo em PDF, falha de
+  cobrança, cancelamento pelo gateway, reembolso, contestação e plano menor aplicado, disparados pelo
+  webhook, pela verificação do pagamento, pela reconciliação diária ou pelos comandos `billing:refund`
+  e `billing:chargeback`. O que não sai fica pendente e a rotina tenta de novo;
+- **por prazo, nas rotinas diárias:** a régua da cobrança (lembrete da tolerância, suspensão, aviso de
+  bloqueio, bloqueio e fim do período da cancelada) e os avisos do teste gratuito (D-4, D-1, D0 e aviso
+  de eliminação);
+- **o alerta ao operador** ([documento 15](15-observabilidade.md)).
+
+Os de cobrança e do teste estão nos documentos [19](19-assinatura-e-cobranca.md), seção "E-mails", e
+[18](18-teste-gratuito-ciclo-de-vida.md). Todos são `ShouldQueue`, saem pelo Resend em staging e
+produção, e pelo Mailpit no ambiente local.
 
 Este documento cobre três coisas que andam juntas: **como o e-mail se parece**, **o que impede o
 sistema de insistir com uma caixa que não recebe mais** e **o que impede um ambiente de
@@ -201,7 +213,8 @@ outro:
   minutos para "não tem" (é a resposta que pode virar boa, e quem publica MX depois de ser recusado
   precisa ser aceito logo), e um minuto para "não deu para consultar".
 - **O teto por IP fecha a rajada de domínios distintos**, que o cache não alcança: domínio novo é
-  chave nova e paga o prazo integral. É o `throttle:portal-register`, 30 por minuto e 60 por hora, e
+  chave nova e paga o prazo integral. É o `throttle:portal-register`, 30 por minuto e 60 por hora por
+  IP (mais 3 por hora por endereço, que protege a caixa de quem recebe a confirmação), e
   ele existe pelo mesmo motivo que o do webhook — rota pública sem limite é canal de flood. Sem ele,
   uma sequência de domínios inventados prende um worker por requisição e ainda empurra pressão de
   memória no cache, porque cada domínio inventado grava uma chave. O piso do teto por minuto não é

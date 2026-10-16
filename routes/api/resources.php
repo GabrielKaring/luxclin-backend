@@ -29,6 +29,7 @@ Route::middleware('permission:resources.manage')->group(function (): void {
 
     Route::get('/equipment', [EquipmentController::class, 'index']);
     Route::get('/equipment/lookup', [EquipmentController::class, 'lookup']);
+    Route::get('/equipment/occupancy', [EquipmentController::class, 'occupancy']);
     Route::post('/equipment', [EquipmentController::class, 'store']);
     Route::put('/equipment/{equipment}', [EquipmentController::class, 'update']);
     Route::delete('/equipment/{equipment}', [EquipmentController::class, 'destroy']);

@@ -32,6 +32,14 @@ interface UserRepositoryInterface extends ScopedByClinic
     public function findByRoleInClinic(string $clinicId, string $role): ?User;
 
     /**
+     * Independe do team corrente do Spatie, e por isso serve fora de requisição.
+     * Do mais antigo para o mais novo.
+     *
+     * @return Collection<int, User>
+     */
+    public function allByRoleInClinic(string $clinicId, string $role): Collection;
+
+    /**
      * @return Collection<int, User>
      */
     public function professionalsForClinic(string $clinicId): Collection;
@@ -66,6 +74,8 @@ interface UserRepositoryInterface extends ScopedByClinic
 
     public function countActiveAdmins(string $clinicId): int;
 
+    public function hasPortalAccountInClinic(string $clinicId): bool;
+
     /**
      * Indica se o usuário possui algum dos papéis informados atribuído naquela
      * clínica (teams do Spatie Permission).
@@ -74,5 +84,9 @@ interface UserRepositoryInterface extends ScopedByClinic
      */
     public function hasRoleInClinic(string $userId, string $clinicId, array $roles): bool;
 
-    public function findByCpfAndClinic(string $cpf, string $clinicId): ?User;
+    /**
+     * Trava a ficha (FOR UPDATE) até o fim da transação, para que quem a
+     * reivindica leia o e-mail e a senha já gravados por quem chegou antes.
+     */
+    public function findByCpfAndClinicForUpdate(string $cpf, string $clinicId): ?User;
 }

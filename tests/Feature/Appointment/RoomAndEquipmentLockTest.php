@@ -345,7 +345,7 @@ it('trava profissional, salas e equipamentos em ordem de id sempre nessa sequên
     $locks = [];
 
     DB::listen(function (QueryExecuted $query) use (&$locks): void {
-        if (str_ends_with($query->sql, 'for update') && preg_match('/from "(users|rooms|equipment)"/', $query->sql, $table)) {
+        if (str_ends_with($query->sql, 'for update') && preg_match('/^select [^(]*? from "(users|rooms|equipment)"/', $query->sql, $table)) {
             $locks[] = ['table' => $table[1], 'sql' => $query->sql];
         }
     });

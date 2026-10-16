@@ -41,7 +41,7 @@ Cinco papéis, em dois tipos:
 
 | Role | Onde vive | Uso |
 |------|-----------|-----|
-| `owner` | por clínica | Dono da clínica — a matriz inteira, fixa |
+| `owner` | por clínica | Dono da clínica — a matriz inteira, fixa, mais `billing.manage` |
 | `admin` | por clínica | Administrador |
 | `professional` | por clínica | Profissional de saúde |
 | `receptionist` | por clínica | Recepção |
@@ -62,14 +62,19 @@ Cinco papéis, em dois tipos:
   precisa de `migrate:fresh --seed`.
 - **Reprovisionar não desfaz a matriz.** Papel editável que já existe mantém o conjunto que a
   clínica escolheu; só papel recém-criado recebe o default. O `owner` é a exceção: é sempre
-  ressincronizado com a matriz inteira, e é assim que permissão nova do catálogo chega ao dono de
-  toda clínica. Para os outros três, permissão nova nasce desligada nas clínicas existentes.
+  ressincronizado com os defaults dele (a matriz inteira e `billing.manage`). Permissão nova chega
+  ao dono de toda clínica quando entra na matriz ou quando é posta de forma explícita nos defaults do
+  owner, como o `billing.manage`; a que fica fora da matriz e dos defaults dele não chega. Para os
+  outros três, permissão nova nasce desligada nas clínicas existentes.
 
 ## O catálogo de permissões
 
 O catálogo é o enum `PermissionName` (`app/Enums/`): o `value` é o nome em `permissions.name` e
 o que vai no middleware. Cada caso diz o módulo (`PermissionModule`), o rótulo em pt-BR e se entra
-na matriz (`inMatrix()`). A única fora da matriz é `patients.view-own-portal`, que é do `client`.
+na matriz (`inMatrix()`). Duas ficam fora da matriz: `patients.view-own-portal`, que é do `client`,
+e `billing.manage` (módulo `billing`), que é assinar, trocar e cancelar o plano e só o owner tem.
+Ela está nos defaults do owner de forma explícita, não por ser parte da matriz, e não aparece em
+`/settings/permissions`: nem como módulo, nem no conjunto de papel nenhum, e o update a recusa.
 O seeder cria as permissões a partir do enum, então permissão nova é um caso novo no enum, e não
 uma string no seeder.
 
@@ -131,6 +136,28 @@ conjunto inteiro de um papel. As duas exigem `settings.manage-team`.
   com `DB::afterCommit`, tanto na troca de conjunto quanto no provisionamento: limpar dentro da
   transação deixaria outra requisição recarregar o cache com o estado anterior ao commit.
 
+## Permissão e plano
+
+A permissão diz o que o papel pode; o plano da clínica diz se o módulo existe para ela. Quatro
+permissões são de módulo pago (`PermissionName::planModule()`): `financial.view-reports` e
+`financial.view-own-commissions` (módulo `financial`), `analytics.view` (`predictive_analytics`) e
+`patients.view-own-portal` (`client_portal`). Com a chave `billing.enforce_modules` ligada, a clínica
+sem o módulo não usa a permissão, qualquer que seja o papel:
+
+- **Na rota**, o `plan.module:<módulo>` roda antes do `permission:` e responde
+  `403 PLAN_UPGRADE_REQUIRED`, com `module` e `required_plan`. O `RouteAuthorizationArchitectureTest`
+  reprova rota com permissão de módulo pago, ou rota autenticada do portal, sem ele.
+- **No código**, o `User::hasPermissionTo` nega a permissão de módulo fora do plano, então
+  `$user->can()` também a nega.
+- **No `/me`**, `data.permissions` vem sem ela.
+- **Na matriz**, o GET traz `available` e `required_plan` por módulo, e o PUT recusa com `422` em
+  `details.permissions.N` a permissão nova de módulo fora do plano. A que o papel já tinha fica gravada
+  mesmo quando o PUT a omite: o downgrade não destrói a matriz, e a permissão volta a valer no
+  instante do upgrade.
+
+Os planos, a chave e o resto do gate de módulo estão no
+[documento 19](19-assinatura-e-cobranca.md), "Planos e módulos".
+
 ## A trilha de permissões
 
 As mudanças de permissão e de papel vão para o `activity_log` com `log_name = permissions`
@@ -172,6 +199,8 @@ Bearer token
   → auth:api (Passport valida e resolve o usuário)         [documento 3]
   → SetPermissionTeamId (define o team = clinic_id)         [este documento]
   → onboarding.completed (clínica com o cadastro concluído)  [documento 8]
+  → clinic.readable / clinic.writable (régua de acesso)      [documentos 18 e 19]
+  → plan.module: (módulo pago do plano, quando a rota é de um) [documento 19]
   → permission: middleware (corte por permissão)
   → HasTenantScope filtra as queries por clinic_id          [documento 2]
   → Policy (regra fina por recurso, quando aplicável)

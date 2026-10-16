@@ -20,6 +20,7 @@ class ClinicRegistrationConfirmationNotification extends Notification implements
         private readonly string $clinicName,
         private readonly string $recipient,
         private readonly int $expireHours,
+        private readonly bool $emailUsedByAnotherClinic,
     ) {}
 
     /**
@@ -43,10 +44,14 @@ class ClinicRegistrationConfirmationNotification extends Notification implements
         return (new LuxMailMessage)
             ->subject('Confirme o cadastro da sua clínica no Luxclin')
             ->eyebrow('Confirmação de e-mail')
-            ->preheader('Confirme este endereço para criar a conta da sua clínica e começar o teste gratuito.')
+            ->preheader($this->emailUsedByAnotherClinic
+                ? 'Confirme este endereço para criar a conta da sua clínica.'
+                : 'Confirme este endereço para criar a conta da sua clínica e começar o teste gratuito.')
             ->greeting('Falta um passo!')
             ->line('Recebemos o cadastro da '.MailMarkdown::escape($this->clinicName).' com este endereço de e-mail.')
-            ->line('Confirme o endereço para criarmos a conta da clínica e iniciar o teste gratuito de 14 dias.')
+            ->line($this->emailUsedByAnotherClinic
+                ? 'Confirme o endereço para criarmos a conta da clínica. Este e-mail já passou por outra clínica no Luxclin, por isso a conta é criada sem o período de teste gratuito.'
+                : 'Confirme o endereço para criarmos a conta da clínica e iniciar o teste gratuito de 14 dias.')
             ->action('Confirmar meu cadastro', $url)
             ->highlight(
                 "O link expira em {$this->expireHours} horas. Depois disso será preciso fazer o cadastro de novo.",

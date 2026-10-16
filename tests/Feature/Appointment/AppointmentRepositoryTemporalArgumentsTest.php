@@ -139,9 +139,9 @@ it('agrupa o faturamento diário pelo dia do fuso informado, e não pelo dia UTC
 it('responde igual para o mesmo instante em Carbon mutável e em CarbonImmutable', function (string $method): void {
     $call = function (CarbonInterface $from, CarbonInterface $until) use ($method): mixed {
         return match ($method) {
-            'hasOverlap' => $this->repository->hasOverlap(
+            'firstOverlap' => $this->repository->firstOverlap(
                 $this->clinic->id, 'professional_id', $this->professional->id, $from, $until,
-            ),
+            )?->id,
             'listForRange' => $this->repository->listForRange($this->clinic->id, $from, $until)->pluck('id')->all(),
             'activeBetween' => $this->repository->activeBetween($this->clinic->id, $from, $until)->pluck('id')->all(),
             'openStartingAfter' => $this->repository->openStartingAfter($this->clinic->id, $from)->pluck('id')->all(),
@@ -169,7 +169,7 @@ it('responde igual para o mesmo instante em Carbon mutável e em CarbonImmutable
 
     expect($immutable)->toBe($mutable);
 })->with([
-    'hasOverlap',
+    'firstOverlap',
     'listForRange',
     'activeBetween',
     'openStartingAfter',
@@ -192,7 +192,7 @@ it('não altera o Carbon mutável recebido como limite do período', function ()
     $this->repository->openStartingAfter($this->clinic->id, $from);
     $this->repository->upcomingOpenForProfessional($this->clinic->id, $this->professional->id, $from, 10);
     $this->repository->countByStatusBetween($this->clinic->id, $from, $until, $this->professional->id);
-    $this->repository->hasOverlap($this->clinic->id, 'professional_id', $this->professional->id, $from, $until);
+    $this->repository->firstOverlap($this->clinic->id, 'professional_id', $this->professional->id, $from, $until);
 
     expect($from->toDateTimeString())->toBe('2026-05-01 00:00:00')
         ->and($until->toDateTimeString())->toBe('2026-06-01 00:00:00');

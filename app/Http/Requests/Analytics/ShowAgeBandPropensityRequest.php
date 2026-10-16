@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Analytics;
 
-use App\Enums\AgeBand;
+use App\Http\Requests\Analytics\Concerns\InteractsWithAgeBand;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class ShowAgeBandPropensityRequest extends FormRequest
 {
+    use InteractsWithAgeBand;
+
     public function authorize(): bool
     {
         return true;
@@ -17,31 +18,16 @@ class ShowAgeBandPropensityRequest extends FormRequest
 
     public function rules(): array
     {
-        return [
-            'age_band' => ['required', Rule::in(AgeBand::recommendableLabels())],
-        ];
+        return $this->ageBandRules();
     }
 
     public function messages(): array
     {
-        return [
-            'age_band.required' => 'O campo age_band é obrigatório.',
-            'age_band.in' => 'A faixa etária informada não recebe recomendação.',
-        ];
-    }
-
-    public function ageBand(): AgeBand
-    {
-        return AgeBand::fromLabel((string) $this->validated('age_band'));
+        return $this->ageBandMessages();
     }
 
     public function queryParameters(): array
     {
-        return [
-            'age_band' => [
-                'description' => 'Faixa etária, entre as listadas em /analytics/age-bands.',
-                'example' => '25-34',
-            ],
-        ];
+        return $this->ageBandQueryParameter();
     }
 }
