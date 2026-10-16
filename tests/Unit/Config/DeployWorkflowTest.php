@@ -5,6 +5,8 @@ declare(strict_types=1);
 use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
+use Random\Engine\Mt19937;
+use Random\Randomizer;
 use Symfony\Component\Yaml\Yaml;
 
 const FAKE_YAML_MODULE = <<<'PY'
@@ -446,7 +448,7 @@ describe('limpeza do GHCR', function (): void {
         File::deleteDirectory($this->fake);
     });
 
-    $publishDeploys = function (int $deploys, bool $orphan = false): void {
+    $publishDeploys = function (int $deploys, bool $orphan = false, string $order = 'mais nova primeiro'): void {
         $versions = [];
         $id = 5000;
         $version = function (string $digest, array $tags, string $createdAt) use (&$versions, &$id): void {
@@ -468,8 +470,12 @@ describe('limpeza do GHCR', function (): void {
             ]));
         }
 
-        $newestFirst = array_reverse($versions);
-        foreach (array_chunk($newestFirst, 16) as $page => $chunk) {
+        $delivered = match ($order) {
+            'mais nova primeiro' => array_reverse($versions),
+            'mais antiga primeiro' => $versions,
+            'embaralhada' => (new Randomizer(new Mt19937(99)))->shuffleArray($versions),
+        };
+        foreach (array_chunk($delivered, 16) as $page => $chunk) {
             File::put("{$this->fake}/pages/{$page}.json", json_encode($chunk));
         }
         File::put("{$this->fake}/ids", implode("\n", array_column($versions, 'id'))."\n");
@@ -500,8 +506,8 @@ describe('limpeza do GHCR', function (): void {
         return $digests;
     };
 
-    it('mantém as 10 tags mais novas com a imagem e a atestação de cada uma e apaga o resto, inclusive versão órfã', function () use ($publishDeploys, $runCleanup, $deletedDigests): void {
-        $publishDeploys->call($this, 13, orphan: true);
+    it('mantém as 10 tags mais novas com a imagem e a atestação de cada uma e apaga o resto, inclusive versão órfã, com a API entregando as páginas :dataset', function (string $order) use ($publishDeploys, $runCleanup, $deletedDigests): void {
+        $publishDeploys->call($this, 13, orphan: true, order: $order);
 
         $result = $runCleanup->call($this, 'sha13');
 
@@ -512,7 +518,11 @@ describe('limpeza do GHCR', function (): void {
                 'sha256:img01', 'sha256:img02', 'sha256:img03',
                 'sha256:orfao',
             ]);
-    });
+    })->with([
+        'da mais nova para a mais antiga' => ['mais nova primeiro'],
+        'da mais antiga para a mais nova, com a publicada e as tags mais novas na última página' => ['mais antiga primeiro'],
+        'embaralhadas entre as páginas' => ['embaralhada'],
+    ]);
 
     it('fica vermelho sem apagar nada: :dataset', function (string $sha, array $env, string $reason) use ($publishDeploys, $runCleanup): void {
         $publishDeploys->call($this, 13, orphan: true);
