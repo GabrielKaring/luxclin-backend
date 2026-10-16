@@ -201,7 +201,10 @@ jobs:
 
       # Cada publicação deixa no GHCR um índice com a tag do SHA e, sem tag, a imagem e a atestação de
       # provenance que ele referencia. Ficam os KEEP índices mais novos e tudo o que eles referenciam; o
-      # resto sai. KEEP precisa ser pelo menos 2, porque o rollback do deploy.sh volta para a tag anterior.
+      # resto sai. O SHA publicado fica sempre, e é para ele que o rollback do próximo deploy.sh volta:
+      # KEEP acima de 1 é o que sobra para voltar à mão a uma versão mais velha. Usa gh, python3 e
+      # docker buildx, e a guarda da ponta usa o PyYAML (python3-yaml); um runner self-hosted precisa
+      # ter os quatro.
       - name: Apagar do GHCR as versões antigas da imagem
         if: steps.tip.outputs.current == 'true'
         env:

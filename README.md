@@ -31,11 +31,11 @@ O acesso é por permissão, e cada clínica redistribui as permissões entre os 
 
 ## Setup
 
-Consulte o [SETUP.md](SETUP.md) para instruções completas de instalação com Docker/Sail.
+Consulte o [SETUP.md](SETUP.md) para instruções completas de instalação com Docker/Sail. A produção (VPS, publicação pelo GitHub Actions, backup e restore) está em [docs/deploy.md](docs/deploy.md), seção 14.
 
 ## Stack
 
-- PHP 8.3 + Laravel 12
+- PHP 8.4 + Laravel 12
 - PostgreSQL 17
 - Laravel Passport (OAuth2)
 - Spatie Permission (RBAC com teams)

@@ -50,6 +50,44 @@ function nginxDirective(string $config, string $name): ?string
     return preg_match('/^\s*'.preg_quote($name, '/').'\s+([^;]+);/m', $config, $match) ? trim($match[1]) : null;
 }
 
+function nginxWebhookLogsSnippet(): string
+{
+    return file_get_contents(base_path('docker/nginx/snippets/webhook-logs.conf'));
+}
+
+/**
+ * @return list<string>
+ */
+function nginxDirectives(string $config, string $name): array
+{
+    preg_match_all('/^\s*'.preg_quote($name, '/').'\s+([^;]+);/m', $config, $matches);
+
+    return array_map(fn (string $value): string => trim(preg_replace('/\s+/', ' ', $value)), $matches[1]);
+}
+
+function nginxLocationServing(string $serverBody, string $path): ?string
+{
+    $chosen = null;
+    $chosenLength = -1;
+    foreach (nginxBlocks($serverBody, 'location') as $location) {
+        expect($location['header'])->not->toMatch('/^~/');
+
+        [$modifier, $prefix] = str_contains($location['header'], ' ')
+            ? explode(' ', $location['header'], 2)
+            : ['', $location['header']];
+
+        if ($modifier === '=' && $prefix === $path) {
+            return $location['body'];
+        }
+        if ($modifier !== '=' && str_starts_with($path, $prefix) && strlen($prefix) > $chosenLength) {
+            $chosen = $location['body'];
+            $chosenLength = strlen($prefix);
+        }
+    }
+
+    return $chosen;
+}
+
 function nginxSizeInBytes(string $size): int
 {
     $units = ['K' => 1024, 'M' => 1024 ** 2, 'G' => 1024 ** 3];
@@ -128,7 +166,7 @@ it('no host público da API só encaminha POST em /api/webhooks/ e o health filt
     expect(array_keys($locations))->toEqualCanonicalizing(['^~ /api/webhooks/', '= /api/health', '/'])
         ->and($locations['/'])->toBe('return 404;')
         ->and($locations['^~ /api/webhooks/'])
-        ->toBe('if ($request_method != POST) { return 404; } include snippets/laravel-fastcgi.conf;')
+        ->toBe('include snippets/webhook-logs.conf; if ($request_method != POST) { return 404; } include snippets/laravel-fastcgi.conf;')
         ->and($locations['= /api/health'])->toStartWith('if ($api_health_allowed = 0) { return 404; } ')
         ->toEndWith(' include snippets/laravel-fastcgi.conf;');
 });
@@ -235,4 +273,47 @@ it('sobrescreve o X-Forwarded-Host com o host da requisição no proxy para o Ne
     preg_match_all('/^\s*proxy_set_header\s+(\S+)\s+([^;]+);/m', $appServers[0]['body'], $headers);
 
     expect(array_combine($headers[1], $headers[2]))->toHaveKey('X-Forwarded-Host', '$host');
+});
+
+it('grava o log dos webhooks sem nenhuma variável que carregue a query da requisição', function (): void {
+    preg_match('/^\\s*log_format\\s+webhook\\s+([^;]+);/m', nginxTemplate(), $format);
+
+    expect($format[1] ?? null)->not->toBeNull()
+        ->not->toMatch('/\$(request|request_uri|args|query_string|arg_\w+)\b/');
+});
+
+it('faz o snippet de log dos webhooks gravar o acesso só no formato sem query e o erro só em crit', function (): void {
+    $snippet = nginxWebhookLogsSnippet();
+
+    expect(nginxDirectives($snippet, 'access_log'))->not->toBeEmpty()->each->toEndWith(' webhook')
+        ->and(nginxDirectives($snippet, 'error_log'))->not->toBeEmpty()->each->toEndWith(' crit');
+});
+
+it('aplica o log sem query ao webhook em toda porta pública do host da API e no servidor padrão da porta 80', function (): void {
+    $servers = nginxBlocks(nginxTemplate(), 'server');
+
+    $apiPublic = array_values(array_filter(
+        $servers,
+        fn (array $server): bool => str_contains((string) nginxDirective($server['body'], 'server_name'), '${API_DOMAIN}')
+            && preg_match('/^(80|443)\b/', (string) nginxDirective($server['body'], 'listen')) === 1,
+    ));
+    $ports = array_map(fn (array $server): string => strtok(nginxDirective($server['body'], 'listen'), ' '), $apiPublic);
+
+    expect($ports)->toEqualCanonicalizing(['80', '443']);
+
+    foreach ($apiPublic as $server) {
+        $location = nginxLocationServing($server['body'], '/api/webhooks/abacatepay');
+
+        expect($location)->not->toBeNull()
+            ->toContain('include snippets/webhook-logs.conf;')
+            ->and(nginxDirectives($location, 'access_log'))->toBeEmpty();
+    }
+
+    $default80 = array_values(array_filter(
+        $servers,
+        fn (array $server): bool => nginxDirective($server['body'], 'listen') === '80 default_server',
+    ));
+
+    expect($default80)->toHaveCount(1)
+        ->and(nginxDirectives($default80[0]['body'], 'access_log'))->not->toBeEmpty()->each->toEndWith(' webhook');
 });

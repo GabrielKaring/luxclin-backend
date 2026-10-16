@@ -8,7 +8,7 @@
 # Roda sob o lock das publicações: a imagem que um deploy acabou de baixar ainda não tem container,
 # e um prune no meio dele a apagaria.
 #
-# Saída: 0 limpo; 1 erro inesperado; 3 lock.
+# Saída: 0 limpo; 1 erro inesperado; 2 uso (argumento passado); 3 lock.
 set -euo pipefail
 
 # shellcheck source-path=SCRIPTDIR

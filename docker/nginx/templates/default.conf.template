@@ -16,6 +16,11 @@ ssl_session_cache shared:SSL:10m;
 ssl_session_timeout 1d;
 ssl_session_tickets off;
 
+# A AbacatePay manda o segredo do webhook na query (?webhookSecret=), que o formato padrão grava junto
+# com o $request. Aqui vão só o método e o $uri, que não trazem a query.
+log_format webhook '$remote_addr - [$time_local] "$request_method $uri $server_protocol" $status '
+                   '$body_bytes_sent "$http_user_agent"';
+
 # Teto do health público, por IP: o monitor de uptime consulta poucas vezes por minuto.
 limit_req_zone $binary_remote_addr zone=api_health:1m rate=2r/s;
 
@@ -29,6 +34,7 @@ map "$request_method $request_uri" $api_health_allowed {
 server {
     listen 80 default_server;
     server_name _;
+    access_log /var/log/nginx/access.log webhook;
     return 444;
 }
 
@@ -38,6 +44,11 @@ server {
 
     location ^~ /.well-known/acme-challenge/ {
         root /var/www/certbot;
+    }
+
+    location ^~ /api/webhooks/ {
+        include snippets/webhook-logs.conf;
+        return 301 https://$host$request_uri;
     }
 
     location / {
@@ -86,6 +97,8 @@ server {
     add_header Strict-Transport-Security "max-age=31536000" always;
 
     location ^~ /api/webhooks/ {
+        include snippets/webhook-logs.conf;
+
         if ($request_method != POST) {
             return 404;
         }

@@ -1,9 +1,12 @@
 # Luxclin Backend — Guia de Setup
 
+Ambiente de **desenvolvimento**, com o Laravel Sail. O Sail não vai para produção: a pilha da VPS,
+a publicação pelo GitHub Actions e a operação estão em [docs/deploy.md](docs/deploy.md), seção 14.
+
 ## Requisitos
 
 - Docker + Docker Compose
-- Laravel Sail (já incluso via `composer`)
+- Laravel Sail (já incluso via `composer`), com PHP 8.4 na imagem `sail-8.4/app`
 
 O Sail só suporta macOS, Linux e Windows **via WSL2** — em Git Bash ou PowerShell ele aborta com
 `Unsupported operating system [MINGW64_NT-...]`. Em Windows, portanto, escolha antes de começar:
@@ -21,15 +24,19 @@ Copie o arquivo de exemplo e ajuste os valores:
 cp .env.example .env
 ```
 
-Valores obrigatórios para desenvolvimento local:
+O `.env.example` já traz valores que funcionam em desenvolvimento, inclusive `DB_PASSWORD=password`.
+Não mude a senha do banco depois da primeira subida: o Postgres a grava no volume, e trocá-la exige
+`sail down -v`, que descarta o banco.
 
-```env
-APP_KEY=          # gerado no passo 4
-DB_PASSWORD=secret
+Preencha agora as duas linhas do client de Password Grant, que vêm vazias:
 
-PASSPORT_PROXY_CLIENT_ID=      # gerado no passo 6
-PASSPORT_PROXY_CLIENT_SECRET=  # gerado no passo 6
+```bash
+uuidgen               # → PASSPORT_PROXY_CLIENT_ID
+openssl rand -hex 32  # → PASSPORT_PROXY_CLIENT_SECRET
 ```
+
+A `APP_KEY` é gerada no passo 4. O client é criado no banco pelo `PassportSeeder`, no passo 7, a
+partir desses dois valores.
 
 ---
 
@@ -85,27 +92,16 @@ Gerar as chaves RSA (usadas para assinar os tokens JWT):
 sail artisan passport:keys --force
 ```
 
-Criar o client de Password Grant (proxy do backend):
-
-```bash
-sail artisan passport:client --password --name="Luxclin Password Grant" --provider=users
-```
-
-O comando retorna um `client_id` e `client_secret`. Adicione ao `.env`:
-
-```env
-PASSPORT_PROXY_CLIENT_ID=<client_id retornado>
-PASSPORT_PROXY_CLIENT_SECRET=<client_secret retornado>
-```
-
-> **Importante:** o `client_secret` exibido no terminal é a versão em texto puro.
-> O banco armazena apenas o hash bcrypt — guarde o valor original no `.env`.
+O client de Password Grant não é criado aqui: o `PassportSeeder` (passo 7) faz `upsert` em
+`oauth_clients` com o `PASSPORT_PROXY_CLIENT_ID` e o `PASSPORT_PROXY_CLIENT_SECRET` do `.env`, com os
+grants `password`, `refresh_token` e `clinic_onboarding`. O `client_secret` fica em texto puro só no
+`.env`; o banco guarda o hash.
 
 ---
 
 ## 7. Rodar os seeders
 
-Cria as roles/permissões e as contas de teste:
+Cria o client do Passport, as roles e permissões, os preços da assinatura e as contas de teste:
 
 ```bash
 sail artisan db:seed
@@ -156,7 +152,7 @@ troque `$(pwd -W)` por `${PWD}`):
 ```bash
 # 2. Dependências — `pwd -W` dá o caminho em formato Windows, que é o que o Docker monta.
 #    Sem `-u`: o vendor/ nasce do usuário do host, que é o que o Windows quer.
-MSYS_NO_PATHCONV=1 docker compose run --rm -v "$(pwd -W):/var/www/html" -w /var/www/html \
+MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/var/www/html" -w /var/www/html \
   laravelsail/php84-composer:latest composer install --ignore-platform-reqs
 
 # 3. Containers — WWWUSER/WWWGROUP não têm `id -u` aqui; 1000 é o par padrão da imagem e serve,
@@ -168,10 +164,6 @@ docker compose up -d --build
 MSYS_NO_PATHCONV=1 docker compose exec -u sail laravel.test php artisan key:generate
 MSYS_NO_PATHCONV=1 docker compose exec -u sail laravel.test php artisan migrate
 MSYS_NO_PATHCONV=1 docker compose exec -u sail laravel.test php artisan passport:keys --force
-MSYS_NO_PATHCONV=1 docker compose exec -u sail laravel.test php artisan passport:client \
-  --password --name="Luxclin Password Grant" --provider=users
-# grave client_id/secret no .env, limpe o cache de config e semeie
-MSYS_NO_PATHCONV=1 docker compose exec -u sail laravel.test php artisan config:clear
 MSYS_NO_PATHCONV=1 docker compose exec -u sail laravel.test php artisan db:seed
 ```
 
@@ -195,8 +187,8 @@ que o passo 3 descreve, com o `worker` em ciclo de reinício. Exporte o par ante
 ## Fila e worker
 
 A fila roda em Redis (`QUEUE_CONNECTION=redis`), numa conexão dedicada apontando para o banco 2, e
-quem consome é o serviço `worker` do Compose — as notificações transacionais (convite, onboarding,
-redefinição de senha, senha alterada e travamento de login) dependem dele para sair. Sem o worker
+quem consome é o serviço `worker` do Compose — as notificações transacionais (convites, senha,
+travamento de login e os avisos do teste gratuito e da assinatura) dependem dele para sair. Sem o worker
 de pé, a requisição HTTP responde com sucesso e o e-mail simplesmente não chega.
 
 ```bash
