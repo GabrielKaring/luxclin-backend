@@ -7,16 +7,34 @@ namespace Tests;
 use App\Services\Mail\Contracts\MxResolverInterface;
 use Database\Factories\AppointmentFactory;
 use Database\Seeders\RolesAndPermissionsSeeder;
+use Illuminate\Foundation\Testing\CachedState;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Foundation\Testing\WithCachedConfig;
+use Illuminate\Foundation\Testing\WithCachedRoutes;
 use Illuminate\Support\Arr;
+use Spatie\Permission\PermissionRegistrar;
 use Tests\Support\FakeMxResolver;
+use Tests\Support\TestShortcuts;
 
 abstract class TestCase extends BaseTestCase
 {
+    use WithCachedConfig {
+        setUpWithCachedConfig as baseSetUpWithCachedConfig;
+    }
+    use WithCachedRoutes {
+        setUpWithCachedRoutes as baseSetUpWithCachedRoutes;
+    }
+
+    /**
+     * O `migrate:fresh` do primeiro teste com banco semeia o catálogo uma vez por processo, fora da transação
+     * de cada teste. O `DatabaseTruncation` lê o mesmo seeder ao truncar.
+     */
+    protected string $seeder = RolesAndPermissionsSeeder::class;
+
     /** @var list<class-string> */
     private const DATABASE_TRAITS = [
         DatabaseMigrations::class,
@@ -37,8 +55,34 @@ abstract class TestCase extends BaseTestCase
         $this->app->instance(MxResolverInterface::class, new FakeMxResolver);
 
         if ($this->hasIsolatedDatabase()) {
-            $this->seed(RolesAndPermissionsSeeder::class);
+            if (! TestShortcuts::enabled('seed')) {
+                $this->seed($this->seeder);
+            }
+
+            $this->app->make(PermissionRegistrar::class)->forgetCachedPermissions();
         }
+    }
+
+    protected function setUpWithCachedConfig(): void
+    {
+        if (! TestShortcuts::enabled('boot')) {
+            CachedState::$cachedConfig = null;
+
+            return;
+        }
+
+        $this->baseSetUpWithCachedConfig();
+    }
+
+    protected function setUpWithCachedRoutes(): void
+    {
+        if (! TestShortcuts::enabled('boot')) {
+            CachedState::$cachedRoutes = null;
+
+            return;
+        }
+
+        $this->baseSetUpWithCachedRoutes();
     }
 
     private function hasIsolatedDatabase(): bool

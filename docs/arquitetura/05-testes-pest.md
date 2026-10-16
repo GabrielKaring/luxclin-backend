@@ -33,22 +33,35 @@ exercitar o fluxo OAuth inteiro em cada teste (ele tem seus próprios testes em
 
 ### Roles exigem o contexto de team
 
-O `RolesAndPermissionsSeeder` roda no `setUp` base (`tests/TestCase.php`) para os testes que
-declaram trait de banco — `RefreshDatabase`, `DatabaseTruncation`, `DatabaseMigrations` ou
-`DatabaseTransactions` —, que são os que recebem banco próprio por processo no `--parallel`. Ele
-cria o catálogo de permissões e o papel global `client`. Os papéis de equipe (`owner`, `admin`,
-`professional`, `receptionist`) são da clínica e nascem com ela: o `afterCreating` da
-`ClinicFactory` chama `RoleRepository::provisionClinicRoles` (documento 4).
+O `RolesAndPermissionsSeeder` roda **uma vez por processo**, no `migrate:fresh` que o primeiro teste
+com banco dispara: o `TestCase` declara `$seeder = RolesAndPermissionsSeeder::class`, e o
+`RefreshDatabase` passa o seeder ao `migrate:fresh`. O catálogo fica gravado fora da transação de cada
+teste, e o rollback do `RefreshDatabase` o devolve intacto ao teste seguinte. Ele cria o catálogo de
+permissões e o papel global `client`. Os papéis de equipe (`owner`, `admin`, `professional`,
+`receptionist`) são da clínica e nascem com ela: o `afterCreating` da `ClinicFactory` chama
+`RoleRepository::provisionClinicRoles` (documento 4).
 
-Teste sem trait nenhuma não é semeado. Se ele criar clínica pela factory, falha já no
-`Clinic::factory()->create()`, com `PermissionDoesNotExist` ("There is no permission named
-`appointments.view-all` for guard `api`"), porque o provisionamento não acha o catálogo — e, sem
-transação, deixa a clínica gravada no banco de teste. Se precisar dos papéis, declare o trait.
+Antes, quem limpava o cache de permissões a cada teste era o próprio seeder. Agora o `setUp` base
+(`tests/TestCase.php`) chama `forgetCachedPermissions()` a cada teste que declara trait de banco
+(`RefreshDatabase`, `DatabaseTruncation`, `DatabaseMigrations` ou `DatabaseTransactions`). Hoje isso não
+muda nada: o store de cache dos testes é o `array`, que nasce vazio com cada aplicação. É proteção para o
+caso de o store dos testes deixar de ser por aplicação. O team do Spatie é
+do `PermissionRegistrar` de cada aplicação, que nasce de novo a cada teste: o `setPermissionsTeamId` de
+um teste não chega ao seguinte.
+
+Teste que altera o catálogo (apaga uma permissão, muda um papel) conta com o rollback. Se o teste roda
+fora de transação, o rollback não existe e a limpeza é a do `TruncatesDatabase`, abaixo.
+
+Teste sem trait nenhuma não é semeado nem ganha banco próprio no `--parallel`. Se ele criar clínica pela
+factory, o resultado depende de qual teste rodou antes no mesmo processo: sem o catálogo, falha no
+`Clinic::factory()->create()` com `PermissionDoesNotExist` ("There is no permission named
+`appointments.view-all` for guard `api`"); com ele, cria a clínica. Nos dois casos, sem transação, deixa
+dado gravado no banco de teste. Se precisar dos papéis, declare o trait.
 
 A lista de traits em `TestCase::DATABASE_TRAITS` não é escolha nossa: ela espelha
 `Illuminate\Testing\Concerns\TestDatabases`, a mesma definição que o `artisan test` usa para decidir
 quem recebe `testing_test_{token}`. Num upgrade da Laravel que acrescente um trait de banco, a lista
-precisa acompanhar — o sintoma de esquecer é o teste novo cair com o `PermissionDoesNotExist` acima.
+precisa acompanhar.
 
 Nos testes que têm banco, atribuir uma role ainda exige definir o team antes (documento 4):
 
@@ -56,6 +69,62 @@ Nos testes que têm banco, atribuir uma role ainda exige definir o team antes (d
 app(PermissionRegistrar::class)->setPermissionsTeamId($clinic->id);
 $user->assignRole('admin');
 ```
+
+### Testes fora de transação: `TruncatesDatabase`
+
+Teste de concorrência precisa de dado commitado e de uma segunda conexão real, então não pode usar o
+`RefreshDatabase`. Ele declara `uses(TruncatesDatabase::class)` (`tests/Support/TruncatesDatabase.php`),
+não o `DatabaseTruncation` puro. O trait usa o `DatabaseTruncation` e devolve o banco à semente **na
+entrada e na saída** do teste:
+
+1. desfaz a transação que o teste tenha deixado aberta (só na saída);
+2. trunca, num `TRUNCATE ... RESTART IDENTITY CASCADE` só, as tabelas que têm alguma linha;
+3. roda o seeder de novo e limpa o cache de permissões.
+
+A saída é o que importa: o próximo teste do processo pode ser de `RefreshDatabase`, que não semeia e
+conta com o catálogo intacto. O `DatabaseTruncation` puro trunca só na entrada e deixaria o dado do
+teste, ou o banco sem catálogo, para o seguinte. Por isso o teste não precisa de `afterEach` que trunque.
+O `tests/Feature/Harness/TruncationCleanupTest.php` prova a limpeza.
+
+### Config e rotas em cache
+
+O `TestCase` usa os traits `WithCachedConfig` e `WithCachedRoutes` da Laravel 12: o primeiro teste do
+processo carrega a config e compila as rotas, e os seguintes reaproveitam o resultado em vez de ler
+`config/` e `routes/` de novo.
+
+- `config([...])` dentro do teste vale só para aquele teste, como antes: a mudança vai para o
+  repositório da aplicação do teste, não para a cópia em cache.
+- Teste que precisa ler um arquivo de config sob outra variável de ambiente faz o `require` do arquivo
+  (os de `tests/Unit/Config/` já fazem assim). Mudar o env e esperar que a aplicação seguinte releia o
+  `config/` não funciona com o cache.
+- Rota registrada em tempo de execução (`Route::get(...)` no `beforeEach`, como no `TrustedProxyTest`)
+  continua sendo encontrada: a coleção compilada recorre às rotas dinâmicas.
+
+### Desligar os atalhos: `TEST_SHORTCUTS_OFF`
+
+Os três atalhos podem ser desligados pela variável `TEST_SHORTCUTS_OFF`, uma lista separada por vírgula
+(`tests/Support/TestShortcuts.php`):
+
+| Valor | Volta a |
+|---|---|
+| `seed` | semear o catálogo no `setUp` de cada teste com banco |
+| `boot` | carregar config e rotas a cada teste |
+| `truncation` | truncar tabela por tabela, como o `DatabaseTruncation` puro |
+| `all` | os três de uma vez |
+
+Serve para separar um defeito do atalho de um defeito do código: se o teste passa com a chave e cai sem
+ela, o problema está no atalho.
+
+O `sail test` não repassa variável de ambiente ao container, e `TEST_SHORTCUTS_OFF=all sail test` roda
+com os atalhos ligados. A variável vai pelo `-e` do `sail exec`, com `-u sail`:
+
+```bash
+sail exec -u sail -e TEST_SHORTCUTS_OFF=all laravel.test php artisan test --parallel
+```
+
+Sem o `-u sail`, o `sail exec` roda como root e deixa arquivos de root em
+`storage/framework/testing/disks/` e em `/tmp/__laravel_test_cache_directory`, que quebram a rodada
+seguinte feita como `sail`.
 
 ## O que um teste de feature do projeto cobre
 
@@ -98,8 +167,10 @@ direto não funciona: o Pest escolhe o Xdebug como driver, encontra ele desligad
 modo só para aquela execução:
 
 ```bash
-sail exec -e XDEBUG_MODE=coverage laravel.test php artisan test --coverage
+sail exec -u sail -e XDEBUG_MODE=coverage laravel.test php artisan test --coverage
 ```
+
+O `-u sail` evita que a rodada saia como root (ver "Desligar os atalhos" acima).
 
 O número local sai pelo Xdebug, enquanto a CI mede pelo pcov (`.github/workflows/ci.yml`) e é ela
 quem aplica o piso. Os dois drivers dão line coverage equivalente, então divergência de décimos
@@ -108,7 +179,7 @@ entre o local e a CI é esperada.
 Meta geral ≥ 80%, com ≥ 90% nos módulos de agendamento e
 financeiro (LUX-87/LUX-108/LUX-110).
 
-Na CI, a suíte roda em quatro fatias paralelas cuja cobertura é juntada num clover só. Os três pisos
+Na CI, a suíte roda numa fatia só (eram quatro até o `08e10a5`), e a cobertura sai num clover só. Os três pisos
 saem dele: 80% no projeto inteiro e 90% nos arquivos do `<source>` de `phpunit.appointment.xml` e de
 `phpunit.financial.xml`, medidos com a suíte inteira. O desenho, os tempos medidos e o perfil do custo
 por teste estão no [documento 17](17-ci-testes.md).

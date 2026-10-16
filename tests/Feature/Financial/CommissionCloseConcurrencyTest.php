@@ -10,11 +10,11 @@ use App\Repositories\Contracts\CommissionRepositoryInterface;
 use App\Repositories\Eloquent\CommissionRepository;
 use App\Services\Financial\CommissionService;
 use Illuminate\Database\QueryException;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\TruncatesDatabase;
 use Tests\TestCase;
 
 /*
@@ -23,7 +23,7 @@ use Tests\TestCase;
  * dados commitados e de uma segunda conexão real — a transação do
  * RefreshDatabase esconderia a corrida.
  */
-uses(DatabaseTruncation::class);
+uses(TruncatesDatabase::class);
 
 /** Data de pagamento que só a requisição rival grava: se aparecer, ela pagou. */
 const RIVAL_PAID_AT = '2001-01-01 00:00:00';
@@ -44,12 +44,6 @@ beforeEach(function (): void {
 
     $this->professional = User::factory()->create(['clinic_id' => $this->clinic->id]);
     $this->professional->assignRole('professional');
-});
-
-afterEach(function (): void {
-    if (DB::getDriverName() === 'pgsql') {
-        $this->truncateTablesForAllConnections();
-    }
 });
 
 function openCommission(float $amount): Commission

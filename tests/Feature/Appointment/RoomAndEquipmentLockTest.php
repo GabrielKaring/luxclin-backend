@@ -20,16 +20,16 @@ use App\Services\Resource\EquipmentService;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Support\EquipmentReservations;
+use Tests\Support\TruncatesDatabase;
 use Tests\TestCase;
 
-uses(DatabaseTruncation::class);
+uses(TruncatesDatabase::class);
 
 const RESOURCE_LOCK_TIMEZONE = 'America/Sao_Paulo';
 const RESOURCE_LOCK_NOT_AVAILABLE = '55P03';
@@ -252,8 +252,6 @@ afterEach(function (): void {
 
             DB::purge('concurrent');
         }
-
-        $this->truncateTablesForAllConnections();
     }
 });
 

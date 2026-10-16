@@ -15,16 +15,16 @@ use App\Repositories\Eloquent\AppointmentRepository;
 use App\Repositories\Eloquent\MaintenanceWindowRepository;
 use Carbon\CarbonInterface;
 use Illuminate\Database\QueryException;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Support\EquipmentReservations;
+use Tests\Support\TruncatesDatabase;
 use Tests\TestCase;
 
-uses(DatabaseTruncation::class);
+uses(TruncatesDatabase::class);
 
 const APPOINTMENT_ROW_LOCK_TIMEZONE = 'America/Sao_Paulo';
 const APPOINTMENT_ROW_LOCK_NOT_AVAILABLE = '55P03';
@@ -182,8 +182,6 @@ afterEach(function (): void {
 
             DB::purge('concurrent');
         }
-
-        $this->truncateTablesForAllConnections();
     }
 });
 
