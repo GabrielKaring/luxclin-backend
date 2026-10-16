@@ -2,7 +2,9 @@
 
 > **Destino:** `luxclin-backend/docs/deploy.md` (CA 03 da [LUX-112](https://gabhenkar.atlassian.net/browse/LUX-112)).
 >
-> ⚠️ **Este guia ainda não foi validado em ambiente limpo**, como exige a RN 02 do card. Ele foi escrito a partir do estado real da `develop` (`docker-compose.yml`, `.env.example`, `composer.json`, seeders e migrations), mas a execução ponta a ponta em máquina ou container zerado ainda precisa ser feita antes de o CA 03 ser considerado cumprido. Ao validar, corrija aqui qualquer passo que não bata.
+> **Dois ambientes.** As seções 1 a 9 e 13 montam o ambiente de desenvolvimento com o Laravel Sail, que não vai para produção. A produção numa VPS, com publicação pelo GitHub Actions, está na [seção 14](#14-produção-na-vps); as seções 10 a 12 valem para os dois, e os comandos delas são os da VPS.
+>
+> **O que já foi ensaiado e o que só se prova na VPS real.** A pilha de produção, a publicação com rollback, o bootstrap numa VPS de ensaio zerada, o backup e o restore foram ensaiados localmente. Ficam para a primeira VPS real o GitHub Actions de verdade, o GHCR de verdade, o destino de backup (B2 ou R2), o swap e a emissão do Let's Encrypt de produção ([seção 14.12](#1412-o-que-só-se-prova-na-vps-real)).
 
 ---
 
@@ -44,6 +46,8 @@ O `.env.example` já traz valores funcionais para desenvolvimento. As variáveis
 > ⚠️ **Sem `APP_FRONTEND_URL`, e-mail nenhum sai.** Ela é lida por `config/app.php` (`app.frontend_url`) e usada pelo `InviteUserNotification` para montar o link de definição de senha. Esquecê-la já não erra em silêncio: o `MailConfigurationGuard` recusa o despacho quando o mailer entrega de verdade e essa URL está vazia, aponta para um host local ou usa domínio reservado por RFC (`.test`, `.local`, `.invalid`, `.example`), e o motivo sai no log e na resposta, com o código `MAIL_CONFIGURATION_ERROR`. O preço do esquecimento passou a ser e-mail nenhum saindo, em vez de link errado chegando, então confira essa variável antes de subir ambiente novo.
 
 ### Variáveis relevantes só em produção
+
+A lista completa do `.env` de produção, com a marcação do que a trava exige, do que é segredo e do que vale o default, é o [`.env.production.example`](../.env.production.example). A tabela abaixo explica as que pedem cuidado.
 
 | Variável | Valor em dev | Valor em produção |
 |---|---|---|
@@ -130,7 +134,7 @@ O `pgsql` tem healthcheck (`pg_isready`); aguarde-o ficar saudável antes do pr�
 docker compose ps
 ```
 
-> **A senha do Postgres é gravada no volume na primeira subida.** Se você mudar `DB_PASSWORD` depois, o container continuará com a senha antiga — é preciso `sail down -v` para descartar o volume `sail-pgsql` e recriar. O `SETUP.md` pede `DB_PASSWORD=secret` enquanto o `.env.example` traz `password`: use o valor do `.env.example` e não mexa depois de subir.
+> **A senha do Postgres é gravada no volume na primeira subida.** Se você mudar `DB_PASSWORD` depois, o container continuará com a senha antiga — é preciso `sail down -v` para descartar o volume `sail-pgsql` e recriar. Use o `password` do `.env.example` e não mexa depois de subir.
 
 ---
 
@@ -160,7 +164,7 @@ sail artisan db:seed --class=PassportSeeder
 
 Saída esperada: `Passport client criado/atualizado: <uuid>`. Se aparecer `PASSPORT_PROXY_CLIENT_ID ou PASSPORT_PROXY_CLIENT_SECRET não definidos no .env. Pulando PassportSeeder.`, volte ao passo 4.
 
-> Há um caminho alternativo no `SETUP.md`: rodar `passport:client --password` e copiar o `client_id`/`client_secret` gerados para o `.env`. Funciona, mas é manual e não reproduzível — para deploy prefira o seeder, que parte do `.env` como fonte da verdade.
+> O `.env` é a fonte da verdade do client: o mesmo seeder cria o client em produção (seção 14.9).
 
 ---
 
@@ -215,7 +219,7 @@ Quem consome é o serviço `worker` do Compose, que sobe junto com `sail up -d` 
 sail artisan queue:heartbeat-check
 ```
 
-Em produção o worker precisa de supervisor — a [LUX-194](https://gabhenkar.atlassian.net/browse/LUX-194) entregou isso, e o desenho está em [`docs/arquitetura/09-fila-e-worker.md`](arquitetura/09-fila-e-worker.md).
+Em produção o worker é o serviço `worker` do `docker-compose.prod.yml`, supervisionado pelo `restart: unless-stopped` e recriado a cada publicação do backend junto do `app` (seção 14.4). O desenho está em [`docs/arquitetura/09-fila-e-worker.md`](arquitetura/09-fila-e-worker.md).
 
 ---
 
@@ -236,16 +240,16 @@ A assinatura é cobrada pela AbacatePay ([documento 19](arquitetura/19-assinatur
 
    Pelos nomes de permissão do painel, isso é `PRODUCT:CREATE/READ`, `CUSTOMER:CREATE`, `CHECKOUT:CREATE/READ` e `SUBSCRIPTION:CREATE/READ/DELETE`. Webhook, cupom, reembolso e transparente ficam de fora: o webhook é cadastrado no painel e o reembolso é feito lá. Qual permissão cobre o `change-plan` e o delete de checkout de assinatura não foi conferido (a validação em Dev Mode usou uma chave de escopo completo): crie a chave mínima em Dev Mode primeiro, faça um checkout, uma troca de plano e um cancelamento, e só então crie a de produção com o mesmo conjunto.
 3. **O catálogo no gateway:** `BillingPriceSeeder` e `billing:catalog-sync` (seção 8).
-4. **O webhook.** No painel da AbacatePay, em produção (não em Dev Mode), cadastre o endereço `https://<domínio da API>/api/webhooks/abacatepay`, **sem** query, com um segredo aleatório (`openssl rand -hex 24`) que vai também para a `ABACATEPAY_WEBHOOK_SECRET`. A AbacatePay acrescenta `?webhookSecret=<segredo>` em cada entrega. Marque os eventos que o backend trata:
+4. **O webhook.** No painel da AbacatePay, em produção (não em Dev Mode), cadastre o endereço `https://api.luxclin.app.br/api/webhooks/abacatepay` (o `API_DOMAIN`), **sem** query, com um segredo aleatório (`openssl rand -hex 24`) que vai também para a `ABACATEPAY_WEBHOOK_SECRET`. A AbacatePay acrescenta `?webhookSecret=<segredo>` em cada entrega. Marque os eventos que o backend trata:
 
    - `subscription.completed`, `checkout.completed`, `subscription.renewed`, `subscription.payment_failed` e `subscription.cancelled`;
    - `checkout.refunded` e `checkout.disputed`, que só alertam o operador.
 
    Outros eventos não fazem mal: respondem 200 `ignored`.
-5. **O segredo fora do access log do proxy.** O segredo vai na URL, e o access log padrão do nginx grava a linha da requisição inteira, com a query. O backend tira o `webhookSecret` da requisição antes de qualquer log da aplicação, mas não alcança o log do proxy. Na `location` de `/api/webhooks/abacatepay`, use um `log_format` sem `$request`, `$request_uri` e `$args`, ou desligue o `access_log` dela. Quem tem o segredo consegue entregar evento falso. Pagamento, renovação e cancelamento falsos não ativam nada, porque são conferidos no gateway, mas geram ruído e alerta; e a falha de cobrança é conferida só pela assinatura, então dá para forjar uma falha para uma assinatura real e mandar aos owners um e-mail de falha indevido por período, sem mudar o acesso ([documento 19](arquitetura/19-assinatura-e-cobranca.md), "Riscos aceitos").
+5. **O segredo fora dos logs do nginx, só no host da API.** Os webhooks sempre apontam para `https://<API_DOMAIN>/api/webhooks/...` (`https://api.luxclin.app.br/...`), nunca para o `APP_DOMAIN`: no host do app a requisição vai para o Next, e o access log desse host usa o formato padrão, com a query e o segredo. Na porta 80 a proteção vale para os dois hosts, mas o 301 manda o provedor para o mesmo caminho em `https`, e lá vale o host que ele usou. O segredo vai na URL, e o access log padrão do nginx grava a linha da requisição inteira, com a query. O backend tira o `webhookSecret` da requisição antes de qualquer log da aplicação, e o nginx versionado faz o mesmo do lado dele: as locations de `/api/webhooks/` gravam o access log sem a query e só registram erro a partir de `crit`, porque a mensagem de erro de upstream traz a query e não tem formato (seção 14.5). Quem mudar o template não pode tirar o `include snippets/webhook-logs.conf` dessas locations. Quem tem o segredo consegue entregar evento falso. Pagamento, renovação e cancelamento falsos não ativam nada, porque são conferidos no gateway, mas geram ruído e alerta; e a falha de cobrança é conferida só pela assinatura, então dá para forjar uma falha para uma assinatura real e mandar aos owners um e-mail de falha indevido por período, sem mudar o acesso ([documento 19](arquitetura/19-assinatura-e-cobranca.md), "Riscos aceitos").
 6. **A conferência.** `billing:status` lista o plano efetivo, a origem, o acesso e o último dia de cada clínica (seção 11, "Runbook da assinatura").
 
-O endereço do webhook fica fora da topologia Navegador → nginx → Next → API da seção 14: a AbacatePay chama a API direto, e o teto `billing-webhook` (120 por minuto) conta o IP dela, ou o do proxy na frente da API.
+O endereço do webhook fica fora da topologia Navegador → nginx → Next → API da seção 14: a AbacatePay chama o host público da API, onde o nginx só deixa passar `POST /api/webhooks/*` e o health, e o teto `billing-webhook` (120 por minuto) conta o IP dela.
 
 ---
 
@@ -262,32 +266,34 @@ Seis rotinas diárias estão agendadas em `routes/console.php`, todas com `witho
 | `clinic:discard-expired-registrations` | 04:30 | 01:30 | Apaga as intenções de cadastro público vencidas sem confirmação ([documento 8](arquitetura/08-provisionamento-clinica.md), "Abuso e repetição") |
 | `portal:discard-expired-registrations` | 04:35 | 01:35 | Apaga as intenções de autocadastro do portal vencidas sem confirmação, com o CPF digitado ([documento 8](arquitetura/08-provisionamento-clinica.md), "Repetição, abuso e descarte") |
 
-Quem dispara é o **cron do host**, que chama `schedule:run` a cada minuto dentro do container da aplicação. Não há container de scheduler, por causa da memória da VPS (a decisão está em [`09-fila-e-worker.md`](arquitetura/09-fila-e-worker.md), "Decisão 7"). A linha versionada é [`docker/scheduler/luxclin.cron`](../docker/scheduler/luxclin.cron).
+Quem dispara é o **cron do host**, que chama `schedule:run` a cada minuto dentro do container `app`. Não há container de scheduler, por causa da memória da VPS (a decisão está em [`09-fila-e-worker.md`](arquitetura/09-fila-e-worker.md), "Decisão 7"). A linha versionada é [`docker/scheduler/luxclin.cron`](../docker/scheduler/luxclin.cron).
 
 **Sem o cron, nenhuma delas roda.** A falha é silenciosa: o `schedule:list` lista as rotinas do mesmo jeito, e nada avisa que ninguém as chama.
 
+> **Os comandos desta seção e das seções 10 e 12 são da VPS.** Rode como o usuário de deploy, de dentro do `DEPLOY_PATH` (`sudo -iu deploy`, depois `cd /opt/luxclin`), e sempre com `-f docker-compose.prod.yml`: o arquivo da VPS tem esse nome, e sem o `-f` o Compose procura um `docker-compose.yml` que lá não existe. Em desenvolvimento, `docker compose -f docker-compose.prod.yml exec app php artisan` vira `sail artisan`.
+
 ### Instalar
 
-1. Troque os dois placeholders da linha de `docker/scheduler/luxclin.cron`: `<DIR_DO_DEPLOY>` é o diretório do `docker-compose.yml` de produção e `<SERVICO_APP>` é o serviço da aplicação nesse Compose, não o `worker`. Os dois são definidos pela [LUX-99](https://gabhenkar.atlassian.net/browse/LUX-99).
-2. Instale a linha no crontab do usuário que faz o deploy, o mesmo que roda `docker compose` na VPS:
+O `deploy/bootstrap.sh` instala a linha (seção 14.9): ele monta o `/etc/cron.d/luxclin` a partir dos modelos do repositório, troca `<DIR_DO_DEPLOY>` pelo `DEPLOY_PATH` e `<SERVICO_APP>` por `app`, e põe o usuário de deploy em cada linha. O mesmo arquivo leva a renovação do certificado, a limpeza semanal de imagens e, quando configurado, o backup (seção 14.10). Modelo alterado no repositório só chega ao `/etc/cron.d/luxclin` rodando o bootstrap de novo (seção 14.9, "Rodar o bootstrap de novo"). Com o backup ligado, o arquivo dessa rodada precisa trazer todas as `BACKUP_S3_*` e a `BACKUP_AGE_RECIPIENT`: faltando uma das chaves de credencial, bucket ou destinatário, o cron é reescrito sem a linha do backup, e o único aviso é um `PENDENTE` no fim; `BACKUP_S3_PROVIDER` e `BACKUP_S3_REGION` vazias mantêm a linha, mas reescrevem o `rclone.conf` com provider `Cloudflare` e sem região (seção 14.9).
+
+1. Confira o arquivo:
 
    ```bash
-   crontab -e      # cole a linha já com os valores
-   crontab -l      # confere
+   cat /etc/cron.d/luxclin
    ```
 
-3. Rode a linha uma vez à mão, sem o redirecionamento, para provar o diretório e o nome do serviço:
+2. Rode a linha uma vez à mão, sem o redirecionamento, para provar o diretório e o nome do serviço:
 
    ```bash
-   cd <DIR_DO_DEPLOY> && docker compose exec -T <SERVICO_APP> php artisan schedule:run
+   cd /opt/luxclin && docker compose -f docker-compose.prod.yml exec -T app php artisan schedule:run
    ```
 
    Fora do horário das rotinas a saída esperada é `No scheduled commands are ready to run.`. Erro de serviço inexistente ou de diretório aqui é o mesmo erro que o cron vai ter em silêncio, porque a linha manda a saída para `/dev/null`.
 
-4. Confira o que está agendado:
+3. Confira o que está agendado:
 
    ```bash
-   docker compose exec <SERVICO_APP> php artisan schedule:list
+   docker compose -f docker-compose.prod.yml exec app php artisan schedule:list
    ```
 
    ```
@@ -306,7 +312,7 @@ O `onOneServer()` e o `withoutOverlapping()` precisam de um cache com trava atô
 A trava do `withoutOverlapping()` vale 24 horas. Se o container cair no meio de uma rotina, a próxima execução pode ser pulada até ela vencer. Para soltar antes:
 
 ```bash
-docker compose exec <SERVICO_APP> php artisan schedule:clear-cache
+docker compose -f docker-compose.prod.yml exec app php artisan schedule:clear-cache
 ```
 
 ### Efeito colateral: o `ml:build-features` passa a rodar
@@ -318,7 +324,7 @@ O `ml:build-features` está agendado desde a feature store, mas nenhum processo 
 Provisionar uma clínica em teste (14 dias de uso pleno, padrão de `config/trial.php`):
 
 ```bash
-docker compose exec <SERVICO_APP> php artisan clinic:provision "Nome" <cnpj> "Dono" dono@clinica.com.br --trial
+docker compose -f docker-compose.prod.yml exec app php artisan clinic:provision "Nome" <cnpj> "Dono" dono@clinica.com.br --trial
 ```
 
 Sem `--trial` a clínica nasce `active` e o comando exige uma assinatura manual: `--plan=essencial|profissional|premium` e `--until=AAAA-MM-DD` (último dia, no fuso da clínica) ou `--indefinite`, com `--interval=monthly|annual` opcional. O `--trial` não vale com `--resend`, e as opções do plano não valem com nenhum dos dois: o comando recusa.
@@ -326,7 +332,7 @@ Sem `--trial` a clínica nasce `active` e o comando exige uma assinatura manual:
 A clínica sai do teste sozinha quando o owner assina pelo checkout. Converter à mão, com uma assinatura manual (cortesia ou acordo fora do checkout):
 
 ```bash
-docker compose exec <SERVICO_APP> php artisan clinic:convert-trial <cnpj> --plan=profissional --until=2027-01-31
+docker compose -f docker-compose.prod.yml exec app php artisan clinic:convert-trial <cnpj> --plan=profissional --until=2027-01-31
 ```
 
 Vale para clínica em `trial` ou `trial_expired`, inclusive depois do aviso de eliminação, e devolve a escrita na hora sem perda de dado. Clínica já `active` ou CNPJ inexistente terminam com erro em português e código de saída 1.
@@ -355,7 +361,7 @@ Quando a execução tentou de novo arquivos que ficaram no storage em eliminaç�
 A linha de clínica retida **se repete a cada dia**, junto de um `warning` no log com o `clinic_id`, e a clínica fica em `trial_expired` indefinidamente, sem eliminação, porque a eliminação exige o aviso despachado. O alerta ao operador (`error` no log e e-mail para `OPERATOR_ALERT_EMAIL`) sai no máximo uma vez a cada 20 horas por clínica. As retidas são listadas por:
 
 ```bash
-docker compose exec <SERVICO_APP> php artisan clinic:retained-trials
+docker compose -f docker-compose.prod.yml exec app php artisan clinic:retained-trials
 ```
 
 Para resolver:
@@ -370,18 +376,18 @@ Os comandos do operador localizam a clínica pelo CNPJ, com ou sem máscara, e t
 
 ```bash
 # Situação de todas as clínicas: acesso efetivo, plano, origem, ciclo, último dia (no fuso da clínica) e fundadora
-docker compose exec <SERVICO_APP> php artisan billing:status
+docker compose -f docker-compose.prod.yml exec app php artisan billing:status
 
 # Cortesia: assinatura manual, que substitui a manual vigente
-docker compose exec <SERVICO_APP> php artisan billing:grant <cnpj> --plan=profissional --until=2027-01-31
-docker compose exec <SERVICO_APP> php artisan billing:grant <cnpj> --plan=premium --indefinite
+docker compose -f docker-compose.prod.yml exec app php artisan billing:grant <cnpj> --plan=profissional --until=2027-01-31
+docker compose -f docker-compose.prod.yml exec app php artisan billing:grant <cnpj> --plan=premium --indefinite
 
 # Encerra a assinatura manual vigente: a clínica passa ao Essencial
-docker compose exec <SERVICO_APP> php artisan billing:revoke <cnpj>
+docker compose -f docker-compose.prod.yml exec app php artisan billing:revoke <cnpj>
 
 # Preço de fundadora
-docker compose exec <SERVICO_APP> php artisan billing:founder <cnpj> --enable
-docker compose exec <SERVICO_APP> php artisan billing:founder <cnpj> --disable
+docker compose -f docker-compose.prod.yml exec app php artisan billing:founder <cnpj> --enable
+docker compose -f docker-compose.prod.yml exec app php artisan billing:founder <cnpj> --disable
 ```
 
 - **`billing:grant`** aceita `--interval=monthly|annual`, opcional. Recusa clínica em teste (o caminho é o `clinic:convert-trial`) e clínica com assinatura paga ativa no gateway: a cortesia não substitui nem encerra uma assinatura paga. `--until` é o último dia, no fuso da clínica, e precisa ser futuro; a assinatura com data de fim segue a régua de atraso depois dela. `--indefinite` não tem fim: confira as cortesias esquecidas no `billing:status`.
@@ -392,10 +398,10 @@ docker compose exec <SERVICO_APP> php artisan billing:founder <cnpj> --disable
 
 ```bash
 # Depois de reembolsar no painel: encerra o período pago, cancela no gateway, clínica em canceled
-docker compose exec <SERVICO_APP> php artisan billing:refund <cnpj> [--checkout=bill_...]
+docker compose -f docker-compose.prod.yml exec app php artisan billing:refund <cnpj> [--checkout=bill_...]
 
 # Contestação aberta no cartão: clínica em somente leitura, sem fundadora, assinatura cancelada no gateway
-docker compose exec <SERVICO_APP> php artisan billing:chargeback <cnpj> [--checkout=bill_...]
+docker compose -f docker-compose.prod.yml exec app php artisan billing:chargeback <cnpj> [--checkout=bill_...]
 ```
 
 Sem `--checkout`, vale o último pagamento de período da assinatura vigente. Pagamento de assinatura já substituída, ou a diferença avulsa de um upgrade, só é marcado, com alerta para o operador decidir o resto. Gateway fora do ar desfaz o registro (`Nada foi registrado, rode de novo.`). Pagamento já registrado como reembolso ou contestação é recusado.
@@ -403,9 +409,9 @@ Sem `--checkout`, vale o último pagamento de período da assinatura vigente. Pa
 **As rotinas, à mão.** Os três comandos são seguros de repetir:
 
 ```bash
-docker compose exec <SERVICO_APP> php artisan billing:reconcile
-docker compose exec <SERVICO_APP> php artisan billing:process
-docker compose exec <SERVICO_APP> php artisan billing:catalog-sync
+docker compose -f docker-compose.prod.yml exec app php artisan billing:reconcile
+docker compose -f docker-compose.prod.yml exec app php artisan billing:process
+docker compose -f docker-compose.prod.yml exec app php artisan billing:catalog-sync
 ```
 
 O `billing:reconcile` imprime uma linha por item com mudança ou divergência (`<clinic_id> <id no gateway>` e o resultado: `activated`, `renewed`, `upgraded`, `recorded`, `already_applied`, `unmatched` ou `rejected`) e termina com código 1 se algum item falhar. O `billing:process` imprime:
@@ -445,25 +451,45 @@ Confira no painel que o `bill_` do pendente não está mais na lista de checkout
 
 ## 12. Verificação de saúde
 
-```bash
-curl -i http://localhost/api/health
-```
+`GET /api/health` fica fora do `/v1` e não exige login. Ele sonda três dependências a cada chamada, sem cache:
 
-Resposta esperada — HTTP 200:
+| Chave em `services` | O que a sonda faz | Fora do ar |
+|---|---|---|
+| `database` | abre uma conexão nova com o Postgres | `503` |
+| `redis` | `PING` na conexão da fila (`queue`), com `timeout` e `read_timeout` de 1,5 s | `503` |
+| `storage` | `exists` numa chave sentinela do disco `clinical`, sem gravar objeto, com timeout de 1,5 s | `200`, com `status: "degraded"` |
+
+O `status` do corpo é `ok` (tudo de pé), `degraded` (só o storage fora, `200`) ou `unavailable` (banco ou Redis fora, `503`). Cada serviço vem como `ok` ou `error`. A resposta não traz host, bucket nem mensagem de exceção.
 
 ```json
 {
   "status": "ok",
-  "timestamp": "2026-08-05T08:00:00-03:00",
-  "services": { "database": "ok" }
+  "timestamp": "2026-10-15T08:00:00-03:00",
+  "services": { "database": "ok", "redis": "ok", "storage": "ok" },
+  "queue": { "worker": "ok", "workers_alive": 1, "last_heartbeat_at": "2026-10-15T08:00:00-03:00" },
+  "oauth_cleanup": { "consecutive_failures": 0, "failing_since": null }
 }
 ```
 
-Se o banco estiver inacessível, o endpoint responde **HTTP 503** com `"status": "degraded"` e `"database": "error"`. O check cobre apenas a conexão com o PostgreSQL (`DB::connection()->getPdo()`); não verifica storage nem o provedor de e-mail.
+`queue` e `oauth_cleanup` são informativos e não mudam o código de resposta: worker parado não pode derrubar a publicação de uma API que responde bem. `queue.worker` é `ok`, `stale` ou `unknown` ([documento 9](arquitetura/09-fila-e-worker.md), decisão 3); `oauth_cleanup` conta as falhas seguidas da faxina dos tokens ([documento 3](arquitetura/03-autenticacao-passport.md)).
+
+**Um Postgres que aceita a conexão e não responde prende a sonda.** O `pdo_pgsql` 8.4 com a libpq 18 ignora o `PDO::ATTR_TIMEOUT` e o `connect_timeout`, então só o banco parado falha rápido (0,1 s). O teto vem de fora: o php-fpm encerra a requisição em 30 s (`request_terminate_timeout`, `docker/prod/php-fpm.conf`), o nginx desiste em 45 s (`fastcgi_read_timeout`, `docker/nginx/snippets/laravel-fastcgi.conf`) e a espera do `deploy.sh` corta cada tentativa em 5 s (`curl --max-time 5`).
+
+### Onde consultar
+
+| Ambiente | Comando | Observação |
+|---|---|---|
+| Desenvolvimento | `curl -i http://localhost/api/health` | a porta é a do `APP_PORT` |
+| VPS, pela rede interna | `docker compose -f docker-compose.prod.yml exec -T nginx curl -sS http://127.0.0.1:8080/api/health` | é o caminho que o `deploy.sh` usa para decidir o rollback; sem limite de taxa |
+| Público | `curl -i https://api.luxclin.app.br/api/health` | para o monitor de uptime |
+
+**O health público** responde só `GET` e `HEAD` em `/api/health` exato, com ou sem query string. A conferência é sobre a URI crua (`$request_uri`), porque o nginx normaliza `/api//health` e `/api/%2e/health` antes de escolher a `location`, e o Laravel receberia o caminho sem normalizar: essas variantes, outro método, `/api/v1/...` e qualquer outro caminho do host da API respondem `404`. O teto é de 2 requisições por segundo por IP, com rajada de 5, e o excedente recebe `429`. É para um monitor que consulta a cada minuto ou mais, que lê `503` como fora do ar.
+
+**O que o corpo público expõe**, por decisão de 15/10/2026 de mantê-lo igual ao interno: quantos workers estão vivos (`queue.workers_alive`), a hora do último heartbeat (`queue.last_heartbeat_at`) e as falhas seguidas da faxina do OAuth (`oauth_cleanup`). Nenhum dado de clínica, host ou mensagem de erro.
 
 ### Verificação do fluxo de autenticação
 
-O health check não exercita o Passport. Para confirmar que o passo 7 funcionou:
+O health check não exercita o Passport. Em desenvolvimento, para confirmar que o passo 7 funcionou:
 
 ```bash
 curl -s -X POST http://localhost/api/v1/auth/login \
@@ -471,23 +497,32 @@ curl -s -X POST http://localhost/api/v1/auth/login \
   -d '{"email":"admin@luxclin.app.br","password":"password"}'
 ```
 
-Deve retornar `{"data": {...}}` com `access_token` e `refresh_token`. Erro aqui, com o health check em `ok`, aponta para o client de Password Grant — confira o `PassportSeeder` e as chaves RSA.
+Deve retornar `{"data": {...}}` com `access_token` e `refresh_token`. Erro aqui, com o health check em `ok`, aponta para o client de Password Grant: confira o `PassportSeeder` e as chaves RSA. Em produção a API não é pública: a prova é entrar pelo `https://app.luxclin.app.br` com o owner provisionado (seção 14.9).
 
 ### Checklist final
 
-- [ ] `docker compose ps` mostra `laravel.test`, `pgsql` e `mailpit` de pé
-- [ ] `GET /api/health` responde 200 com `database: ok`
+Desenvolvimento:
+
+- [ ] `docker compose ps` mostra `laravel.test`, `pgsql`, `redis`, `worker` e `mailpit` de pé
+- [ ] `GET /api/health` responde 200 com `database`, `redis` e `storage` em `ok`
 - [ ] `POST /api/v1/auth/login` devolve tokens
 - [ ] `sail artisan migrate:status` não lista migration pendente
-- [ ] Mailpit acessível em `http://localhost:8025` (dev)
-- [ ] serviço `redis` de pé e serviço `worker` consumindo — sem isso nenhum convite ou e-mail de senha é entregue
+- [ ] Mailpit acessível em `http://localhost:8025`
 - [ ] `queue:heartbeat-check` responde que o worker está vivo
-- [ ] linha do scheduler no crontab do usuário do deploy e `schedule:list` mostrando as seis rotinas (seção 11) — sem isso as rotinas diárias não rodam
+
+Produção (cada item com o comando da seção 14.9, passo 12):
+
+- [ ] health interno e público em `200` com os três serviços em `ok`
+- [ ] login pelo `app.luxclin.app.br`
+- [ ] `queue:heartbeat-check` responde que o worker está vivo
+- [ ] `/etc/cron.d/luxclin` com o scheduler, a renovação e a limpeza, e `schedule:list` mostrando as seis rotinas (seção 11)
 - [ ] `ABACATEPAY_*`, `MAIL_LEGAL_LINE` e `OPERATOR_ALERT_EMAIL` preenchidas, `BillingPriceSeeder` e `billing:catalog-sync` rodados e o webhook cadastrado (seção 10)
 
 ---
 
 ## 13. Comandos de manutenção
+
+Desenvolvimento. Os da VPS estão na seção 14.10.
 
 ```bash
 sail up -d                          # sobe os containers
@@ -509,24 +544,174 @@ chmod -R 775 storage bootstrap/cache
 
 ---
 
-## 14. Deploy em cloud
+## 14. Produção na VPS
 
-**Não existe ainda.** O sistema não está em produção; o deploy em nuvem com CI/CD é a [LUX-99](https://gabhenkar.atlassian.net/browse/LUX-99), pendente. Este guia cobre o ambiente reproduzível via Sail, que é o que existe hoje.
+A produção é uma VPS só (Ubuntu 24.04, Hostinger KVM 2) com a pilha do [`docker-compose.prod.yml`](../docker-compose.prod.yml). Um merge na `main` de qualquer um dos três repositórios (backend, frontend e ML) publica a versão nova pelo GitHub Actions, com rollback automático quando o health não responde. A VPS nunca faz build e ninguém publica por SSH à mão: o único passo manual é o bootstrap, que também é um script versionado.
 
-Quando a LUX-99 for executada, este arquivo precisa ganhar: build da imagem de produção (sem Xdebug nem pcov), `php artisan config:cache route:cache view:cache`, provisionamento do bucket R2, `APP_DEBUG=false`, backup do PostgreSQL, rotação de segredos, e o nginx e o `TRUSTED_PROXIES` (ver a subseção abaixo). O nome do serviço da aplicação e o diretório do deploy que ela definir são os placeholders da linha do scheduler (seção 11). Nada disso está escrito aqui porque nada disso foi decidido ou testado. O worker de fila supervisionado saiu desta lista: a [LUX-194](https://gabhenkar.atlassian.net/browse/LUX-194) já o entregou, e o procedimento está em [`docs/arquitetura/09-fila-e-worker.md`](arquitetura/09-fila-e-worker.md).
+O diagrama da topologia está em [`arquitetura/11-c4-container.md`](arquitetura/11-c4-container.md#topologia-de-produção).
 
-### IP do cliente: pré-requisito de topologia
+### 14.1 A pilha
 
-Os tetos por IP das rotas sem sessão só contam por cliente se o deploy seguir esta topologia:
+| Serviço | Imagem | Porta | Memória | Observação |
+|---|---|---|---|---|
+| `nginx` | `nginx:1.28.0-alpine` | `80` e `443` publicadas; `8080` só na rede interna | 128M | único serviço com `ports` |
+| `app` | `ghcr.io/gabrielkaring/luxclin-backend:${BACKEND_TAG}` | `9000` (php-fpm) | 512M | `env_file: .env` |
+| `worker` | a mesma do `app` | — | 192M | `queue:work redis`; `stop_grace_period: 70s` |
+| `pgsql` | `postgres:17.7-trixie` | — | 512M | `docker/postgres/postgresql.conf`; `shm_size: 128m` |
+| `redis` | `redis:7.4.11-alpine` | — | 128M | `maxmemory 96mb`, `noeviction`, AOF, `requirepass` |
+| `web` | `ghcr.io/gabrielkaring/luxclin-frontend:${FRONTEND_TAG}` | `3000` | 512M | `env_file: web.env` |
+| `ml` | `ghcr.io/gabrielkaring/luxclin-ml-service:${ML_TAG}` | `8001` | 384M | `env_file: ml.env` |
+| `certbot` | `certbot/certbot:v4.0.0` | — | — | perfil `certbot`: só roda sob demanda |
+
+- **Rede `internal`:** `10.73.0.0/24`, com os containers só no `ip_range` `10.73.0.128/25` e o gateway `10.73.0.1` de fora dele (é por ele que entra o cliente que o docker-proxy encaminha). Ver `TRUSTED_PROXIES` na seção 14.6.
+- **Volumes:** `pgsql-data`, `redis-data`, `letsencrypt` e `certbot-webroot`. Nada mais guarda estado: as fotos clínicas ficam no R2.
+- **Log:** driver `json-file`, 3 arquivos de 10 MB por serviço.
+- **O Compose interpola o arquivo inteiro** com `${BACKEND_TAG:?}`, `${FRONTEND_TAG:?}` e `${ML_TAG:?}`: sem as três no `.env`, nenhum comando passa, de nenhum serviço.
+
+**O diretório da pilha** (`DEPLOY_PATH`, padrão `/opt/luxclin`, do usuário de deploy, modo 750):
+
+| Arquivo | De onde vem |
+|---|---|
+| `docker-compose.prod.yml`, `deploy/`, `docker/{nginx,postgres,certbot,scheduler}/` | copiados pelo pipeline do backend a cada publicação (o bootstrap faz a primeira cópia) |
+| `.env` | o secret `BACKEND_ENV`, mais as `*_TAG` e o `SENTRY_RELEASE`, que só a publicação grava. É também o arquivo de interpolação do Compose |
+| `web.env`, `ml.env` | os secrets `WEB_ENV` e `ML_ENV` |
+| `*.prev` | a config publicada, enquanto uma publicação está em andamento (seção 14.4) |
+| `deploy.log` | o histórico dos scripts; rotação semanal, 12 arquivos (`/etc/logrotate.d/luxclin`) |
+| `.deploy.lock` | o lock que serializa publicação, backup, restore, limpeza e recriação |
+| `backup.age-recipients` | as chaves públicas do backup, quando ele está ligado |
+
+> **Na VPS, todo comando roda como o usuário de deploy, de dentro do `DEPLOY_PATH`, com `-f docker-compose.prod.yml`.** Os scripts de `deploy/` acertam o diretório e o `COMPOSE_FILE` sozinhos, mas também precisam rodar como o usuário de deploy (`sudo -u deploy /opt/luxclin/deploy/<script>`): como root, o `restore.sh` lê o `rclone.conf` errado e qualquer script pode criar o `deploy.log` como root, o que derruba as publicações seguintes.
+
+### 14.2 A imagem do backend
+
+[`docker/prod/Dockerfile`](../docker/prod/Dockerfile), construída só no CI:
+
+- PHP 8.4 FPM (`php:8.4.26-fpm-trixie`, fixado por digest), com `gd`, `pcntl`, `pdo_pgsql` e `redis`, e o `postgresql-client-17`, porque o primeiro `migrate` em banco vazio carrega o `database/schema/pgsql-schema.sql` pelo `psql`. Sem Xdebug nem pcov; opcache ligado, `expose_php = Off`, `upload_max_filesize` e `post_max_size` em 64M. A raiz é achatada numa camada, e os rótulos `org.opencontainers.image.base.name` e `base.digest` refazem a ligação com a imagem oficial.
+- Vendor sem dependências de desenvolvimento, autoload `--classmap-authoritative`, usuário `www-data`. O `.dockerignore` deixa fora testes, docs, `deploy/`, o resto de `docker/`, as factories, o Scribe e os seeders de dados de teste (`DatabaseSeeder`, `TestUsersSeeder`, `DemoAgendaSeeder`, `ProcedureProfessionalSeeder`). Ficam o `PassportSeeder`, o `RolesAndPermissionsSeeder` e o `BillingPriceSeeder`, e `db:seed` sem `--class` falha de propósito.
+- O AWS SDK sai da instalação só com o S3 (`removeUnusedServices` no `composer.json`). Vale também em desenvolvimento: usar outro serviço da AWS exige incluí-lo na lista e reinstalar o pacote.
+- O `tinker` precisa de `-e HOME=/tmp`, porque o HOME do `www-data` não é gravável: `docker compose -f docker-compose.prod.yml exec -e HOME=/tmp app php artisan tinker`.
+
+**Uma imagem, três papéis** ([`docker/prod/entrypoint.sh`](../docker/prod/entrypoint.sh)). Na subida, o entrypoint roda `config:cache`, `deploy:check-config`, `route:cache` e `view:cache` (o `.env` só existe em runtime) e então executa o papel: `app` (php-fpm), `worker` (`queue:work redis --tries=3 --backoff=30,120 --timeout=60 --sleep=3 --max-jobs=500 --max-time=3600 --memory=128`) ou `migrate` (`migrate --force`). Qualquer outro argumento é executado como comando, e é assim que se rodam os seeders num container efêmero.
+
+**A trava de produção** (`php artisan deploy:check-config`, `app/Services/Deploy/ProductionConfigService.php`). Com `APP_ENV=production`, o container recusa subir se: `APP_KEY` vazia; `APP_DEBUG` verdadeiro; o disco clínico não for `s3`; `QUEUE_CONNECTION` diferente de `redis`; `MAIL_MAILER` diferente de `resend`; `TRUSTED_PROXIES` com `*`; `TRIAL_FINGERPRINT_KEY` vazia ou igual à `APP_KEY`; `PASSPORT_PRIVATE_KEY` ou `PASSPORT_PUBLIC_KEY` vazia. A mensagem nomeia a chave, nunca o valor. **`APP_ENV` digitado diferente de `production` desliga a trava inteira.**
+
+### 14.3 O pipeline
+
+O [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) roda quando o `CI — Backend` termina verde num push da `main` (`workflow_run`). Merge que só muda arquivo `.md` não roda o CI (`paths-ignore: ['**/*.md']` no `ci.yml`) e, portanto, não publica. Um deploy por vez (`concurrency: deploy-production`, sem cancelar o que está rodando), no environment `production`, com 30 minutos de teto, no runner da variável `DEPLOY_RUNS_ON` (vazia, `ubuntu-latest`).
+
+Passos, na ordem:
+
+1. **Guarda da ponta.** Publica o SHA se ele é a ponta da `main`, ou um ancestral dela quando, entre os dois, só mudou o que o `paths-ignore` do `ci.yml` da ponta ignora. Se veio código depois, o job encerra verde sem tocar na VPS: a publicação fica com o commit mais novo. É o que protege contra CIs que terminam fora de ordem e contra o Re-run de um commit velho. Quando o SHA não é a ponta, `paths:` no push do `ci.yml`, `paths-ignore` que não é lista, erro do git ou runner sem o PyYAML (`python3-yaml`) deixam o job vermelho. Quando é a ponta, a guarda termina antes de ler o `ci.yml`, e um runner sem PyYAML publica normalmente: a falta só aparece no primeiro deploy fora de ordem.
+2. **Build e push** para o GHCR com o `GITHUB_TOKEN`: `linux/amd64`, tag igual ao SHA, `provenance: mode=max`, rótulos `org.opencontainers.image.source` e `revision`, cache `type=gha` no escopo `backend-prod`. Cada versão do backend ocupa cerca de 415 MB.
+3. **SSH**, com tudo no `RUNNER_TEMP` (o `~/.ssh` de um runner self-hosted não é tocado), `StrictHostKeyChecking yes` contra a variável `DEPLOY_KNOWN_HOSTS`.
+4. **Cópia da pilha:** `docker-compose.prod.yml`, `deploy/` e `docker/{nginx,postgres,certbot,scheduler}` vão num tar para `$DEPLOY_PATH/.incoming-<run>-<tentativa>` e só entram no lugar sob o lock das publicações (`flock -w 900`). A cópia **não apaga** da VPS arquivo removido do repositório. Por isso o template do nginx é montado por arquivo, e não pela pasta: um template novo exige também a linha de montagem no compose. Os snippets (`docker/nginx/snippets/`) são montados pela pasta inteira: um snippet novo não precisa de linha no compose, e um snippet removido do repositório continua na VPS (inofensivo enquanto nenhum template o incluir; para tirá-lo, apague-o à mão no `DEPLOY_PATH`).
+5. **`.env`:** `deploy/write-env.sh .env`, com o `BACKEND_ENV` pela entrada padrão.
+6. **Publicação:** `deploy/deploy.sh backend <sha> --registry-user <ator>`, com o `GITHUB_TOKEN` pela entrada padrão (seção 14.4).
+7. **Limpeza do GHCR**, só depois de publicar (seção 14.3.1).
+8. **Remoção da chave**, sempre.
+
+O frontend e o ML têm o mesmo pipeline, com `deploy.sh web` e `deploy.sh ml` e os secrets `WEB_ENV` e `ML_ENV`. A `API_URL` é obrigatória no `WEB_ENV` (`API_URL=http://nginx:8080`): sem ela o Next de produção recusa subir, o health do `web` reprova e a publicação volta atrás.
+
+#### 14.3.1 Limpeza do GHCR
+
+Cada publicação deixa no GHCR um índice com a tag do SHA e, sem tag, a imagem e a atestação de provenance que ele referencia. O passo mantém os `KEEP: 10` índices mais novos com tudo o que eles referenciam (lido do registry com `docker buildx imagetools inspect --raw`) e apaga o resto, inclusive órfão sem tag. O SHA recém-publicado fica sempre, e é para ele que o rollback automático da publicação seguinte volta; as outras nove são para voltar à mão a uma versão mais velha. No pior caso, cerca de 4 GB no backend.
+
+- **Falha fechada:** listagem ou `inspect` recusados, ou o SHA publicado fora dos 10 mais novos, deixam o passo vermelho sem apagar nada. Como ele vem depois da publicação, **vermelho aqui não é deploy ruim**: a versão nova já está no ar. O vermelho também aparece quando a listagem do GHCR, que roda minutos depois do push, ainda não traz a versão recém-publicada e o SHA não é encontrado: também não é deploy ruim, e a próxima publicação limpa.
+- **`GITHUB_TOKEN` nos endpoints de pacote:** a documentação do GitHub diz que esses endpoints não aceitam o token de instalação. Confira no primeiro deploy. Se a listagem ou o `DELETE` derem `403`, libere o repositório com papel **Admin** em Package settings → Manage Actions access, no pacote `luxclin-backend` (e no do front e do ML).
+- **Dependências do runner:** `gh`, `python3` e `docker buildx` neste passo, e o PyYAML (`python3-yaml`) na guarda da ponta (passo 1), que lê o `ci.yml` com `import yaml`. Os quatro vêm no `ubuntu-latest`; num runner self-hosted, os quatro precisam estar instalados. Sem o PyYAML, a guarda só fica vermelha (e nada é publicado) quando o SHA não é a ponta da `main`.
+
+#### 14.3.2 Secrets e variáveis
+
+Nos três repositórios, no environment `production` ou no repositório:
+
+| Nome | Tipo | Conteúdo |
+|---|---|---|
+| `BACKEND_ENV` / `WEB_ENV` / `ML_ENV` | secret | o arquivo inteiro do serviço; o do backend segue o [`.env.production.example`](../.env.production.example) |
+| `DEPLOY_SSH_KEY` | secret | a chave privada do par cuja pública está em `DEPLOY_PUBKEY` do bootstrap |
+| `DEPLOY_HOST` | variável | IP ou nome da VPS |
+| `DEPLOY_USER` | variável | o usuário de deploy (`deploy`) |
+| `DEPLOY_PATH` | variável | o diretório da pilha (`/opt/luxclin`) |
+| `DEPLOY_KNOWN_HOSTS` | variável | a linha do `ssh-keyscan` da VPS, conferida uma vez contra a impressão digital que o provedor mostra |
+| `DEPLOY_PORT` | variável, opcional | padrão 22 |
+| `DEPLOY_RUNS_ON` | variável, opcional | label do runner; vazia, `ubuntu-latest` |
+
+O `GITHUB_TOKEN` é o do próprio job (`packages: write`): não há token pessoal no pipeline.
+
+### 14.4 A publicação: `deploy/deploy.sh`
+
+```bash
+deploy/deploy.sh <backend|web|ml> <tag> [--registry-user <usuário>]
+```
+
+1. Pega o lock e anota a tag anterior (a do `.env`).
+2. `pull` da imagem nova. Com `--registry-user`, o token chega pela entrada padrão e vale só para esse pull, num `DOCKER_CONFIG` descartável: a credencial de pull permanente da VPS (`~deploy/.docker`, gravada pelo bootstrap) continua lá para o rollback e para o que roda à mão.
+3. Só no backend: `migrate --force` num container efêmero da imagem nova.
+4. Grava a tag no `.env` (no backend, também o `SENTRY_RELEASE` igual ao SHA) e recria o serviço com `up -d --no-deps`. O backend recria `app` e `worker` juntos, para nenhum worker sobreviver com o código anterior. Nenhum outro container é recriado, e a aplicação não entra em `artisan down`.
+5. Espera o health pela rede interna, até `DEPLOY_HEALTH_TIMEOUT` (60 s), tentando a cada `DEPLOY_HEALTH_INTERVAL` (3 s), com `--max-time 5` por tentativa. Passa com `2xx` ou `3xx`. O prazo precisa passar dos 10 s do resolver do nginx (`resolver 127.0.0.11 valid=10s`), que segura o endereço antigo do container por esse tempo.
+
+| Serviço | Health |
+|---|---|
+| `backend` | `http://127.0.0.1:8080/api/health`, de dentro do nginx |
+| `web` | `https://$APP_DOMAIN/` pelo próprio nginx (`--resolve` para 127.0.0.1); o `/` responde `307` para o login |
+| `ml` | `http://ml:8001/health`, de dentro do nginx |
+
+**Rollback de tag e de config juntos.** O `write-env.sh` deixa a config que estava publicada em `<arquivo>.prev` (`.env`, `web.env` ou `ml.env`). Publicou, o `.prev` é apagado. Não publicou, o arquivo volta ao `.prev`, a tag volta à anterior e o serviço é recriado: um secret que quebra o serviço é revertido mesmo com a tag igual à publicada. Sem tag anterior, volta só a config. No primeiro deploy a tag anterior é a `nao-publicada` do bootstrap, que não existe no registry: se esse deploy reprovar, o rollback não tem para onde ir e a saída é 7.
+
+| Saída | Significa |
+|---|---|
+| 0 | publicado |
+| 1 | erro inesperado (`set -e`): o estado pode ter ficado no meio; leia o `deploy.log` |
+| 2 | uso: serviço, tag ou argumento inválido, token vazio com `--registry-user` ou `DEPLOY_HEALTH_TIMEOUT` de 10 s ou menos |
+| 3 | outra operação segurou o lock por mais de `DEPLOY_LOCK_TIMEOUT` (900 s) |
+| 4 | login ou pull recusado; tag e config continuam as publicadas |
+| 5 | migration falhou (só backend); containers, tag e config continuam os publicados |
+| 6 | health reprovou e o rollback respondeu: tag e config de volta às publicadas |
+| 7 | health reprovou e não havia para onde voltar, ou o rollback também reprovou |
+
+Qualquer saída diferente de 0 deixa o job vermelho.
+
+- **Migration é aditiva e não é desfeita no rollback.** A imagem anterior precisa rodar sobre o schema novo: coluna nova anulável ou com default, tabela nova. Remover ou renomear leva duas publicações, primeiro o código que para de usar, depois a migration que remove.
+- **O `deploy.sh` não recria `nginx`, `pgsql` nem `redis`.** Mudança no template do nginx, no `postgresql.conf` ou na definição desses serviços no compose só vale depois do `deploy/recreate.sh` (seção 14.10).
+- **Janela do `.env` não publicado.** Entre o `write-env.sh .env` do backend e o fim do `deploy.sh backend`, o `.env` já é o do secret novo. Um deploy do front ou do ML nessa janela interpola o Compose com ele; se o secret novo quebrar a interpolação, o deploy do outro serviço sai 4, e a culpa aparece no serviço errado. O `deploy.log` mostra o `write-env` do backend logo antes, e o próximo deploy do backend resolve.
+- **Republicar o mesmo commit:** Actions → `Deploy — Backend` → Re-run all jobs. É também o caminho para aplicar um secret alterado (seção 14.8).
+- **Voltar a uma versão mais velha:** o caminho normal é reverter o commit na `main`, que publica pelo pipeline. Em emergência, na VPS, como o usuário de deploy: `/opt/luxclin/deploy/deploy.sh backend <sha>` com um dos SHAs mantidos no GHCR, que usa a credencial de pull permanente. A imagem velha roda sobre o schema atual, e a `main` continua apontando para o commit novo: o próximo merge publica de novo o código da ponta.
+
+### 14.5 nginx
+
+O template é [`docker/nginx/templates/default.conf.template`](../docker/nginx/templates/default.conf.template), com `${APP_DOMAIN}` e `${API_DOMAIN}` preenchidos na subida pelo `envsubst` da imagem oficial. Os nomes vêm do `.env` (`app.luxclin.app.br` e `api.luxclin.app.br`, registros A para a VPS).
+
+| Listener | Host | O que faz |
+|---|---|---|
+| `80` | qualquer outro | fecha a conexão (`444`) |
+| `80` | `APP_DOMAIN`, `API_DOMAIN` | serve `/.well-known/acme-challenge/` do webroot do certbot; o resto vai com `301` para `https` |
+| `443` | qualquer outro | recusa o handshake (`ssl_reject_handshake`) |
+| `443` | `APP_DOMAIN` | proxy para `web:3000`, acrescentando o IP do cliente ao `X-Forwarded-For` |
+| `443` | `API_DOMAIN` | só `POST /api/webhooks/*` e `GET`/`HEAD /api/health` chegam ao php-fpm; todo o resto é `404` |
+| `8080` | qualquer | a API inteira, sem limite de taxa, para o Next e o serviço de ML. A porta não é publicada |
+
+- **TLS:** um certificado só, com o nome do `APP_DOMAIN`, cobrindo os dois hosts. TLS 1.2 e 1.3, `ssl_session_tickets off`, HTTP/2. HSTS (`max-age=31536000`) só nos blocos com certificado.
+- **Webhooks fora do log com o segredo:** só no host da API, que é o endereço que se cadastra no provedor (`https://<API_DOMAIN>/api/webhooks/...`; um webhook cadastrado no `APP_DOMAIN` passaria pelo Next e iria ao log no formato padrão, com o segredo). As duas `location ^~ /api/webhooks/` (a do host da API e a do redirecionamento na porta 80) e o servidor padrão da porta 80 gravam o access log no formato `webhook`, com método e `$uri` no lugar de `$request`: a query, onde a AbacatePay manda o `webhookSecret`, não entra. O `error_log` não tem formato, e toda mensagem de erro de upstream traz a linha da requisição com a query; por isso essas locations só registram erro a partir de `crit` (`docker/nginx/snippets/webhook-logs.conf`). O preço é não ver no error log o motivo de um webhook que não chegou à aplicação; a falha continua visível pelo status (`502`, `504`) no access log, e o resto do nginx segue com o formato e o nível padrão.
+- **Gerais:** `server_tokens off`, `client_max_body_size 64M` (10 fotos de 5 MB por requisição, casando com o PHP), `fastcgi_read_timeout 45s`, e `app`, `web` e o php-fpm resolvidos pelo DNS do Docker a cada 10 s, o que deixa o nginx subir antes deles e acompanhar o IP novo de um container recriado.
+- **Health público:** `limit_req` de 2 r/s por IP, rajada 5, `429` (seção 12).
+- **O php-fpm não enxerga outro `.php`:** toda requisição vai para `/var/www/public/index.php` (`docker/nginx/snippets/laravel-fastcgi.conf`).
+- **Conhecidos e aceitos:** o host da API manda o HSTS duas vezes, o do nginx e o do middleware `SecurityHeaders` da aplicação; `TRACE` responde `405`, não `404`. Uma requisição a um host que o nginx não serve, mas que caia num nome dele na porta 443, recusa o handshake e não chega a ter linha de requisição.
+- **Mudou o template ou um snippet:** depois da publicação que o copiou, `sudo -u deploy /opt/luxclin/deploy/recreate.sh nginx`.
+
+**Certificado.** O nginx não sobe sem o arquivo do certificado, e o webroot precisa do nginx: a primeira emissão é feita pelo bootstrap com o certbot em `--standalone`, na porta 80, antes de o nginx existir. Em seguida o bootstrap passa a renovação para o webroot (`certbot reconfigure`), que é o que a linha de [`docker/certbot/renew.cron`](../docker/certbot/renew.cron) usa às 04:17 UTC, recarregando o nginx depois. A falha de renovação aparece só no `journalctl -t luxclin-certbot`: o Let's Encrypt não avisa mais por e-mail.
+
+### 14.6 IP do cliente e `TRUSTED_PROXIES`
+
+Os tetos por IP das rotas sem sessão só contam por cliente nesta topologia, que é a da pilha:
 
 ```
-Navegador → nginx → Next → API
+Navegador → nginx (443) → Next (web:3000) → nginx (8080) → php-fpm (app:9000)
 ```
 
-- **O nginx na frente do Next é obrigatório, e precisa ser exatamente um proxy.** Ele acrescenta o IP do cliente ao header com `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. O Next lê o último hop da lista, o único que o navegador não controla, e repassa só ele à API.
-- **Proxy que não envia o header vira balde único.** O Next 15.3.1 preenche o `x-forwarded-for` com o endereço da conexão quando o header não vem, então o último hop passa a ser o IP do proxy, igual para todos os clientes.
-- **Sem proxy não serve para produção.** O Next só preenche o header quando ele não vem: se o navegador mandar um, ele fica como está, e o cliente escolhe o próprio balde. Proxy que repassa o header sem acrescentar dá no mesmo. Dois proxies em série fazem o último hop ser o endereço do primeiro proxy.
-- **O endereço de onde o Next conecta na API vai no `TRUSTED_PROXIES`.** O Laravel só lê o `X-Forwarded-For` de conexão vinda de um endereço dessa lista (`config/app.php`). Mesmo host: o loopback, `127.0.0.1,::1`. Container: o IP ou o CIDR da rede Docker. Nunca `*`, que deixaria qualquer origem forjar o header. O Next conecta direto na API; se entrar um proxy entre os dois, o IP dele também vai para a lista, porque o Laravel percorre a cadeia de hops confiáveis.
+- **O nginx na frente do Next acrescenta o IP do cliente** com `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. O Next lê o último hop da lista, o único que o navegador não controla, e repassa só ele à API.
+- **O listener 8080 não é um segundo proxy HTTP.** Ele entrega a requisição ao php-fpm por FastCGI, com o `REMOTE_ADDR` igual ao endereço do container do Next e o `X-Forwarded-For` que o Next mandou, sem acrescentar nada.
+- **`TRUSTED_PROXIES=10.73.0.128/25`**, o `ip_range` da rede `internal`. O Laravel só lê o `X-Forwarded-For` de conexão vinda de endereço dessa lista (`config/app.php`), e o `web` sempre recebe endereço nesse intervalo. Nunca `*` (a trava recusa) e nunca a `/24` inteira: o gateway `10.73.0.1` é por onde entra o cliente que o docker-proxy encaminha (IPv6, loopback), e confiar nele deixaria esse cliente escolher o próprio IP.
+- **IPv6:** o DNS só tem registros A. Se um dia entrar um AAAA, todo cliente IPv6 chega ao nginx com o endereço do gateway e passa a dividir um balde só, nos tetos abaixo e no limite do health público.
+- **Proxy que não envia o header vira balde único.** O Next 15.3.1 preenche o `x-forwarded-for` com o endereço da conexão quando o header não vem, então o último hop passa a ser o IP do proxy, igual para todos os clientes. Um segundo proxy em série na frente do nginx (um CDN, o proxy laranja da Cloudflare) faz o último hop ser o endereço dele: os registros ficam em DNS only.
 
 Sem isso, estes tetos viram um balde único para a instalação inteira:
 
@@ -541,9 +726,288 @@ Sem isso, estes tetos viram um balde único para a instalação inteira:
 
 `POST /api/v1/onboarding/session` (`credential-exchange`, piso de 30 por minuto e 200 por hora) e `POST /api/v1/auth/refresh` (`token-refresh`, piso de 600 por minuto) saem do Next sem `X-Forwarded-For` por desenho, então o piso por IP deles já é balde da instalação inteira em qualquer topologia, o que foi aceito em 06/10/2026. O teto principal desses dois é pela chave do token. Os pisos são os padrões de `credential_throttle` em `config/auth.php`, ajustáveis por variável de ambiente. O teto `authenticated` conta por usuário e não depende de nada desta subseção.
 
-O `POST /api/webhooks/resend` (`mail-webhook`, 60 por minuto por IP) fica fora dessa topologia: o Resend chama a API direto, sem passar pelo Next, e o IP contado é o do Resend, ou o do proxy na frente da API, se houver um.
+Os webhooks (`POST /api/webhooks/resend`, `mail-webhook`, 60 por minuto, e `POST /api/webhooks/abacatepay`, `billing-webhook`, 120 por minuto) ficam fora dessa topologia: o provedor chama o host público da API, e o IP contado é o dele.
 
 **A falha é silenciosa.** Nada quebra e o backend não loga nada: o teto só passa a valer para todos os clientes juntos. O único aviso é a linha `[client-ip]` no log do servidor Next. A parte do frontend está em `docs/arquitetura/02-bff-proxy-api.md`, no repositório `luxclin-frontend`, seção "IP do cliente: login e BFF".
+
+### 14.7 Sentry e logs
+
+- **Erros e logs:** `SENTRY_LARAVEL_DSN` vem no `BACKEND_ENV`. Com `LOG_STACK=json,sentry_logs`, cada evento sai como uma linha JSON no stderr do container (que o Docker guarda na rotação de 3 × 10 MB) e, a partir de `warning` (`SENTRY_LOG_LEVEL`), vai também para o Sentry, que é o destino com retenção de 30 dias ([documento 15](arquitetura/15-observabilidade.md)). `SENTRY_ENABLE_LOGS=true` anda junto do `sentry_logs` no stack; `SENTRY_TRACES_SAMPLE_RATE=0.2`; `SENTRY_ENVIRONMENT=production`.
+- **Release:** o `deploy.sh` grava `SENTRY_RELEASE` igual ao SHA publicado, junto da `BACKEND_TAG`, e o devolve ao anterior no rollback. O secret não precisa trazê-lo.
+- **Front e ML:** o Sentry de cada um entra pelo `WEB_ENV` e pelo `ML_ENV`.
+- **Uptime:** o monitor aponta para o health público (`https://api.luxclin.app.br/api/health`, seção 12). A configuração do monitor e dos alertas, e a prova de que um evento chega, ficam com a LUX-242.
+- **Ler o log na VPS:** `docker compose -f docker-compose.prod.yml logs --since 1h app worker nginx`.
+
+### 14.8 Segredos e rotação
+
+**Onde cada segredo mora:**
+
+| Segredo | Onde |
+|---|---|
+| `.env` do backend, `web.env`, `ml.env` | secrets `BACKEND_ENV`, `WEB_ENV`, `ML_ENV`; na VPS, arquivos 600 do usuário de deploy |
+| chave privada do SSH de deploy | secret `DEPLOY_SSH_KEY` nos três repositórios |
+| token de pull do GHCR | arquivo do bootstrap (apagado depois); na VPS, `~deploy/.docker/config.json`, **sem criptografia** |
+| token do bucket de backup | arquivo do bootstrap (apagado depois); na VPS, `~deploy/.config/rclone/rclone.conf` (600) |
+| chave privada do backup (age) | fora da VPS, em dois lugares; nunca no repositório nem nos secrets |
+| chave do operador | só com o operador |
+
+**Gerar.** Segredo aleatório com `openssl rand -hex 32`, que não produz `$`. **Valor com `$` é interpolado pelo Compose** no `.env` e nos `env_file`: sem aspas ou entre aspas duplas, `abc$def` chega como `abc`; entre aspas simples, fica literal. A `APP_KEY` é `base64:` seguido de 32 bytes aleatórios (`echo "base64:$(openssl rand -base64 32)"`). As chaves do Passport são um par RSA de 4096 bits, cada uma numa linha só, entre aspas duplas, com `\n` no lugar das quebras:
+
+```bash
+openssl genrsa -out oauth-private.key 4096
+openssl rsa -in oauth-private.key -pubout -out oauth-public.key
+printf 'PASSPORT_PRIVATE_KEY="%s"\n' "$(awk '{ printf "%s\\n", $0 }' oauth-private.key)"
+printf 'PASSPORT_PUBLIC_KEY="%s"\n' "$(awk '{ printf "%s\\n", $0 }' oauth-public.key)"
+shred -u oauth-private.key oauth-public.key   # depois de colar no BACKEND_ENV
+```
+
+**Rotação.** Trocar um valor do secret só vale com uma publicação: Actions → o workflow de deploy do repositório → Re-run all jobs (ou o próximo merge). O `write-env.sh` grava o secret novo, o `deploy.sh` recria o serviço com ele e, se o health reprovar, volta à config anterior (saída 6).
+
+| Segredo | Como trocar |
+|---|---|
+| `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `ABACATEPAY_API_KEY`, `ABACATEPAY_WEBHOOK_SECRET`, `R2_ACCESS_KEY_ID`/`R2_SECRET_ACCESS_KEY`, `SENTRY_LARAVEL_DSN` | gerar o novo no provedor, trocar no secret, republicar, e só então revogar o antigo. O segredo de webhook muda junto no painel do provedor |
+| `ML_SERVICE_TOKEN` | o `ml.env` aceita mais de um valor: pôr o novo ao lado do antigo no `ML_ENV` e publicar o ML; trocar no `BACKEND_ENV` e publicar o backend; tirar o antigo do `ML_ENV` e publicar o ML |
+| `ML_FEATURE_STORE_TOKEN` | o mesmo valor nos dois secrets: trocar nos dois e publicar o backend e o ML em seguida. Entre as duas publicações a leitura da feature store falha |
+| `PASSPORT_PROXY_CLIENT_SECRET` | o banco guarda o hash: trocar no secret, republicar o backend e rodar `docker compose -f docker-compose.prod.yml exec app php artisan db:seed --class=PassportSeeder --force` logo depois. Entre os dois, login e renovação falham |
+| `DB_PASSWORD` | o Postgres guarda a senha no volume desde a primeira subida. Primeiro `docker compose -f docker-compose.prod.yml exec pgsql psql -U luxclin -d luxclin -c "ALTER USER luxclin PASSWORD '<nova>'"`, depois trocar no secret e republicar o backend. Entre os dois, a API responde 503 |
+| `REDIS_QUEUE_PASSWORD` | vira o `requirepass` na criação do `redis`, e o health reprova enquanto a aplicação e o Redis discordam. Primeiro `docker compose -f docker-compose.prod.yml exec redis redis-cli --no-auth-warning -a '<atual>' CONFIG SET requirepass '<nova>'`, depois trocar no secret, republicar o backend e, por fim, `sudo -u deploy /opt/luxclin/deploy/recreate.sh redis`, para o comando e o healthcheck do serviço passarem a usar a nova |
+| `DEPLOY_SSH_KEY` | par novo; trocar o `DEPLOY_PUBKEY` no arquivo do bootstrap e rodá-lo de novo (ele substitui a chave anterior), e o secret nos três repositórios |
+| `GHCR_TOKEN` | token clássico novo só com `read:packages`; `GHCR_USER` e `GHCR_TOKEN` no arquivo do bootstrap e rodá-lo de novo |
+| token do bucket de backup | as `BACKUP_S3_*` no arquivo do bootstrap e rodá-lo de novo |
+| chave do backup (age) | seção 14.11 |
+| `APP_KEY`, `TRIAL_FINGERPRINT_KEY`, `PASSPORT_PRIVATE_KEY`/`PASSPORT_PUBLIC_KEY` | **gerados uma vez e não trocados sem plano.** a `APP_KEY` trocada invalida as URLs assinadas pela aplicação e tudo o que o Laravel cifrou com ela; a `TRIAL_FINGERPRINT_KEY` trocada faz quem já teve teste gratuito ganhar outro ([documento 18](arquitetura/18-teste-gratuito-ciclo-de-vida.md)); o par do Passport trocado derruba toda sessão aberta |
+
+As trocas de `DEPLOY_SSH_KEY`, `GHCR_TOKEN` e do token do bucket de backup rodam o bootstrap de novo, com o repositório e o arquivo de configuração refeitos (seção 14.9, "Rodar o bootstrap de novo"). **Com o backup ligado, todas as `BACKUP_S3_*` e a `BACKUP_AGE_RECIPIENT` vão no arquivo de qualquer rodada**, mesmo para trocar só a chave SSH. Faltando `BACKUP_S3_ENDPOINT`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, `BACKUP_S3_BUCKET` ou `BACKUP_AGE_RECIPIENT`, o cron é reescrito sem a linha do backup, e o backup para sem outro aviso além do `PENDENTE`. `BACKUP_S3_PROVIDER` e `BACKUP_S3_REGION` vazias mantêm o cron, mas o `rclone.conf` é reescrito com provider `Cloudflare` e sem região, o que quebra o envio para o B2.
+
+As trocas de `DB_PASSWORD`, `REDIS_QUEUE_PASSWORD`, `PASSPORT_PROXY_CLIENT_SECRET` e dos tokens do ML não foram ensaiadas: faça a primeira fora do horário de uso e acompanhe o `deploy.log`.
+
+Se a VPS for recriada, a chave de host muda: atualize o `DEPLOY_KNOWN_HOSTS` nos três repositórios, conferido de novo contra o provedor.
+
+### 14.9 VPS nova: do DNS ao primeiro deploy
+
+Para subir a produção do zero, ou recriá-la noutra máquina, usando só os três repositórios e os secrets. O bootstrap pode ser repetido quantas vezes for preciso: cada passo confere o estado antes de mudar, e o que depende de algo de fora fica `PENDENTE` no resumo do fim.
+
+1. **Chaves, na sua máquina.** Um par SSH para o pipeline (`ssh-keygen -t ed25519 -f luxclin-deploy -N '' -C luxclin-deploy`): a privada vai para o secret `DEPLOY_SSH_KEY`, a pública para o `DEPLOY_PUBKEY`. A chave do operador é a sua, de uso pessoal.
+2. **A VPS.** Ubuntu 24.04 zerado. Anote o IP e a impressão digital da chave de host que o provedor mostra.
+3. **DNS** (Cloudflare): registros A de `app` e `api` para o IP, em **DNS only**, sem AAAA. Confira antes de seguir: `dig +short app.luxclin.app.br` e `dig +short api.luxclin.app.br` devolvem o IP.
+4. **O `BACKEND_ENV`** a partir do [`.env.production.example`](../.env.production.example), com os segredos da seção 14.8, o token do bucket clínico do R2, as chaves do Resend, da AbacatePay e do Sentry e os tokens do ML. O `WEB_ENV` precisa de `API_URL=http://nginx:8080`; o `ML_ENV`, dos tokens que casam com os do backend.
+5. **Secrets e variáveis** nos três repositórios (seção 14.3.2). O `DEPLOY_KNOWN_HOSTS` sai de `ssh-keyscan -t ed25519 <ip>`, conferido contra a impressão digital do passo 2.
+6. **O repositório na VPS**, como root (antes do bootstrap, o root ainda entra por SSH). Na primeira VPS a `main` ainda não tem a pilha de deploy: ela entra pela `develop` e só vai para a `main` no passo 10, quando a VPS e os secrets estiverem prontos. Por isso a cópia sai da `develop`, ou do commit exato que vai ser publicado; numa VPS que substitui outra, da `main`.
+
+   ```bash
+   # na sua máquina, no clone do backend
+   git archive --format=tar.gz -o luxclin-backend.tar.gz develop
+   scp luxclin-backend.tar.gz root@<ip>:/root/
+   # na VPS
+   mkdir -p /root/luxclin-backend && tar -xzf /root/luxclin-backend.tar.gz -C /root/luxclin-backend
+   ```
+
+7. **A configuração do bootstrap**, fora do repositório e só do root:
+
+   ```bash
+   install -m 600 /root/luxclin-backend/deploy/bootstrap.env.example /root/luxclin-bootstrap.env
+   install -m 600 /dev/null /root/luxclin-backend.env   # cole aqui o mesmo conteúdo do BACKEND_ENV
+   ```
+
+   Preencha o `/root/luxclin-bootstrap.env` (as chaves estão comentadas no próprio arquivo): `DEPLOY_PUBKEY`, `OPERATOR_USER`, `OPERATOR_PUBKEY`, `BACKEND_ENV_FILE=/root/luxclin-backend.env`, `CERTBOT_EMAIL`, `GHCR_USER` e `GHCR_TOKEN` (token clássico do GitHub só com `read:packages`; o GHCR não aceita token fine-grained). `DEPLOY_USER=deploy`, `DEPLOY_PATH=/opt/luxclin` e `SWAP_SIZE=2G` já vêm preenchidos. As chaves do backup ficam vazias enquanto ele estiver adiado (seção 14.11). Uma chave por linha, `CHAVE=valor`, sem aspas.
+
+8. **Primeira rodada:**
+
+   ```bash
+   bash /root/luxclin-backend/deploy/bootstrap.sh /root/luxclin-bootstrap.env
+   ```
+
+   Instala Docker (repositório oficial, chave conferida pela impressão digital), `ufw` só com 22, 80 e 443 de entrada, swap, os usuários `deploy` (grupo `docker`, só com a chave do pipeline) e o operador (sudo sem senha), copia a pilha para o `DEPLOY_PATH`, monta o `.env` com as três tags em `nao-publicada`, cria `web.env` e `ml.env` vazios, grava a credencial de pull, emite o certificado em standalone, sobe `pgsql`, `redis` e `nginx` e instala o `/etc/cron.d/luxclin` e o logrotate. Numa VPS recém-criada ele espera até 5 minutos pelo lock do apt, que o cloud-init segura.
+
+   **Se a emissão do certificado falhar** (DNS que ainda não propagou, porta 80 fechada no provedor), não insista contra o Let's Encrypt de produção, que limita as tentativas: ponha `CERTBOT_SERVER=https://acme-staging-v02.api.letsencrypt.org/directory` e rode de novo até a emissão de teste passar. O bootstrap não troca um certificado que já existe, então, antes de voltar ao de produção, apague o de teste e pare o nginx: `docker compose -f docker-compose.prod.yml stop nginx` e `docker compose -f docker-compose.prod.yml run --rm certbot delete --non-interactive --cert-name app.luxclin.app.br`, como o usuário de deploy no `DEPLOY_PATH`; depois esvazie o `CERTBOT_SERVER` e rode o bootstrap. Esta volta não foi ensaiada.
+
+9. **Segunda rodada, depois de entrar como operador.** O SSH só é endurecido (sem senha e sem root) depois que o operador entrou uma vez com a própria chave, para ninguém ficar trancado fora. Noutro terminal, `ssh <operador>@<ip>`; então, dessa sessão, `sudo bash /root/luxclin-backend/deploy/bootstrap.sh /root/luxclin-bootstrap.env`. Repita até sobrarem só as pendências do backup adiado.
+10. **Primeiros deploys, nesta ordem:** backend, web e ML. Na primeira VPS, o deploy de cada repositório nasce do merge `develop` → `main`: o CI verde no push da `main` dispara o `deploy.yml`. Faça o merge do backend, espere o deploy dele ficar verde, depois o do front e por último o do ML. Numa VPS que substitui outra, com a `main` já publicada, é Actions → o workflow de deploy → Re-run all jobs da última execução na `main`. A partir do primeiro deploy, a `main` é o que está publicado. O primeiro deploy do backend roda o `migrate` em banco vazio, que carrega o `database/schema/pgsql-schema.sql`.
+
+    **Pré-condições do primeiro deploy de qualquer serviço**, que o front e o ML também citam:
+
+    | Pré-condição | Quem cumpre |
+    |---|---|
+    | a pilha (`docker-compose.prod.yml`, `deploy/`, `docker/...`) no `DEPLOY_PATH` | o bootstrap faz a primeira cópia; depois, cada publicação do backend. Por isso o backend vai primeiro: o front e o ML passam a usar a pilha do commit publicado, e não a da cópia do bootstrap |
+    | as três `*_TAG` no `.env` (o Compose interpola o arquivo inteiro com `:?`) | o bootstrap semeia as três com `nao-publicada`; cada pipeline troca só a sua |
+    | `web.env` e `ml.env` existindo (o `env_file` é obrigatório mesmo para publicar só o backend) | o bootstrap cria os dois vazios; o `write-env.sh` de cada pipeline os preenche |
+11. **Dados iniciais**, como o usuário de deploy no `DEPLOY_PATH`:
+
+    ```bash
+    docker compose -f docker-compose.prod.yml exec app php artisan db:seed --class=PassportSeeder --force
+    docker compose -f docker-compose.prod.yml exec app php artisan db:seed --class=RolesAndPermissionsSeeder --force
+    docker compose -f docker-compose.prod.yml exec app php artisan db:seed --class=BillingPriceSeeder --force
+    docker compose -f docker-compose.prod.yml exec app php artisan billing:catalog-sync
+    docker compose -f docker-compose.prod.yml exec app php artisan clinic:provision "Nome" <cnpj> "Dono" dono@clinica.com.br --trial
+    ```
+
+    O webhook da AbacatePay e o do Resend apontam para `https://api.luxclin.app.br/api/webhooks/abacatepay` e `.../api/webhooks/resend` (seção 10).
+12. **Conferência:**
+
+    ```bash
+    docker compose -f docker-compose.prod.yml ps
+    docker compose -f docker-compose.prod.yml exec -T nginx curl -sS http://127.0.0.1:8080/api/health
+    curl -sS https://api.luxclin.app.br/api/health
+    docker compose -f docker-compose.prod.yml exec worker php artisan queue:heartbeat-check
+    docker compose -f docker-compose.prod.yml exec app php artisan schedule:list
+    docker compose -f docker-compose.prod.yml run --rm certbot renew --dry-run
+    cat /etc/cron.d/luxclin
+    swapon --show && free -h
+    ```
+
+    E o login do owner provisionado pelo `https://app.luxclin.app.br`, depois de definir a senha pelo e-mail de onboarding.
+13. **Recriação com dados:** se a VPS substitui outra, restaure o último backup (seção 14.11) e republique o backend, para o `migrate` levar o banco restaurado ao schema atual.
+14. **Limpeza:** apague o que tem segredo e já cumpriu o papel: `shred -u /root/luxclin-bootstrap.env /root/luxclin-backend.env` e `rm -rf /root/luxclin-backend /root/luxclin-backend.tar.gz`. Rodar o bootstrap de novo depois exige refazer os passos 6 e 7 (abaixo).
+
+#### Rodar o bootstrap de novo
+
+Para trocar uma credencial, ligar o backup ou atualizar o cron depois da limpeza do passo 14:
+
+1. **O repositório de volta**, como no passo 6, agora a partir da `main` (o que está publicado): `git archive --format=tar.gz -o luxclin-backend.tar.gz main`, `scp` e `tar -xzf` em `/root/luxclin-backend`. A cópia da pilha no `DEPLOY_PATH` não é tocada: o bootstrap só copia quando não há `docker-compose.prod.yml` lá, e os modelos de cron são lidos do `DEPLOY_PATH`, que é a cópia da última publicação.
+2. **O arquivo de configuração de novo**, como no passo 7, modo 600 do root. Vão sempre:
+   - `DEPLOY_PUBKEY`, `OPERATOR_USER` e `OPERATOR_PUBKEY`, que toda rodada confere;
+   - **com o backup ligado, todas as `BACKUP_S3_*` e a `BACKUP_AGE_RECIPIENT`.** Faltando `BACKUP_S3_ENDPOINT`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, `BACKUP_S3_BUCKET` ou `BACKUP_AGE_RECIPIENT`, a rodada reescreve o `/etc/cron.d/luxclin` sem a linha do backup. `BACKUP_S3_PROVIDER` e `BACKUP_S3_REGION` vazias mantêm a linha, mas reescrevem o `rclone.conf` com provider `Cloudflare` e sem região, o que está errado para o B2;
+   - as chaves do que se quer trocar (`GHCR_*`, por exemplo).
+   O `BACKEND_ENV_FILE` só é lido se o `.env` da VPS não tiver `DB_PASSWORD`, e as `CERTBOT_*` só enquanto não houver certificado. `GHCR_*` vazias deixam a credencial que já está lá e só marcam `PENDENTE`.
+3. `sudo bash /root/luxclin-backend/deploy/bootstrap.sh /root/luxclin-bootstrap.env`, conferindo o resumo do fim e o `cat /etc/cron.d/luxclin`.
+4. A limpeza do passo 14 de novo.
+
+**O `ufw` não filtra porta publicada pelo Docker:** o Docker escreve as próprias regras de `iptables` por baixo dele. É por isso que só o nginx tem `ports`, e nenhum outro serviço do compose pode ganhar um.
+
+### 14.10 Operação
+
+Como o usuário de deploy, no `DEPLOY_PATH`:
+
+```bash
+tail -n 50 deploy.log                                                   # publicações, backup, restore, limpeza
+docker compose -f docker-compose.prod.yml ps
+docker compose -f docker-compose.prod.yml logs --since 1h app worker   # log JSON da aplicação
+docker compose -f docker-compose.prod.yml exec app php artisan queue:failed
+```
+
+Como o operador, porque o usuário de deploy não lê o journal:
+
+```bash
+sudo journalctl -t luxclin-certbot -t luxclin-prune -t luxclin-backup --since today
+```
+
+**O cron do host** (`/etc/cron.d/luxclin`, montado pelo bootstrap):
+
+| Modelo | Horário (UTC) | O que roda | Saída |
+|---|---|---|---|
+| `docker/scheduler/luxclin.cron` | a cada minuto | `schedule:run` no `app` (seção 11) | `/dev/null` |
+| `docker/certbot/renew.cron` | 04:17, todo dia | `certbot renew` pelo webroot e `nginx -s reload` | `journalctl -t luxclin-certbot` |
+| `deploy/maintenance.cron` | 04:45, domingo | `deploy/prune-images.sh` | `journalctl -t luxclin-prune` |
+| `deploy/backup.cron` | 03:30, todo dia | `deploy/backup.sh`, só quando o backup está configurado | `journalctl -t luxclin-backup` |
+
+Modelo alterado no repositório chega à VPS pela publicação, mas só entra no `/etc/cron.d/luxclin` rodando o bootstrap de novo (seção 14.9, "Rodar o bootstrap de novo"), e, com o backup ligado, com todas as `BACKUP_S3_*` e a `BACKUP_AGE_RECIPIENT` no arquivo, senão a linha do backup sai do cron.
+
+**`deploy/recreate.sh <nginx|pgsql|redis>`.** O `deploy.sh` só recria `app`, `worker`, `web` e `ml`; mudança no template do nginx, no `postgresql.conf` ou na definição desses três serviços no compose só vale depois deste script. Ele confere a configuração antes, num container à parte (`nginx -t`; para o Postgres, `postgres -C` num cluster descartável), e, reprovada, não toca no que está no ar. O `pgsql` e o `redis` ficam fora por alguns segundos, e as requisições desse intervalo falham.
+
+```bash
+sudo -u deploy /opt/luxclin/deploy/recreate.sh nginx
+```
+
+Saída: 0 recriado e de pé; 1 erro inesperado; 2 uso; 3 lock; 4 configuração reprovada; 5 o serviço não ficou de pé.
+
+**`deploy/prune-images.sh`**, pelo cron semanal ou à mão. De cada imagem do compose ficam a tag em uso e a mais recente entre as outras, a do rollback à mão; as demais tags do mesmo repositório saem, e depois as camadas sem tag. Imagem fora do compose não é tocada. Roda sob o lock, porque a imagem que um deploy acabou de baixar ainda não tem container. Saída: 0 limpo; 1 erro inesperado; 2 uso; 3 lock. Voltar a uma tag que já saiu da VPS funciona do mesmo jeito: o `deploy.sh` a baixa do GHCR com a credencial permanente.
+
+**Reinício do worker sem publicar:** `docker compose -f docker-compose.prod.yml restart worker`. O `stop_grace_period` de 70 s deixa o job corrente terminar.
+
+#### Limitações conhecidas dos scripts
+
+Ficaram do review do bootstrap e do restore, e foram aceitas como estão:
+
+- **O download da chave do Docker no bootstrap não tem prazo** (`curl -fsSL` sem `--max-time`). Uma rede que aceita a conexão e não responde prende a primeira rodada nesse passo. Interrompa com Ctrl-C e rode de novo: tudo o que veio antes é conferido e pulado.
+- **O fim do bootstrap roda fora do lock das publicações.** O lock só cobre a cópia da pilha e o `.env`; a credencial do GHCR, o rclone, o certificado, a subida de `pgsql`, `redis` e `nginx`, o cron e o logrotate vêm depois de soltá-lo. Não rode o bootstrap com um deploy em andamento (confira o Actions e o `tail deploy.log`).
+- **O aviso do `restore.sh` sobre o `_antes_restore` é calculado antes do lock.** A frase "o `luxclin_antes_restore` de agora é apagado depois da troca" vem da consulta feita antes de esperar o lock; um restore que rode no meio pode torná-la velha. A troca em si é decidida sob o lock e não depende do aviso.
+
+### 14.11 Backup e restore
+
+> ⚠️ **Risco atual: a produção sobe sem backup.** Por decisão de 15/10/2026, o backup fica adiado até haver um destino: sem `BACKUP_S3_*` e `BACKUP_AGE_RECIPIENT`, o bootstrap não instala o cron do backup e mostra `PENDENTE`. Até lá, perder o disco da VPS é perder o banco inteiro, prontuário incluído. As fotos clínicas não dependem disso: estão no bucket do R2.
+
+**Ligar o backup:**
+
+1. **O destino.** Um bucket privado compatível com S3, **separado** do bucket clínico, com um token que só enxerga ele. Backblaze B2: `BACKUP_S3_PROVIDER=Other`, `BACKUP_S3_ENDPOINT=https://s3.<região>.backblazeb2.com` e `BACKUP_S3_REGION=<região>` (por exemplo `us-west-004`). Cloudflare R2: `BACKUP_S3_PROVIDER=Cloudflare`, `BACKUP_S3_ENDPOINT=https://<conta>.r2.cloudflarestorage.com`, sem região. O rclone usa `no_check_bucket`, porque o token de um bucket só não pode criar bucket.
+2. **Recomendado: trava de objeto no bucket** (Object Lock do B2, Bucket Lock do R2). O token do backup precisa apagar, para a retenção funcionar, e quem o tiver na VPS consegue apagar os dumps; a trava impede isso dentro do prazo. Use prazo de até 30 dias: dump ainda travado quando a limpeza tentar apagá-lo faz o `backup.sh` sair 6 todo dia. Recomendação, não ensaiada.
+3. **A chave**, fora da VPS: `age-keygen -o luxclin-backup.agekey`. A linha `Public key: age1...` é a `BACKUP_AGE_RECIPIENT`. A privada (o arquivo) fica em **dois lugares fora da VPS**, por exemplo o gerenciador de senhas e uma mídia offline, nunca no repositório nem nos secrets. Ela é a única que abre os dumps.
+4. **O bootstrap de novo** (seção 14.9, "Rodar o bootstrap de novo"), com todas as `BACKUP_S3_*` e a `BACKUP_AGE_RECIPIENT` preenchidas no arquivo de configuração. A partir daqui elas vão em toda rodada do bootstrap. Ele grava o `rclone.conf` do usuário de deploy, confere que o bucket responde, grava o `backup.age-recipients` e instala a linha do backup no cron.
+5. **O primeiro backup, na hora:** `sudo -u deploy /opt/luxclin/deploy/backup.sh`, e confira com `sudo -u deploy rclone lsf luxclin-backup:`.
+6. **Prova de que abre**, na sua máquina, com a chave privada e o `age` e o `pg_restore` instalados: baixe um `.dump.age` do bucket, `age -d -i luxclin-backup.agekey -o teste.dump luxclin-<data>.dump.age` e `pg_restore --list teste.dump`.
+
+**O `backup.sh`.** Todo dia às 03:30 UTC: `pg_dump -Fc` de dentro do `pgsql` e conferência com `pg_restore --list`, as duas sob o lock das publicações; criptografia com `age` para as chaves de `backup.age-recipients` (o dump em claro nunca sai da VPS, e sem chave pública não há envio); envio de `luxclin-<AAAAMMDDTHHMMSSZ>.dump.age` pelo remote `luxclin-backup` do rclone; e, só depois de um envio que deu certo, a remoção dos dumps com mais de `BACKUP_RETENTION_DAYS` (30) dias. Backup parado não esvazia o bucket.
+
+| Saída | Significa |
+|---|---|
+| 0 | enviado |
+| 1 | erro inesperado |
+| 2 | uso, ou sem chave pública em `backup.age-recipients` |
+| 3 | lock |
+| 4 | dump, conferência ou criptografia falharam; nada foi enviado |
+| 5 | envio falhou |
+| 6 | enviado, mas a limpeza dos antigos falhou |
+
+**Retenção de 30 dias e LGPD.** Cobre um defeito de dado notado semanas depois e limita a 30 dias o tempo em que um dado eliminado no sistema (titular que pediu exclusão, teste gratuito eliminado) sobrevive no backup.
+
+**Trocar a chave:** par novo; `BACKUP_AGE_RECIPIENT=<antiga> <nova>`, as duas separadas por espaço e **sem aspas** (o arquivo é lido cru, e com aspas o bootstrap recusa a chave e sai 2), e o bootstrap de novo (seção 14.9, "Rodar o bootstrap de novo"); passados os 30 dias da retenção, só a nova e o bootstrap de novo. **Perder a chave privada** torna todos os backups existentes irrecuperáveis: gere um par novo, rode o bootstrap com a pública nova e rode o `backup.sh` na hora, para haver de novo um dump que abre.
+
+**O `restore.sh`:**
+
+```bash
+sudo -u deploy /opt/luxclin/deploy/restore.sh --identity <arquivo> [<dump>] [--confirm <dump>]
+```
+
+- `--identity` é obrigatório: a chave privada do age, copiada para a VPS só para isto, com modo 600 e dono `deploy` (`install -m 600 -o deploy -g deploy luxclin-backup.agekey /tmp/luxclin-backup.agekey`), **apagada logo depois** (`shred -u`). Sem `<dump>`, vale o mais recente do bucket.
+- Antes de pegar o lock, o script pede que se digite o nome do banco (`luxclin`), com prazo de 5 minutos. Fora de um terminal, só segue com `--confirm` e o nome exato do dump que vai restaurar.
+- Baixa, descriptografa e confere o dump; restaura num banco à parte (`luxclin_restore`) com a aplicação no ar (falhou aqui, a produção não mudou); para `app` e `worker`, troca os bancos por rename e sobe de novo o que estava rodando.
+- **O banco que estava em uso fica como `luxclin_antes_restore`**, para voltar atrás. É dado clínico: apague quando não for mais preciso, com `docker compose -f docker-compose.prod.yml exec -T pgsql psql -U luxclin -d postgres -c 'DROP DATABASE luxclin_antes_restore;'`. O `_antes_restore` de um restore anterior vira `luxclin_antes_restore_anterior` durante a troca e só é apagado depois que ela dá certo. Um `luxclin_restore` que sobrar de um restore interrompido sai do mesmo jeito.
+
+| Saída | Significa |
+|---|---|
+| 0 | restaurado |
+| 1 | erro inesperado |
+| 2 | uso ou confirmação recusada; nada foi alterado |
+| 3 | lock |
+| 4 | download, identidade que não abre o dump ou dump ilegível |
+| 5 | a restauração no banco à parte falhou; produção intacta |
+| 6 | a troca dos bancos falhou; o banco em uso continua o de antes |
+
+A saída 6 pode vir de uma conexão que ainda não tinha caído quando a troca tentou renomear o banco (o `pg_terminate_backend` não espera): rode de novo.
+
+**O que o restore traz de volta, e o que não traz:**
+
+- **Volta tudo o que foi eliminado depois do dump**: dados de titular apagados a pedido, clínicas de teste eliminadas pela rotina, registros cujas fotos já saíram do R2. Antes de reabrir, refaça essas eliminações; é obrigação da LGPD, não opcional.
+- **A fila não volta.** Os jobs do Redis enfileirados depois do dump continuam lá e podem apontar para registro que o banco restaurado não tem; confira o `queue:failed` depois.
+- **O schema é o do dump.** Se o código publicado é mais novo, republique o backend, para o `migrate` levar o banco ao schema atual.
+
+### 14.12 O que só se prova na VPS real
+
+O ensaio local cobriu a pilha, o pipeline com rollback (passos do `deploy.yml` contra uma VPS de ensaio zerada), o bootstrap, o backup contra um S3 local e o restore. Ficam para a primeira VPS real:
+
+- **GitHub Actions:** o `workflow_run` disparando na `main`, o environment `production`, os minutos da cota com os repositórios privados.
+- **GHCR:** o pacote criado pelo primeiro push, o `GITHUB_TOKEN` na limpeza (seção 14.3.1) e a cota de armazenamento.
+- **Destino do backup (B2 ou R2):** só depois de ligado (seção 14.11).
+- **Swap:** o ensaio rodou em container, sem criar o `/swapfile`.
+- **Let's Encrypt de produção:** a emissão standalone, a renovação pelo webroot e uma emissão que falha por DNS.
+- **Carga real:** a aplicação sob tráfego HTTP e o Postgres com o teto de 512M e conexões de verdade ([documento 9](arquitetura/09-fila-e-worker.md), decisão 4).
+- **Integrações no ambiente publicado:** o evento chegando ao Sentry, a foto clínica no R2 e o e-mail saindo pelo Resend.
+
+### 14.13 Checklist manual
+
+O que depende de conta, painel ou decisão, e não de código:
+
+1. Contratar a VPS até 19/10 (Hostinger KVM 2, Ubuntu 24.04).
+2. DNS na Cloudflare: registros A de `app` e `api` para a VPS, em DNS only.
+3. Bucket R2 clínico privado, com o próprio token.
+4. Domínio no Resend (SPF, DKIM e `_dmarc` com `p=none`), a chave de API e o webhook para `https://api.luxclin.app.br/api/webhooks/resend`.
+5. Projeto no Sentry e o DSN; o monitor de uptime no health público (LUX-242).
+6. AbacatePay: chave de produção com as permissões da seção 10, webhook de produção e `billing:catalog-sync`.
+7. Token clássico do GitHub com `read:packages` para o `GHCR_TOKEN`.
+8. Par SSH de deploy; secrets e variáveis nos três repositórios (seção 14.3.2). `APP_KEY`, `TRIAL_FINGERPRINT_KEY` e o par do Passport gerados uma vez.
+9. Rodar o bootstrap e os primeiros deploys (seção 14.9).
+10. Se a limpeza do GHCR der `403`: "Manage Actions access" do pacote com o repositório como Admin, nos três pacotes.
+11. Ligar o backup quando houver destino (seção 14.11), de preferência com trava de objeto no bucket.
+12. Fora deste guia: tornar os repositórios públicos, que depende da conversa com a professora.
 
 ---
 
@@ -552,4 +1016,6 @@ O `POST /api/webhooks/resend` (`mail-webhook`, 60 por minuto por IP) fica fora d
 - Setup detalhado para desenvolvimento: [`../SETUP.md`](../SETUP.md)
 - Arquitetura em camadas: [`arquitetura/01-camadas.md`](./arquitetura/01-camadas.md)
 - Autenticação Passport: [`arquitetura/03-autenticacao-passport.md`](./arquitetura/03-autenticacao-passport.md)
-- Diagramas C4: [`arquitetura/10-c4-contexto.md`](arquitetura/10-c4-contexto.md) e [`arquitetura/11-c4-container.md`](arquitetura/11-c4-container.md)
+- Diagramas C4 e topologia de produção: [`arquitetura/10-c4-contexto.md`](arquitetura/10-c4-contexto.md) e [`arquitetura/11-c4-container.md`](arquitetura/11-c4-container.md)
+- Fila, worker e orçamento de memória: [`arquitetura/09-fila-e-worker.md`](arquitetura/09-fila-e-worker.md)
+- Variáveis de produção: [`../.env.production.example`](../.env.production.example)

@@ -32,7 +32,7 @@ graph TB
         refresh["/api/auth/refresh-token"]
     end
 
-    subgraph back["luxclin-backend — Laravel 12 / PHP 8.3 (:8000)"]
+    subgraph back["luxclin-backend — Laravel 12 / PHP 8.4 (:8000)"]
         api["API REST /api/v1<br/>Passport OAuth2"]
     end
 
@@ -59,6 +59,7 @@ graph TB
 - O browser **nunca** fala direto com o Laravel. Tudo passa pelo proxy BFF, que lê o cookie `httpOnly` e injeta o `Authorization: Bearer`.
 - `client_id`/`client_secret` do Password Grant vivem só no backend (`PASSPORT_PROXY_*`).
 - Cache e session usam driver `database`; a **fila usa Redis** desde a [LUX-194](https://gabhenkar.atlassian.net/browse/LUX-194), consumida por um worker supervisionado (`queue:work` + `queue:heartbeat-check`). Ver [`09-fila-e-worker.md`](./09-fila-e-worker.md).
+- Esta visão é a lógica, com as portas de desenvolvimento. A topologia de produção (nginx na frente, rede interna, GHCR, Actions, R2, backup e Sentry) está em [`11-c4-container.md`](./11-c4-container.md#topologia-de-produção).
 
 ## 1.2 Autenticação (Passport Proxy)
 

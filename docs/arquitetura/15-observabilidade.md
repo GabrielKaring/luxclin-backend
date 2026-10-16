@@ -59,7 +59,8 @@ Em dev o log fica em arquivo (`LOG_STACK=single`) e nada disso está ligado. No 
 stack é `json,sentry_logs`, e cada metade faz uma coisa:
 
 - **`json`** escreve uma linha JSON por evento em `php://stderr`, que é o que o contêiner coleta.
-  Quem coleta e para onde manda é assunto da LUX-99;
+  Na VPS o Docker guarda essa saída com o driver `json-file`, em 3 arquivos de 10 MB por serviço, e
+  ela é lida com `docker compose -f docker-compose.prod.yml logs` ([`deploy.md`](../deploy.md), seção 14.7);
 - **`sentry_logs`** manda ao Sentry o recorte a partir de `warning`, e o Sentry é **o destino com
   retenção declarada**: 5 GB
   de logs com lookback de 30 dias no plano gratuito (confirmado em 10/09/2026). É assim que a
@@ -250,5 +251,4 @@ muda: o deploy precisará silenciar o monitor na janela, e esta seção precisa 
 - **Regra de alerta e monitor de uptime ativos**, com evidência de disparo: LUX-242, Sprint 17. Esta
   documentação descreve o que ela vai aplicar; ela atualiza esta seção com os valores que ficaram
   configurados de fato;
-- **Coleta do `stderr` do contêiner e escolha da hospedagem**: LUX-99;
-- **Dashboard com dado de produção** para o Demo Day: depende das duas acima.
+- **Dashboard com dado de produção** para o Demo Day: depende do item acima e da primeira publicação.

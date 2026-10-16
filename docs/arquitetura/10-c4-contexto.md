@@ -58,7 +58,7 @@ Em desenvolvimento o e-mail sai por SMTP para o Mailpit do Sail (`mailpit:1025`)
 
 Não há agenda externa (Google Calendar), WhatsApp, SMS nem emissão de nota fiscal. O pagamento não cria clínica: ela nasce antes, pelo cadastro público com teste gratuito ou pelo `clinic:provision`, e o pagamento confirmado converte a clínica que já existe.
 
-O sistema também **não está em produção**: não há deploy em cloud (é a [LUX-99](https://gabhenkar.atlassian.net/browse/LUX-99)).
+A produção é uma VPS com Docker Compose, publicada pelo GitHub Actions ([LUX-99](https://gabhenkar.atlassian.net/browse/LUX-99)); a topologia está em [`11-c4-container.md`](./11-c4-container.md#topologia-de-produção) e a operação em [`../deploy.md`](../deploy.md), seção 14.
 
 ---
 

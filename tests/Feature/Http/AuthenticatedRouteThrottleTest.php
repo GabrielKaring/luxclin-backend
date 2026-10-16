@@ -8,6 +8,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\StubHealthProbes;
 
 uses(RefreshDatabase::class);
 
@@ -96,6 +97,8 @@ it('não bloqueia a leitura do mesmo usuário depois que a escrita estoura o tet
 });
 
 it('não aplica teto de rota autenticada à rota pública de health check', function (): void {
+    StubHealthProbes::bind();
+
     foreach (range(1, AUTHENTICATED_WRITE_PER_MINUTE + 5) as $_) {
         test()->getJson('/api/health')->assertOk();
     }
