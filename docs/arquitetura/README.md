@@ -27,6 +27,9 @@ ela funciona por dentro, sempre apontando para os arquivos reais do código.
 | 18 | [Teste gratuito: ciclo de vida da clínica em teste](18-teste-gratuito-ciclo-de-vida.md) | Estados de acesso, o bloqueio de escrita `TRIAL_EXPIRED`, a rotina que lembra, vence, avisa e elimina, e o que a eliminação apaga e deixa para trás |
 | 19 | [Assinatura e cobrança: planos, régua de acesso e o gateway](19-assinatura-e-cobranca.md) | Planos e módulos pagos, a régua `past_due` → `suspended` → `blocked`, checkout e webhook da AbacatePay, renovação, troca de plano, cancelamento, e-mails da cobrança e os riscos aceitos |
 
+Os requisitos funcionais, as user stories, os requisitos não funcionais e a matriz de rastreabilidade
+estão em [`docs/requisitos/`](../requisitos/README.md).
+
 Os documentos citam caminhos reais (ex.: `app/Models/Concerns/HasTenantScope.php`) — em caso de
 divergência entre a documentação e o código, o código na `develop` é a fonte da verdade e a
 documentação deve ser atualizada.
