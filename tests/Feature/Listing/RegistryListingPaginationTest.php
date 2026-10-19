@@ -133,3 +133,12 @@ it('recusa search acima de 255 caracteres com VALIDATION_ERROR', function (strin
         ->assertJsonPath('code', 'VALIDATION_ERROR')
         ->assertJsonStructure(['details' => ['search']]);
 })->with('listagens de cadastro');
+
+it('recusa active fora de true, false, 1 e 0 com VALIDATION_ERROR', function (string $url): void {
+    Passport::actingAs($this->admin);
+
+    $this->getJson("{$url}?active=talvez")
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonStructure(['details' => ['active']]);
+})->with('listagens de cadastro');

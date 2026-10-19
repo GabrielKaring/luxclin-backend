@@ -418,7 +418,7 @@ custo base de cada etapa pela diferença entre eles:
 | `RefreshDatabase` (transação por teste) | 11,1 ms por teste com banco | Teste vazio no `TestCase` da Laravel, que não semeia (21,7 ms), menos o boot | ~36 s (8%) |
 | `migrate:fresh` | 0,3 a 0,5 s, uma vez por processo | Microbenchmark fora do PHPUnit | desprezível |
 | `RolesAndPermissionsSeeder` no `setUp` (hoje roda uma vez por processo) | 35,9 ms por teste com banco, 65 queries | Teste vazio no `Tests\TestCase` (57,6 ms) menos o anterior | ~117 s (26%) |
-| `Clinic::factory()->create()` | 21,4 ms por clínica, 22 queries, 17 delas no `provisionClinicRoles` | `beforeEach` com uma clínica (79,0 ms) menos o teste vazio com banco | ~94 s (21%) |
+| `Clinic::factory()->create()` (hoje os papéis vão pelo lote nos testes) | 21,4 ms por clínica, 22 queries, 17 delas no `provisionClinicRoles` | `beforeEach` com uma clínica (79,0 ms) menos o teste vazio com banco | ~94 s (21%) |
 | Fixtures restantes e corpo dos testes | — | O que sobra dos 455 s | ~164 s (36%) |
 
 Os custos em ms vêm das diferenças entre os testes vazios. As contagens de queries e o `migrate:fresh`
@@ -497,8 +497,6 @@ continuam passando.
 | `Unit/Support` | 132 | 72 |
 | **Total** | **4288** | **2571** |
 
-Os tempos do CI depois da redução serão medidos no primeiro run do PR desta mudança e registrados aqui.
-
 ## Semente única e cache de boot (out/2026)
 
 Três mudanças na infraestrutura de teste, todas desligáveis por `TEST_SHORTCUTS_OFF` (documento 5):
@@ -541,6 +539,9 @@ o cache de config também corta. A rodada com `all` ficou entre 27 e 50 s abaixo
 caminho por teste. Essa diferença não foi explicada; pode ser ruído da máquina, na mesma ordem da
 variação entre as amostras do "antes".
 
+Os tempos no runner do CI, depois da redução da suíte e destas mudanças, serão medidos no primeiro run
+do PR e registrados aqui.
+
 ### Os −5% da tentativa anterior
 
 Uma medição anterior registrada na tabela de melhorias deu −5% (341 → 325 s) para a semente única.
@@ -551,16 +552,15 @@ config, a semente única sozinha deixa a rodada em série ~10% mais rápida (467
 dos ~26% que o perfil acima projetava a partir dos 35,9 ms do seeder. A projeção somava o custo do
 seeder como se fosse independente do resto do `setUp`, e não é.
 
-Os tempos no runner do CI serão medidos no primeiro run do PR desta mudança e registrados aqui.
-
 ## Melhorias sugeridas
 
-Nenhuma delas foi aplicada, exceto a semente única, registrada acima. Os ganhos são estimativas a partir do perfil acima.
+Nenhuma delas foi aplicada, exceto a semente única, registrada acima, e o lote de papéis, só nos testes
+(documento 5). Os ganhos são estimativas a partir do perfil acima; nas aplicadas, vem junto o medido.
 
 | Melhoria | Ganho estimado | Risco |
 |---|---|---|
 | **Aplicada (out/2026).** Semear o catálogo de permissões uma vez por processo, depois do `migrate:fresh`, em vez de a cada `setUp` | Estimado em até ~26% do tempo em série. Medido junto com o cache de config e rotas: −19% em série e −24% em paralelo. Sozinha, sem o cache: ~−10% em série. Ver [Semente única e cache de boot](#semente-única-e-cache-de-boot-out2026) | Tratado: o `TruncatesDatabase` semeia de novo na entrada e na saída, e o teste que altera permissão continua contando com o rollback. Nenhum teste usa `DatabaseMigrations` |
-| Provisionar os papéis da clínica com menos queries: inserir `role_has_permissions` em lote em vez de um `syncPermissions` por papel | Até ~21% se o provisionamento ficasse de graça; metade disso é uma expectativa razoável | `RoleRepository::provisionClinicRoles` é código de produção, usado no provisionamento real. Gravar direto na tabela pivô pula eventos e a limpeza de cache do Spatie |
+| **Aplicada só nos testes (out/2026).** Provisionar os papéis da clínica com menos queries: inserir `roles` e `role_has_permissions` em lote em vez de um `syncPermissions` por papel | Estimado em até ~21% se o provisionamento ficasse de graça. Medido: a clínica da factory cai de 14,7 ms e 22 queries para 7,3 ms e 9 queries (microbenchmark, 50 clínicas); na suíte inteira, o ganho fica dentro do ruído entre as amostras | Tratado: produção segue com o `RoleRepository` real, e o `ClinicProvisioningService` o recebe por binding contextual também nos testes. O lote limpa o cache do Spatie como o caminho real, o `BatchRoleProvisioningParityTest` compara os dois papel a papel, e a chave `roles` do `TEST_SHORTCUTS_OFF` desliga o atalho |
 | Somar ao peso de cada arquivo um custo fixo por teste | A fatia mais lenta passa de cerca de 5% acima da média, que é o que os pesos de hoje dão, para perto de 0. Os pesos de hoje já tiram a fatia mais lenta de ~18% acima da média, que é o que a contagem dá | Baixo: muda só `Ci\Sharding\TestWeights`. A causa é que a duração do log TeamCity começa no `testPrepared`, depois do `setUp`, e o `setUp` é dois terços do custo |
 
 ## Limitações conhecidas
