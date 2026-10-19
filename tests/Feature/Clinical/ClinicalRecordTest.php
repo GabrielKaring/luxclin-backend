@@ -399,6 +399,29 @@ it('rejeita upload de arquivo que não é imagem', function (): void {
     ])->assertStatus(422);
 });
 
+it('aceita foto de 5 MB e rejeita a que passa disso', function (int $kilobytes, int $status): void {
+    $record = ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+    ]);
+
+    Passport::actingAs($this->professional);
+
+    $response = $this->postJson("/api/v1/appointments/{$this->appointment->id}/records/{$record->id}/photos", [
+        'type' => 'before',
+        'photos' => [UploadedFile::fake()->image('foto.jpg', 100, 100)->size($kilobytes)],
+    ])->assertStatus($status);
+
+    if ($status === 422) {
+        $response->assertJsonValidationErrors('photos.0', 'details');
+    }
+})->with([
+    'no limite' => [5120, 201],
+    'acima do limite' => [5121, 422],
+]);
+
 it('rejeita imagem acima da dimensão máxima (anti image bomb)', function (): void {
     config(['clinical.max_photo_dimension' => 100]);
 

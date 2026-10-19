@@ -17,8 +17,6 @@ class StorePhotosRequest extends FormRequest
      */
     private const HARD_MAX_PHOTOS = 20;
 
-    private const HARD_MAX_SIZE_KB = 7812;       // 8 MB por arquivo
-
     private const HARD_MAX_DIMENSION = 8000;     // px
 
     public function authorize(): bool
@@ -29,7 +27,6 @@ class StorePhotosRequest extends FormRequest
     public function rules(): array
     {
         $maxPhotos = min((int) config('clinical.max_photos_per_request', 10), self::HARD_MAX_PHOTOS);
-        $maxSizeKb = min((int) config('clinical.max_photo_size_kb', 5120), self::HARD_MAX_SIZE_KB);
         $maxDimension = min((int) config('clinical.max_photo_dimension', 4000), self::HARD_MAX_DIMENSION);
 
         return [
@@ -39,7 +36,7 @@ class StorePhotosRequest extends FormRequest
                 'file',
                 'image',
                 'mimes:jpeg,png',
-                "max:{$maxSizeKb}",
+                'max:5120',
                 "dimensions:max_width={$maxDimension},max_height={$maxDimension}",
             ],
         ];
