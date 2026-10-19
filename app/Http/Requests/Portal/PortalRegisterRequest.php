@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Portal;
 
+use App\Rules\ClinicExists;
+use App\Rules\DeliverableEmailDomain;
+use App\Rules\ValidCpf;
 use Illuminate\Foundation\Http\FormRequest;
 
 class PortalRegisterRequest extends FormRequest
@@ -17,11 +20,10 @@ class PortalRegisterRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
-            'password' => ['required', 'string', 'min:8', 'confirmed'],
-            'cpf' => ['required', 'string', 'max:14'],
+            'email' => ['bail', 'required', 'email', 'max:255', new DeliverableEmailDomain],
+            'cpf' => ['required', 'string', 'max:14', new ValidCpf],
             'phone' => ['nullable', 'string', 'max:20'],
-            'clinic_id' => ['required', 'uuid', 'exists:clinics,id'],
+            'clinic_id' => ['required', 'uuid', new ClinicExists],
         ];
     }
 
@@ -33,27 +35,19 @@ class PortalRegisterRequest extends FormRequest
                 'example' => 'Maria Souza',
             ],
             'email' => [
-                'description' => 'E-mail único do cliente para acesso ao portal.',
+                'description' => 'E-mail do cliente. É para ele que vai o link de confirmação, onde a senha é definida.',
                 'example' => 'maria.souza@email.com',
             ],
-            'password' => [
-                'description' => 'Senha com mínimo de 8 caracteres.',
-                'example' => 'senha@2026',
-            ],
-            'password_confirmation' => [
-                'description' => 'Confirmação da senha.',
-                'example' => 'senha@2026',
-            ],
             'cpf' => [
-                'description' => 'CPF do cliente (formato 000.000.000-00). Se já houver cadastro com este CPF na clínica, a conta será vinculada.',
-                'example' => '123.456.789-00',
+                'description' => 'CPF do cliente (formato 000.000.000-00). Só é conferido na confirmação: ficha da recepção sem e-mail e sem senha com este CPF na clínica é vinculada ali.',
+                'example' => '529.982.247-25',
             ],
             'phone' => [
                 'description' => 'Telefone/WhatsApp do cliente (opcional).',
                 'example' => '(48) 99999-9999',
             ],
             'clinic_id' => [
-                'description' => 'UUID da clínica à qual o cliente pertence.',
+                'description' => 'UUID da clínica, vindo do link de cadastro que a clínica divulga.',
                 'example' => '01900000-0000-7000-8000-000000000001',
             ],
         ];

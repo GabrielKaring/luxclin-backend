@@ -1,0 +1,85 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api\V1\Privacy;
+
+use App\Enums\DataSubjectRequestType;
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Privacy\StoreDataSubjectRequestRequest;
+use App\Http\Resources\ClientResource;
+use App\Http\Resources\ClinicalRecordResource;
+use App\Http\Resources\DataSubjectRequestResource;
+use App\Http\Resources\ExportedClientDocumentResource;
+use App\Http\Resources\ExportedClientNoteResource;
+use App\Models\DataSubjectRequest;
+use App\Models\User;
+use App\Services\Privacy\DataSubjectRequestService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Knuckles\Scribe\Attributes\Endpoint;
+use Knuckles\Scribe\Attributes\Group;
+use Knuckles\Scribe\Attributes\Response;
+
+#[Group('Privacidade (LGPD)', 'Solicitações do titular sobre os próprios prontuários')]
+class DataSubjectRequestController extends Controller
+{
+    public function __construct(
+        private readonly DataSubjectRequestService $service,
+    ) {}
+
+    #[Endpoint('Listar as próprias solicitações', 'O cliente lista as solicitações de privacidade que registrou')]
+    #[Response(['data' => []], status: 200)]
+    public function index(Request $request): JsonResponse
+    {
+        $solicitations = $this->service->listForSubject($request->user()->id);
+
+        return response()->json(['data' => DataSubjectRequestResource::collection($solicitations)]);
+    }
+
+    #[Endpoint('Listar solicitações de um titular', 'Lista as solicitações de privacidade de um titular específico; exige privacy.manage')]
+    #[Response(['data' => []], status: 200)]
+    public function indexForClient(Request $request, User $client): JsonResponse
+    {
+        $solicitations = $this->service->listForClientAsStaff($request->user(), $client);
+
+        return response()->json(['data' => DataSubjectRequestResource::collection($solicitations)]);
+    }
+
+    #[Endpoint('Registrar solicitação', 'O cliente solicita exportação (portabilidade) ou exclusão dos seus prontuários')]
+    #[Response(['data' => []], status: 201)]
+    public function store(StoreDataSubjectRequestRequest $request): JsonResponse
+    {
+        $solicitation = $this->service->createForClient(
+            $request->user(),
+            $request->enum('type', DataSubjectRequestType::class),
+        );
+
+        return response()->json(['data' => new DataSubjectRequestResource($solicitation)], 201);
+    }
+
+    #[Endpoint('Executar exportação', 'Executa uma solicitação de exportação, com privacy.manage, e devolve os prontuários, as anotações e os metadados dos documentos do titular')]
+    #[Response(['data' => ['client' => [], 'records' => [], 'notes' => [], 'documents' => []]], status: 200)]
+    public function export(Request $request, DataSubjectRequest $dataSubjectRequest): JsonResponse
+    {
+        $export = $this->service->executeExport($request->user(), $dataSubjectRequest);
+
+        return response()->json([
+            'data' => [
+                'client' => new ClientResource($export['client']),
+                'records' => ClinicalRecordResource::collection($export['records']),
+                'notes' => ExportedClientNoteResource::collection($export['notes']),
+                'documents' => ExportedClientDocumentResource::collection($export['documents']),
+            ],
+        ]);
+    }
+
+    #[Endpoint('Executar anonimização', 'Executa a exclusão, com privacy.manage, anonimizando o titular e removendo as fotos, preservando os registros clínicos')]
+    #[Response(['data' => []], status: 200)]
+    public function anonymize(Request $request, DataSubjectRequest $dataSubjectRequest): JsonResponse
+    {
+        $executed = $this->service->executeAnonymization($request->user(), $dataSubjectRequest);
+
+        return response()->json(['data' => new DataSubjectRequestResource($executed)]);
+    }
+}

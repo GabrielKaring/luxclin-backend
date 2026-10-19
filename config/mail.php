@@ -1,5 +1,7 @@
 <?php
 
+$supportAddress = env('MAIL_SUPPORT_ADDRESS', 'luxclin.app@gmail.com');
+
 return [
 
     /*
@@ -101,18 +103,71 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Global "From" Address
+    | Global "From" and "Reply-To" Addresses
     |--------------------------------------------------------------------------
     |
-    | You may wish for all emails sent by your application to be sent from
-    | the same address. Here you may specify a name and address that is
-    | used globally for all emails that are sent by your application.
+    | Todo e-mail sai do noreply do domínio verificado e responde para a caixa
+    | de suporte do subcopy: o corpo convida a responder, e responder precisa
+    | chegar em alguém.
     |
     */
 
     'from' => [
-        'address' => env('MAIL_FROM_ADDRESS', 'hello@example.com'),
+        'address' => env('MAIL_FROM_ADDRESS', 'noreply@luxclin.app.br'),
         'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),
+    ],
+
+    'reply_to' => [
+        'address' => $supportAddress,
+        'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Markdown Mail Settings
+    |--------------------------------------------------------------------------
+    |
+    | O tema vive junto das views publicadas, em
+    | resources/views/vendor/mail/html/themes.
+    |
+    */
+
+    'markdown' => [
+        'theme' => 'luxclin',
+
+        'paths' => [
+            resource_path('views/vendor/mail'),
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Identidade nos e-mails
+    |--------------------------------------------------------------------------
+    |
+    | O que varia por ambiente fica aqui; o nome e a assinatura da marca ficam
+    | na view. A linha legal só é impressa quando preenchida.
+    |
+    */
+
+    'brand' => [
+        'support_address' => $supportAddress,
+        'legal_line' => env('MAIL_LEGAL_LINE'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Entregabilidade
+    |--------------------------------------------------------------------------
+    |
+    | Por quantas horas uma devolução transitória (caixa cheia, autorresposta)
+    | segura o endereço. Devolução permanente e reclamação de spam não usam
+    | prazo: bloqueiam até alguém desfazer.
+    |
+    */
+
+    'deliverability' => [
+        'transient_block_hours' => (int) env('MAIL_TRANSIENT_BLOCK_HOURS', 72),
     ],
 
 ];

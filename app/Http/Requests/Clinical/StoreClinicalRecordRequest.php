@@ -1,0 +1,35 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Requests\Clinical;
+
+use Illuminate\Foundation\Http\FormRequest;
+
+class StoreClinicalRecordRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    public function rules(): array
+    {
+        return [
+            'notes' => ['required', 'string', 'max:10000'],
+            'skin_observations' => ['nullable', 'array'],
+            'skin_observations.*' => ['filled', 'string', 'max:255'],
+            'applied_products' => ['nullable', 'array'],
+            'applied_products.*' => ['filled', 'string', 'max:255'],
+        ];
+    }
+
+    public function bodyParameters(): array
+    {
+        return [
+            'notes' => ['description' => 'Evolução clínica da sessão (texto livre).', 'example' => 'Paciente evoluiu bem, sem intercorrências.'],
+            'skin_observations' => ['description' => 'Checklist de observações de pele.', 'example' => ['hidratada', 'sem lesões']],
+            'applied_products' => ['description' => 'Produtos aplicados na sessão.', 'example' => ['Ácido hialurônico', 'Vitamina C']],
+        ];
+    }
+}

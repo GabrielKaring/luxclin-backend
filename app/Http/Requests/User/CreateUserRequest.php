@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\User;
 
+use App\Rules\DeliverableEmailDomain;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -18,8 +19,8 @@ class CreateUserRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'min:2', 'max:255'],
-            'email' => ['required', 'string', 'email', 'max:255'],
-            'role' => ['required', 'string', Rule::in(['admin', 'professional', 'receptionist'])],
+            'email' => ['bail', 'required', 'string', 'email', 'max:255', new DeliverableEmailDomain],
+            'role' => ['required', 'string', Rule::in(['owner', 'admin', 'professional', 'receptionist'])],
         ];
     }
 
@@ -31,7 +32,7 @@ class CreateUserRequest extends FormRequest
             'email.required' => 'O e-mail é obrigatório.',
             'email.email' => 'Informe um e-mail válido.',
             'role.required' => 'O papel é obrigatório.',
-            'role.in' => 'Papel inválido. Use admin, professional ou receptionist.',
+            'role.in' => 'Papel inválido. Use owner, admin, professional ou receptionist.',
         ];
     }
 
@@ -39,8 +40,8 @@ class CreateUserRequest extends FormRequest
     {
         return [
             'name' => ['description' => 'Nome completo do usuário.', 'example' => 'Ana Lima'],
-            'email' => ['description' => 'E-mail do usuário (único no sistema).', 'example' => 'ana@luxclin.com'],
-            'role' => ['description' => 'Papel: admin, professional ou receptionist.', 'example' => 'professional'],
+            'email' => ['description' => 'E-mail do usuário (único no sistema).', 'example' => 'ana@luxclin.app.br'],
+            'role' => ['description' => 'Papel: owner, admin, professional ou receptionist.', 'example' => 'professional'],
         ];
     }
 }

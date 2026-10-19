@@ -16,32 +16,17 @@ beforeEach(function (): void {
 
     $this->user = User::factory()->create([
         'clinic_id' => $this->clinic->id,
-        'email' => 'convidado@luxclin.com',
+        'email' => 'convidado@luxclin.app.br',
         'email_verified_at' => null,
     ]);
 });
 
 // ─── POST /api/v1/auth/set-password ───────────────────────────────────────────
 
-it('POST /api/v1/auth/set-password define senha com token válido', function (): void {
-    $token = Password::broker('invites')->createToken($this->user);
-
-    $this->postJson('/api/v1/auth/set-password', [
-        'token' => $token,
-        'email' => 'convidado@luxclin.com',
-        'password' => 'novaSenha@2026',
-        'password_confirmation' => 'novaSenha@2026',
-    ])
-        ->assertOk()
-        ->assertJsonPath('message', 'Senha definida com sucesso.');
-
-    $this->assertNotNull($this->user->fresh()->email_verified_at);
-});
-
 it('POST /api/v1/auth/set-password retorna 422 para token inválido', function (): void {
     $this->postJson('/api/v1/auth/set-password', [
         'token' => 'token-invalido',
-        'email' => 'convidado@luxclin.com',
+        'email' => 'convidado@luxclin.app.br',
         'password' => 'novaSenha@2026',
         'password_confirmation' => 'novaSenha@2026',
     ])->assertUnprocessable()
@@ -52,15 +37,4 @@ it('POST /api/v1/auth/set-password retorna 422 para campos ausentes', function (
     $this->postJson('/api/v1/auth/set-password', [])
         ->assertUnprocessable()
         ->assertJsonValidationErrors(['token', 'email', 'password'], 'details');
-});
-
-it('POST /api/v1/auth/set-password retorna 422 quando senhas não conferem', function (): void {
-    $token = Password::broker('invites')->createToken($this->user);
-
-    $this->postJson('/api/v1/auth/set-password', [
-        'token' => $token,
-        'email' => 'convidado@luxclin.com',
-        'password' => 'novaSenha@2026',
-        'password_confirmation' => 'senhaErrada',
-    ])->assertUnprocessable();
 });

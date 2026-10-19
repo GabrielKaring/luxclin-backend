@@ -1,0 +1,20 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Support;
+
+final class Delta
+{
+    public static function percent(float $current, float $previous): ?int
+    {
+        return $previous === 0.0
+            ? null
+            : (int) round((($current - $previous) / $previous) * 100);
+    }
+
+    public static function points(?int $current, ?int $previous): ?int
+    {
+        return $current === null || $previous === null ? null : $current - $previous;
+    }
+}

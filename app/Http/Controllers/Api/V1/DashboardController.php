@@ -1,0 +1,80 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Services\Dashboard\DashboardService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Knuckles\Scribe\Attributes\Endpoint;
+use Knuckles\Scribe\Attributes\Group;
+use Knuckles\Scribe\Attributes\Response;
+
+#[Group('Painel', 'Indicadores consolidados da operação da clínica')]
+class DashboardController extends Controller
+{
+    public function __construct(
+        private readonly DashboardService $dashboard,
+    ) {}
+
+    #[Endpoint('Painel administrativo', 'Indicadores operacionais da clínica autenticada, com dia e mês no fuso da própria clínica. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. comparison repete a contagem do dia anterior, com o delta absoluto e o percentual — nulo quando ontem não teve atendimento, porque sair de zero não tem variação definida. inactive_resources lista sala, equipamento ou procedimento desativado que ainda tem atendimento marcado. occupancy traz a taxa do dia e a de cada sala ativa, nula em dia fechado; occupancy.comparison traz a taxa de ontem e a diferença em pontos, nula quando um dos dois dias está fechado. month.procedures_completed conta os procedimentos concluídos do mês inteiro; month.comparison traz os concluídos do mês anterior do dia 1º até o mesmo dia de hoje — limitado ao último dia dele —, e o delta_percent compara esse número com o mesmo trecho do mês corrente, do dia 1º até hoje, nulo quando o mês anterior não teve nenhum. revenue traz a receita realizada do dia e só chega a quem tem financial.view-reports; para os demais vem nula, sem mudar a forma da resposta. O relatório financeiro continua sendo o lugar do faturamento detalhado')]
+    #[Response(['data' => [
+        'today' => [
+            'date' => '2026-08-28',
+            'total' => 7,
+            'by_status' => [
+                'pending' => 1,
+                'confirmed' => 3,
+                'in_progress' => 0,
+                'completed' => 2,
+                'cancelled' => 1,
+                'no_show' => 0,
+            ],
+            'comparison' => [
+                'date' => '2026-08-27',
+                'total' => 6,
+                'by_status' => [
+                    'pending' => 2,
+                    'confirmed' => 2,
+                    'in_progress' => 0,
+                    'completed' => 1,
+                    'cancelled' => 1,
+                    'no_show' => 0,
+                ],
+                'delta' => 1,
+                'delta_percent' => 17,
+            ],
+            'occupancy' => [
+                'rate' => 72,
+                'busy_minutes' => 950,
+                'available_minutes' => 1320,
+                'rooms' => [
+                    [
+                        'id' => '01900000-0000-7000-8000-000000000003',
+                        'name' => 'Sala 1',
+                        'rate' => 82,
+                        'busy_minutes' => 270,
+                    ],
+                ],
+                'comparison' => ['date' => '2026-08-27', 'rate' => 65, 'delta_points' => 7],
+            ],
+            'revenue' => ['today' => 4820.0, 'previous' => 4300.0, 'delta_percent' => 12],
+        ],
+        'month' => [
+            'period' => '2026-08',
+            'procedures_completed' => 34,
+            'comparison' => ['period' => '2026-07', 'procedures_completed' => 25, 'delta_percent' => 36],
+        ],
+        'inactive_resources' => [
+            ['type' => 'room', 'id' => '01900000-0000-7000-8000-000000000003', 'name' => 'Sala 2'],
+        ],
+    ]], status: 200)]
+    public function __invoke(Request $request): JsonResponse
+    {
+        return response()->json([
+            'data' => $this->dashboard->overview($request->user()),
+        ]);
+    }
+}

@@ -40,43 +40,31 @@ class UserController extends Controller
     #[Response(['data' => []], status: 201)]
     public function store(CreateUserRequest $request): JsonResponse
     {
-        try {
-            $user = $this->userService->create(
-                admin: $request->user(),
-                name: $request->input('name'),
-                email: $request->input('email'),
-                role: $request->input('role'),
-            );
-        } catch (\DomainException $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
-        }
+        $this->authorize('create', [User::class, $request->input('role')]);
+
+        $user = $this->userService->create(
+            admin: $request->user(),
+            name: $request->input('name'),
+            email: $request->input('email'),
+            role: $request->input('role'),
+        );
 
         return response()->json(['data' => new UserResource($user)], 201);
     }
 
-    #[Endpoint('Editar usuário', 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário')]
+    #[Endpoint('Editar usuário', 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário. Desativar manda para revisão os agendamentos pendentes ou confirmados do usuário que ainda vão começar: voltam para pendente com o motivo em review_reason. Tirar o papel de profissional de um usuário ativo faz o mesmo, com o mesmo motivo. Reativar não os devolve. O papel de um owner não pode ser alterado: enviar outro papel para um owner responde 403')]
     #[Response(['data' => []], status: 200)]
     public function update(UpdateUserRequest $request, User $user): JsonResponse
     {
-        if ($user->clinic_id !== $request->user()->clinic_id) {
-            abort(404);
-        }
+        $this->authorize('update', [$user, $request->input('role')]);
 
-        if ($user->id === $request->user()->id) {
-            abort(403);
-        }
-
-        try {
-            $updated = $this->userService->update(
-                admin: $request->user(),
-                user: $user,
-                name: $request->input('name'),
-                role: $request->input('role'),
-                isActive: (bool) $request->input('is_active'),
-            );
-        } catch (\DomainException $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
-        }
+        $updated = $this->userService->update(
+            admin: $request->user(),
+            user: $user,
+            name: $request->input('name'),
+            role: $request->input('role'),
+            isActive: (bool) $request->input('is_active'),
+        );
 
         return response()->json(['data' => new UserResource($updated)]);
     }

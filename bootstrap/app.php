@@ -2,48 +2,93 @@
 
 declare(strict_types=1);
 
+use App\Exceptions\EmailChangeException;
+use App\Exceptions\MailConfigurationException;
+use App\Exceptions\MlServiceUnavailableException;
+use App\Exceptions\PaymentGatewayUnavailableException;
+use App\Exceptions\PlanModuleUnavailableException;
 use App\Exceptions\ResourceConflictException;
+use App\Http\Middleware\EnsureClinicReadable;
+use App\Http\Middleware\EnsureClinicWritable;
+use App\Http\Middleware\EnsureFeatureStoreToken;
+use App\Http\Middleware\EnsureOnboardingCompleted;
+use App\Http\Middleware\EnsurePlanModule;
 use App\Http\Middleware\ForceJsonResponse;
+use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\SetPermissionTeamId;
-use Illuminate\Auth\Access\AuthorizationException;
+use App\Services\Observability\RateLimitReporter;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
+use Sentry\Laravel\Integration;
+use Spatie\Permission\Exceptions\UnauthorizedException;
 use Spatie\Permission\Middleware\PermissionMiddleware;
 use Spatie\Permission\Middleware\RoleMiddleware;
 use Spatie\Permission\Middleware\RoleOrPermissionMiddleware;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
-        web: __DIR__.'/../routes/web.php',
         api: __DIR__.'/../routes/api.php',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
+        then: function (): void {
+            Route::middleware('internal')
+                ->prefix('api/internal')
+                ->group(base_path('routes/api/internal.php'));
+        },
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // Força JSON em todas as respostas da API
+        $middleware->prepend(SecurityHeaders::class);
+
         $middleware->api(prepend: [
             ForceJsonResponse::class,
         ]);
 
-        // Seta o team ID do Spatie Permission com base no clinic_id do usuário autenticado
         $middleware->api(append: [
             SetPermissionTeamId::class,
         ]);
 
-        // Aliases de middleware do Spatie Permission
+        $middleware->group('internal', [
+            ForceJsonResponse::class,
+        ]);
+
         $middleware->alias([
+            'feature-store.token' => EnsureFeatureStoreToken::class,
+            'onboarding.completed' => EnsureOnboardingCompleted::class,
+            'clinic.readable' => EnsureClinicReadable::class,
+            'clinic.writable' => EnsureClinicWritable::class,
+            'plan.module' => EnsurePlanModule::class,
             'role' => RoleMiddleware::class,
             'permission' => PermissionMiddleware::class,
             'role_or_permission' => RoleOrPermissionMiddleware::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        Integration::handles($exceptions);
+
+        $exceptions->dontReport([
+            ResourceConflictException::class,
+            EmailChangeException::class,
+            PlanModuleUnavailableException::class,
+        ]);
+
+        $exceptions->dontReportWhen(static fn (Throwable $e): bool => $e instanceof PaymentGatewayUnavailableException && ($e->concurrent || $e->awaitingConfirmation));
+
         $isApi = static fn (Request $r): bool => $r->is('api/*') || $r->expectsJson();
+
+        $forbidden = static fn (): JsonResponse => response()->json([
+            'error' => true,
+            'code' => 'FORBIDDEN',
+            'message' => 'Acesso negado.',
+        ], 403);
 
         $exceptions->render(function (ValidationException $e, Request $request) use ($isApi) {
             if ($isApi($request)) {
@@ -58,16 +103,84 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $exceptions->render(function (ResourceConflictException $e, Request $request) use ($isApi) {
             if ($isApi($request)) {
-                return response()->json([
+                return response()->json(array_filter([
                     'error' => true,
                     'code' => 'RESOURCE_CONFLICT',
                     'message' => $e->getMessage(),
-                ], 409);
+                    'conflict' => $e->conflict?->value,
+                    'resource' => $e->resource?->toArray(),
+                    'suggestions' => $e->suggestions,
+                    'appointments_count' => $e->appointmentsCount,
+                ], static fn ($value): bool => $value !== null), 409);
             }
         });
 
-        $exceptions->render(function (NotFoundHttpException $_, Request $request) use ($isApi) {
+        $exceptions->render(function (EmailChangeException $e, Request $request) use ($isApi) {
             if ($isApi($request)) {
+                return response()->json([
+                    'error' => true,
+                    'code' => $e->failure->value,
+                    'message' => $e->getMessage(),
+                ], 422);
+            }
+        });
+
+        $exceptions->render(function (MailConfigurationException $e, Request $request) use ($isApi) {
+            if ($isApi($request)) {
+                return response()->json([
+                    'error' => true,
+                    'code' => 'MAIL_CONFIGURATION_ERROR',
+                    'message' => $e->getMessage(),
+                ], 500);
+            }
+        });
+
+        $exceptions->render(function (PlanModuleUnavailableException $e, Request $request) use ($isApi) {
+            if ($isApi($request)) {
+                return response()->json([
+                    'error' => true,
+                    'code' => 'PLAN_UPGRADE_REQUIRED',
+                    'message' => 'Este recurso não faz parte do plano atual da clínica.',
+                    'module' => $e->module->value,
+                    'required_plan' => $e->requiredPlan()->value,
+                ], 403);
+            }
+        });
+
+        $exceptions->render(function (MlServiceUnavailableException $_, Request $request) use ($isApi) {
+            if ($isApi($request)) {
+                return response()->json([
+                    'error' => true,
+                    'code' => 'SERVICE_UNAVAILABLE',
+                    'message' => 'O serviço de recomendação está indisponível. Tente novamente em instantes.',
+                ], 503);
+            }
+        });
+
+        $exceptions->render(function (PaymentGatewayUnavailableException $_, Request $request) use ($isApi) {
+            if ($isApi($request)) {
+                return response()->json([
+                    'error' => true,
+                    'code' => 'SERVICE_UNAVAILABLE',
+                    'message' => 'O pagamento está indisponível no momento. Tente novamente em instantes.',
+                ], 503);
+            }
+        });
+
+        $exceptions->render(function (ThrottleRequestsException $e, Request $request) use ($isApi) {
+            if ($isApi($request)) {
+                app(RateLimitReporter::class)->report($request);
+
+                return response()->json([
+                    'error' => true,
+                    'code' => 'TOO_MANY_REQUESTS',
+                    'message' => 'Muitas tentativas. Aguarde alguns instantes e tente de novo.',
+                ], 429, array_intersect_key($e->getHeaders(), array_flip(['Retry-After'])));
+            }
+        });
+
+        $exceptions->render(function (HttpExceptionInterface $e, Request $request) use ($isApi) {
+            if ($isApi($request) && $e->getStatusCode() === 404) {
                 return response()->json([
                     'error' => true,
                     'code' => 'NOT_FOUND',
@@ -86,13 +199,15 @@ return Application::configure(basePath: dirname(__DIR__))
             }
         });
 
-        $exceptions->render(function (AuthorizationException $_, Request $request) use ($isApi) {
+        $exceptions->render(function (AccessDeniedHttpException $_, Request $request) use ($isApi, $forbidden) {
             if ($isApi($request)) {
-                return response()->json([
-                    'error' => true,
-                    'code' => 'FORBIDDEN',
-                    'message' => 'Acesso negado.',
-                ], 403);
+                return $forbidden();
+            }
+        });
+
+        $exceptions->render(function (UnauthorizedException $_, Request $request) use ($isApi, $forbidden) {
+            if ($isApi($request)) {
+                return $forbidden();
             }
         });
     })

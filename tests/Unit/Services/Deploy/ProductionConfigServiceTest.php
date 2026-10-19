@@ -1,0 +1,41 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\ProductionConfigKey;
+use App\Services\Deploy\ProductionConfigService;
+
+it('não aponta violação alguma fora de produção, mesmo com todas as chaves inseguras', function (): void {
+    config([
+        'app.env' => 'local',
+        'app.debug' => true,
+        'app.key' => '',
+        'clinical.disk' => 'local',
+        'queue.default' => 'sync',
+        'mail.default' => 'log',
+        'app.trusted_proxies' => ['*'],
+        'trial.fingerprint_key' => '',
+        'passport.private_key' => '',
+        'passport.public_key' => '',
+    ]);
+
+    expect(app(ProductionConfigService::class)->violations())->toBe([]);
+});
+
+it('aponta em produção só as chaves inseguras, deixando de fora as seguras', function (): void {
+    config([
+        'app.env' => 'production',
+        'app.debug' => false,
+        'app.key' => 'base64:chave-de-app',
+        'clinical.disk' => 'clinical',
+        'queue.default' => 'database',
+        'mail.default' => 'resend',
+        'app.trusted_proxies' => ['10.0.0.8'],
+        'trial.fingerprint_key' => 'base64:chave-de-app',
+        'passport.private_key' => '-----BEGIN PRIVATE KEY-----',
+        'passport.public_key' => '-----BEGIN PUBLIC KEY-----',
+    ]);
+
+    expect(app(ProductionConfigService::class)->violations())
+        ->toEqualCanonicalizing([ProductionConfigKey::QueueConnection, ProductionConfigKey::TrialFingerprintKey]);
+});
