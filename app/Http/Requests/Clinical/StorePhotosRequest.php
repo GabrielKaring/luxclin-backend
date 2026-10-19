@@ -17,7 +17,7 @@ class StorePhotosRequest extends FormRequest
      */
     private const HARD_MAX_PHOTOS = 20;
 
-    private const HARD_MAX_SIZE_KB = 10240;      // 10 MB por arquivo
+    private const HARD_MAX_SIZE_KB = 7812;       // 8 MB por arquivo
 
     private const HARD_MAX_DIMENSION = 8000;     // px
 

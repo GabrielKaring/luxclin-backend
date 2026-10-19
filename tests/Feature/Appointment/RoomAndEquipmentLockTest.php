@@ -145,7 +145,7 @@ function rivalMovesEquipmentAfterFirstRead(stdClass $outcome, Closure $move, Clo
     });
 }
 
-function rivalMovesEquipment(User $admin, Equipment $equipment, Room $to): ?string
+function rivalMovesEquipment(Equipment $equipment, Room $to): ?string
 {
     $default = DB::getDefaultConnection();
 
@@ -154,7 +154,6 @@ function rivalMovesEquipment(User $admin, Equipment $equipment, Room $to): ?stri
 
     try {
         app(EquipmentService::class)->update(
-            $admin,
             Equipment::on('concurrent')->findOrFail($equipment->id),
             $equipment->name,
             $equipment->model,
@@ -472,7 +471,7 @@ it('não deixa transação aberta quando a troca de sala do equipamento esbarra 
     DB::transaction(function () use (&$rivalError): void {
         DB::table('rooms')->where('id', $this->otherRoom->id)->lockForUpdate()->first();
 
-        $rivalError = rivalMovesEquipment($this->admin, $this->equipment, $this->otherRoom);
+        $rivalError = rivalMovesEquipment($this->equipment, $this->otherRoom);
     });
 
     $levelAfter = DB::connection('concurrent')->transactionLevel();
@@ -489,7 +488,7 @@ it('recusa a troca de sala do equipamento enquanto um agendamento confere a comp
     $outcome->moved = false;
     $outcome->rivalError = null;
 
-    rivalMovesEquipmentWhileCheckingAbsence($outcome, fn (): ?string => rivalMovesEquipment($this->admin, $this->equipment, $this->otherRoom));
+    rivalMovesEquipmentWhileCheckingAbsence($outcome, fn (): ?string => rivalMovesEquipment($this->equipment, $this->otherRoom));
 
     Passport::actingAs($this->receptionist);
 

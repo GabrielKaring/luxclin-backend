@@ -97,7 +97,6 @@ class EquipmentController extends Controller
     public function update(UpdateEquipmentRequest $request, Equipment $equipment): JsonResponse
     {
         $updated = $this->equipmentService->update(
-            admin: $request->user(),
             equipment: $equipment,
             name: $request->input('name'),
             model: $request->input('model'),

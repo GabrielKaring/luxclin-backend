@@ -57,7 +57,6 @@ class RoomController extends Controller
     public function update(UpdateRoomRequest $request, Room $room): JsonResponse
     {
         $updated = $this->roomService->update(
-            admin: $request->user(),
             room: $room,
             name: $request->input('name'),
             capacity: (int) $request->input('capacity'),
