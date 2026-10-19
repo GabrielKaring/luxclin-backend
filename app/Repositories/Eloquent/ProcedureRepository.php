@@ -38,7 +38,7 @@ class ProcedureRepository implements ProcedureRepositoryInterface
      */
     private const RELATIONS = ['equipment', 'professionals'];
 
-    public function list(string $clinicId, ?string $search = null, ?bool $active = null): LengthAwarePaginator
+    public function list(string $clinicId, int $perPage, ?string $search = null, ?bool $active = null): LengthAwarePaginator
     {
         return Procedure::query()
             ->where('clinic_id', $clinicId)
@@ -46,7 +46,7 @@ class ProcedureRepository implements ProcedureRepositoryInterface
             ->when($search, fn ($q) => $q->whereRaw('LOWER(name) LIKE ?', ['%'.mb_strtolower($search).'%']))
             ->when($active !== null, fn ($q) => $q->where('is_active', $active))
             ->orderBy('name')
-            ->paginate(15);
+            ->paginate($perPage);
     }
 
     /**

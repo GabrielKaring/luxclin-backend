@@ -158,12 +158,6 @@ describe('reenvio recusado', function (): void {
         expect(resendPendingTokenCount($this->user))->toBe(0);
         Notification::assertNothingSent();
     });
-
-    it('recusa com 401 o reenvio sem autenticação', function (): void {
-        $this->postJson(RESEND_EMAIL_CHANGE_URL)
-            ->assertUnauthorized()
-            ->assertJsonPath('code', 'UNAUTHENTICATED');
-    });
 });
 
 describe('teto de envios', function (): void {

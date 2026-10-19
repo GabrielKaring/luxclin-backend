@@ -8,16 +8,16 @@ use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Repositories\Eloquent\AppointmentRepository;
 use App\Repositories\Eloquent\UserRepository;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Tests\Support\PortalFixtures;
+use Tests\Support\TruncatesDatabase;
 use Tests\TestCase;
 
-uses(DatabaseTruncation::class);
+uses(TruncatesDatabase::class);
 
 beforeEach(function (): void {
     if (DB::getDriverName() !== 'pgsql') {
@@ -31,12 +31,6 @@ beforeEach(function (): void {
     PortalFixtures::boot($this);
 
     $this->slotStart = Carbon::now()->addDays(2)->setTime(14, 0);
-});
-
-afterEach(function (): void {
-    if (DB::getDriverName() === 'pgsql') {
-        $this->truncateTablesForAllConnections();
-    }
 });
 
 function commitRivalPortalAppointment(): void

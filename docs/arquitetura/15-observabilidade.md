@@ -6,6 +6,9 @@ vive aqui e foi entregue pela LUX-100; **o que avisa** vive no painel do Sentry 
 pública e de tráfego real, então saiu para a [LUX-242](https://gabhenkar.atlassian.net/browse/LUX-242),
 na mesma sprint do deploy (LUX-99). A LUX-100 só fecha quando a LUX-242 fechar.
 
+Este documento trata só da API. O Sentry do frontend, projeto próprio, está no
+`docs/arquitetura/11-observabilidade.md` do repositório `luxclin-frontend`.
+
 ## Onde vive
 
 | Arquivo | Papel |

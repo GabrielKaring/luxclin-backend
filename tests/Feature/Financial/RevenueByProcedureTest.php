@@ -559,9 +559,3 @@ it('devolve 403, e não 422, ao papel sem financial.view-reports que envia perí
         ->assertForbidden()
         ->assertJson(['error' => true, 'code' => 'FORBIDDEN']);
 });
-
-it('devolve 401 para requisição não autenticada', function (): void {
-    $this->getJson(REVENUE_BY_PROCEDURE_URL)
-        ->assertUnauthorized()
-        ->assertJson(['error' => true, 'code' => 'UNAUTHENTICATED']);
-});

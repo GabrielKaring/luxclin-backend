@@ -8,8 +8,6 @@ use Ci\Support\TestClassFile;
 use Generator;
 use RuntimeException;
 
-// O paratest intercala os processos num log só: a duração vai para a classe do último teste iniciado no
-// mesmo flowId.
 final class TeamCityLog
 {
     private const MESSAGE = '/^##teamcity\[(testStarted|testFinished) (.*)\]$/';
@@ -23,26 +21,22 @@ final class TeamCityLog
      */
     public function secondsByFile(string $path): array
     {
-        $fileByFlow = [];
-        $seconds = [];
+        return array_map(fn (array $timing): float => $timing['seconds'], $this->timingsByFile($path));
+    }
 
-        foreach ($this->messages($path) as [$type, $attributes]) {
-            $flow = $attributes['flowId'] ?? '';
+    /**
+     * @return array<string, array{seconds: float, tests: int}>
+     */
+    public function timingsByFile(string $path): array
+    {
+        $timings = [];
 
-            if ($type === 'testStarted') {
-                $fileByFlow[$flow] = $this->fileOf($attributes['locationHint'] ?? '');
-
-                continue;
-            }
-
-            $file = $fileByFlow[$flow] ?? null;
-
-            if ($file !== null && isset($attributes['duration'])) {
-                $seconds[$file] = ($seconds[$file] ?? 0.0) + (int) $attributes['duration'] / 1000;
-            }
+        foreach ($this->finishedTests($path) as [$file, $duration]) {
+            $timings[$file]['seconds'] = ($timings[$file]['seconds'] ?? 0.0) + $duration;
+            $timings[$file]['tests'] = ($timings[$file]['tests'] ?? 0) + 1;
         }
 
-        return $seconds;
+        return $timings;
     }
 
     /**
@@ -61,6 +55,30 @@ final class TeamCityLog
         }
 
         return array_keys($files);
+    }
+
+    /**
+     * @return Generator<int, array{string, float}>
+     */
+    private function finishedTests(string $path): Generator
+    {
+        $fileByFlow = [];
+
+        foreach ($this->messages($path) as [$type, $attributes]) {
+            $flow = $attributes['flowId'] ?? '';
+
+            if ($type === 'testStarted') {
+                $fileByFlow[$flow] = $this->fileOf($attributes['locationHint'] ?? '');
+
+                continue;
+            }
+
+            $file = $fileByFlow[$flow] ?? null;
+
+            if ($file !== null && isset($attributes['duration'])) {
+                yield [$file, (int) $attributes['duration'] / 1000];
+            }
+        }
     }
 
     /**

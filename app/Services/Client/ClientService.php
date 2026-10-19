@@ -34,7 +34,7 @@ class ClientService
     ) {}
 
     /** @return LengthAwarePaginator<int, ClientListItem> */
-    public function list(User $actor, ?string $search = null, ?bool $active = null): LengthAwarePaginator
+    public function list(User $actor, int $perPage, ?string $search = null, ?bool $active = null): LengthAwarePaginator
     {
         $newSince = CarbonImmutable::now($this->clinic->timezoneOf($actor->clinic_id))
             ->startOfDay()
@@ -42,7 +42,7 @@ class ClientService
 
         $attendedBy = $this->readsWholeClinic($actor) ? null : $actor->id;
 
-        return $this->clients->paginate($actor->clinic_id, $search, $active, $attendedBy)
+        return $this->clients->paginate($actor->clinic_id, $perPage, $search, $active, $attendedBy)
             ->through(fn (ClientListEntry $entry): ClientListItem => new ClientListItem(
                 entry: $entry,
                 isNew: $this->isNewSince($entry, $newSince),

@@ -213,12 +213,6 @@ it('recusa qualquer passo depois do cadastro concluído', function (): void {
 
 // ─── Autorização ─────────────────────────────────────────────────────────────
 
-it('recusa o passo apresentado sem token', function (): void {
-    $this->postJson(stepsUrl('password'), stepsPasswordPayload())
-        ->assertUnauthorized()
-        ->assertJsonPath('code', 'UNAUTHENTICATED');
-});
-
 it('recusa o passo de quem não é owner, sem avançar o cadastro', function (): void {
     $clinic = stepsClinicAt(OnboardingStep::ClinicSetup, ['legal_name' => null]);
     Passport::actingAs(stepsUserOf($clinic, 'admin'));

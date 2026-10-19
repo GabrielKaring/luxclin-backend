@@ -1,18 +1,14 @@
 name: Setup backend
-description: PHP com pcov, dependências, .env, banco migrado e chaves do Passport, com o Postgres do serviço ajustado para teste. Exige DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME e DB_PASSWORD no env do job.
+description: PHP com pcov, dependências, .env, banco migrado e chaves do Passport. Exige DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME e DB_PASSWORD no env do job, e o container do Postgres já iniciado pelo job.
+
+inputs:
+  postgres-container:
+    description: Nome do container do Postgres que o job subiu com docker run. Se o banco não ficar pronto, o passo de espera imprime $RUNNER_TEMP/postgres-start.log, a saída do docker run que o job deve gravar ali.
+    required: true
 
 runs:
   using: composite
   steps:
-    - name: Tune Postgres for tests
-      shell: bash
-      run: |
-        PGPASSWORD="$DB_PASSWORD" psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USERNAME" -d "$DB_DATABASE" -v ON_ERROR_STOP=1 \
-          -c "ALTER SYSTEM SET fsync = off" \
-          -c "ALTER SYSTEM SET synchronous_commit = off" \
-          -c "ALTER SYSTEM SET full_page_writes = off" \
-          -c "SELECT pg_reload_conf()"
-
     - name: Setup PHP
       uses: shivammathur/setup-php@v2
       with:
@@ -39,6 +35,25 @@ runs:
     - name: Generate app key
       shell: bash
       run: php artisan key:generate
+
+    # O pg_isready vai por TCP: o servidor temporário do initdb só escuta no socket, então "pronto" aqui já é
+    # o servidor final, com o banco criado.
+    - name: Wait for Postgres
+      shell: bash
+      env:
+        CONTAINER: ${{ inputs.postgres-container }}
+      run: |
+        for _ in $(seq 1 180); do
+          docker exec "$CONTAINER" pg_isready -h 127.0.0.1 -U "$DB_USERNAME" -d "$DB_DATABASE" > /dev/null 2>&1 && break
+          sleep 0.5
+        done
+        docker exec "$CONTAINER" pg_isready -h 127.0.0.1 -U "$DB_USERNAME" -d "$DB_DATABASE" || {
+          cat "$RUNNER_TEMP/postgres-start.log" || true
+          docker logs "$CONTAINER" || true
+          exit 1
+        }
+        docker exec -e PGPASSWORD="$DB_PASSWORD" "$CONTAINER" psql -h 127.0.0.1 -U "$DB_USERNAME" -d "$DB_DATABASE" -v ON_ERROR_STOP=1 \
+          -c "SHOW fsync" -c "SHOW synchronous_commit" -c "SHOW full_page_writes" -c "SHOW max_locks_per_transaction"
 
     - name: Run migrations
       shell: bash

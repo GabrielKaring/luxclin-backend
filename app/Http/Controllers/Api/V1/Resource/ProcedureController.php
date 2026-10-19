@@ -59,6 +59,7 @@ class ProcedureController extends Controller
     {
         $procedures = $this->procedureService->list(
             admin: $request->user(),
+            perPage: $request->perPage(),
             search: $request->query('search'),
             active: $request->activeFilter(),
         );

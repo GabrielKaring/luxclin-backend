@@ -17,16 +17,16 @@ use App\Repositories\Eloquent\AppointmentRepository;
 use App\Repositories\Eloquent\EquipmentRepository;
 use App\Repositories\Eloquent\RoomRepository;
 use App\Repositories\Eloquent\UserRepository;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\TruncatesDatabase;
 use Tests\TestCase;
 
-uses(DatabaseTruncation::class);
+uses(TruncatesDatabase::class);
 
 beforeEach(function (): void {
     if (DB::getDriverName() !== 'pgsql') {
@@ -60,12 +60,6 @@ beforeEach(function (): void {
     // dentro da janela de funcionamento (08:00–18:00 local) para que as
     // sugestões do 409 caiam na grade da clínica.
     $this->slotStart = Carbon::now()->addDays(2)->setTime(13, 0);
-});
-
-afterEach(function (): void {
-    if (DB::getDriverName() === 'pgsql') {
-        $this->truncateTablesForAllConnections();
-    }
 });
 
 /**

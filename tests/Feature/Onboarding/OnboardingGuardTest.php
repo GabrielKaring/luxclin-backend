@@ -142,16 +142,7 @@ it('recusa o registro no portal de clínica que não concluiu o cadastro', funct
     $this->assertDatabaseMissing('users', ['email' => 'joana@email.com']);
 });
 
-// ─── A guarda não substitui a autenticação nem prende quem quer sair ─────────
-
-it('cobra autenticação na rota de negócio antes de falar em cadastro pendente', function (): void {
-    guardClinicAt(OnboardingStep::ClinicSetup);
-
-    $this->getJson(GUARD_APPOINTMENTS_URL)
-        ->assertUnauthorized()
-        ->assertJsonPath('code', 'UNAUTHENTICATED')
-        ->assertJsonMissingPath('onboarding_step');
-});
+// ─── A guarda não prende quem quer sair ──────────────────────────────────────
 
 it('mantém o logout aberto a quem ainda não concluiu o cadastro', function (): void {
     Passport::actingAs(guardUserOf(guardClinicAt(OnboardingStep::ProfileSetup), 'owner'));

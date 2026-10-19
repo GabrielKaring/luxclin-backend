@@ -13,15 +13,15 @@ use App\Repositories\Eloquent\AppointmentRepository;
 use App\Repositories\Eloquent\ProfessionalAbsenceRepository;
 use Carbon\CarbonInterface;
 use Illuminate\Database\QueryException;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\TruncatesDatabase;
 use Tests\TestCase;
 
-uses(DatabaseTruncation::class);
+uses(TruncatesDatabase::class);
 
 const SCHEDULE_LOCK_TIMEZONE = 'America/Sao_Paulo';
 const SCHEDULE_LOCK_NOT_AVAILABLE = '55P03';
@@ -100,12 +100,6 @@ beforeEach(function (): void {
         'available_online' => true,
     ]);
     $this->procedure->professionals()->attach($this->professional->id);
-});
-
-afterEach(function (): void {
-    if (DB::getDriverName() === 'pgsql') {
-        $this->truncateTablesForAllConnections();
-    }
 });
 
 it('mantém a linha do profissional travada enquanto confere a agenda, barrando quem disputa o mesmo profissional', function (Closure $race, Closure $send, int $status): void {

@@ -7,12 +7,12 @@ use App\Models\Clinic;
 use App\Models\User;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
 use App\Services\Auth\PasswordResetService;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Testing\TestResponse;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Support\PassportProxyClient;
+use Tests\Support\TruncatesDatabase;
 
 /*
  * O consumo do token e a gravação da senha acontecem na mesma transação, então
@@ -20,7 +20,7 @@ use Tests\Support\PassportProxyClient;
  * precisam de dados commitados e de uma segunda conexão real — o que a transação
  * do RefreshDatabase impediria.
  */
-uses(DatabaseTruncation::class);
+uses(TruncatesDatabase::class);
 
 const RACE_RESET_URL = '/api/v1/auth/reset-password';
 
@@ -109,12 +109,6 @@ beforeEach(function (): void {
         'token-disputado',
         now()->addMinutes(15),
     );
-});
-
-afterEach(function (): void {
-    if (DB::getDriverName() === 'pgsql') {
-        $this->truncateTablesForAllConnections();
-    }
 });
 
 it('grava a senha uma única vez quando duas redefinições disputam o mesmo link', function (): void {

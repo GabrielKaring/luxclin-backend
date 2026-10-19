@@ -1,8 +1,13 @@
 # CI do backend: lint, fatias de teste e pisos de cobertura
 
-O `.github/workflows/ci.yml` roda quatro jobs: `Lint (Pint)`, as quatro fatias `Tests: shard N/4`, o
-agregador `Tests + Coverage` e, só em PR, o `SonarCloud Analysis`. Num PR isso dá sete checks, contra os
+O `.github/workflows/ci.yml` roda quatro jobs: `Lint (Pint)`, a fatia de teste `Tests: shard 1/1`, o
+agregador `Tests + Coverage` e, só em PR, o `SonarCloud Analysis`. Num PR isso dá quatro checks, contra os
 doze do desenho anterior.
+
+**Uma fatia desde o `08e10a5` (out/2026).** O desenho nasceu com quatro fatias paralelas, e o mecanismo
+(plano, `verify`, cobertura juntada) continua valendo para N. Para economizar a cota do Actions, o CI
+passou a rodar uma fatia só, sem rodada no push da `develop` e sem CI no PR empilhado. As seções abaixo
+descrevem o mecanismo para N fatias; o número em uso é 1.
 
 O desenho anterior pagava trabalho repetido:
 
@@ -23,8 +28,8 @@ números medidos e o que pesa em cada teste.
 | Arquivo | Papel |
 |---|---|
 | `.github/workflows/ci.yml` | Jobs `lint` (`Lint (Pint)`), `test-shard`, `test` (`Tests + Coverage`) e `sonarcloud` |
-| `.github/actions/setup-backend/action.yml` | Preparo comum das fatias: ajuste do Postgres, PHP com pcov, dependências, `.env`, migrations e chaves do Passport |
-| `scripts/ci/shard.php` | Plano de fatias, configuração de cada fatia, pesos tirados do log TeamCity e verificação de que cada arquivo rodou uma vez |
+| `.github/actions/setup-backend/action.yml` | Preparo comum das fatias: PHP com pcov, dependências, `.env`, espera do Postgres que o job subiu, migrations e chaves do Passport |
+| `scripts/ci/shard.php` | Plano de fatias, configuração de cada fatia, pesos tirados do log TeamCity, verificação de que cada arquivo rodou uma vez e o ranking dos arquivos mais lentos |
 | `scripts/ci/coverage.php` | Piso de cobertura sobre o clover juntado, do projeto inteiro ou só dos arquivos do `<source>` de um phpunit xml |
 | `scripts/ci/src/` | As classes dos dois scripts, no namespace `Ci\` (PSR-4 em `autoload-dev` do `composer.json`) |
 | `phpunit.xml` | A suíte inteira |
@@ -41,8 +46,8 @@ O diagrama está em [00-diagramas.md, seção 3.3](00-diagramas.md#33-ci--backen
 | Job | Nome no GitHub | Depende de | Por que existe |
 |---|---|---|---|
 | `lint` | `Lint (Pint)` | nada | Estilo pelo Pint e, no mesmo job, os dois gates da spec OpenAPI ([documento 14](14-documentacao-da-api.md)) |
-| `test-shard` | `Tests: shard N/4` | nada | Monta o plano de fatias e roda a sua parte da suíte, com cobertura em formato PHP (`.cov`) e log TeamCity |
-| `test` | `Tests + Coverage` | `test-shard` | Agregador: exige sucesso das quatro fatias, confere que cada arquivo rodou uma vez, junta a cobertura e aplica os três pisos |
+| `test-shard` | `Tests: shard N/1` | nada | Monta o plano de fatias e roda a sua parte da suíte, com cobertura em formato PHP (`.cov`) e log TeamCity |
+| `test` | `Tests + Coverage` | `test-shard` | Agregador: exige sucesso de todas as fatias, confere que cada arquivo rodou uma vez, junta a cobertura e aplica os três pisos |
 | `sonarcloud` | `SonarCloud Analysis` | `test` | Só em PR. Lê o `coverage.xml` juntado |
 
 Todos os jobs ficam de fora em PR de rascunho (`github.event.pull_request.draft != true`); o
@@ -101,15 +106,15 @@ arquivos sujos, a frio e a quente (ver [Medições](#o-pint-medido-localmente)).
 ### Cada fatia monta o próprio plano
 
 Cada fatia restaura `coverage/test-weights.json` do cache `test-weights-*` e roda
-`shard.php plan --shards=4` seguido de `shard.php config --shard=N`. O plano é determinístico: os
-mesmos pesos e os mesmos arquivos dão o mesmo plano nas quatro fatias. Antes, um job `Tests: plan`
+`shard.php plan --shards=1` seguido de `shard.php config --shard=N`. O plano é determinístico: os
+mesmos pesos e os mesmos arquivos dão o mesmo plano em todas as fatias. Antes, um job `Tests: plan`
 calculava o plano uma vez e o repassava por artefato, o que custava um job inteiro e atrasava as fatias
 para um cálculo que leva menos de um segundo.
 
 O risco de cada fatia calcular por conta própria é ler caches diferentes. Isso acontece se um push na
 `develop` salvar pesos novos no meio da rodada: um arquivo pode deixar de rodar em todas as fatias, ou
 rodar em duas. O agregador cobre isso com o `shard.php verify` (`Ci\Sharding\ShardRunCheck`), que lê os
-quatro logs TeamCity e reprova se algum arquivo da suíte não aparece em nenhum ou aparece em mais de um.
+logs TeamCity de todas as fatias e reprova se algum arquivo da suíte não aparece em nenhum ou aparece em mais de um.
 Quando isso acontece, a rodada fica vermelha com a lista dos arquivos, e rodar de novo resolve.
 
 ### Repartição por peso (LPT)
@@ -123,8 +128,17 @@ por teste dos medidos (`Ci\Sharding\TestWeights::forFiles`). Sem arquivo de peso
 contagem, que o `Ci\Sharding\TestCountEstimator` tira das declarações `it(`, `test(` e `function test*(`,
 sem expandir datasets.
 
-O número 4 aparece em dois lugares que andam juntos: o `--shards=4` do passo `Configure shard` e a
-matriz `shard: [1, 2, 3, 4]` do `test-shard`.
+O número de fatias aparece em três lugares que andam juntos: o `--shards=1` do passo `Configure shard`, a
+matriz `shard: [1]` do `test-shard` e o nome `Tests: shard ${{ matrix.shard }}/1`. O `CiWorkflowTest`
+trava a matriz e o `--shards`.
+
+**Voltar a duas fatias é a próxima alavanca de tempo.** Cada fatia paga ~50 s de custo fixo (runner,
+PHP, Composer, migrations) e é cobrada arredondada para o minuto de cima. Duas fatias tiram cerca de
+metade da suíte da parede do PR e acrescentam ao menos ~50 s de máquina por rodada, mais o
+arredondamento. O critério: subir para 2 quando a parede do PR pesar mais que a cota do Actions, com o
+tempo do `Tests: shard 1/1` medido no runner depois da semente única, do lote de papéis e do Postgres
+em tmpfs (out/2026). A mudança é a matriz `[1, 2]`, o `--shards=2`, o `/2` do nome do job e as
+asserções do `CiWorkflowTest` sobre os dois, juntos.
 
 ### Pesos do log TeamCity, não do JUnit
 
@@ -136,6 +150,14 @@ falha.
 O log TeamCity é texto por linha e não passa por esse merge. O paratest intercala os processos num log
 só, e o `Ci\Sharding\TeamCityLog` atribui cada duração ao arquivo do último teste iniciado no mesmo
 `flowId`. O mesmo log diz ao `verify` quais arquivos rodaram em cada fatia.
+
+### Os arquivos mais lentos no resumo da rodada
+
+Depois dos testes, cada fatia roda `shard.php slowest --top=30` sobre o próprio log TeamCity e grava no
+`GITHUB_STEP_SUMMARY` uma tabela com os 30 arquivos que mais somaram segundos, com o número de testes de
+cada um (`Ci\Sharding\SlowestFilesReport`). O passo roda também com teste vermelho, desde que o passo
+de testes tenha rodado. A duração do TeamCity começa no `testPrepared`, depois do `setUp`: o ranking
+ordena o corpo dos testes e não mostra o boot nem o `RefreshDatabase`.
 
 ### `phpunit.shard.xml`
 
@@ -153,7 +175,7 @@ A fatia roda:
 
 ## A cobertura juntada e os três pisos
 
-O `Tests + Coverage` baixa os quatro `.cov` e os quatro logs TeamCity e então:
+O `Tests + Coverage` baixa o `.cov` e o log TeamCity de cada fatia e então:
 
 1. roda `shard.php verify --configuration=phpunit.xml coverage/shard-*.teamcity`;
 2. junta a cobertura com `phpcov merge --clover coverage.xml coverage` (`phpunit/phpcov` em
@@ -202,16 +224,21 @@ com `cancel-in-progress` só quando o evento é `pull_request`. Um push novo no 
 anterior, que já não vale nada. No push da `develop` e da `main` o grupo é o `run_id`, único por
 rodada, então nada é cancelado: é dali que saem os pesos.
 
-**Postgres.** O `services:` do Actions não aceita argumentos de comando para o container, então o
-`setup-backend` ajusta o servidor depois de ele subir, com `ALTER SYSTEM SET` e `pg_reload_conf()`:
-`fsync = off`, `synchronous_commit = off` e `full_page_writes = off`. O banco é descartado no fim do job,
-então durabilidade em queda de energia não tem valor ali.
+**Postgres.** O `services:` do Actions não aceita argumentos de comando para o container e segura o
+job em "Initialize containers" até o healthcheck passar, o que custava de 25 a 33 s por fatia. O
+`test-shard` sobe o `postgres:17` no primeiro passo, por `docker run` em background, com os dados em
+`--tmpfs` e o servidor iniciado com `fsync=off`, `synchronous_commit=off`, `full_page_writes=off` e
+`max_locks_per_transaction=256`. O pull e a subida correm enquanto o `setup-backend` instala o PHP e o
+Composer; antes das migrations, ele espera o `pg_isready` por TCP e imprime os quatro ajustes com
+`SHOW`. Se o banco não ficar pronto em 90 s, o passo mostra o log do `docker run` e o do container e
+falha. O banco é descartado no fim do job, então durabilidade em queda de energia não tem valor ali.
 
 ## O que a `develop` precisa ter rodado
 
 Os pesos só nascem no **push na `develop`**: os passos `Build test weights` e `Save test weights` têm
 `if: github.event_name == 'push' && github.ref == 'refs/heads/develop'`. Até o primeiro push assim, cada
-fatia loga `Sem arquivo de pesos` e reparte pela contagem.
+fatia loga `Sem arquivo de pesos` e reparte pela contagem. Desde o `08e10a5` o push na `develop` não
+dispara o CI, então nenhum peso novo é gravado; com uma fatia só, o plano não depende deles.
 
 Os caches `test-weights-*` e `pint-*` são lidos por prefixo, então o PR pega a entrada mais recente que
 o escopo de cache dele enxerga. Pela regra de escopo do `actions/cache`, o PR lê o cache da própria
@@ -244,6 +271,9 @@ sail php vendor/bin/pest --configuration=phpunit.shard.xml
 
 # cada arquivo da suíte rodou exatamente uma vez nos logs informados
 sail php scripts/ci/shard.php verify coverage/local.teamcity
+
+# os 30 arquivos mais lentos, em Markdown, como sai no resumo da rodada
+sail php scripts/ci/shard.php slowest --top=30 coverage/local.teamcity
 
 # os três pisos sobre um clover da suíte inteira
 sail php vendor/bin/pest --parallel --coverage --coverage-clover=coverage.xml
@@ -367,7 +397,8 @@ Até lá, não há número medido no runner para este desenho.
 ## Perfil do custo por teste
 
 Medido no Sail (PHP 8.4, Postgres 17 com `fsync` ligado, 12 vCPU), suíte inteira em série e sem
-cobertura: **4151 testes em 455 s, 110 ms por teste**. 3245 testes declaram trait de banco e 906 não.
+cobertura, **antes da semente única** (ver [Semente única e cache de boot](#semente-única-e-cache-de-boot-out2026)):
+**4151 testes em 455 s, 110 ms por teste**. 3245 testes declaram trait de banco e 906 não.
 
 As fases foram cronometradas pelos eventos do PHPUnit (`PreparationStarted` → `Prepared` é o `setUp`,
 incluindo o `beforeEach` do Pest; dali até o `Finished` é o corpo mais o `tearDown`), com um bootstrap
@@ -386,8 +417,8 @@ custo base de cada etapa pela diferença entre eles:
 | Boot da aplicação | 10,6 ms por teste | Teste vazio sem trait de banco | ~44 s (10%) |
 | `RefreshDatabase` (transação por teste) | 11,1 ms por teste com banco | Teste vazio no `TestCase` da Laravel, que não semeia (21,7 ms), menos o boot | ~36 s (8%) |
 | `migrate:fresh` | 0,3 a 0,5 s, uma vez por processo | Microbenchmark fora do PHPUnit | desprezível |
-| `RolesAndPermissionsSeeder` no `setUp` | 35,9 ms por teste com banco, 65 queries | Teste vazio no `Tests\TestCase` (57,6 ms) menos o anterior | ~117 s (26%) |
-| `Clinic::factory()->create()` | 21,4 ms por clínica, 22 queries, 17 delas no `provisionClinicRoles` | `beforeEach` com uma clínica (79,0 ms) menos o teste vazio com banco | ~94 s (21%) |
+| `RolesAndPermissionsSeeder` no `setUp` (hoje roda uma vez por processo) | 35,9 ms por teste com banco, 65 queries | Teste vazio no `Tests\TestCase` (57,6 ms) menos o anterior | ~117 s (26%) |
+| `Clinic::factory()->create()` (hoje os papéis vão pelo lote nos testes) | 21,4 ms por clínica, 22 queries, 17 delas no `provisionClinicRoles` | `beforeEach` com uma clínica (79,0 ms) menos o teste vazio com banco | ~94 s (21%) |
 | Fixtures restantes e corpo dos testes | — | O que sobra dos 455 s | ~164 s (36%) |
 
 Os custos em ms vêm das diferenças entre os testes vazios. As contagens de queries e o `migrate:fresh`
@@ -466,16 +497,70 @@ continuam passando.
 | `Unit/Support` | 132 | 72 |
 | **Total** | **4288** | **2571** |
 
-Os tempos do CI depois da redução serão medidos no primeiro run do PR desta mudança e registrados aqui.
+## Semente única e cache de boot (out/2026)
+
+Três mudanças na infraestrutura de teste, todas desligáveis por `TEST_SHORTCUTS_OFF` (documento 5):
+
+- o `RolesAndPermissionsSeeder` roda uma vez por processo, no `migrate:fresh` (`$seeder` do `TestCase`),
+  e o `setUp` só limpa o cache de permissões (chave `seed`);
+- config e rotas ficam em cache entre testes, com `WithCachedConfig` e `WithCachedRoutes` (chave `boot`);
+- os testes fora de transação usam o `TruncatesDatabase`, que trunca só as tabelas com linha, num
+  comando só, e semeia de novo na entrada e na saída (chave `truncation`).
+
+### Antes e depois
+
+Sail local (12 vCPU), suíte inteira, sem cobertura. O "antes" é o `88554bb`. Para as duas pontas rodarem
+em sequência, no mesmo container e sob a mesma carga, ele foi remedido a partir de uma cópia
+(`git archive`) da árvore dele. A cópia não tem o `.github/`, então os 50 casos de `CiWorkflowTest` e
+`DeployWorkflowTest` caem nela logo na leitura do workflow, o que não muda o tempo de forma perceptível.
+
+| Rodada | Antes (`88554bb`) | Depois | Diferença |
+|---|---|---|---|
+| `--parallel`, 12 processos | 125,0 s (duas amostras) | 94,5 a 95,1 s (três amostras) | **−24%** |
+| Em série | 493,9 e 516,6 s | 403,1 e 415,0 s | **−19%** (de ~145 para ~117 ms por teste) |
+
+A primeira medição do "antes" deu 133,8 s em paralelo e 644,8 s em série, contra 102,6 s e 415,0 s do
+"depois". Ela foi descartada como base, porque a remedição da mesma árvore deu 494 a 517 s em série:
+a máquina estava mais carregada naquela rodada, e os −36% em série que ela sugeria não se repetem.
+
+Com cada atalho desligado, em série e na árvore nova:
+
+| `TEST_SHORTCUTS_OFF` | Em série |
+|---|---|
+| nenhum | 403,1 e 415,0 s |
+| `seed` | 422,8 s |
+| `boot` | 419,5 s |
+| `all` | 467,0 s |
+
+Desligar só a semente ou só o cache custa pouco (~10 s cada), e desligar os dois custa ~55 s: as duas
+mudanças cortam, em boa parte, o mesmo custo. **Inferência, não medida:** o `$this->seed()` por teste
+passa pelo `artisan db:seed`, e o custo de montar o comando e ler a configuração a cada chamada é o que
+o cache de config também corta. A rodada com `all` ficou entre 27 e 50 s abaixo do "antes", com o mesmo
+caminho por teste. Essa diferença não foi explicada; pode ser ruído da máquina, na mesma ordem da
+variação entre as amostras do "antes".
+
+Os tempos no runner do CI, depois da redução da suíte e destas mudanças, serão medidos no primeiro run
+do PR e registrados aqui.
+
+### Os −5% da tentativa anterior
+
+Uma medição anterior registrada na tabela de melhorias deu −5% (341 → 325 s) para a semente única.
+**A causa não pode ser apurada**: o código daquela tentativa não está no histórico (`git log -S` não
+acha `$seed` nem `$seeder` no `TestCase`), e não se sabe se a rodada foi em série ou em paralelo, nem
+com quais testes. O que a medição de agora mostra é compatível com aquele número: sem o cache de
+config, a semente única sozinha deixa a rodada em série ~10% mais rápida (467,0 → 419,5 s), bem abaixo
+dos ~26% que o perfil acima projetava a partir dos 35,9 ms do seeder. A projeção somava o custo do
+seeder como se fosse independente do resto do `setUp`, e não é.
 
 ## Melhorias sugeridas
 
-Nenhuma delas foi aplicada. Os ganhos são estimativas a partir do perfil acima.
+Nenhuma delas foi aplicada, exceto a semente única, registrada acima, e o lote de papéis, só nos testes
+(documento 5). Os ganhos são estimativas a partir do perfil acima; nas aplicadas, vem junto o medido.
 
 | Melhoria | Ganho estimado | Risco |
 |---|---|---|
-| Semear o catálogo de permissões uma vez por processo, depois do `migrate:fresh`, em vez de a cada `setUp` | Até ~26% do tempo em série. Uma medição anterior, que semeou uma vez só, deu −5% (341 → 325 s), e a diferença não foi explicada: medir num branch antes de contar com o número | `DatabaseTruncation` e `DatabaseMigrations` apagam o catálogo a cada teste e precisariam continuar semeando. Teste que altera permissão conta com o rollback para não vazar para o seguinte |
-| Provisionar os papéis da clínica com menos queries: inserir `role_has_permissions` em lote em vez de um `syncPermissions` por papel | Até ~21% se o provisionamento ficasse de graça; metade disso é uma expectativa razoável | `RoleRepository::provisionClinicRoles` é código de produção, usado no provisionamento real. Gravar direto na tabela pivô pula eventos e a limpeza de cache do Spatie |
+| **Aplicada (out/2026).** Semear o catálogo de permissões uma vez por processo, depois do `migrate:fresh`, em vez de a cada `setUp` | Estimado em até ~26% do tempo em série. Medido junto com o cache de config e rotas: −19% em série e −24% em paralelo. Sozinha, sem o cache: ~−10% em série. Ver [Semente única e cache de boot](#semente-única-e-cache-de-boot-out2026) | Tratado: o `TruncatesDatabase` semeia de novo na entrada e na saída, e o teste que altera permissão continua contando com o rollback. Nenhum teste usa `DatabaseMigrations` |
+| **Aplicada só nos testes (out/2026).** Provisionar os papéis da clínica com menos queries: inserir `roles` e `role_has_permissions` em lote em vez de um `syncPermissions` por papel | Estimado em até ~21% se o provisionamento ficasse de graça. Medido: a clínica da factory cai de 14,7 ms e 22 queries para 7,3 ms e 9 queries (microbenchmark, 50 clínicas); na suíte inteira, o ganho fica dentro do ruído entre as amostras | Tratado: produção segue com o `RoleRepository` real, e o `ClinicProvisioningService` o recebe por binding contextual também nos testes. O lote limpa o cache do Spatie como o caminho real, o `BatchRoleProvisioningParityTest` compara os dois papel a papel, e a chave `roles` do `TEST_SHORTCUTS_OFF` desliga o atalho |
 | Somar ao peso de cada arquivo um custo fixo por teste | A fatia mais lenta passa de cerca de 5% acima da média, que é o que os pesos de hoje dão, para perto de 0. Os pesos de hoje já tiram a fatia mais lenta de ~18% acima da média, que é o que a contagem dá | Baixo: muda só `Ci\Sharding\TestWeights`. A causa é que a duração do log TeamCity começa no `testPrepared`, depois do `setUp`, e o `setUp` é dois terços do custo |
 
 ## Limitações conhecidas

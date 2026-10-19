@@ -21,9 +21,9 @@ class RoomService
         private readonly ClinicProfile $clinic,
     ) {}
 
-    public function list(User $admin, ?string $search = null): LengthAwarePaginator
+    public function list(User $admin, int $perPage, ?string $search = null, ?bool $active = null): LengthAwarePaginator
     {
-        return $this->rooms->list($admin->clinic_id, $search);
+        return $this->rooms->list($admin->clinic_id, $perPage, $search, $active);
     }
 
     /**

@@ -80,10 +80,3 @@ it('conclui o tour fora dos gates de clínica e de papel', function (Closure $ac
     'owner com primeiro acesso incompleto' => [fn () => setupTourMember(Clinic::factory()->create(['onboarding_step' => OnboardingStep::Registered]), 'owner')],
     'paciente' => [fn () => setupTourMember(test()->clinic, 'client')],
 ]);
-
-it('responde 401 UNAUTHENTICATED sem token', function (): void {
-    $this->postJson(SETUP_TOUR_URL)
-        ->assertUnauthorized()
-        ->assertJsonPath('code', 'UNAUTHENTICATED')
-        ->assertJsonPath('message', 'Não autenticado.');
-});

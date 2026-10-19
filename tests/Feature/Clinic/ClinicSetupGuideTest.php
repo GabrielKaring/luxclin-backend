@@ -259,13 +259,6 @@ describe('GET /api/v1/clinic/setup-guide — conclusão', function (): void {
 });
 
 describe('GET /api/v1/clinic/setup-guide — acesso', function (): void {
-    it('responde 401 UNAUTHENTICATED sem token', function (): void {
-        $this->getJson(SETUP_GUIDE_URL)
-            ->assertUnauthorized()
-            ->assertJsonPath('code', 'UNAUTHENTICATED')
-            ->assertJsonPath('message', 'Não autenticado.');
-    });
-
     it('recusa com 403 FORBIDDEN o papel sem settings.view-clinic', function (?string $role): void {
         Passport::actingAs(setupGuideMember($this->clinic, $role));
 

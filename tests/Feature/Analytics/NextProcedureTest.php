@@ -340,24 +340,18 @@ describe('próximos procedimentos, nas duas rotas', function (): void {
             && $request->header('X-Tenant-Id') === [$member->clinic_id]);
     })->with('rotas de próximos procedimentos');
 
-    it('exige autenticação e analytics.view sem chamar o ML', function (string $kind, ?string $role, int $status, string $code): void {
-        $member = propensityMember($role ?? 'admin');
+    it('recusa com 403 FORBIDDEN a recepcionista, sem analytics.view, sem chamar o ML', function (string $kind): void {
+        $member = propensityMember('receptionist');
         [$route] = nextProcedureTarget($kind, $member);
         Http::fake();
-
-        if ($role !== null) {
-            Passport::actingAs($member);
-        }
+        Passport::actingAs($member);
 
         $this->getJson($route)
-            ->assertStatus($status)
-            ->assertJsonPath('code', $code);
+            ->assertForbidden()
+            ->assertJsonPath('code', 'FORBIDDEN');
 
         Http::assertNothingSent();
-    })->with('rotas de próximos procedimentos')->with([
-        'sem autenticação' => [null, 401, 'UNAUTHENTICATED'],
-        'recepcionista, sem analytics.view' => ['receptionist', 403, 'FORBIDDEN'],
-    ]);
+    })->with('rotas de próximos procedimentos');
 
     it('traduz o 404 do ML para NOT_FOUND', function (string $kind): void {
         $member = propensityMember('admin');

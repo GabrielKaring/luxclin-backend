@@ -8,6 +8,7 @@ use Ci\Sharding\ShardConfigWriter;
 use Ci\Sharding\ShardPlan;
 use Ci\Sharding\ShardPlanner;
 use Ci\Sharding\ShardRunCheck;
+use Ci\Sharding\SlowestFilesReport;
 use Ci\Sharding\TestCountEstimator;
 use Ci\Sharding\TestFileLocator;
 use Ci\Sharding\TestWeights;
@@ -20,6 +21,7 @@ Uso:
   php scripts/ci/shard.php config --plan=<plano.json> --shard=<n> --output=<phpunit.shard.xml> [--configuration=phpunit.xml]
   php scripts/ci/shard.php weights --output=<pesos.json> <log-teamcity>...
   php scripts/ci/shard.php verify [--configuration=phpunit.xml] <log-teamcity>...
+  php scripts/ci/shard.php slowest --top=<n> <log-teamcity>...
 
 TXT;
 
@@ -98,6 +100,14 @@ try {
             }
 
             fwrite(STDOUT, sprintf("%d arquivos de teste, cada um em exatamente um dos %d logs TeamCity.\n", count($files), count($arguments->positionals)));
+            break;
+
+        case 'slowest':
+            if ($arguments->positionals === []) {
+                throw new InvalidArgumentException('Informe ao menos um log TeamCity.');
+            }
+
+            fwrite(STDOUT, (new SlowestFilesReport)->markdown($arguments->positionals, $arguments->positiveIntOption('top')));
             break;
 
         default:

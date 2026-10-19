@@ -14,7 +14,6 @@ use App\Repositories\Eloquent\AppointmentRepository;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -22,9 +21,10 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\TruncatesDatabase;
 use Tests\TestCase;
 
-uses(DatabaseTruncation::class);
+uses(TruncatesDatabase::class);
 
 const CONCURRENT_FLAGGING_TIMEZONE = 'America/Sao_Paulo';
 const CONCURRENT_FLAGGING_LOCK_NOT_AVAILABLE = '55P03';
@@ -233,8 +233,6 @@ afterEach(function (): void {
 
             DB::purge('concurrent');
         }
-
-        $this->truncateTablesForAllConnections();
     }
 });
 

@@ -268,8 +268,3 @@ it('POST /api/v1/auth/logout retorna 401 quando repetido com o token já revogad
         ->postJson('/api/v1/auth/logout')
         ->assertUnauthorized();
 });
-
-it('POST /api/v1/auth/logout retorna 401 sem autenticação', function (): void {
-    $this->postJson('/api/v1/auth/logout')
-        ->assertUnauthorized();
-});

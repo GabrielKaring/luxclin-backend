@@ -259,3 +259,80 @@ test('nenhum passo do Lint tem continue-on-error, então qualquer falha reprova 
 
     expect(array_filter($job['steps'], fn (array $step): bool => array_key_exists('continue-on-error', $step)))->toBe([]);
 });
+
+function ciPostgresDockerArguments(string $script): array
+{
+    $bin = sys_get_temp_dir().'/ci-fake-docker-'.bin2hex(random_bytes(6));
+    mkdir($bin);
+    file_put_contents("{$bin}/docker", "#!/bin/sh\nprintf '%s\\n' \"\$@\" > \"\$CALLS\"\n");
+    chmod("{$bin}/docker", 0755);
+
+    $result = Process::env(['PATH' => $bin.':'.getenv('PATH'), 'CALLS' => "{$bin}/calls.log", 'RUNNER_TEMP' => $bin])
+        ->run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', $script."\nwait"]);
+    $arguments = file("{$bin}/calls.log", FILE_IGNORE_NEW_LINES);
+
+    array_map('unlink', glob("{$bin}/*"));
+    rmdir($bin);
+
+    expect($result->exitCode())->toBe(0, $result->errorOutput());
+
+    return $arguments;
+}
+
+test('a fatia sobe o Postgres em background por docker run, em tmpfs, sem durabilidade e com as credenciais do job, antes do setup-backend', function () {
+    [, $shard] = ciJobRunning('shard.php config');
+
+    $steps = array_values($shard['steps']);
+    $setupAt = ciStepIndex($steps, fn (array $step): bool => ($step['uses'] ?? null) === './.github/actions/setup-backend');
+    $arguments = ciPostgresDockerArguments($steps[0]['run'] ?? '');
+    $imageAt = array_search('postgres:17', $arguments, true);
+    $dockerOptions = implode(' ', array_slice($arguments, 0, $imageAt));
+    $env = $shard['env'];
+
+    expect($shard)->not->toHaveKey('services')
+        ->and(rtrim($steps[0]['run']))->toEndWith('&')
+        ->and($setupAt)->not->toBeNull()->toBeGreaterThan(0)
+        ->and(array_slice($arguments, 0, 2))->toBe(['run', '-d'])
+        ->and($dockerOptions)
+        ->toContain('--tmpfs /var/lib/postgresql/data')
+        ->toContain("-p {$env['DB_PORT']}:5432")
+        ->toContain("-e POSTGRES_DB={$env['DB_DATABASE']}")
+        ->toContain("-e POSTGRES_USER={$env['DB_USERNAME']}")
+        ->toContain("-e POSTGRES_PASSWORD={$env['DB_PASSWORD']}")
+        ->toContain('--name '.$steps[$setupAt]['with']['postgres-container'])
+        ->and(array_slice($arguments, $imageAt + 1))->toEqualCanonicalizing([
+            '-c', 'fsync=off',
+            '-c', 'synchronous_commit=off',
+            '-c', 'full_page_writes=off',
+            '-c', 'max_locks_per_transaction=256',
+        ]);
+});
+
+test('o setup-backend espera o Postgres do container informado responder antes de migrar', function () {
+    $action = Yaml::parseFile(base_path('.github/actions/setup-backend/action.yml'));
+
+    $steps = array_values($action['runs']['steps']);
+    $waitAt = ciStepRunning($steps, 'pg_isready');
+    $migrateAt = ciStepRunning($steps, 'migrate');
+
+    expect($action['inputs']['postgres-container']['required'] ?? false)->toBeTrue()
+        ->and($waitAt)->not->toBeNull()->toBeLessThan($migrateAt)
+        ->and(json_encode($steps[$waitAt], JSON_UNESCAPED_SLASHES))->toContain('${{ inputs.postgres-container }}');
+});
+
+test('a fatia publica no resumo os 30 arquivos mais lentos do log TeamCity dos testes, também quando os testes reprovam', function () {
+    [, $shard] = ciJobRunning('shard.php config');
+
+    $steps = array_values($shard['steps']);
+    $testsAt = ciStepIndex($steps, fn (array $step): bool => ($step['id'] ?? null) === 'tests');
+    $slowestAt = ciStepRunning($steps, 'shard.php slowest');
+    preg_match('/--log-teamcity=(\S+)/', $steps[$testsAt]['run'] ?? '', $teamcity);
+
+    expect($testsAt)->not->toBeNull()
+        ->and($slowestAt)->not->toBeNull()->toBeGreaterThan($testsAt)
+        ->and($steps[$slowestAt]['if'] ?? '')->toContain('!cancelled()')->toContain("steps.tests.outcome != 'skipped'")
+        ->and($steps[$slowestAt]['run'])
+        ->toContain('--top=30')
+        ->toContain(' '.$teamcity[1])
+        ->toEndWith('>> "$GITHUB_STEP_SUMMARY"');
+});

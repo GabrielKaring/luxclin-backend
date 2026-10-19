@@ -46,6 +46,23 @@ it('GET /api/v1/rooms filtra por nome', function (): void {
         ->and($response->json('data.0.name'))->toBe('Sala Especial');
 });
 
+it('GET /api/v1/rooms filtra por ativo e, sem o filtro, traz ativas e inativas', function (string $query, array $expected): void {
+    Room::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'Sala Ativa']);
+    Room::factory()->inactive()->create(['clinic_id' => $this->clinic->id, 'name' => 'Sala Inativa']);
+
+    Passport::actingAs($this->admin);
+
+    $names = collect($this->getJson("/api/v1/rooms{$query}")->assertOk()->json('data'))->pluck('name')->all();
+
+    expect($names)->toBe($expected);
+})->with([
+    'true' => ['?active=true', ['Sala Ativa']],
+    '1' => ['?active=1', ['Sala Ativa']],
+    'false' => ['?active=false', ['Sala Inativa']],
+    '0' => ['?active=0', ['Sala Inativa']],
+    'ausente' => ['', ['Sala Ativa', 'Sala Inativa']],
+]);
+
 // ─── POST /api/v1/rooms ──────────────────────────────────────────────────────
 
 it('POST /api/v1/rooms cria sala e retorna 201', function (): void {

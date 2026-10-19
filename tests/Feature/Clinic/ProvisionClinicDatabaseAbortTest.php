@@ -6,12 +6,12 @@ use App\Models\Clinic;
 use App\Models\ClinicSubscription;
 use App\Models\User;
 use Illuminate\Database\QueryException;
-use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\PendingCommand;
+use Tests\Support\TruncatesDatabase;
 
-uses(DatabaseTruncation::class);
+uses(TruncatesDatabase::class);
 
 const ABORT_CNPJ = '11222333000181';
 
@@ -19,10 +19,6 @@ const ABORT_OWNER_EMAIL = 'ana@clinica.com';
 
 beforeEach(function (): void {
     Notification::fake();
-});
-
-afterEach(function (): void {
-    $this->truncateTablesForAllConnections();
 });
 
 function provisionAgainstCommittedDatabase(): PendingCommand
