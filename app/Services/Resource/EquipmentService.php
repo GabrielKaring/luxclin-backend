@@ -106,7 +106,6 @@ class EquipmentService
     }
 
     public function update(
-        User $admin,
         Equipment $equipment,
         string $name,
         ?string $model,

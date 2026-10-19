@@ -73,7 +73,7 @@ class RoomService
         ]);
     }
 
-    public function update(User $admin, Room $room, string $name, int $capacity): Room
+    public function update(Room $room, string $name, int $capacity): Room
     {
         return $this->rooms->update($room, compact('name', 'capacity'));
     }
