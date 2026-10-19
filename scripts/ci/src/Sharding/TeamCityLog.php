@@ -8,8 +8,6 @@ use Ci\Support\TestClassFile;
 use Generator;
 use RuntimeException;
 
-// O paratest intercala os processos num log só: a duração vai para a classe do último teste iniciado no
-// mesmo flowId.
 final class TeamCityLog
 {
     private const MESSAGE = '/^##teamcity\[(testStarted|testFinished) (.*)\]$/';
@@ -23,27 +21,22 @@ final class TeamCityLog
      */
     public function secondsByFile(string $path): array
     {
-        $seconds = [];
-
-        foreach ($this->finishedTests($path) as [$file, $duration]) {
-            $seconds[$file] = ($seconds[$file] ?? 0.0) + $duration;
-        }
-
-        return $seconds;
+        return array_map(fn (array $timing): float => $timing['seconds'], $this->timingsByFile($path));
     }
 
     /**
-     * @return array<string, int>
+     * @return array<string, array{seconds: float, tests: int}>
      */
-    public function testsByFile(string $path): array
+    public function timingsByFile(string $path): array
     {
-        $tests = [];
+        $timings = [];
 
-        foreach ($this->finishedTests($path) as [$file]) {
-            $tests[$file] = ($tests[$file] ?? 0) + 1;
+        foreach ($this->finishedTests($path) as [$file, $duration]) {
+            $timings[$file]['seconds'] = ($timings[$file]['seconds'] ?? 0.0) + $duration;
+            $timings[$file]['tests'] = ($timings[$file]['tests'] ?? 0) + 1;
         }
 
-        return $tests;
+        return $timings;
     }
 
     /**

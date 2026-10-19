@@ -610,7 +610,7 @@ Passos, na ordem:
 7. **Limpeza do GHCR**, só depois de publicar (seção 14.3.1).
 8. **Remoção da chave**, sempre.
 
-O frontend e o ML têm o mesmo pipeline, com `deploy.sh web` e `deploy.sh ml` e os secrets `WEB_ENV` e `ML_ENV`. A `API_URL` é obrigatória no `WEB_ENV` (`API_URL=http://nginx:8080`): sem ela o Next de produção recusa subir, o health do `web` reprova e a publicação volta atrás.
+O frontend e o ML têm o mesmo pipeline, com `deploy.sh web` e `deploy.sh ml` e os secrets `WEB_ENV` e `ML_ENV`. A `API_URL` é obrigatória no `WEB_ENV` (`API_URL=http://nginx:8080`): sem ela o Next de produção recusa subir, o health do `web` reprova e a publicação volta atrás. A linha `SENTRY_DSN=<DSN do projeto luxclin-frontend>` é opcional no `WEB_ENV`: sem ela, o servidor do front sobe sem Sentry.
 
 #### 14.3.1 Limpeza do GHCR
 
@@ -1000,14 +1000,15 @@ O que depende de conta, painel ou decisão, e não de código:
 2. DNS na Cloudflare: registros A de `app` e `api` para a VPS, em DNS only.
 3. Bucket R2 clínico privado, com o próprio token.
 4. Domínio no Resend (SPF, DKIM e `_dmarc` com `p=none`), a chave de API e o webhook para `https://api.luxclin.app.br/api/webhooks/resend`.
-5. Projeto no Sentry e o DSN; o monitor de uptime no health público (LUX-242).
-6. AbacatePay: chave de produção com as permissões da seção 10, webhook de produção e `billing:catalog-sync`.
-7. Token clássico do GitHub com `read:packages` para o `GHCR_TOKEN`.
-8. Par SSH de deploy; secrets e variáveis nos três repositórios (seção 14.3.2). `APP_KEY`, `TRIAL_FINGERPRINT_KEY` e o par do Passport gerados uma vez.
-9. Rodar o bootstrap e os primeiros deploys (seção 14.9).
-10. Se a limpeza do GHCR der `403`: "Manage Actions access" do pacote com o repositório como Admin, nos três pacotes.
-11. Ligar o backup quando houver destino (seção 14.11), de preferência com trava de objeto no bucket.
-12. Fora deste guia: tornar os repositórios públicos, que depende da conversa com a professora.
+5. Projeto `luxclin-backend` no Sentry e o DSN (`SENTRY_LARAVEL_DSN` no `BACKEND_ENV`), com "Prevent Storing of IP Addresses" ligado; o monitor de uptime no health público (LUX-242).
+6. Sentry do frontend, no repositório `luxclin-frontend` do GitHub (no repositório ou no environment `production`): o secret `SENTRY_AUTH_TOKEN` (Organization Auth Token da org `luxclin`) e as variáveis `NEXT_PUBLIC_SENTRY_DSN` (o mesmo DSN do `SENTRY_DSN` do `WEB_ENV`), `SENTRY_ORG=luxclin` e `SENTRY_PROJECT=luxclin-frontend`. No projeto `luxclin-frontend` do Sentry, ligar "Prevent Storing of IP Addresses". Não rodar o `@sentry/wizard`.
+7. AbacatePay: chave de produção com as permissões da seção 10, webhook de produção e `billing:catalog-sync`.
+8. Token clássico do GitHub com `read:packages` para o `GHCR_TOKEN`.
+9. Par SSH de deploy; secrets e variáveis nos três repositórios (seção 14.3.2). `APP_KEY`, `TRIAL_FINGERPRINT_KEY` e o par do Passport gerados uma vez.
+10. Rodar o bootstrap e os primeiros deploys (seção 14.9).
+11. Se a limpeza do GHCR der `403`: "Manage Actions access" do pacote com o repositório como Admin, nos três pacotes.
+12. Ligar o backup quando houver destino (seção 14.11), de preferência com trava de objeto no bucket.
+13. Fora deste guia: tornar os repositórios públicos, que depende da conversa com a professora.
 
 ---
 

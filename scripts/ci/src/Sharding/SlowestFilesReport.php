@@ -16,13 +16,14 @@ final class SlowestFilesReport
         $tests = [];
 
         foreach ($logs as $log) {
-            foreach ($parser->secondsByFile($log) as $file => $duration) {
-                $seconds[$file] = ($seconds[$file] ?? 0.0) + $duration;
+            foreach ($parser->timingsByFile($log) as $file => $timing) {
+                $seconds[$file] = ($seconds[$file] ?? 0.0) + $timing['seconds'];
+                $tests[$file] = ($tests[$file] ?? 0) + $timing['tests'];
             }
+        }
 
-            foreach ($parser->testsByFile($log) as $file => $count) {
-                $tests[$file] = ($tests[$file] ?? 0) + $count;
-            }
+        if ($seconds === []) {
+            return "### Nenhum teste concluído no log\n";
         }
 
         uksort($seconds, fn (string $a, string $b): int => [$seconds[$b], $a] <=> [$seconds[$a], $b]);

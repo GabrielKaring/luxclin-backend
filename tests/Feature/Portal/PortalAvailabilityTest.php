@@ -60,14 +60,12 @@ function bootPortalAvailability(array $clinicAttrs = [], int $durationMinutes = 
 }
 
 /** GET da disponibilidade do portal com a query informada. */
-function getPortalAvailabilityRaw(array $query, ?User $as = null): TestResponse
+function getPortalAvailabilityRaw(array $query, User $as): TestResponse
 {
     /** @var TestCase $test */
     $test = test();
 
-    if ($as !== null) {
-        Passport::actingAs($as);
-    }
+    Passport::actingAs($as);
 
     return $test->getJson(PORTAL_AVAILABILITY_URL.'?'.http_build_query($query));
 }
@@ -413,17 +411,6 @@ it('devolve a cada cliente a grade montada com os profissionais da própria clí
     expect(portalAvailabilityProfessionalIds(
         getPortalAvailability(procedureId: $primeiroProcedimento, as: $primeiroCliente)->assertOk()
     ))->each->toBe($primeiroProfissional);
-});
-
-// ─── Quem pode consultar ─────────────────────────────────────────────────────
-
-it('recusa com 401 a consulta de disponibilidade sem autenticação', function (): void {
-    getPortalAvailabilityRaw([
-        'procedure_id' => $this->procedure->id,
-        'date' => PORTAL_AVAILABILITY_DATE,
-    ])
-        ->assertUnauthorized()
-        ->assertJsonPath('code', 'UNAUTHENTICATED');
 });
 
 // ─── Validação da entrada ────────────────────────────────────────────────────

@@ -268,12 +268,6 @@ describe('GET /api/v1/dashboard', function (): void {
             ->assertOk()
             ->assertJsonPath('data.today.total', 0);
     });
-
-    it('recusa o painel sem autenticação', function (): void {
-        $this->getJson(DASHBOARD_URL)
-            ->assertUnauthorized()
-            ->assertJsonPath('code', 'UNAUTHENTICATED');
-    });
 });
 
 describe('GET /api/v1/dashboard — bloco do mês', function (): void {

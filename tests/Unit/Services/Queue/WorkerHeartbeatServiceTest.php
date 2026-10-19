@@ -61,12 +61,12 @@ describe('beat', function (): void {
 
         $this->service->beat();
         $firstScore = $this->connection->zscore($this->key, gethostname());
+        $this->connection->seedMember($this->key, gethostname(), $firstScore - 5);
 
-        usleep(1_000);
         $this->service->beat();
         $secondScore = $this->connection->zscore($this->key, gethostname());
 
-        expect($secondScore)->toBeGreaterThan($firstScore);
+        expect($secondScore)->toBeGreaterThanOrEqual($firstScore);
     });
 
     it('não propaga exceção e marca o intervalo mesmo quando a escrita no Redis falha', function (): void {

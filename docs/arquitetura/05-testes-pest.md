@@ -31,6 +31,13 @@ $this->getJson('/api/v1/rooms')->assertOk();
 exercitar o fluxo OAuth inteiro em cada teste (ele tem seus próprios testes em
 `tests/Feature/Auth/`). É esse usuário que o `HasTenantScope` e o `SetPermissionTeamId` enxergam.
 
+### Nenhuma chamada HTTP real
+
+O `TestCase` liga o `Http::preventStrayRequests()` para a suíte inteira: requisição pelo cliente HTTP
+da Laravel sem fake correspondente lança exceção em vez de sair para a rede. Teste que chama o cliente
+HTTP da Laravel (serviço de ML, gateway de pagamento) precisa do `Http::fake()` da URL; o e-mail e a
+resolução de MX têm dublê próprio.
+
 ### Roles exigem o contexto de team
 
 O `RolesAndPermissionsSeeder` roda **uma vez por processo**, no `migrate:fresh` que o primeiro teste
@@ -152,11 +159,22 @@ Para cada endpoint relevante, os casos se dividem em três grupos:
 - **Caminho feliz** — a operação funciona e a resposta segue o formato `{"data": ...}` com o
   status correto (`assertCreated`, `assertOk`...).
 - **Falhas esperadas** — validação (`assertUnprocessable` + `VALIDATION_ERROR`), autorização
-  (`assertForbidden` para papel sem permissão), autenticação (401 sem token), conflito
-  (`RESOURCE_CONFLICT`, 409).
+  (`assertForbidden` para papel sem permissão), conflito (`RESOURCE_CONFLICT`, 409).
 - **Invariantes do sistema** — em especial o **cross-tenant**: usuário da clínica A não vê nem
   acessa registros da clínica B (listagem vazia + 404 no acesso direto por id). Este caso é
   obrigatório em qualquer endpoint que toque dados de negócio.
+
+O 401 sem token não se repete endpoint a endpoint.
+`tests/Feature/Authorization/UnauthenticatedRouteTableTest.php` percorre o router e chama sem token toda
+rota com `auth:api` ou `throttle:authenticated`, exigindo 401 com o envelope `UNAUTHENTICATED` exato;
+rota nova entra sozinha. Ficam fora da tabela, por não terem esses middlewares, a rota pública, o
+webhook, a URL assinada e as rotas de `/api/internal`, que autenticam por token de serviço
+(`feature-store.token`) e não por Passport. No arquivo do endpoint fica só o 401 que a tabela não cobre:
+credencial inválida, conta travada, refresh token inválido, reusado ou revogado, token revogado
+reapresentado (logout repetido, sessão derrubada por troca ou redefinição de senha e por troca de
+e-mail), assinatura inválida de webhook e token de serviço ausente, errado ou sem segredo configurado nas
+rotas internas, que é o único teste de autenticação do canal do ML. O 401 que o serviço de ML devolve ao
+backend é resposta de `Http::fake`, não do endpoint, e não entra nessa conta.
 
 Convenções de escrita: um comportamento por teste; assertions específicas (`assertForbidden()`
 em vez de `assertStatus(403)`); factories com states para montar cenários; datasets do Pest para

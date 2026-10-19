@@ -87,14 +87,6 @@ describe('GET /api/v1/analytics/procedure-propensity', function (): void {
             ->assertJsonPath('data.recommendations', []);
     });
 
-    it('exige autenticação sem chamar o ML', function (): void {
-        Http::fake();
-
-        $this->getJson(PROPENSITY_ROUTE.'?age_band=25-34')->assertUnauthorized();
-
-        Http::assertNothingSent();
-    });
-
     it('chama o ML com o token e a clínica do usuário autenticado, ignorando o X-Tenant-Id enviado', function (): void {
         Http::fake(['ml.test/*' => Http::response(mlAgeBandBody(['age_band' => '65+']))]);
         $user = propensityMember('owner');

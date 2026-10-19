@@ -3,7 +3,7 @@ description: PHP com pcov, dependências, .env, banco migrado e chaves do Passpo
 
 inputs:
   postgres-container:
-    description: Nome do container do Postgres que o job subiu com docker run.
+    description: Nome do container do Postgres que o job subiu com docker run. Se o banco não ficar pronto, o passo de espera imprime $RUNNER_TEMP/postgres-start.log, a saída do docker run que o job deve gravar ali.
     required: true
 
 runs:

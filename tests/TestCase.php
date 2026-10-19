@@ -19,6 +19,7 @@ use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Foundation\Testing\WithCachedConfig;
 use Illuminate\Foundation\Testing\WithCachedRoutes;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Http;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Support\BatchRoleRepository;
 use Tests\Support\FakeMxResolver;
@@ -52,6 +53,8 @@ abstract class TestCase extends BaseTestCase
         parent::setUp();
 
         AppointmentFactory::resetSlots();
+
+        Http::preventStrayRequests();
 
         // Nenhum teste consulta DNS de verdade: a resolução de MX é I/O de rede
         // e faria a suíte falhar por instabilidade alheia. Quem exercita a

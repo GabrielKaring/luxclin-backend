@@ -76,3 +76,13 @@ test('sai com 1 sem escrever nada no resumo quando :dataset', function (array $a
     'o --top é zero' => [['--top=0', 'shard-1.teamcity']],
     'o log não existe' => [['--top=30', 'inexistente.teamcity']],
 ]);
+
+test('escreve só o aviso, sem tabela, e sai com 0 quando nenhum log tem teste concluído', function () {
+    file_put_contents($this->dir.'/shard-1.teamcity', '');
+    file_put_contents($this->dir.'/shard-2.teamcity', "##teamcity[testStarted name='a1' locationHint='".SLOWEST_A_CLASS."::a1' flowId='11']\n");
+
+    $result = runSlowest($this->dir, '--top=30', 'shard-1.teamcity', 'shard-2.teamcity');
+
+    expect($result->exitCode())->toBe(0, $result->errorOutput())
+        ->and($result->output())->toBe("### Nenhum teste concluído no log\n");
+});

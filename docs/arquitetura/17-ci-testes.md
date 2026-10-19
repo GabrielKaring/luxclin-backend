@@ -28,7 +28,7 @@ números medidos e o que pesa em cada teste.
 | Arquivo | Papel |
 |---|---|
 | `.github/workflows/ci.yml` | Jobs `lint` (`Lint (Pint)`), `test-shard`, `test` (`Tests + Coverage`) e `sonarcloud` |
-| `.github/actions/setup-backend/action.yml` | Preparo comum das fatias: PHP com pcov, espera do Postgres que o job subiu, dependências, `.env`, migrations e chaves do Passport |
+| `.github/actions/setup-backend/action.yml` | Preparo comum das fatias: PHP com pcov, dependências, `.env`, espera do Postgres que o job subiu, migrations e chaves do Passport |
 | `scripts/ci/shard.php` | Plano de fatias, configuração de cada fatia, pesos tirados do log TeamCity, verificação de que cada arquivo rodou uma vez e o ranking dos arquivos mais lentos |
 | `scripts/ci/coverage.php` | Piso de cobertura sobre o clover juntado, do projeto inteiro ou só dos arquivos do `<source>` de um phpunit xml |
 | `scripts/ci/src/` | As classes dos dois scripts, no namespace `Ci\` (PSR-4 em `autoload-dev` do `composer.json`) |

@@ -72,7 +72,6 @@ final class FakeAbacatePay
 
         $fake = new self;
 
-        Http::preventStrayRequests();
         Http::fake([self::BASE_URL.'/*' => fn (Request $request): PromiseInterface => $fake->respond($request)]);
 
         return $fake;

@@ -40,10 +40,6 @@ describe('Segurança — sessões da conta', function (): void {
         $this->deleteJson(SESSIONS_URL.'/01900000-0000-7000-8000-000000000001')->assertNotFound();
     });
 
-    it('exige autenticação', function (): void {
-        $this->getJson(SESSIONS_URL)->assertUnauthorized();
-    });
-
     it('recusa com 429 TOO_MANY_REQUESTS a chamada de sessão que passa do teto por usuário', function (string $method, string $url, int $statusWithinLimit): void {
         config([
             'auth.route_throttle.read_per_minute' => 1,

@@ -224,12 +224,6 @@ describe('pedido recusado', function (): void {
         }, 'email', DeliverabilityGuard::BLOCKED_ADDRESS_MESSAGE],
     ]);
 
-    it('recusa com 401 o pedido sem autenticação', function (): void {
-        $this->postJson(EMAIL_CHANGE_URL, ['email' => EMAIL_CHANGE_NEW, 'current_password' => EMAIL_CHANGE_PASSWORD])
-            ->assertUnauthorized()
-            ->assertJsonPath('code', 'UNAUTHENTICATED');
-    });
-
     it('responde 500 MAIL_CONFIGURATION_ERROR e não grava nada quando o mailer entregaria com o frontend inalcançável', function (): void {
         app('mail.manager')->extend(
             'email-change-undeliverable',

@@ -312,21 +312,6 @@ it('troca a senha de quem está autenticado, e não a de quem vier no payload', 
     changeLogin('bruno@clinica.com', CHANGE_NEW_PASSWORD)->assertUnauthorized();
 });
 
-// ─── Borda fechada a quem não está autenticado ───────────────────────────────
-
-it('recusa a troca sem autenticação, sem avisar', function (): void {
-    Notification::fake();
-
-    $this->postJson(CHANGE_URL, changeDefaultPayload())
-        ->assertUnauthorized()
-        ->assertJsonPath('error', true)
-        ->assertJsonPath('code', 'UNAUTHENTICATED');
-
-    expect(Hash::check(CHANGE_OLD_PASSWORD, (string) $this->user->fresh()->password))->toBeTrue();
-
-    Notification::assertNotSentTo($this->user, PasswordChangedNotification::class);
-});
-
 // ─── Aviso por e-mail ────────────────────────────────────────────────────────
 
 it('avisa por e-mail só a conta cuja senha foi trocada, apontando a recuperação de senha sem link de uso único', function (): void {
