@@ -497,7 +497,7 @@ curl -s -X POST http://localhost/api/v1/auth/login \
   -d '{"email":"admin@luxclin.app.br","password":"password"}'
 ```
 
-Deve retornar `{"data": {...}}` com `access_token` e `refresh_token`. Erro aqui, com o health check em `ok`, aponta para o client de Password Grant: confira o `PassportSeeder` e as chaves RSA. Em produção a API não é pública: a prova é entrar pelo `https://app.luxclin.app.br` com o owner provisionado (seção 14.9).
+Deve retornar `{"data": {...}}` com `access_token` e `refresh_token`. Erro aqui, com o health check em `ok`, aponta para o client de Password Grant: confira o `PassportSeeder` e as chaves RSA. Em produção a API não é pública: a prova é entrar pelo `https://web.luxclin.app.br` com o owner provisionado (seção 14.9).
 
 ### Checklist final
 
@@ -513,7 +513,7 @@ Desenvolvimento:
 Produção (cada item com o comando da seção 14.9, passo 12):
 
 - [ ] health interno e público em `200` com os três serviços em `ok`
-- [ ] login pelo `app.luxclin.app.br`
+- [ ] login pelo `web.luxclin.app.br`
 - [ ] `queue:heartbeat-check` responde que o worker está vivo
 - [ ] `/etc/cron.d/luxclin` com o scheduler, a renovação e a limpeza, e `schedule:list` mostrando as seis rotinas (seção 11)
 - [ ] `ABACATEPAY_*`, `MAIL_LEGAL_LINE` e `OPERATOR_ALERT_EMAIL` preenchidas, `BillingPriceSeeder` e `billing:catalog-sync` rodados e o webhook cadastrado (seção 10)
@@ -678,7 +678,7 @@ Qualquer saída diferente de 0 deixa o job vermelho.
 
 ### 14.5 nginx
 
-O template é [`docker/nginx/templates/default.conf.template`](../docker/nginx/templates/default.conf.template), com `${APP_DOMAIN}` e `${API_DOMAIN}` preenchidos na subida pelo `envsubst` da imagem oficial. Os nomes vêm do `.env` (`app.luxclin.app.br` e `api.luxclin.app.br`, registros A para a VPS).
+O template é [`docker/nginx/templates/default.conf.template`](../docker/nginx/templates/default.conf.template), com `${APP_DOMAIN}` e `${API_DOMAIN}` preenchidos na subida pelo `envsubst` da imagem oficial. Os nomes vêm do `.env` (`web.luxclin.app.br` e `api.luxclin.app.br`, registros A para a VPS).
 
 | Listener | Host | O que faz |
 |---|---|---|
@@ -789,7 +789,7 @@ Para subir a produção do zero, ou recriá-la noutra máquina, usando só os tr
 
 1. **Chaves, na sua máquina.** Um par SSH para o pipeline (`ssh-keygen -t ed25519 -f luxclin-deploy -N '' -C luxclin-deploy`): a privada vai para o secret `DEPLOY_SSH_KEY`, a pública para o `DEPLOY_PUBKEY`. A chave do operador é a sua, de uso pessoal.
 2. **A VPS.** Ubuntu 24.04 zerado. Anote o IP e a impressão digital da chave de host que o provedor mostra.
-3. **DNS** (Cloudflare): registros A de `app` e `api` para o IP, em **DNS only**, sem AAAA. Confira antes de seguir: `dig +short app.luxclin.app.br` e `dig +short api.luxclin.app.br` devolvem o IP.
+3. **DNS** (Cloudflare): registros A de `web` e `api` para o IP, em **DNS only**, sem AAAA. Confira antes de seguir: `dig +short web.luxclin.app.br` e `dig +short api.luxclin.app.br` devolvem o IP.
 4. **O `BACKEND_ENV`** a partir do [`.env.production.example`](../.env.production.example), com os segredos da seção 14.8, o token do bucket clínico do R2, as chaves do Resend, da AbacatePay e do Sentry e os tokens do ML. O `WEB_ENV` precisa de `API_URL=http://nginx:8080`; o `ML_ENV`, dos tokens que casam com os do backend.
 5. **Secrets e variáveis** nos três repositórios (seção 14.3.2). O `DEPLOY_KNOWN_HOSTS` sai de `ssh-keyscan -t ed25519 <ip>`, conferido contra a impressão digital do passo 2.
 6. **O repositório na VPS**, como root (antes do bootstrap, o root ainda entra por SSH). Na primeira VPS a `main` ainda não tem a pilha de deploy: ela entra pela `develop` e só vai para a `main` no passo 10, quando a VPS e os secrets estiverem prontos. Por isso a cópia sai da `develop`, ou do commit exato que vai ser publicado; numa VPS que substitui outra, da `main`.
@@ -819,7 +819,7 @@ Para subir a produção do zero, ou recriá-la noutra máquina, usando só os tr
 
    Instala Docker (repositório oficial, chave conferida pela impressão digital), `ufw` só com 22, 80 e 443 de entrada, swap, os usuários `deploy` (grupo `docker`, só com a chave do pipeline) e o operador (sudo sem senha), copia a pilha para o `DEPLOY_PATH`, monta o `.env` com as três tags em `nao-publicada`, cria `web.env` e `ml.env` vazios, grava a credencial de pull, emite o certificado em standalone, sobe `pgsql`, `redis` e `nginx` e instala o `/etc/cron.d/luxclin` e o logrotate. Numa VPS recém-criada ele espera até 5 minutos pelo lock do apt, que o cloud-init segura.
 
-   **Se a emissão do certificado falhar** (DNS que ainda não propagou, porta 80 fechada no provedor), não insista contra o Let's Encrypt de produção, que limita as tentativas: ponha `CERTBOT_SERVER=https://acme-staging-v02.api.letsencrypt.org/directory` e rode de novo até a emissão de teste passar. O bootstrap não troca um certificado que já existe, então, antes de voltar ao de produção, apague o de teste e pare o nginx: `docker compose -f docker-compose.prod.yml stop nginx` e `docker compose -f docker-compose.prod.yml run --rm certbot delete --non-interactive --cert-name app.luxclin.app.br`, como o usuário de deploy no `DEPLOY_PATH`; depois esvazie o `CERTBOT_SERVER` e rode o bootstrap. Esta volta não foi ensaiada.
+   **Se a emissão do certificado falhar** (DNS que ainda não propagou, porta 80 fechada no provedor), não insista contra o Let's Encrypt de produção, que limita as tentativas: ponha `CERTBOT_SERVER=https://acme-staging-v02.api.letsencrypt.org/directory` e rode de novo até a emissão de teste passar. O bootstrap não troca um certificado que já existe, então, antes de voltar ao de produção, apague o de teste e pare o nginx: `docker compose -f docker-compose.prod.yml stop nginx` e `docker compose -f docker-compose.prod.yml run --rm certbot delete --non-interactive --cert-name web.luxclin.app.br`, como o usuário de deploy no `DEPLOY_PATH`; depois esvazie o `CERTBOT_SERVER` e rode o bootstrap. Esta volta não foi ensaiada.
 
 9. **Segunda rodada, depois de entrar como operador.** O SSH só é endurecido (sem senha e sem root) depois que o operador entrou uma vez com a própria chave, para ninguém ficar trancado fora. Noutro terminal, `ssh <operador>@<ip>`; então, dessa sessão, `sudo bash /root/luxclin-backend/deploy/bootstrap.sh /root/luxclin-bootstrap.env`. Repita até sobrarem só as pendências do backup adiado.
 10. **Primeiros deploys, nesta ordem:** backend, web e ML. Na primeira VPS, o deploy de cada repositório nasce do merge `develop` → `main`: o CI verde no push da `main` dispara o `deploy.yml`. Faça o merge do backend, espere o deploy dele ficar verde, depois o do front e por último o do ML. Numa VPS que substitui outra, com a `main` já publicada, é Actions → o workflow de deploy → Re-run all jobs da última execução na `main`. A partir do primeiro deploy, a `main` é o que está publicado. O primeiro deploy do backend roda o `migrate` em banco vazio, que carrega o `database/schema/pgsql-schema.sql`.
@@ -855,7 +855,7 @@ Para subir a produção do zero, ou recriá-la noutra máquina, usando só os tr
     swapon --show && free -h
     ```
 
-    E o login do owner provisionado pelo `https://app.luxclin.app.br`, depois de definir a senha pelo e-mail de onboarding.
+    E o login do owner provisionado pelo `https://web.luxclin.app.br`, depois de definir a senha pelo e-mail de onboarding.
 13. **Recriação com dados:** se a VPS substitui outra, restaure o último backup (seção 14.11) e republique o backend, para o `migrate` levar o banco restaurado ao schema atual.
 14. **Limpeza:** apague o que tem segredo e já cumpriu o papel: `shred -u /root/luxclin-bootstrap.env /root/luxclin-backend.env` e `rm -rf /root/luxclin-backend /root/luxclin-backend.tar.gz`. Rodar o bootstrap de novo depois exige refazer os passos 6 e 7 (abaixo).
 
@@ -997,7 +997,7 @@ O ensaio local cobriu a pilha, o pipeline com rollback (passos do `deploy.yml` c
 O que depende de conta, painel ou decisão, e não de código:
 
 1. Contratar a VPS até 19/10 (Hostinger KVM 2, Ubuntu 24.04).
-2. DNS na Cloudflare: registros A de `app` e `api` para a VPS, em DNS only.
+2. DNS na Cloudflare: registros A de `web` e `api` para a VPS, em DNS only.
 3. Bucket R2 clínico privado, com o próprio token.
 4. Domínio no Resend (SPF, DKIM e `_dmarc` com `p=none`), a chave de API e o webhook para `https://api.luxclin.app.br/api/webhooks/resend`.
 5. Projeto `luxclin-backend` no Sentry e o DSN (`SENTRY_LARAVEL_DSN` no `BACKEND_ENV`), com "Prevent Storing of IP Addresses" ligado; o monitor de uptime no health público (LUX-242).
