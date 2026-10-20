@@ -14,14 +14,21 @@ use Sentry\Transport\Result;
 use Sentry\Transport\ResultStatus;
 use Sentry\Transport\TransportInterface;
 
-dataset('rotinas agendadas', [
-    'ml:build-features' => ['ml:build-features', '10 3 * * *', 'ml-build-features', 'A materialização da feature store falhou.'],
-    'clinic:process-trials' => ['clinic:process-trials', '0 4 * * *', 'clinic-process-trials', 'A rotina do teste gratuito falhou.'],
-    'billing:reconcile' => ['billing:reconcile', '5 4 * * *', 'billing-reconcile', 'A reconciliação diária com o gateway de pagamento falhou.'],
-    'billing:process' => ['billing:process', '15 4 * * *', 'billing-process', 'A rotina da régua de acesso por assinatura falhou.'],
-    'clinic:discard-expired-registrations' => ['clinic:discard-expired-registrations', '30 4 * * *', 'clinic-discard-expired-registrations', 'O descarte das intenções de cadastro vencidas falhou.'],
-    'portal:discard-expired-registrations' => ['portal:discard-expired-registrations', '35 4 * * *', 'portal-discard-expired-registrations', 'O descarte das intenções de autocadastro do portal vencidas falhou.'],
-]);
+function scheduledRoutines(): array
+{
+    return [
+        'ml:build-features' => ['ml:build-features', '10 3 * * *', 'ml-build-features', 'A materialização da feature store falhou.'],
+        'clinic:process-trials' => ['clinic:process-trials', '0 4 * * *', 'clinic-process-trials', 'A rotina do teste gratuito falhou.'],
+        'billing:reconcile' => ['billing:reconcile', '5 4 * * *', 'billing-reconcile', 'A reconciliação diária com o gateway de pagamento falhou.'],
+        'billing:process' => ['billing:process', '15 4 * * *', 'billing-process', 'A rotina da régua de acesso por assinatura falhou.'],
+        'clinic:discard-expired-registrations' => ['clinic:discard-expired-registrations', '30 4 * * *', 'clinic-discard-expired-registrations', 'O descarte das intenções de cadastro vencidas falhou.'],
+        'portal:discard-expired-registrations' => ['portal:discard-expired-registrations', '35 4 * * *', 'portal-discard-expired-registrations', 'O descarte das intenções de autocadastro do portal vencidas falhou.'],
+    ];
+}
+
+dataset('rotinas agendadas', fn (): array => scheduledRoutines());
+
+dataset('rotinas sem monitor de cron', fn (): array => array_diff_key(scheduledRoutines(), ['clinic:process-trials' => true]));
 
 function scheduledRoutine(string $command): ScheduledEvent
 {
@@ -91,36 +98,47 @@ it('mantém horário, sem sobreposição e servidor único da rotina', function 
         ->and($event->onOneServer)->toBeTrue();
 })->with('rotinas agendadas');
 
-it('com o Sentry ativo, a execução bem-sucedida manda check-in em andamento e depois ok com o slug da rotina', function (string $command, string $expression, string $slug): void {
+it('com o Sentry ativo, a execução bem-sucedida do teste gratuito manda check-in em andamento e depois ok', function (): void {
     $sent = captureCheckIns('https://public@sentry.invalid/1');
     app(ConsoleSchedulingIntegration::class)->boot();
     Log::spy();
 
-    runRoutineCallbacks(scheduledRoutine($command), 0);
+    runRoutineCallbacks(scheduledRoutine('clinic:process-trials'), 0);
 
-    expect($sent->getArrayCopy())->toBe([[$slug, 'in_progress'], [$slug, 'ok']]);
+    expect($sent->getArrayCopy())->toBe([['clinic-process-trials', 'in_progress'], ['clinic-process-trials', 'ok']]);
     Log::shouldNotHaveReceived('error');
-})->with('rotinas agendadas');
+});
 
-it('com o Sentry ativo, a execução que falha manda check-in de erro e mantém o log de erro da rotina', function (string $command, string $expression, string $slug, string $failureMessage): void {
+it('com o Sentry ativo, a falha do teste gratuito registra o log de erro antes do check-in de erro', function (): void {
     $sent = captureCheckIns('https://public@sentry.invalid/1');
     app(ConsoleSchedulingIntegration::class)->boot();
-    Log::spy();
+    Log::shouldReceive('error')->once()->with('A rotina do teste gratuito falhou.')
+        ->andReturnUsing(fn () => $sent->append('log'));
 
-    runRoutineCallbacks(scheduledRoutine($command), 1);
+    runRoutineCallbacks(scheduledRoutine('clinic:process-trials'), 1);
 
-    expect($sent->getArrayCopy())->toBe([[$slug, 'in_progress'], [$slug, 'error']]);
-    Log::shouldHaveReceived('error')->once()->with($failureMessage);
-})->with('rotinas agendadas');
+    expect($sent->getArrayCopy())->toBe([['clinic-process-trials', 'in_progress'], 'log', ['clinic-process-trials', 'error']]);
+});
 
-it('sem DSN, a rotina executa os callbacks e nenhum check-in é enviado', function (string $command, string $expression, string $slug, string $failureMessage): void {
-    expect(config('sentry.dsn'))->toBeEmpty();
-
-    $sent = captureCheckIns(null);
+it('com o Sentry ativo, a rotina sem monitor não manda check-in e mantém o log de erro da falha', function (string $command, string $expression, string $slug, string $failureMessage): void {
+    $sent = captureCheckIns('https://public@sentry.invalid/1');
+    app(ConsoleSchedulingIntegration::class)->boot();
     Log::spy();
 
     runRoutineCallbacks(scheduledRoutine($command), 1);
 
     expect($sent->getArrayCopy())->toBe([]);
     Log::shouldHaveReceived('error')->once()->with($failureMessage);
-})->with('rotinas agendadas');
+})->with('rotinas sem monitor de cron');
+
+it('sem DSN, a falha do teste gratuito mantém o log de erro e nenhum check-in é enviado', function (): void {
+    expect(config('sentry.dsn'))->toBeEmpty();
+
+    $sent = captureCheckIns(null);
+    Log::spy();
+
+    runRoutineCallbacks(scheduledRoutine('clinic:process-trials'), 1);
+
+    expect($sent->getArrayCopy())->toBe([]);
+    Log::shouldHaveReceived('error')->once()->with('A rotina do teste gratuito falhou.');
+});

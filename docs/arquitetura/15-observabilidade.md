@@ -4,8 +4,8 @@ A pergunta que este documento responde é "quando a API falhar em produção, co
 A resposta está partida em dois, porque metade dela não cabe no repositório: **o que instrumenta**
 vive aqui e foi entregue pela LUX-100; **o que avisa** vive no painel do Sentry e depende de URL
 pública e de tráfego real, então saiu para a [LUX-242](https://gabhenkar.atlassian.net/browse/LUX-242),
-na mesma sprint do deploy (LUX-99), que o configurou em 20/10/2026 e pôs o monitor de cron nas rotinas
-agendadas.
+na mesma sprint do deploy (LUX-99). A LUX-242 o configurou em 20/10/2026 e pôs o monitor de cron na
+rotina que elimina os dados do teste gratuito vencido.
 
 Este documento trata só da API. O Sentry do frontend, projeto próprio, está no
 `docs/arquitetura/11-observabilidade.md` do repositório `luxclin-frontend`.
@@ -25,7 +25,7 @@ Este documento trata só da API. O Sentry do frontend, projeto próprio, está n
 | `app/Services/Observability/OperatorAlerter.php` | Alerta ao operador de situação que exige ação manual: `error` no log e e-mail |
 | `app/Enums/OperatorAlertType.php` | Os tipos de alerta, com título e janela anti-repetição |
 | `app/Http/Controllers/Api/V1/HealthController.php` | O que o monitor de uptime bate |
-| `routes/console.php` | As seis rotinas agendadas, cada uma com `sentryMonitor('<slug>')`, o check-in do monitor de cron |
+| `routes/console.php` | As seis rotinas agendadas; só a `clinic:process-trials` tem `sentryMonitor('clinic-process-trials')`, o check-in do monitor de cron |
 | `bootstrap/app.php` | `Integration::handles($exceptions)` — o que o Laravel considera reportável sobe ao Sentry |
 
 ## A ferramenta: Sentry
@@ -249,34 +249,48 @@ e-mail aos membros da organização, no máximo 1 a cada 30 minutos e sem dado p
 Slack, porque a integração com Slack não entra no plano gratuito. O disparo foi provado em 20/10/2026
 pelo "Send Test Notification" da regra, com o e-mail recebido.
 
-**Os monitores de cron.** As seis rotinas de `routes/console.php` mandam check-in ao Sentry pela macro
-`sentryMonitor` do `sentry-laravel`: um no início (`in_progress`) e um no fim (`ok` ou `error`). O
-check-in de início leva a configuração do monitor, com a expressão cron e o fuso tirados do próprio
-agendamento, e o Sentry cria o monitor no primeiro check-in que recebe. Um cron do host parado aparece
-como check-in perdido, que é o sinal que faltava: sem ele, a eliminação do teste gratuito deixaria de
-acontecer sem erro nenhum. O slug é fixo, o nome do comando com `:` trocado por `-`, para o monitor não
-depender do slug que o SDK derivaria:
+**O monitor de cron.** Só o `clinic:process-trials` manda check-in ao Sentry, pela macro
+`sentryMonitor('clinic-process-trials')` do `sentry-laravel`: um no início (`in_progress`) e um no fim
+(`ok` ou `error`). O check-in de início leva a configuração do monitor, com a expressão cron e o fuso
+tirados do próprio agendamento, e o Sentry cria o monitor no primeiro check-in que recebe. Um cron do
+host parado aparece como check-in perdido, que é o sinal que faltava: sem ele, a eliminação do teste
+gratuito deixaria de acontecer sem erro nenhum. O slug é fixo, o nome do comando com `:` trocado por
+`-`, para o monitor não depender do slug que o SDK derivaria. A margem do check-in e a duração máxima
+não são passadas à macro, então ficam no padrão do Sentry. O `sentryMonitor` vem depois do `onFailure`
+da rotina, para o `Log::error` dela rodar antes do check-in de erro.
 
-| Comando | Slug |
+**Por que só essa rotina.** O plano gratuito do Sentry tem 1 monitor de cron (cada extra
+custa US$ 0,78). Decisão de 20/10/2026: o monitor fica na `clinic:process-trials`, a única rotina que
+elimina a clínica inteira, prontuário incluso
+([18-teste-gratuito-ciclo-de-vida.md](18-teste-gratuito-ciclo-de-vida.md)). As outras cinco
+(`ml:build-features`, `billing:reconcile`, `billing:process`, `clinic:discard-expired-registrations` e
+`portal:discard-expired-registrations`) não têm monitor: a falha delas sai no `Log::error` do
+`onFailure`, que chega ao Sentry pelo `sentry_logs`. Um cron do host parado aparece para elas só
+pelo monitor da `clinic:process-trials`, que roda no mesmo cron. Se um deploy anterior a esta decisão
+tiver criado os monitores das outras cinco no painel, eles são apagados à mão em Crons.
+
+Sem DSN (dev, CI e teste) a integração fica inativa e o agendamento roda igual, sem check-in. O
+monitor só aparece em Crons, no painel, depois da primeira execução publicada.
+
+Limites do plano gratuito (Developer), conferidos em https://sentry.io/pricing/ em 20/10/2026:
+
+| Item | Cota |
 |---|---|
-| `ml:build-features` | `ml-build-features` |
-| `clinic:process-trials` | `clinic-process-trials` |
-| `billing:reconcile` | `billing-reconcile` |
-| `billing:process` | `billing-process` |
-| `clinic:discard-expired-registrations` | `clinic-discard-expired-registrations` |
-| `portal:discard-expired-registrations` | `portal-discard-expired-registrations` |
+| Erros | 5 mil por mês |
+| Logs | 5 GB, com lookback de 30 dias |
+| Spans | 5 milhões |
+| Monitor de uptime | 1 |
+| Monitor de cron | 1 (extra a US$ 0,78) |
+| Monitores de métrica | 20 |
+| Usuários na organização | 1 |
+| Histórico | 30 dias |
+| Alerta | só por e-mail, sem integrações (Slack fora) |
 
-Sem DSN (dev, CI e teste) a integração fica inativa e o agendamento roda igual, sem check-in. Os
-monitores só aparecem em Crons, no painel, depois da primeira execução publicada.
-
-Limites do plano gratuito a respeitar (confirmados em 10/09/2026): 5 mil erros por mês, 5 GB de
-logs com lookback de 30 dias, 1 monitor de uptime, 1 usuário na organização e Slack fora do plano.
-**A cota de monitores de cron do plano gratuito precisa cobrir os seis:** o check-in de um monitor além
-da cota é descartado sem erro. Se faltar cota, o `sentryMonitor` fica só nas rotinas que couberem, com o
-`clinic:process-trials` em primeiro. O `SENTRY_TRACES_SAMPLE_RATE=0.2` recorta o volume de **transação
-de performance**, que tem cota própria. Ele não protege o teto de 5 mil erros: erro sobe
-independentemente dessa taxa, porque quem amostraria erro é o `sample_rate`, que este projeto não
-configura e cujo default é `1.0`.
+A conta está no teste de 14 dias do plano Business até ~29/10/2026; depois dele cai no gratuito, e
+o que está ligado no painel e no código já cabe nessas cotas. O `SENTRY_TRACES_SAMPLE_RATE=0.2`
+recorta o volume de **transação de performance**, que tem cota própria. Ele não protege o teto de
+5 mil erros: erro sobe independentemente dessa taxa, porque quem amostraria erro é o `sample_rate`,
+que este projeto não configura e cujo default é `1.0`.
 
 ### A ressalva do 503 de manutenção
 
