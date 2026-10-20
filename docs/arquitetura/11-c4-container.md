@@ -106,7 +106,7 @@ flowchart LR
     backup[("Bucket de backup<br/>B2 ou R2 · adiado")]
     sentry["Sentry"]
 
-    browser -->|"HTTPS app.luxclin.app.br"| nginx
+    browser -->|"HTTPS web.luxclin.app.br"| nginx
     providers -->|"HTTPS api.luxclin.app.br<br/>POST /api/webhooks/*"| nginx
     monitor -->|"GET /api/health"| nginx
     nginx -->|"proxy"| web
@@ -132,7 +132,7 @@ flowchart LR
 
 | Elemento | O que importa |
 |---|---|
-| nginx | Único serviço com `ports`. `app.luxclin.app.br` vai para o Next; `api.luxclin.app.br` só deixa passar `POST /api/webhooks/*` e `GET`/`HEAD /api/health`; o listener 8080, não publicado, serve a API inteira para o Next e para o ML |
+| nginx | Único serviço com `ports`. `web.luxclin.app.br` vai para o Next; `api.luxclin.app.br` só deixa passar `POST /api/webhooks/*` e `GET`/`HEAD /api/health`; o listener 8080, não publicado, serve a API inteira para o Next e para o ML |
 | app e worker | A mesma imagem do GHCR, em papéis diferentes; a publicação recria os dois juntos |
 | pgsql e redis | Sem porta publicada; volumes `pgsql-data` e `redis-data` |
 | web e ml | Imagens dos repositórios do front e do ML, publicadas pelo pipeline de cada um |
