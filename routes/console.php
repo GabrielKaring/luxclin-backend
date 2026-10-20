@@ -23,7 +23,8 @@ Schedule::command('clinic:process-trials')
     ->onOneServer()
     ->onFailure(function (): void {
         Log::error('A rotina do teste gratuito falhou.');
-    });
+    })
+    ->sentryMonitor('clinic-process-trials');
 
 Schedule::command('billing:reconcile')
     ->dailyAt('04:05')

@@ -66,7 +66,7 @@ ou o documento de arquitetura que detalha a decisão.
 | ID | Requisito | Prioridade | Status | Onde está |
 |---|---|---|---|---|
 | RNF-23 | A API deve ter monitoramento de erros e desempenho, log estruturado com retenção de 30 dias e um endpoint de saúde que verifica banco, Redis e storage: banco ou Redis fora responde `503` (`unavailable`), storage fora responde `200` (`degraded`), e o estado do worker e da limpeza de tokens vem no corpo só como informação | Importante | Entregue | [15-observabilidade.md](../arquitetura/15-observabilidade.md); `GET /api/health` (`HealthController`, `HealthCheckService`); [deploy.md, seção 12](../deploy.md) |
-| RNF-24 | O ambiente publicado deve alertar por e-mail quando a taxa de erro ou o tempo de resposta passarem do limite, e um monitor de disponibilidade deve consultar o endpoint de saúde a cada 5 minutos. Já existe o alerta ao operador por e-mail para as situações de cobrança que exigem ação manual (RF-15.13); a regra de alerta e o monitor no painel de observabilidade ficam com a LUX-242 | Importante | Planejado | [15-observabilidade.md](../arquitetura/15-observabilidade.md); `OperatorAlertNotification`; depende da publicação em produção |
+| RNF-24 | O ambiente publicado deve alertar por e-mail quando a taxa de erro ou o tempo de resposta passarem do limite, e um monitor de disponibilidade deve consultar o endpoint de saúde a cada 5 minutos. O alerta ao operador por e-mail cobre as situações de cobrança que exigem ação manual (RF-15.13) | Importante | Entregue | [15-observabilidade.md](../arquitetura/15-observabilidade.md), "O que está ligado no painel"; `OperatorAlertNotification` |
 
 ## CI/CD e implantação
 

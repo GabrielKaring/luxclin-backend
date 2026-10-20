@@ -137,10 +137,9 @@ móvel nativo e integração com agendas externas.
 
 Situação das user stories: 15 Entregue.
 
-Requisitos não funcionais: 30, em [03-requisitos-nao-funcionais.md](03-requisitos-nao-funcionais.md): 27
-Entregue, 2 Em andamento (RNF-05, IP real do cliente provado na produção publicada; e RNF-25, primeira
-publicação na VPS e destino do backup) e 1 Planejado (RNF-24, regra de alerta e monitor de
-disponibilidade no painel de observabilidade).
+Requisitos não funcionais: 30, em [03-requisitos-nao-funcionais.md](03-requisitos-nao-funcionais.md): 28
+Entregue e 2 Em andamento (RNF-05, IP real do cliente provado na produção publicada; e RNF-25, primeira
+publicação na VPS e destino do backup).
 
 Situação dos RF: 106 Entregue.
 
