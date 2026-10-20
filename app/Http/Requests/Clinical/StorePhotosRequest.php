@@ -26,8 +26,8 @@ class StorePhotosRequest extends FormRequest
 
     public function rules(): array
     {
-        $maxPhotos = min((int) config('clinical.max_photos_per_request', 10), self::HARD_MAX_PHOTOS);
-        $maxDimension = min((int) config('clinical.max_photo_dimension', 4000), self::HARD_MAX_DIMENSION);
+        $maxPhotos = $this->maxPhotos();
+        $maxDimension = $this->maxDimension();
 
         return [
             'type' => ['required', Rule::enum(ClinicalRecordPhotoType::class)],
@@ -42,11 +42,38 @@ class StorePhotosRequest extends FormRequest
         ];
     }
 
+    public function messages(): array
+    {
+        $notImage = 'A foto precisa ser JPEG ou PNG.';
+
+        return [
+            'photos.required' => 'Escolha ao menos uma foto.',
+            'photos.min' => 'Escolha ao menos uma foto.',
+            'photos.max' => "Envie no máximo {$this->maxPhotos()} fotos por vez.",
+            'photos.*.uploaded' => 'Não foi possível receber a foto. Tente de novo.',
+            'photos.*.file' => $notImage,
+            'photos.*.image' => $notImage,
+            'photos.*.mimes' => $notImage,
+            'photos.*.max' => 'A foto passa de 5 MB.',
+            'photos.*.dimensions' => "A foto passa de {$this->maxDimension()} px de lado.",
+        ];
+    }
+
     public function bodyParameters(): array
     {
         return [
             'type' => ['description' => 'Momento da foto: before ou after.', 'example' => 'before'],
             'photos' => ['description' => 'Imagens JPEG/PNG (máx. 10, 5MB cada).'],
         ];
+    }
+
+    private function maxPhotos(): int
+    {
+        return min((int) config('clinical.max_photos_per_request', 10), self::HARD_MAX_PHOTOS);
+    }
+
+    private function maxDimension(): int
+    {
+        return min((int) config('clinical.max_photo_dimension', 4000), self::HARD_MAX_DIMENSION);
     }
 }
