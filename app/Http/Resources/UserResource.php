@@ -74,6 +74,7 @@ class UserResource extends JsonResource
             'roles' => $this->getRoleNames(),
             'permissions' => $this->visiblePermissions ?? $this->getAllPermissions()->pluck('name'),
             'is_active' => $this->is_active,
+            'is_professional' => $this->professionalProfile !== null,
             'pending_activation' => is_null($this->email_verified_at),
             'email_verified_at' => $this->email_verified_at,
             'created_at' => $this->created_at,

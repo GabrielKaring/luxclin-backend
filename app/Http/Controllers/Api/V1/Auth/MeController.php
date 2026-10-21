@@ -61,6 +61,7 @@ class MeController extends Controller
         'roles' => ['owner'],
         'permissions' => ['appointments.view-all', 'settings.manage-team', 'billing.manage'],
         'is_active' => true,
+        'is_professional' => false,
         'pending_activation' => false,
         'email_verified_at' => '2026-10-01T12:00:00.000000Z',
         'created_at' => '2026-10-01T12:00:00.000000Z',

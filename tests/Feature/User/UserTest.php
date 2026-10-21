@@ -157,6 +157,7 @@ it('POST /api/v1/users retorna 422 para e-mail duplicado', function (): void {
         'name' => 'Duplicado',
         'email' => $existente->email,
         'role' => 'professional',
+        'job_title' => 'Biomédica esteta',
     ])
         ->assertUnprocessable()
         ->assertJsonPath('details.email', ['E-mail já está em uso.']);
