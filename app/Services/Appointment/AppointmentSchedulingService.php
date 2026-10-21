@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Appointment;
 
 use App\DTOs\Appointment\ConflictingReservation;
+use App\DTOs\Appointment\UnfinishedAppointmentsData;
 use App\Enums\AppointmentStatus;
 use App\Enums\PermissionName;
 use App\Enums\ResourceConflictKind;
@@ -46,6 +47,12 @@ class AppointmentSchedulingService
     /** Cancelamento com menos antecedência que isto é marcado como tardio (horas). */
     private const LATE_CANCELLATION_HOURS = 2;
 
+    /** Quanto tempo depois do término o atendimento em andamento passa a contar como não finalizado (minutos). */
+    private const UNFINISHED_TOLERANCE_MINUTES = 60;
+
+    /** Quantos atendimentos não finalizados a lista devolve; o total conta todos. */
+    private const UNFINISHED_LIMIT = 50;
+
     public function __construct(
         private readonly AppointmentRepositoryInterface $appointments,
         private readonly ProcedureRepositoryInterface $procedures,
@@ -61,11 +68,6 @@ class AppointmentSchedulingService
     ) {}
 
     /**
-     * Cria um agendamento validando profissional + sala + equipamento.
-     *
-     * A verificação prévia rejeita o conflito já visível e devolve qual recurso
-     * está ocupado; contra concorrência valem as travas (doc 06) e as constraints do banco.
-     *
      * @param array{
      *     client_id: string,
      *     professional_id: string,
@@ -97,14 +99,6 @@ class AppointmentSchedulingService
     }
 
     /**
-     * Reagenda/edita um agendamento revalidando os três recursos, agora
-     * ignorando o próprio agendamento — sem isso ele conflitaria consigo mesmo,
-     * já que o horário que ocupa hoje está livre para ele.
-     *
-     * A constraint EXCLUDE do banco não conflita com a própria linha num UPDATE,
-     * então a exclusão precisa ser explícita apenas na verificação em PHP; a
-     * rede do banco continua valendo contra terceiros.
-     *
      * @param array{
      *     professional_id: string,
      *     procedure_id: string,
@@ -137,13 +131,6 @@ class AppointmentSchedulingService
     }
 
     /**
-     * Valida o que marcar e reagendar exigem igualmente — procedimento e sala
-     * ativos da clínica, antecedência mínima, janela de funcionamento e
-     * compatibilidade dos recursos — e devolve o intervalo já em UTC.
-     *
-     * A ordem importa: é ela que define qual campo erra quando o payload tem
-     * mais de um problema.
-     *
      * @param array{
      *     professional_id: string,
      *     procedure_id: string,
@@ -173,19 +160,12 @@ class AppointmentSchedulingService
 
         $startsAt = $this->timeRules->parse($clinic, $data['starts_at']);
 
-        // Na criação a antecedência vale sempre — inclusive para recusar horário
-        // passado. Na edição ela só protege o horário futuro: reenviar o horário
-        // intacto dispensa a regra, e apontar o registro para um horário que já
-        // passou é o caso de uso de quem corrige o que de fato aconteceu.
         if ($current === null || ($startsAt->ne($current->starts_at) && $startsAt->isFuture())) {
             $this->timeRules->assertMinimumAdvance($startsAt);
         }
 
-        // Término calculado a partir da duração do procedimento.
         $endsAt = $startsAt->copy()->addMinutes($procedure->duration_minutes);
 
-        // A janela é conferida sempre: mesmo com o início intacto, um
-        // procedimento mais longo pode estourar o fechamento da clínica.
         $this->timeRules->assertWithinBusinessHours($clinic, $startsAt, $endsAt);
 
         $assigning = $current === null || strcasecmp($current->professional_id, $data['professional_id']) !== 0;
@@ -204,9 +184,6 @@ class AppointmentSchedulingService
     }
 
     /**
-     * Persiste o agendamento com os recursos travados e verificados, traduzindo
-     * qualquer conflito para a resposta que o front espera.
-     *
      * @param array{
      *     professional_id: string,
      *     procedure_id: string,
@@ -239,9 +216,6 @@ class AppointmentSchedulingService
                 );
             });
         } catch (ResourceConflictException $e) {
-            // Tanto a verificação prévia quanto a violação de constraint chegam
-            // aqui; identifica o recurso e anexa as alternativas num único
-            // ponto, fora da transação já revertida.
             throw $this->identified($e, $plan, $data, $editingId)->withSuggestions(
                 $this->nextFreeSlots($plan, $data['professional_id'], $data['room_id'], $editingId)
             );
@@ -249,9 +223,6 @@ class AppointmentSchedulingService
     }
 
     /**
-     * Aponta o agendamento que ocupa o recurso, relendo-o quando o conflito veio
-     * da constraint do banco; se ele não existe mais, o conflito segue genérico.
-     *
      * @param array{
      *     professional_id: string,
      *     room_id: string
@@ -285,9 +256,6 @@ class AppointmentSchedulingService
     }
 
     /**
-     * Trava profissional, salas, equipamentos e o agendamento editado, nessa ordem;
-     * se a linha mudou antes da trava, volta ao savepoint e refaz com ela relida.
-     *
      * @param array{
      *     professional_id: string,
      *     procedure_id: string,
@@ -354,11 +322,6 @@ class AppointmentSchedulingService
     }
 
     /**
-     * Lista os agendamentos da agenda em um intervalo (dia ou semana),
-     * opcionalmente filtrados por profissional, com relações carregadas. Sem
-     * acesso à agenda da clínica, a lista é a do próprio ator, e o filtro de
-     * profissional pedido é ignorado.
-     *
      * @return Collection<int, Appointment>
      */
     public function list(User $actor, string $from, ?string $to = null, ?string $professionalId = null): Collection
@@ -384,11 +347,18 @@ class AppointmentSchedulingService
         return $appointment;
     }
 
+    public function unfinished(User $actor): UnfinishedAppointmentsData
+    {
+        $endedBefore = Carbon::now()->subMinutes(self::UNFINISHED_TOLERANCE_MINUTES);
+        $professionalId = $actor->can(PermissionName::MedicalRecordsFullAccess->value) ? null : $actor->id;
+
+        return new UnfinishedAppointmentsData(
+            appointments: $this->appointments->inProgressEndedBefore($actor->clinic_id, $endedBefore, $professionalId, self::UNFINISHED_LIMIT),
+            total: $this->appointments->countInProgressEndedBefore($actor->clinic_id, $endedBefore, $professionalId),
+        );
+    }
+
     /**
-     * Slots livres do dia considerando os três recursos (profissional,
-     * equipamentos do procedimento e ao menos uma sala compatível livre), fora
-     * de ausência do profissional e de manutenção da sala e do equipamento.
-     *
      * @return list<string> horários de início em ISO 8601, em UTC
      *
      * @throws ValidationException

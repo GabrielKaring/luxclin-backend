@@ -18,6 +18,7 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
 use Knuckles\Scribe\Attributes\Response;
+use Knuckles\Scribe\Attributes\ResponseField;
 
 #[Group('Agendamentos', 'Agendamento com validação simultânea de recursos (permissões appointments.*)')]
 class AppointmentController extends Controller
@@ -68,6 +69,17 @@ class AppointmentController extends Controller
         );
 
         return AppointmentResource::collection($appointments);
+    }
+
+    #[Endpoint('Atendimentos não finalizados', 'Lista os atendimentos em andamento (in_progress) cujo término passou há mais de 60 minutos sem o prontuário finalizado; finalizar o prontuário conclui o atendimento e o tira da lista. Exige medical-records.create. Com medical-records.full-access saem os da clínica inteira; sem ela, só os do próprio profissional. Cada item traz client, professional, procedure, room e equipment_ids. Sem parâmetros. Devolve no máximo 50, por starts_at ascendente. '.self::PRICE_RULE)]
+    #[Response(['data' => [], 'meta' => ['total' => 0]], status: 200)]
+    #[ResponseField('meta.total', 'integer', 'Quantos atendimentos não finalizados existem no recorte do ator, inclusive os que passam do limite de 50 da lista')]
+    public function unfinished(Request $request): AnonymousResourceCollection
+    {
+        $unfinished = $this->scheduling->unfinished($request->user());
+
+        return AppointmentResource::collection($unfinished->appointments)
+            ->additional(['meta' => ['total' => $unfinished->total]]);
     }
 
     #[Endpoint('Detalhar agendamento', 'Retorna um agendamento com client, professional, procedure, room e equipment_ids. Exige appointments.view-all ou appointments.view-own; sem appointments.view-all, só o agendamento do próprio profissional. '.self::PRICE_RULE)]

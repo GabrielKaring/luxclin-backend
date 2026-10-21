@@ -116,6 +116,14 @@ disponibilidade (`/appointments/availability`) e os lookups do agendamento
 (`/procedures/{procedure}/professionals|rooms`) continuam só com `appointments.view-all`, porque
 servem a quem marca para qualquer profissional.
 
+A lista de atendimentos não finalizados (`GET /appointments/unfinished`) é o aviso de quem atende,
+não da agenda, e por isso exige `medical-records.create`: a recepção, com os padrões do papel, recebe
+403. Ela traz os agendamentos `in_progress` cujo término passou há mais de 60 minutos, tolerância
+fixada no `AppointmentSchedulingService`; finalizar o prontuário conclui o atendimento e o tira da
+lista. O alcance é o do prontuário: com `medical-records.full-access` (owner e admin, por padrão) a
+clínica inteira, e sem ela só os do próprio profissional. Saem no máximo 50, por `starts_at`
+ascendente, e `meta.total` conta todos os do recorte.
+
 O preço do agendamento segue a mesma ideia, decidido por `User::seesAppointmentPrice()`: ele sai
 para quem tem `financial.view-reports`, `appointments.view-all` ou `patients.view-own-portal`, ou
 seja, quem vê o financeiro, quem gere a agenda (a recepção inclusive, porque é ela quem informa o

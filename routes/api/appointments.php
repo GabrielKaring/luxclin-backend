@@ -15,7 +15,8 @@ use Illuminate\Support\Facades\Route;
 | lookups do agendamento exigem appointments.view-all; a leitura da agenda
 | aceita também appointments.view-own, recortada à do próprio profissional;
 | criar exige appointments.create; editar, confirmar, cancelar e marcar falta
-| exigem appointments.edit; o check-in exige appointments.check-in.
+| exigem appointments.edit; o check-in exige appointments.check-in. A lista
+| de atendimentos não finalizados exige medical-records.create.
 |
 */
 
@@ -24,6 +25,9 @@ Route::middleware('permission:appointments.view-all')->group(function (): void {
     Route::get('/procedures/{procedure}/professionals', [AppointmentLookupController::class, 'professionals']);
     Route::get('/procedures/{procedure}/rooms', [AppointmentLookupController::class, 'rooms']);
 });
+
+Route::get('/appointments/unfinished', [AppointmentController::class, 'unfinished'])
+    ->middleware('permission:medical-records.create');
 
 Route::middleware('permission:appointments.view-all|appointments.view-own')->group(function (): void {
     Route::get('/appointments', [AppointmentController::class, 'index']);
