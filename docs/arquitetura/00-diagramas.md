@@ -681,7 +681,7 @@ flowchart TD
     V2 -->|Sim| V3{"Atendimento já<br/>tem prontuário?"}
     V3 -->|"Sim, rascunho"| E3["409 'edite o registro existente'"]
     V3 -->|"Sim, finalizado"| E4["409 'adicione um adendo'"]
-    V3 -->|Não| C(["Prontuário status = draft"])
+    V3 -->|Não| C(["Prontuário status = draft<br/>evolução pode ficar em branco"])
 
     C --> D["PUT /records/{id}<br/>notas · observações de pele<br/>produtos aplicados"]
     C --> F["POST .../photos<br/>lote before/after"]
@@ -691,7 +691,9 @@ flowchart TD
 
     D --> G["POST /records/{id}/finalize"]
     F3 --> G
-    G --> H["Transação:<br/>status = finalized<br/>finalized_at = now()"]
+    G --> V4{"Evolução<br/>registrada?"}
+    V4 -->|Não| E5["422 'Registre a evolução<br/>da sessão antes de finalizar.'"]
+    V4 -->|Sim| H["Transação:<br/>status = finalized<br/>finalized_at = now()"]
     H --> I(["Agendamento → completed"])
     I --> J["Prontuário imutável"]
     J --> K["POST /records/{id}/addenda<br/>única forma de complementar"]
@@ -704,7 +706,7 @@ flowchart TD
     classDef bad fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
     classDef warn fill:#fef3c7,stroke:#d97706,color:#78350f
     class C,F3,I,J ok
-    class E1,E2,E3,E4,L,M bad
+    class E1,E2,E3,E4,E5,L,M bad
     class F2,H warn
 ```
 

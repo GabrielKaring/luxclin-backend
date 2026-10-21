@@ -16,7 +16,7 @@ class StoreClinicalRecordRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'notes' => ['required', 'string', 'max:10000'],
+            'notes' => ['nullable', 'string', 'max:10000'],
             'skin_observations' => ['nullable', 'array'],
             'skin_observations.*' => ['filled', 'string', 'max:255'],
             'applied_products' => ['nullable', 'array'],
@@ -27,7 +27,7 @@ class StoreClinicalRecordRequest extends FormRequest
     public function bodyParameters(): array
     {
         return [
-            'notes' => ['description' => 'Evolução clínica da sessão (texto livre).', 'example' => 'Paciente evoluiu bem, sem intercorrências.'],
+            'notes' => ['description' => 'Evolução clínica da sessão (texto livre). Opcional no rascunho; obrigatória para finalizar.', 'example' => 'Paciente evoluiu bem, sem intercorrências.'],
             'skin_observations' => ['description' => 'Checklist de observações de pele.', 'example' => ['hidratada', 'sem lesões']],
             'applied_products' => ['description' => 'Produtos aplicados na sessão.', 'example' => ['Ácido hialurônico', 'Vitamina C']],
         ];

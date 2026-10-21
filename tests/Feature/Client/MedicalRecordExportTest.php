@@ -383,6 +383,24 @@ describe('GET /api/v1/clients/{client}/medical-record.pdf — conteúdo', functi
             ->age->toBeNull()
             ->cpf->toBeNull();
     });
+
+    it('exporta o rascunho aberto sem evolução como sessão em aberto, sem o bloco de nota clínica', function (): void {
+        mrExportRecord($this->latest, ['status' => ClinicalRecordStatus::Draft, 'notes' => null]);
+
+        Passport::actingAs($this->admin);
+
+        $this->get(mrExportUrl($this->patient))->assertOk();
+
+        $data = $this->renderer->lastData();
+
+        expect($data['sessions'])->toHaveCount(1)
+            ->and($data['sessions'][0])->status->toBe('Em aberto')->notes->toBeNull();
+
+        expect(view('pdf.medical-record', $data)->render())
+            ->toContain('Peeling Químico')
+            ->toContain('Em aberto')
+            ->not->toContain('Nota clínica');
+    });
 });
 
 describe('GET /api/v1/clients/{client}/medical-record.pdf — autorização', function (): void {
