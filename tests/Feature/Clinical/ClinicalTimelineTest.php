@@ -166,6 +166,21 @@ it('não corta o resumo quando as anotações têm exatamente 200 caracteres', f
     expect($entry['notes'])->toBe($notes);
 });
 
+it('devolve evolução e resumo nulos para o rascunho aberto sem evolução', function (): void {
+    $record = makeTimelineRecord($this, $this->professional, ClinicalRecordStatus::Draft);
+    $record->forceFill(['notes' => null])->save();
+
+    Passport::actingAs($this->admin);
+
+    $entry = $this->getJson("/api/v1/clients/{$this->client->id}/timeline")->assertOk()->json('data.0');
+
+    expect($entry['id'])->toBe($record->id)
+        ->and($entry)->toHaveKey('notes')
+        ->and($entry['notes'])->toBeNull()
+        ->and($entry)->toHaveKey('notes_summary')
+        ->and($entry['notes_summary'])->toBeNull();
+});
+
 it('devolve arrays vazios quando as observações de pele e os produtos aplicados estão nulos', function (): void {
     $record = makeTimelineRecord($this, $this->professional);
     $record->forceFill(['skin_observations' => null, 'applied_products' => null])->save();

@@ -199,6 +199,79 @@ it('não acessa atendimento de outra clínica (404)', function (): void {
         ->assertNotFound();
 });
 
+describe('rascunho sem evolução', function (): void {
+    it('abre o rascunho sem evolução e aceita a foto de antes nele', function (array $payload): void {
+        Passport::actingAs($this->professional);
+
+        $created = $this->postJson("/api/v1/appointments/{$this->appointment->id}/records", $payload)
+            ->assertCreated()
+            ->assertJsonPath('data.notes', null)
+            ->assertJsonPath('data.status', ClinicalRecordStatus::Draft->value)
+            ->assertJsonPath('data.photos', []);
+
+        $recordId = $created->json('data.id');
+
+        expect(ClinicalRecord::findOrFail($recordId)->notes)->toBeNull();
+
+        $this->postJson("/api/v1/appointments/{$this->appointment->id}/records/{$recordId}/photos", [
+            'type' => 'before',
+            'photos' => [UploadedFile::fake()->image('antes.jpg')],
+        ])
+            ->assertCreated()
+            ->assertJsonCount(1, 'data.photos')
+            ->assertJsonPath('data.photos.0.type', ClinicalRecordPhotoType::Before->value);
+    })->with([
+        'sem o campo' => [[]],
+        'evolução vazia' => [['notes' => '']],
+        'evolução só com espaços' => [['notes' => '   ']],
+        'evolução nula' => [['notes' => null]],
+    ]);
+
+    it('apaga a evolução do rascunho quando a edição a manda vazia', function (): void {
+        $record = ClinicalRecord::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'appointment_id' => $this->appointment->id,
+            'client_id' => $this->client->id,
+            'professional_id' => $this->professional->id,
+            'notes' => 'Evolução que será apagada.',
+        ]);
+
+        Passport::actingAs($this->professional);
+
+        $this->putJson("/api/v1/records/{$record->id}", ['notes' => ''])
+            ->assertOk()
+            ->assertJsonPath('data.notes', null)
+            ->assertJsonPath('data.status', ClinicalRecordStatus::Draft->value);
+
+        expect($record->fresh()->notes)->toBeNull();
+    });
+
+    it('recusa evolução acima de 10.000 caracteres na criação e na edição', function (string $method): void {
+        $record = $method === 'put'
+            ? ClinicalRecord::factory()->create([
+                'clinic_id' => $this->clinic->id,
+                'appointment_id' => $this->appointment->id,
+                'client_id' => $this->client->id,
+                'professional_id' => $this->professional->id,
+            ])
+            : null;
+
+        $url = $record === null
+            ? "/api/v1/appointments/{$this->appointment->id}/records"
+            : "/api/v1/records/{$record->id}";
+
+        Passport::actingAs($this->professional);
+
+        $this->json(strtoupper($method), $url, ['notes' => str_repeat('a', 10001)])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'VALIDATION_ERROR')
+            ->assertJsonValidationErrors(['notes'], 'details');
+
+        $this->json(strtoupper($method), $url, ['notes' => str_repeat('a', 10000)])
+            ->assertSuccessful();
+    })->with(['criação' => 'post', 'edição' => 'put']);
+});
+
 // ─── Um prontuário por atendimento ───────────────────────────────────────────
 
 it('recusa o segundo prontuário do atendimento com 409 RESOURCE_CONFLICT sem gravar nada', function (): void {
@@ -842,21 +915,6 @@ it('não atualiza prontuário de outra clínica (404)', function (): void {
 
     $this->putJson("/api/v1/records/{$record->id}", ['notes' => 'x'])
         ->assertNotFound();
-});
-
-it('atualização exige notes válido', function (): void {
-    $record = ClinicalRecord::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'appointment_id' => $this->appointment->id,
-        'client_id' => $this->client->id,
-        'professional_id' => $this->professional->id,
-    ]);
-
-    Passport::actingAs($this->professional);
-
-    $this->putJson("/api/v1/records/{$record->id}", ['notes' => ''])
-        ->assertStatus(422)
-        ->assertJsonPath('code', 'VALIDATION_ERROR');
 });
 
 // ─── Contrato das respostas: relações sempre presentes ───────────────────────

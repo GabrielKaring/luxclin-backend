@@ -53,6 +53,11 @@ class ClinicalRecordRepository implements ClinicalRecordRepositoryInterface
         return ClinicalRecord::with(['appointment', 'photos'])->findOrFail($id);
     }
 
+    public function findForUpdate(string $id): ClinicalRecord
+    {
+        return ClinicalRecord::query()->lockForUpdate()->findOrFail($id);
+    }
+
     public function update(ClinicalRecord $record, array $data): ClinicalRecord
     {
         $record->update($data);

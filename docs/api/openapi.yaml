@@ -10979,7 +10979,7 @@ paths:
       tags:
         - Prontuário
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema:
@@ -10987,8 +10987,9 @@ paths:
               properties:
                 notes:
                   type: string
-                  description: 'Evolução clínica da sessão (texto livre). O campo value não pode ter mais de 10000 caracteres.'
+                  description: 'Evolução clínica da sessão (texto livre). Opcional no rascunho; obrigatória para finalizar. O campo value não pode ter mais de 10000 caracteres.'
                   example: 'Paciente evoluiu bem, sem intercorrências.'
+                  nullable: true
                 skin_observations:
                   type: array
                   description: 'O campo value não pode ter mais de 255 caracteres.'
@@ -11003,8 +11004,6 @@ paths:
                     - 'n'
                   items:
                     type: string
-              required:
-                - notes
     parameters:
       -
         in: path
@@ -11078,7 +11077,7 @@ paths:
     post:
       summary: 'Finalizar prontuário'
       operationId: finalizarPronturio
-      description: 'Torna o prontuário imutável e conclui o atendimento'
+      description: 'Torna o prontuário imutável e conclui o atendimento; exige a evolução da sessão'
       parameters: []
       responses:
         200:
@@ -11093,6 +11092,38 @@ paths:
                   data:
                     type: array
                     example: []
+        422:
+          description: 'prontuário sem evolução'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    notes:
+                      - 'Registre a evolução da sessão antes de finalizar.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      notes:
+                        type: array
+                        example:
+                          - 'Registre a evolução da sessão antes de finalizar.'
+                        items:
+                          type: string
       tags:
         - Prontuário
     parameters:
@@ -11169,7 +11200,7 @@ paths:
       tags:
         - Prontuário
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema:
@@ -11177,8 +11208,9 @@ paths:
               properties:
                 notes:
                   type: string
-                  description: 'Evolução clínica da sessão (texto livre). O campo value não pode ter mais de 10000 caracteres.'
+                  description: 'Evolução clínica da sessão (texto livre). Opcional no rascunho; obrigatória para finalizar. O campo value não pode ter mais de 10000 caracteres.'
                   example: 'Paciente evoluiu bem, sem intercorrências.'
+                  nullable: true
                 skin_observations:
                   type: array
                   description: 'O campo value não pode ter mais de 255 caracteres.'
@@ -11193,8 +11225,6 @@ paths:
                     - 'n'
                   items:
                     type: string
-              required:
-                - notes
     parameters:
       -
         in: path
