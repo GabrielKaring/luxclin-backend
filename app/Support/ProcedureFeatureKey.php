@@ -37,12 +37,7 @@ final class ProcedureFeatureKey
 
     public static function countKeyPattern(): string
     {
-        return self::escapedForLike(self::PREFIX.'_').'%'.self::escapedForLike(self::COUNT_SUFFIX);
-    }
-
-    private static function escapedForLike(string $fragment): string
-    {
-        return str_replace(['\\', '_', '%'], ['\\\\', '\\_', '\\%'], $fragment);
+        return LikePattern::escape(self::PREFIX.'_').'%'.LikePattern::escape(self::COUNT_SUFFIX);
     }
 
     private static function prefixed(string $procedureId): string

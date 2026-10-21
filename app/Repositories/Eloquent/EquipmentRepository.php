@@ -10,6 +10,7 @@ use App\Repositories\Concerns\ChecksExistsInClinic;
 use App\Repositories\Concerns\ChecksUniqueNameInClinic;
 use App\Repositories\Concerns\FindsInactiveWithUpcomingAppointments;
 use App\Repositories\Contracts\EquipmentRepositoryInterface;
+use App\Support\LikePattern;
 use Carbon\CarbonInterface;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -36,7 +37,7 @@ class EquipmentRepository implements EquipmentRepositoryInterface
             ->where('clinic_id', $clinicId)
             ->with('room')
             ->withCount($this->sessionCount())
-            ->when($search, fn ($q) => $q->whereRaw('LOWER(name) LIKE ?', ['%'.mb_strtolower($search).'%']))
+            ->when($search, fn ($q) => $q->whereRaw('LOWER(name) LIKE ?', [LikePattern::contains(mb_strtolower($search))]))
             ->orderBy('name')
             ->paginate(15);
     }
