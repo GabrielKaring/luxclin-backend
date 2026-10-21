@@ -17,4 +17,9 @@ class ProfessionalProfileRepository implements ProfessionalProfileRepositoryInte
             ['job_title' => $jobTitle, 'council_registration' => $councilRegistration],
         );
     }
+
+    public function existsForUser(User $user): bool
+    {
+        return ProfessionalProfile::query()->where('user_id', $user->id)->exists();
+    }
 }

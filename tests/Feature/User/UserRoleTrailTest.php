@@ -99,7 +99,7 @@ it('registra a troca de papel do usuário com o papel anterior e o novo', functi
 });
 
 it('não registra nada quando a edição mantém o papel do usuário', function (array $changes): void {
-    $member = userRoleTrailMember($this->clinic, 'professional');
+    $member = User::factory()->professional($this->clinic)->create(['is_active' => true]);
 
     Passport::actingAs($this->admin);
 

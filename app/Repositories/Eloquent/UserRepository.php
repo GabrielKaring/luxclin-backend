@@ -38,7 +38,7 @@ class UserRepository implements UserRepositoryInterface
                 $q->where('name', 'ilike', LikePattern::contains($search))
                     ->orWhere('email', 'ilike', LikePattern::contains($search));
             }))
-            ->with('roles')
+            ->with(['roles', 'professionalProfile'])
             ->orderBy('name')
             ->paginate(15);
     }

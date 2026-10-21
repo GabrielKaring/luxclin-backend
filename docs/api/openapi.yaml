@@ -4225,6 +4225,7 @@ paths:
                       - settings.manage-team
                       - billing.manage
                     is_active: true
+                    is_professional: false
                     pending_activation: false
                     email_verified_at: '2026-10-01T12:00:00.000000Z'
                     created_at: '2026-10-01T12:00:00.000000Z'
@@ -4410,6 +4411,9 @@ paths:
                       is_active:
                         type: boolean
                         example: true
+                      is_professional:
+                        type: boolean
+                        example: false
                       pending_activation:
                         type: boolean
                         example: false
@@ -12268,17 +12272,109 @@ paths:
               schema:
                 type: object
                 example:
-                  data: []
+                  data:
+                    -
+                      id: 01900000-0000-7000-8000-000000000002
+                      name: 'Ana Lima'
+                      email: ana@luxclin.app.br
+                      pending_email: null
+                      clinic_id: 01900000-0000-7000-8000-000000000010
+                      roles:
+                        - professional
+                      permissions:
+                        - appointments.check-in
+                        - appointments.view-own
+                        - medical-records.view
+                      is_active: true
+                      is_professional: true
+                      pending_activation: true
+                      email_verified_at: null
+                      created_at: '2026-10-21T12:00:00.000000Z'
+                      setup_tour_completed_at: null
                 properties:
                   data:
                     type: array
-                    example: []
+                    example:
+                      -
+                        id: 01900000-0000-7000-8000-000000000002
+                        name: 'Ana Lima'
+                        email: ana@luxclin.app.br
+                        pending_email: null
+                        clinic_id: 01900000-0000-7000-8000-000000000010
+                        roles:
+                          - professional
+                        permissions:
+                          - appointments.check-in
+                          - appointments.view-own
+                          - medical-records.view
+                        is_active: true
+                        is_professional: true
+                        pending_activation: true
+                        email_verified_at: null
+                        created_at: '2026-10-21T12:00:00.000000Z'
+                        setup_tour_completed_at: null
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          example: 01900000-0000-7000-8000-000000000002
+                        name:
+                          type: string
+                          example: 'Ana Lima'
+                        email:
+                          type: string
+                          example: ana@luxclin.app.br
+                        pending_email:
+                          type: string
+                          example: null
+                          nullable: true
+                        clinic_id:
+                          type: string
+                          example: 01900000-0000-7000-8000-000000000010
+                        roles:
+                          type: array
+                          example:
+                            - professional
+                          items:
+                            type: string
+                        permissions:
+                          type: array
+                          example:
+                            - appointments.check-in
+                            - appointments.view-own
+                            - medical-records.view
+                          items:
+                            type: string
+                        is_active:
+                          type: boolean
+                          example: true
+                        is_professional:
+                          type: boolean
+                          example: true
+                          description: 'Tem perfil profissional, ou seja, atende na clínica'
+                        pending_activation:
+                          type: boolean
+                          example: true
+                        email_verified_at:
+                          type: string
+                          example: null
+                          nullable: true
+                        created_at:
+                          type: string
+                          example: '2026-10-21T12:00:00.000000Z'
+                        setup_tour_completed_at:
+                          type: string
+                          example: null
+                          nullable: true
+                    required:
+                      - is_professional
       tags:
         - Usuários
     post:
       summary: 'Criar usuário'
       operationId: criarUsurio
-      description: 'Cria usuário e envia e-mail de convite para definição de senha'
+      description: 'Cria usuário e envia e-mail de convite para definição de senha. Com role professional, ou owner com is_professional verdadeiro, cria na mesma transação o perfil profissional (função e registro) e os vínculos com procedimentos, com as mesmas regras do cadastro de profissional: a pessoa passa a aparecer em Profissionais, na agenda e nos procedimentos. Com admin ou receptionist, job_title, council_registration, procedure_ids e is_professional são ignorados e nenhum perfil é criado. Convidar owner sem ser owner dá 403'
       parameters: []
       responses:
         201:
@@ -12288,11 +12384,133 @@ paths:
               schema:
                 type: object
                 example:
-                  data: []
+                  data:
+                    id: 01900000-0000-7000-8000-000000000002
+                    name: 'Ana Lima'
+                    email: ana@luxclin.app.br
+                    pending_email: null
+                    clinic_id: 01900000-0000-7000-8000-000000000010
+                    roles:
+                      - professional
+                    permissions:
+                      - appointments.check-in
+                      - appointments.view-own
+                      - medical-records.view
+                    is_active: true
+                    is_professional: true
+                    pending_activation: true
+                    email_verified_at: null
+                    created_at: '2026-10-21T12:00:00.000000Z'
+                    setup_tour_completed_at: null
                 properties:
                   data:
-                    type: array
-                    example: []
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 01900000-0000-7000-8000-000000000002
+                      name:
+                        type: string
+                        example: 'Ana Lima'
+                      email:
+                        type: string
+                        example: ana@luxclin.app.br
+                      pending_email:
+                        type: string
+                        example: null
+                        nullable: true
+                      clinic_id:
+                        type: string
+                        example: 01900000-0000-7000-8000-000000000010
+                      roles:
+                        type: array
+                        example:
+                          - professional
+                        items:
+                          type: string
+                      permissions:
+                        type: array
+                        example:
+                          - appointments.check-in
+                          - appointments.view-own
+                          - medical-records.view
+                        items:
+                          type: string
+                      is_active:
+                        type: boolean
+                        example: true
+                      is_professional:
+                        type: boolean
+                        example: true
+                        description: 'Tem perfil profissional, ou seja, atende na clínica'
+                      pending_activation:
+                        type: boolean
+                        example: true
+                      email_verified_at:
+                        type: string
+                        example: null
+                        nullable: true
+                      created_at:
+                        type: string
+                        example: '2026-10-21T12:00:00.000000Z'
+                      setup_tour_completed_at:
+                        type: string
+                        example: null
+                        nullable: true
+                    required:
+                      - is_professional
+        403:
+          description: 'convite de owner por quem não é owner'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        422:
+          description: 'role professional, ou owner com is_professional, sem job_title; nada é criado'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    job_title:
+                      - 'A função é obrigatória.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      job_title:
+                        type: array
+                        example:
+                          - 'A função é obrigatória.'
+                        items:
+                          type: string
       tags:
         - Usuários
       requestBody:
@@ -12319,6 +12537,26 @@ paths:
                     - admin
                     - professional
                     - receptionist
+                is_professional:
+                  type: boolean
+                  description: 'Só com role owner: verdadeiro cria também o perfil profissional e exige job_title. Ignorado nos outros papéis.'
+                  example: false
+                job_title:
+                  type: string
+                  description: 'Função exibida na equipe (até 80 caracteres). Obrigatória com role professional, ou owner com is_professional verdadeiro; ignorada nos outros casos.'
+                  example: 'Biomédica esteta'
+                council_registration:
+                  type: string
+                  description: 'Registro no conselho de classe (até 40 caracteres). Nulo ou omitido deixa sem registro. O campo value não pode ter mais de 40 caracteres.'
+                  example: 'CRBM 12345'
+                  nullable: true
+                procedure_ids:
+                  type: array
+                  description: 'O campo value deve ser um UUID válido.'
+                  example:
+                    - a4855dc5-0acb-33c3-b921-f4291f719ca0
+                  items:
+                    type: string
               required:
                 - name
                 - email
@@ -12327,7 +12565,7 @@ paths:
     put:
       summary: 'Editar usuário'
       operationId: editarUsurio
-      description: 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário. Desativar manda para revisão os agendamentos pendentes ou confirmados do usuário que ainda vão começar: voltam para pendente com o motivo em review_reason. Reativar não os devolve. O papel de um owner não pode ser alterado: enviar outro papel para um owner responde 403. Usuário de outra clínica ou cliente do portal responde 404'
+      description: 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário. Desativar manda para revisão os agendamentos pendentes ou confirmados do usuário que ainda vão começar: voltam para pendente com o motivo em review_reason. Reativar não os devolve. Com role professional, ou owner com is_professional verdadeiro, quem ainda não tem perfil profissional ganha o perfil (função e registro) e os vínculos com procedimentos na mesma transação, com as mesmas regras do cadastro de profissional; sem job_title responde 422 e nada é alterado. Quem já tem perfil não o tem alterado por aqui: job_title, council_registration e procedure_ids enviados são validados e ignorados. Com admin ou receptionist, esses campos e is_professional são ignorados sem validação. Rebaixar quem tem perfil mantém o perfil. O papel de um owner não pode ser alterado: enviar outro papel para um owner responde 403. Usuário de outra clínica ou cliente do portal responde 404'
       parameters: []
       responses:
         200:
@@ -12337,11 +12575,113 @@ paths:
               schema:
                 type: object
                 example:
-                  data: []
+                  data:
+                    id: 01900000-0000-7000-8000-000000000002
+                    name: 'Ana Lima'
+                    email: ana@luxclin.app.br
+                    pending_email: null
+                    clinic_id: 01900000-0000-7000-8000-000000000010
+                    roles:
+                      - professional
+                    permissions:
+                      - appointments.check-in
+                      - appointments.view-own
+                      - medical-records.view
+                    is_active: true
+                    is_professional: true
+                    pending_activation: true
+                    email_verified_at: null
+                    created_at: '2026-10-21T12:00:00.000000Z'
+                    setup_tour_completed_at: null
                 properties:
                   data:
-                    type: array
-                    example: []
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 01900000-0000-7000-8000-000000000002
+                      name:
+                        type: string
+                        example: 'Ana Lima'
+                      email:
+                        type: string
+                        example: ana@luxclin.app.br
+                      pending_email:
+                        type: string
+                        example: null
+                        nullable: true
+                      clinic_id:
+                        type: string
+                        example: 01900000-0000-7000-8000-000000000010
+                      roles:
+                        type: array
+                        example:
+                          - professional
+                        items:
+                          type: string
+                      permissions:
+                        type: array
+                        example:
+                          - appointments.check-in
+                          - appointments.view-own
+                          - medical-records.view
+                        items:
+                          type: string
+                      is_active:
+                        type: boolean
+                        example: true
+                      is_professional:
+                        type: boolean
+                        example: true
+                        description: 'Tem perfil profissional, ou seja, atende na clínica'
+                      pending_activation:
+                        type: boolean
+                        example: true
+                      email_verified_at:
+                        type: string
+                        example: null
+                        nullable: true
+                      created_at:
+                        type: string
+                        example: '2026-10-21T12:00:00.000000Z'
+                      setup_tour_completed_at:
+                        type: string
+                        example: null
+                        nullable: true
+                    required:
+                      - is_professional
+        422:
+          description: 'role professional, ou owner com is_professional, para quem não tem perfil profissional, sem job_title; nada é alterado'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    job_title:
+                      - 'A função é obrigatória.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      job_title:
+                        type: array
+                        example:
+                          - 'A função é obrigatória.'
+                        items:
+                          type: string
       tags:
         - Usuários
       requestBody:
@@ -12368,6 +12708,26 @@ paths:
                   type: boolean
                   description: 'Status do usuário (true = ativo, false = inativo).'
                   example: true
+                is_professional:
+                  type: boolean
+                  description: 'Só com role owner: verdadeiro cria o perfil profissional de quem ainda não tem e exige job_title. Ignorado nos outros papéis.'
+                  example: false
+                job_title:
+                  type: string
+                  description: 'Função exibida na equipe (até 80 caracteres). Obrigatória com role professional, ou owner com is_professional verdadeiro, quando o usuário ainda não tem perfil profissional; ignorada nos outros casos.'
+                  example: 'Biomédica esteta'
+                council_registration:
+                  type: string
+                  description: 'Registro no conselho de classe (até 40 caracteres). Nulo ou omitido deixa sem registro. O campo value não pode ter mais de 40 caracteres.'
+                  example: 'CRBM 12345'
+                  nullable: true
+                procedure_ids:
+                  type: array
+                  description: 'O campo value deve ser um UUID válido.'
+                  example:
+                    - 6ff8f7f6-1eb3-3525-be4a-3932c805afed
+                  items:
+                    type: string
               required:
                 - name
                 - role

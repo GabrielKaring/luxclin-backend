@@ -11,6 +11,7 @@ use App\Models\UndeliverableAddress;
 use App\Models\User;
 use App\Notifications\ClinicOnboardingNotification;
 use App\Repositories\Contracts\ProfessionalProfileRepositoryInterface;
+use App\Repositories\Eloquent\ProfessionalProfileRepository;
 use App\Services\Clinic\ClinicProvisioningService;
 use App\Services\Mail\Contracts\MxResolverInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -94,7 +95,7 @@ it('recusa com mensagem própria quando o catálogo de permissões não foi seme
 });
 
 it('não deixa clínica, owner nem papel gravados quando a criação do perfil profissional do owner falha', function (): void {
-    $this->app->instance(ProfessionalProfileRepositoryInterface::class, new class implements ProfessionalProfileRepositoryInterface
+    $this->app->instance(ProfessionalProfileRepositoryInterface::class, new class extends ProfessionalProfileRepository
     {
         public function saveForUser(User $user, ?string $jobTitle, ?string $councilRegistration): ProfessionalProfile
         {
