@@ -91,7 +91,6 @@ class UserService
         DB::transaction(function () use ($admin, $user, $name, $isActive, $role): void {
             $this->users->lockForNoKeyUpdate([$user->id]);
             $previousRole = $user->load('roles')->getRoleNames()->first();
-            $staysActiveAsProfessional = $user->is_active && $isActive && $this->isProfessional($user);
 
             $this->updateWithActivation($user, ['name' => $name], $isActive);
 
@@ -99,10 +98,6 @@ class UserService
 
             if ($previousRole !== $role) {
                 $this->audit->recordUserRoleChanged($admin, $user, $previousRole, ClinicRole::from($role));
-            }
-
-            if ($staysActiveAsProfessional && ! $this->isProfessional($user)) {
-                $this->reviewFlagging->flagForDeactivatedProfessional($user);
             }
         });
 
@@ -123,11 +118,6 @@ class UserService
         $this->users->update($user, [...$attributes, 'is_active' => $isActive]);
 
         return $deactivating ? $this->reviewFlagging->flagForDeactivatedProfessional($user) : null;
-    }
-
-    private function isProfessional(User $user): bool
-    {
-        return $this->users->isProfessionalInClinic($user->id, $user->clinic_id);
     }
 
     private function assertNotLastAdmin(User $admin, User $user, bool $isActive): void

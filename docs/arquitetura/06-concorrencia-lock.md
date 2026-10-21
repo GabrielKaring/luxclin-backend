@@ -62,7 +62,7 @@ lê o que ela gravou.
 | ausência do profissional (`ProfessionalAbsenceService`) | profissional |
 | manutenção criada ou reagendada (`MaintenanceService::schedule`, `reschedule`) | a sala **ou** o equipamento da janela → agendamentos da sala marcados para revisão, por id |
 | horário da clínica salvo (`AppointmentReviewFlagging::flagOutsideSchedule`) | profissionais dos agendamentos que saem da grade, por id (`FOR NO KEY UPDATE`) → esses agendamentos, por id |
-| profissional desativado ou sem o papel (`AppointmentReviewFlagging::flagForDeactivatedProfessional`) | o profissional (`FOR NO KEY UPDATE`) → agendamentos futuros em aberto dele, por id |
+| profissional desativado (`AppointmentReviewFlagging::flagForDeactivatedProfessional`) | o profissional (`FOR NO KEY UPDATE`) → agendamentos futuros em aberto dele, por id |
 | equipamento editado (`EquipmentService::update`) | salas (a atual e a nova), por id → equipamento |
 | procedimento criado ou editado (`ProcedureRepository`) | profissionais vinculados → equipamentos vinculados, pelas chaves estrangeiras dos vínculos |
 

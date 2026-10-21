@@ -26,11 +26,11 @@ it('IsClinicProfessional falha com "Sessão inválida" quando não há usuário 
     expect(isClinicProfessionalFailure(fake()->uuid()))->toBe('Sessão inválida.');
 });
 
-it('IsClinicProfessional aceita quem atende mesmo inativo, porque valida papel e não situação', function (string $role): void {
+it('IsClinicProfessional aceita quem tem perfil profissional mesmo inativo, porque valida o perfil e não a situação', function (string $role): void {
     $clinic = Clinic::factory()->create();
     $inactive = User::factory()->professional($clinic, ClinicRole::from($role))->create(['is_active' => false]);
 
     Passport::actingAs(User::factory()->create(['clinic_id' => $clinic->id, 'is_active' => true]));
 
     expect(isClinicProfessionalFailure($inactive->id))->toBeNull();
-})->with(['professional', 'owner']);
+})->with(['professional', 'owner', 'receptionist']);

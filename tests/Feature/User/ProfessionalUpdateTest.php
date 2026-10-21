@@ -130,8 +130,9 @@ describe('PUT /api/v1/professionals/{id} — edição', function (): void {
         expect(linkedProcedureIds($this->professional))->toBe([$inactive->id]);
     });
 
-    it('deixa o owner sem perfil editar a si mesmo, criando o perfil', function (): void {
+    it('deixa o owner com perfil sem função editar a si mesmo, gravando a função', function (): void {
         $owner = updateMember($this->clinic, 'owner');
+        ProfessionalProfile::factory()->create(['user_id' => $owner->id, 'clinic_id' => $this->clinic->id, 'job_title' => null]);
 
         Passport::actingAs($owner);
 
@@ -142,6 +143,17 @@ describe('PUT /api/v1/professionals/{id} — edição', function (): void {
 
         expect(DB::table('professional_profiles')->where('user_id', $owner->id)->where('clinic_id', $this->clinic->id)->value('job_title'))
             ->toBe('Dermatologista');
+    });
+
+    it('edita quem tem perfil profissional com papel de recepcionista', function (): void {
+        $receptionist = User::factory()->professional($this->clinic, ClinicRole::Receptionist)->create(['is_active' => true]);
+
+        Passport::actingAs($this->admin);
+
+        $this->putJson("/api/v1/professionals/{$receptionist->id}", updatePayload())
+            ->assertOk()
+            ->assertJsonPath('data.name', 'Ana Souza')
+            ->assertJsonPath('data.job_title', 'Dermatologista');
     });
 
     it('deixa o admin editar o owner', function (): void {
@@ -236,7 +248,9 @@ describe('PUT /api/v1/professionals/{id} — alvo inexistente para quem edita', 
         expect(User::query()->where('name', 'Ana Souza')->exists())->toBeFalse();
     })->with([
         'profissional de outra clínica' => [fn ($test) => User::factory()->professional(Clinic::factory()->create())->create(['is_active' => true])->id],
-        'recepcionista da clínica' => [fn ($test) => updateMember($test->clinic, 'receptionist')->id],
+        'recepcionista sem perfil' => [fn ($test) => updateMember($test->clinic, 'receptionist')->id],
+        'profissional sem perfil' => [fn ($test) => updateMember($test->clinic, 'professional')->id],
+        'owner sem perfil' => [fn ($test) => updateMember($test->clinic, 'owner')->id],
         'id que não é uuid' => [fn ($test) => '123'],
     ]);
 });

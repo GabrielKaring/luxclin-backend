@@ -3,8 +3,8 @@
 declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
+use App\Enums\ClinicRole;
 use App\Models\Appointment;
-use App\Models\ProfessionalProfile;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -15,7 +15,7 @@ use Tests\TestCase;
 
 uses(RefreshDatabase::class);
 
-const ROLE_REJECTION_MESSAGE = 'O usuário informado não possui o papel necessário nesta clínica.';
+const NOT_ATTENDING_REJECTION_MESSAGE = 'O usuário informado não atende nesta clínica.';
 
 beforeEach(function (): void {
     Carbon::setTestNow('2026-08-05 12:00:00');
@@ -30,6 +30,17 @@ function enabledClinicMember(string $role): User
 
     $member = User::factory()->create(['clinic_id' => $test->clinic->id, 'is_active' => true]);
     $member->assignRole($role);
+    $test->procedure->professionals()->attach($member->id);
+
+    return $member;
+}
+
+function enabledClinicMemberWithProfile(ClinicRole $role): User
+{
+    /** @var TestCase $test */
+    $test = test();
+
+    $member = User::factory()->professional($test->clinic, $role)->create(['is_active' => true]);
     $test->procedure->professionals()->attach($member->id);
 
     return $member;
@@ -77,31 +88,30 @@ function updateAppointmentToProfessional(User $professional): TestResponse
     ]);
 }
 
-describe('papel de quem atende no agendamento da recepção', function (): void {
-    it('recusa na criação quem não atende, mesmo habilitado ao procedimento', function (string $role): void {
+describe('perfil de quem atende no agendamento da recepção', function (): void {
+    it('recusa na criação quem não tem perfil profissional, qualquer que seja o papel, mesmo habilitado ao procedimento', function (string $role): void {
         $response = storeAppointmentWithProfessional(enabledClinicMember($role))
             ->assertUnprocessable()
             ->assertJsonPath('code', 'VALIDATION_ERROR');
 
-        expect($response->json('details.professional_id'))->toBe([ROLE_REJECTION_MESSAGE]);
+        expect($response->json('details.professional_id'))->toBe([NOT_ATTENDING_REJECTION_MESSAGE]);
         $this->assertDatabaseCount('appointments', 0);
-    })->with(['admin', 'client']);
+    })->with(['professional', 'owner', 'admin', 'client']);
 
-    it('aceita o owner como profissional na criação', function (): void {
-        $owner = enabledClinicMember('owner');
-        ProfessionalProfile::factory()->create(['user_id' => $owner->id]);
+    it('aceita na criação quem tem perfil profissional, qualquer que seja o papel', function (ClinicRole $role): void {
+        $member = enabledClinicMemberWithProfile($role);
 
-        storeAppointmentWithProfessional($owner)->assertCreated();
+        storeAppointmentWithProfessional($member)->assertCreated();
 
-        $this->assertDatabaseHas('appointments', ['professional_id' => $owner->id]);
-    });
+        $this->assertDatabaseHas('appointments', ['professional_id' => $member->id]);
+    })->with([ClinicRole::Receptionist, ClinicRole::Admin, ClinicRole::Owner]);
 
-    it('recusa na edição a troca para quem não atende, mesmo habilitado ao procedimento', function (string $role): void {
-        $response = updateAppointmentToProfessional(enabledClinicMember($role))
+    it('recusa na edição a troca para quem não tem perfil profissional, mesmo habilitado ao procedimento', function (): void {
+        $response = updateAppointmentToProfessional(enabledClinicMember('professional'))
             ->assertUnprocessable()
             ->assertJsonPath('code', 'VALIDATION_ERROR');
 
-        expect($response->json('details.professional_id'))->toBe([ROLE_REJECTION_MESSAGE]);
+        expect($response->json('details.professional_id'))->toBe([NOT_ATTENDING_REJECTION_MESSAGE]);
         expect(Appointment::sole()->professional_id)->toBe($this->professional->id);
-    })->with(['admin']);
+    });
 });

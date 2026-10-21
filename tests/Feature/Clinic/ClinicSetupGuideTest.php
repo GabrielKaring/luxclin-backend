@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
+use App\Enums\ClinicRole;
 use App\Enums\OnboardingStep;
 use App\Enums\PermissionName;
 use App\Models\Appointment;
@@ -102,6 +103,7 @@ describe('GET /api/v1/clinic/setup-guide — passos', function (): void {
         'clinic pela confirmação em Configurações' => [fn (Clinic $c) => $c->forceFill(['clinic_settings_confirmed_at' => now()])->save(), 'clinic'],
         'team com profissional ativo' => [fn (Clinic $c) => User::factory()->professional($c)->create(['is_active' => true]), 'team'],
         'team com profissional convidado que ainda não aceitou' => [fn (Clinic $c) => User::factory()->professional($c)->create(['is_active' => true, 'email_verified_at' => null]), 'team'],
+        'team com recepcionista com perfil profissional' => [fn (Clinic $c) => User::factory()->professional($c, ClinicRole::Receptionist)->create(['is_active' => true]), 'team'],
         'rooms com sala e equipamento ativos' => [function (Clinic $c): void {
             Room::factory()->create(['clinic_id' => $c->id]);
             Equipment::factory()->create(['clinic_id' => $c->id]);
@@ -122,6 +124,8 @@ describe('GET /api/v1/clinic/setup-guide — passos', function (): void {
     })->with([
         'profissional inativo' => [fn (Clinic $c) => User::factory()->professional($c)->create(['is_active' => false])],
         'profissional removido' => [fn (Clinic $c) => User::factory()->professional($c)->create(['is_active' => true])->delete()],
+        'owner com perfil profissional' => [fn (Clinic $c) => User::factory()->professional($c, ClinicRole::Owner)->create(['is_active' => true])],
+        'profissional sem perfil' => [fn (Clinic $c) => setupGuideMember($c, 'professional')],
         'sala ativa sem equipamento' => [fn (Clinic $c) => Room::factory()->create(['clinic_id' => $c->id])],
         'sala inativa com equipamento ativo' => [function (Clinic $c): void {
             Room::factory()->create(['clinic_id' => $c->id, 'is_active' => false]);

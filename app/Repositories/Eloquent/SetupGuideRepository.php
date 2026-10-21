@@ -9,18 +9,20 @@ use App\Models\Appointment;
 use App\Models\Equipment;
 use App\Models\Procedure;
 use App\Models\Room;
+use App\Repositories\Concerns\QueriesProfessionalsInClinic;
 use App\Repositories\Concerns\QueriesUsersByRoleInClinic;
 use App\Repositories\Contracts\SetupGuideRepositoryInterface;
 
 class SetupGuideRepository implements SetupGuideRepositoryInterface
 {
-    use QueriesUsersByRoleInClinic;
+    use QueriesProfessionalsInClinic, QueriesUsersByRoleInClinic;
 
     private const PATIENT_ROLE = 'client';
 
     public function hasActiveProfessional(string $clinicId): bool
     {
-        return $this->withRoleInClinic($clinicId, [ClinicRole::Professional->value])
+        return $this->withProfessionalProfileInClinic($clinicId)
+            ->whereNotExists($this->roleInClinic($clinicId, [ClinicRole::Owner->value]))
             ->where('users.is_active', true)
             ->exists();
     }

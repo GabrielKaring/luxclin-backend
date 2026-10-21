@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\ClinicRole;
 use App\Models\Clinic;
 use App\Models\Procedure;
+use App\Models\ProfessionalProfile;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -67,37 +68,37 @@ it('POST /procedures vincula profissional habilitado, persiste em procedure_prof
         ->and($response->json('data.professionals.0.name'))->toBe($this->professional->name);
 });
 
-it('POST /procedures aceita usuário com papel owner como profissional habilitado', function (): void {
-    $owner = User::factory()->professional($this->clinic, ClinicRole::Owner)->create(['is_active' => true]);
+it('POST /procedures aceita quem tem perfil profissional, qualquer que seja o papel', function (ClinicRole $role): void {
+    $member = User::factory()->professional($this->clinic, $role)->create(['is_active' => true]);
 
     Passport::actingAs($this->admin);
 
     $response = $this->postJson('/api/v1/procedures', procedurePayload([
-        'professional_ids' => [$owner->id],
+        'professional_ids' => [$member->id],
     ]))->assertCreated();
 
     $this->assertDatabaseHas('procedure_professional', [
         'procedure_id' => $response->json('data.id'),
-        'user_id' => $owner->id,
+        'user_id' => $member->id,
     ]);
-});
+})->with([ClinicRole::Owner, ClinicRole::Receptionist]);
 
-// ─── POST /api/v1/procedures — papéis recusados ──────────────────────────────
+// ─── POST /api/v1/procedures — sem perfil profissional ───────────────────────
 
-it('POST /procedures recusa usuário sem o papel necessário na clínica', function (string $role): void {
+it('POST /procedures recusa usuário sem perfil profissional na clínica, qualquer que seja o papel', function (string $role): void {
     $user = userWithRoleIn($this->clinic, $role);
 
     Passport::actingAs($this->admin);
 
-    $this->postJson('/api/v1/procedures', procedurePayload([
+    $response = $this->postJson('/api/v1/procedures', procedurePayload([
         'professional_ids' => [$user->id],
     ]))
         ->assertUnprocessable()
-        ->assertJsonPath('code', 'VALIDATION_ERROR')
-        ->assertJsonValidationErrors('professional_ids.0', 'details');
+        ->assertJsonPath('code', 'VALIDATION_ERROR');
 
+    expect($response->json('details')['professional_ids.0'])->toBe(['O usuário informado não atende nesta clínica.']);
     $this->assertDatabaseMissing('procedure_professional', ['user_id' => $user->id]);
-})->with(['admin']);
+})->with(['admin', 'professional', 'owner']);
 
 // ─── POST /api/v1/procedures — isolamento entre clínicas ─────────────────────
 
@@ -116,15 +117,10 @@ it('POST /procedures recusa profissional de outra clínica', function (): void {
     $this->assertDatabaseMissing('procedure_professional', ['user_id' => $foreign->id]);
 });
 
-it('POST /procedures recusa usuário da clínica cujo papel professional foi atribuído em outra clínica', function (): void {
+it('POST /procedures recusa usuário da clínica cujo perfil profissional é de outra clínica', function (): void {
     $otherClinic = Clinic::factory()->create();
-    $registrar = app(PermissionRegistrar::class);
-
-    // Usuário desta clínica, mas com o papel gravado no team da outra clínica.
-    $user = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $registrar->setPermissionsTeamId($otherClinic->id);
-    $user->assignRole('professional');
-    $registrar->setPermissionsTeamId($this->clinic->id);
+    $user = userWithRoleIn($this->clinic, 'professional');
+    ProfessionalProfile::factory()->create(['user_id' => $user->id, 'clinic_id' => $otherClinic->id]);
 
     Passport::actingAs($this->admin);
 
@@ -133,6 +129,8 @@ it('POST /procedures recusa usuário da clínica cujo papel professional foi atr
     ]))
         ->assertUnprocessable()
         ->assertJsonValidationErrors('professional_ids.0', 'details');
+
+    $this->assertDatabaseMissing('procedure_professional', ['user_id' => $user->id]);
 });
 
 it('POST /procedures recusa profissional removido (soft-delete)', function (): void {

@@ -117,6 +117,16 @@ describe('POST /api/v1/professionals/{id}/absences', function (): void {
         expect(ProfessionalAbsence::query()->where('user_id', $owner->id)->count())->toBe(1);
     });
 
+    it('marca a ausência de quem tem perfil profissional com papel de recepcionista', function (): void {
+        $receptionist = User::factory()->professional($this->clinic, ClinicRole::Receptionist)->create(['is_active' => true]);
+
+        Passport::actingAs($this->admin);
+
+        $this->postJson(absenceUri($receptionist), absencePayload())->assertCreated();
+
+        expect(ProfessionalAbsence::query()->where('user_id', $receptionist->id)->count())->toBe(1);
+    });
+
     it('recusa com 422 o período inválido sem gravar nada', function (array $overrides, array $fields): void {
         Passport::actingAs($this->admin);
 
@@ -252,7 +262,8 @@ describe('/api/v1/professionals/{id}/absences — acesso', function (): void {
     })->with([
         'profissional de outra clínica, ao listar' => [fn ($test) => User::factory()->professional(Clinic::factory()->create())->create(['is_active' => true])->id, 'get'],
         'profissional de outra clínica, ao criar' => [fn ($test) => User::factory()->professional(Clinic::factory()->create())->create(['is_active' => true])->id, 'post'],
-        'recepcionista da clínica, ao criar' => [fn ($test) => absenceMember($test->clinic, 'receptionist')->id, 'post'],
+        'recepcionista sem perfil, ao criar' => [fn ($test) => absenceMember($test->clinic, 'receptionist')->id, 'post'],
+        'profissional sem perfil, ao listar' => [fn ($test) => absenceMember($test->clinic, 'professional')->id, 'get'],
         'id que não é uuid, ao listar' => [fn ($test) => '123', 'get'],
     ]);
 

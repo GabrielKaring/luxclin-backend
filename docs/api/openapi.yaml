@@ -63,7 +63,7 @@ tags:
     description: 'Gestão de procedimentos da clínica'
   -
     name: Profissionais
-    description: 'Equipe que atende na clínica: listagem (também usada nos filtros de agenda e financeiro), cadastro com convite, edição, desativação e ausências'
+    description: 'Quem atende na clínica, decidido pelo perfil profissional e não pelo papel: listagem (também usada nos filtros de agenda e financeiro), cadastro com convite, edição, desativação e ausências'
   -
     name: Prontuário
     description: 'Registro da evolução clínica do paciente'
@@ -9915,7 +9915,7 @@ paths:
     get:
       summary: 'Listar profissionais'
       operationId: listarProfissionais
-      description: 'Lista quem atende na clínica autenticada (papel professional ou owner), incluindo inativos, ordenados por nome'
+      description: 'Lista quem tem perfil profissional na clínica autenticada, qualquer que seja o papel, incluindo inativos, ordenados por nome'
       parameters: []
       responses:
         200:
@@ -10016,12 +10016,12 @@ paths:
                         job_title:
                           type: string
                           example: 'Biomédica esteta'
-                          description: 'Função; null sem perfil profissional'
+                          description: 'Função; null quando o perfil não tem função'
                           nullable: true
                         council_registration:
                           type: string
                           example: 'CRBM 12345'
-                          description: 'Registro no conselho de classe; null sem perfil ou sem registro'
+                          description: 'Registro no conselho de classe; null sem registro'
                           nullable: true
                         specialties:
                           type: array
@@ -10269,7 +10269,7 @@ paths:
     put:
       summary: 'Editar profissional'
       operationId: editarProfissional
-      description: 'Atualiza nome, função, registro, vínculos com procedimentos e status de quem atende na clínica, inclusive do próprio usuário. O e-mail não é editável. procedure_ids substitui os vínculos com procedimentos ativos (omitido remove todos) e preserva os vínculos com procedimentos inativos. is_active omitido mantém o status. Um corpo só com is_active muda apenas o status e preserva nome, função, registro e vínculos; com qualquer outro campo junto, a edição substitui todos os dados. Mudar o status do owner ou o próprio dá 403, e reenviar o status atual não conta como mudança. Desativar manda para revisão os agendamentos pendentes ou confirmados que ainda vão começar: voltam para pendente com o motivo em review_reason, e flagged_for_review diz quantos foram marcados. Reativar não os devolve. Usuário de outra clínica ou que não atende dá 404'
+      description: 'Atualiza nome, função, registro, vínculos com procedimentos e status de quem atende na clínica, inclusive do próprio usuário. O e-mail não é editável. procedure_ids substitui os vínculos com procedimentos ativos (omitido remove todos) e preserva os vínculos com procedimentos inativos. is_active omitido mantém o status. Um corpo só com is_active muda apenas o status e preserva nome, função, registro e vínculos; com qualquer outro campo junto, a edição substitui todos os dados. Mudar o status do owner ou o próprio dá 403, e reenviar o status atual não conta como mudança. Desativar manda para revisão os agendamentos pendentes ou confirmados que ainda vão começar: voltam para pendente com o motivo em review_reason, e flagged_for_review diz quantos foram marcados. Reativar não os devolve. Usuário de outra clínica ou sem perfil profissional dá 404'
       parameters: []
       responses:
         200:
@@ -10590,7 +10590,7 @@ paths:
     get:
       summary: 'Listar ausências do profissional'
       operationId: listarAusnciasDoProfissional
-      description: 'Ausências que ainda não terminaram, pela data de início. Usuário de outra clínica ou que não atende dá 404'
+      description: 'Ausências que ainda não terminaram, pela data de início. Usuário de outra clínica ou sem perfil profissional dá 404'
       parameters: []
       responses:
         200:
@@ -12249,7 +12249,7 @@ paths:
     put:
       summary: 'Editar usuário'
       operationId: editarUsurio
-      description: 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário. Desativar manda para revisão os agendamentos pendentes ou confirmados do usuário que ainda vão começar: voltam para pendente com o motivo em review_reason. Tirar o papel de profissional de um usuário ativo faz o mesmo, com o mesmo motivo. Reativar não os devolve. O papel de um owner não pode ser alterado: enviar outro papel para um owner responde 403. Usuário de outra clínica ou cliente do portal responde 404'
+      description: 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário. Desativar manda para revisão os agendamentos pendentes ou confirmados do usuário que ainda vão começar: voltam para pendente com o motivo em review_reason. Reativar não os devolve. O papel de um owner não pode ser alterado: enviar outro papel para um owner responde 403. Usuário de outra clínica ou cliente do portal responde 404'
       parameters: []
       responses:
         200:

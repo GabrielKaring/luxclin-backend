@@ -39,7 +39,7 @@ class ProfessionalAbsenceController extends Controller
         private readonly ProfessionalAbsenceService $absences,
     ) {}
 
-    #[Endpoint('Listar ausências do profissional', 'Ausências que ainda não terminaram, pela data de início. Usuário de outra clínica ou que não atende dá 404')]
+    #[Endpoint('Listar ausências do profissional', 'Ausências que ainda não terminaram, pela data de início. Usuário de outra clínica ou sem perfil profissional dá 404')]
     #[Response(['data' => [self::EXAMPLE]], status: 200)]
     #[ResponseField('data.starts_at', 'string', 'Início da ausência, em UTC')]
     #[ResponseField('data.ends_at', 'string', 'Fim da ausência, em UTC')]

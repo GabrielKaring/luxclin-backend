@@ -8,6 +8,7 @@ use App\Enums\AppointmentStatus;
 use App\Enums\ClinicRole;
 use App\Models\User;
 use App\Repositories\Concerns\ChecksExistsInClinic;
+use App\Repositories\Concerns\QueriesProfessionalsInClinic;
 use App\Repositories\Concerns\QueriesUsersByRoleInClinic;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Support\Email;
@@ -21,9 +22,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 class UserRepository implements UserRepositoryInterface
 {
-    use ChecksExistsInClinic, QueriesUsersByRoleInClinic;
-
-    private const PROFESSIONAL_ROLES = ['professional', 'owner'];
+    use ChecksExistsInClinic, QueriesProfessionalsInClinic, QueriesUsersByRoleInClinic;
 
     private const CLIENT_ROLE = 'client';
 
@@ -70,7 +69,7 @@ class UserRepository implements UserRepositoryInterface
 
     public function professionalsForClinic(string $clinicId): Collection
     {
-        return $this->withRoleInClinic($clinicId, self::PROFESSIONAL_ROLES)
+        return $this->withProfessionalProfileInClinic($clinicId)
             ->with($this->professionalListingRelations())
             ->withCount($this->professionalListingCounts())
             ->orderBy('name')
@@ -196,7 +195,7 @@ class UserRepository implements UserRepositoryInterface
 
     public function isProfessionalInClinic(string $userId, string $clinicId): bool
     {
-        return $this->hasRoleInClinic($userId, $clinicId, self::PROFESSIONAL_ROLES);
+        return $this->withProfessionalProfileInClinic($clinicId)->whereKey($userId)->exists();
     }
 
     public function hasRoleInClinic(string $userId, string $clinicId, array $roles): bool

@@ -195,19 +195,6 @@ describe('desativação do profissional com agendamentos futuros', function (): 
             ]);
     });
 
-    it('desativa pelo corpo só com o status quem não tem perfil, trazendo a contagem e sem criar perfil', function (): void {
-        $withoutProfile = deactivationMember($this->clinic, 'professional', ['name' => 'Bia Rocha']);
-
-        putOnlyActivation($withoutProfile, false)
-            ->assertOk()
-            ->assertJsonPath('data.is_active', false)
-            ->assertJsonPath('data.flagged_for_review', 0)
-            ->assertJsonPath('data.job_title', null);
-
-        expect($withoutProfile->fresh()->is_active)->toBeFalse()
-            ->and(DB::table('professional_profiles')->where('user_id', $withoutProfile->id)->exists())->toBeFalse();
-    });
-
     it('marca também quando a desativação vem da edição de usuário, sem mudar o payload dela', function (): void {
         $confirmed = deactivationAppointment($this->professional, '2026-09-10 13:00:00', AppointmentStatus::Confirmed);
 
@@ -250,47 +237,22 @@ describe('desativação do profissional com agendamentos futuros', function (): 
 });
 
 describe('troca de papel na edição de usuário', function (): void {
-    it('manda para revisão os pendentes e confirmados futuros de quem ativo deixa de ser profissional, com o nome gravado na mesma chamada', function (string $from, string $to): void {
+    it('não manda para revisão quem ativo troca de papel, que continua na listagem de quem atende', function (string $role): void {
+        Passport::actingAs(deactivationMember($this->clinic, 'owner'));
         $confirmed = deactivationAppointment($this->professional, '2026-09-10 13:00:00', AppointmentStatus::Confirmed);
         $pending = deactivationAppointment($this->professional, '2026-09-20 13:00:00', AppointmentStatus::Pending);
-        $started = deactivationAppointment($this->professional, '2026-09-09 11:30:00', AppointmentStatus::Confirmed);
-        $cancelled = deactivationAppointment($this->professional, '2026-09-10 15:00:00', AppointmentStatus::Cancelled);
-        $completed = deactivationAppointment($this->professional, '2026-09-10 17:00:00', AppointmentStatus::Completed);
 
-        putUserRole($this->professional, $to, true)
+        putUserRole($this->professional, $role, true)
             ->assertOk()
-            ->assertJsonPath('data.roles', [$to])
-            ->assertJsonPath('data.is_active', true)
-            ->assertJsonMissingPath('data.flagged_for_review');
+            ->assertJsonPath('data.roles', [$role])
+            ->assertJsonPath('data.is_active', true);
 
-        foreach ([$confirmed, $pending] as $appointment) {
-            expect(deactivationRow($appointment))->toEqual((object) [
-                'status' => AppointmentStatus::Pending->value,
-                'review_reason' => DEACTIVATION_REASON_ANA_SOUZA,
-            ]);
-        }
+        expect(deactivationRow($confirmed))->toEqual((object) ['status' => AppointmentStatus::Confirmed->value, 'review_reason' => null])
+            ->and(deactivationRow($pending))->toEqual((object) ['status' => AppointmentStatus::Pending->value, 'review_reason' => null])
+            ->and(collect($this->getJson('/api/v1/professionals')->assertOk()->json('data'))->pluck('id'))->toContain($this->professional->id);
+    })->with(['admin', 'receptionist', 'owner']);
 
-        expect(deactivationRow($started))->toEqual((object) ['status' => AppointmentStatus::Confirmed->value, 'review_reason' => null])
-            ->and(deactivationRow($cancelled))->toEqual((object) ['status' => AppointmentStatus::Cancelled->value, 'review_reason' => null])
-            ->and(deactivationRow($completed))->toEqual((object) ['status' => AppointmentStatus::Completed->value, 'review_reason' => null]);
-    })->with([
-        'profissional para admin' => ['professional', 'admin'],
-    ]);
-
-    it('não marca quem continua profissional depois da troca', function (string $from, string $to): void {
-        Passport::actingAs(deactivationMember($this->clinic, 'owner'));
-        $this->professional->syncRoles([$from]);
-        $confirmed = deactivationAppointment($this->professional, '2026-09-10 13:00:00', AppointmentStatus::Confirmed);
-
-        putUserRole($this->professional, $to, true)->assertOk()->assertJsonPath('data.roles', [$to]);
-
-        expect(deactivationRow($confirmed))->toEqual((object) ['status' => AppointmentStatus::Confirmed->value, 'review_reason' => null]);
-    })->with([
-        'profissional para owner' => ['professional', 'owner'],
-        'admin para profissional' => ['admin', 'professional'],
-    ]);
-
-    it('marca uma vez só quando desativa e tira o papel na mesma chamada', function (): void {
+    it('marca uma vez só quando desativa e troca o papel na mesma chamada', function (): void {
         $confirmed = deactivationAppointment($this->professional, '2026-09-10 13:00:00', AppointmentStatus::Confirmed);
         $spy = new class(app(AppointmentRepositoryInterface::class), app(UserRepositoryInterface::class)) extends AppointmentReviewFlagging
         {
@@ -312,40 +274,6 @@ describe('troca de papel na edição de usuário', function (): void {
                 'status' => AppointmentStatus::Pending->value,
                 'review_reason' => DEACTIVATION_REASON_ANA_SOUZA,
             ]);
-    });
-
-    it('não marca o inativo que perde o papel de profissional', function (bool $isActive): void {
-        $this->professional->forceFill(['is_active' => false])->save();
-        $confirmed = deactivationAppointment($this->professional, '2026-09-10 13:00:00', AppointmentStatus::Confirmed);
-
-        putUserRole($this->professional, 'admin', $isActive)->assertOk()->assertJsonPath('data.is_active', $isActive);
-
-        expect(deactivationRow($confirmed))->toEqual((object) ['status' => AppointmentStatus::Confirmed->value, 'review_reason' => null]);
-    })->with([
-        'reativado na mesma chamada' => true,
-    ]);
-
-    it('desfaz nome, papel e marcações quando a marcação da troca de papel falha no meio', function (): void {
-        $confirmed = deactivationAppointment($this->professional, '2026-09-10 13:00:00', AppointmentStatus::Confirmed);
-
-        $this->app->instance(AppointmentReviewFlagging::class, new class(app(AppointmentRepositoryInterface::class), app(UserRepositoryInterface::class)) extends AppointmentReviewFlagging
-        {
-            public function flagForDeactivatedProfessional(User $professional): int
-            {
-                parent::flagForDeactivatedProfessional($professional);
-
-                throw new RuntimeException('falha depois de marcar');
-            }
-        });
-
-        putUserRole($this->professional, 'admin', true)->assertInternalServerError();
-
-        app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-        $fresh = $this->professional->fresh();
-
-        expect($fresh->name)->toBe('Ana Lima')
-            ->and($fresh->getRoleNames()->all())->toBe(['professional'])
-            ->and(deactivationRow($confirmed))->toEqual((object) ['status' => AppointmentStatus::Confirmed->value, 'review_reason' => null]);
     });
 });
 
