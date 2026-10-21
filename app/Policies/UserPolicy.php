@@ -21,8 +21,8 @@ class UserPolicy
     public function update(User $auth, User $target, string $newRole): Response
     {
         // O model User não usa HasTenantScope, então este check é o guardião
-        // de isolamento entre clínicas: usuário de outra clínica "não existe".
-        if ($target->clinic_id !== $auth->clinic_id) {
+        // de isolamento entre clínicas: usuário de outra clínica, ou cliente do portal, "não existe" aqui.
+        if ($target->clinic_id !== $auth->clinic_id || $target->hasRole('client')) {
             return Response::denyAsNotFound();
         }
 
