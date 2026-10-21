@@ -32,7 +32,7 @@ class PhotoStorageService
     public function store(ClinicalRecord $record, UploadedFile $file, ClinicalRecordPhotoType $type): ClinicalRecordPhoto
     {
         $disk = $this->disk();
-        $directory = "clinical-records/{$record->id}";
+        $directory = $this->directory($record);
         $extension = $this->safeExtension($file);
 
         $path = $file->storeAs($directory, Str::uuid()->toString().'.'.$extension, ['disk' => $disk]);
@@ -63,32 +63,23 @@ class PhotoStorageService
         return (string) config('clinical.disk', 'clinical');
     }
 
-    /**
-     * Extensão derivada do conteúdo real do arquivo (via mime detectado pelo
-     * servidor), nunca do valor enviado pelo cliente. O valor entra na chave
-     * de armazenamento, então precisa vir de um whitelist para evitar
-     * path/extension injection. Uploads já são restritos a jpeg/png no Request.
-     */
+    private function directory(ClinicalRecord $record): string
+    {
+        return "clinics/{$record->clinic_id}/clients/{$record->client_id}/photos/{$record->id}";
+    }
+
     private function safeExtension(UploadedFile $file): string
     {
         return $this->safeMime($file) === self::MIME_PNG ? 'png' : 'jpg';
     }
 
-    /**
-     * MIME derivado do conteúdo real do arquivo (detectado pelo servidor),
-     * nunca do header enviado pelo cliente. Usado tanto na coluna mime_type
-     * quanto no Content-Type gravado no storage — evita que um polyglot
-     * enviado como text/html seja servido como HTML (XSS armazenado).
-     */
     private function safeMime(UploadedFile $file): string
     {
         return $file->getMimeType() === self::MIME_PNG ? self::MIME_PNG : self::MIME_JPEG;
     }
 
     /**
-     * Gera o thumbnail 200x200. Se a extensão GD não estiver disponível,
-     * degrada guardando uma cópia do original como variante — garantindo
-     * que a coluna thumbnail_path nunca fique órfã.
+     * Miniatura 200x200; sem redimensionamento, copia o original; falhando a gravação, devolve null.
      */
     private function makeThumbnail(string $disk, string $directory, UploadedFile $file, string $extension): ?string
     {

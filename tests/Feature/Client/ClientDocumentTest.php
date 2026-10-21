@@ -31,6 +31,13 @@ function documentUrl(User $client, ?string $id = null): string
     return '/api/v1/clients/'.$client->id.'/documents'.($id === null ? '' : '/'.$id);
 }
 
+function documentKeyPattern(Clinic $clinic, User $client, string $extension): string
+{
+    $pasta = preg_quote("clinics/{$clinic->id}/clients/{$client->id}/documents/", '#');
+
+    return "#^{$pasta}[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.{$extension}$#";
+}
+
 function storedDocumentFor(Clinic $clinic, User $client, array $attributes = []): ClientDocument
 {
     $document = ClientDocument::factory()->create([
@@ -82,9 +89,28 @@ describe('Documentos do paciente', function (): void {
 
         $document = ClientDocument::query()->findOrFail($response->json('data.id'));
 
-        expect($document->path)->toStartWith('client-documents/'.$this->client->id.'/')
-            ->and($document->path)->toEndWith('.pdf')
+        expect($document->path)->toMatch(documentKeyPattern($this->clinic, $this->client, 'pdf'))
             ->and($response->json('data.url'))->toBeString()->not->toBeEmpty();
+
+        Storage::disk('clinical')->assertExists($document->path);
+    });
+
+    it('grava o documento na pasta da clínica de quem envia e do paciente da rota, sem usar nome nem ids da requisição', function (): void {
+        $outraClinica = Clinic::factory()->create();
+        $pacienteAlheio = User::factory()->create(['clinic_id' => $outraClinica->id]);
+
+        Passport::actingAs($this->professional);
+
+        $response = $this->postJson(documentUrl($this->client), [
+            'file' => UploadedFile::fake()->create('../../malicioso.png', 50, 'application/pdf'),
+            'category' => 'exam',
+            'clinic_id' => $outraClinica->id,
+            'client_id' => $pacienteAlheio->id,
+        ])->assertCreated();
+
+        $document = ClientDocument::query()->findOrFail($response->json('data.id'));
+
+        expect($document->path)->toMatch(documentKeyPattern($this->clinic, $this->client, 'pdf'));
 
         Storage::disk('clinical')->assertExists($document->path);
     });

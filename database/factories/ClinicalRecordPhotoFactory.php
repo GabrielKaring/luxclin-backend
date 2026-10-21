@@ -27,11 +27,23 @@ class ClinicalRecordPhotoFactory extends Factory
             'clinical_record_id' => ClinicalRecord::factory(),
             'type' => fake()->randomElement(ClinicalRecordPhotoType::cases()),
             'disk' => 'local',
-            'path' => "clinical-records/{$uuid}.jpg",
-            'thumbnail_path' => "clinical-records/thumb_{$uuid}.jpg",
+            'path' => fn (array $attributes) => $this->directory($attributes)."/{$uuid}.jpg",
+            'thumbnail_path' => fn (array $attributes) => $this->directory($attributes)."/thumb_{$uuid}.jpg",
             'original_name' => 'foto.jpg',
             'mime_type' => 'image/jpeg',
             'size' => fake()->numberBetween(50_000, 2_000_000),
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function directory(array $attributes): string
+    {
+        $record = ClinicalRecord::query()
+            ->withoutGlobalScope('tenant')
+            ->findOrFail($attributes['clinical_record_id']);
+
+        return "clinics/{$record->clinic_id}/clients/{$record->client_id}/photos/{$record->id}";
     }
 }
