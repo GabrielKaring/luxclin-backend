@@ -106,7 +106,7 @@ class ClientController extends Controller
         return response()->json(null, 204);
     }
 
-    #[Endpoint('Histórico de agendamentos', 'Retorna os agendamentos do cliente com paginação e filtro opcional por status')]
+    #[Endpoint('Histórico de agendamentos', 'Retorna os agendamentos do cliente com paginação e filtro opcional por status. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel')]
     #[Response(['data' => []], status: 200)]
     public function appointments(ClientAppointmentsRequest $request, User $client): AnonymousResourceCollection
     {
@@ -119,7 +119,7 @@ class ClientController extends Controller
         return ClientAppointmentResource::collection($appointments);
     }
 
-    #[Endpoint('Resumo do cliente', 'Indicadores do paciente para o cabeçalho da ficha. completed_sessions, first_visit, last_visit e total_investment contam só os atendimentos concluídos: a quantidade, o início do mais antigo, o início do mais recente e a soma dos preços. first_visit é o "paciente desde": a data do primeiro atendimento concluído, não a do cadastro. total_investment é sempre number, e valor sem centavos pode chegar inteiro (720). next_appointment é o início do atendimento pendente ou confirmado mais próximo que começa depois de agora; cancelado, falta, em andamento e concluído ficam fora. Atendimento excluído não conta. Paciente sem atendimento devolve 0, null, null, null e 0. Datas em ISO 8601 UTC. Quem não tem patients.view nem medical-records.full-access só lê o paciente que atendeu; os demais recebem 404, como paciente de outra clínica')]
+    #[Endpoint('Resumo do cliente', 'Indicadores do paciente para o cabeçalho da ficha. completed_sessions, first_visit, last_visit e total_investment contam só os atendimentos concluídos: a quantidade, o início do mais antigo, o início do mais recente e a soma dos preços. first_visit é o "paciente desde": a data do primeiro atendimento concluído, não a do cadastro. total_investment é number, e valor sem centavos pode chegar inteiro (720); sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional. next_appointment é o início do atendimento pendente ou confirmado mais próximo que começa depois de agora; cancelado, falta, em andamento e concluído ficam fora. Atendimento excluído não conta. Paciente sem atendimento devolve 0, null, null, null e 0 (ou null em total_investment, pela regra do preço). Datas em ISO 8601 UTC. Quem não tem patients.view nem medical-records.full-access só lê o paciente que atendeu; os demais recebem 404, como paciente de outra clínica')]
     #[Response(['data' => [
         'completed_sessions' => 12,
         'first_visit' => '2025-03-11T12:00:00.000000Z',
@@ -131,7 +131,7 @@ class ClientController extends Controller
     #[ResponseField('data.first_visit', 'string', 'Início do concluído mais antigo (paciente desde); null sem concluídos', nullable: true)]
     #[ResponseField('data.last_visit', 'string', 'Início do concluído mais recente; null sem concluídos', nullable: true)]
     #[ResponseField('data.next_appointment', 'string', 'Início do pendente ou confirmado mais próximo depois de agora; null sem nenhum', nullable: true)]
-    #[ResponseField('data.total_investment', 'number', 'Soma dos preços dos concluídos; sem centavos pode chegar inteiro')]
+    #[ResponseField('data.total_investment', 'number', 'Soma dos preços dos concluídos; sem centavos pode chegar inteiro. null para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal', nullable: true)]
     #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403, description: 'Papel sem patients.view nem medical-records.view, como o client.')]
     #[Response(['error' => true, 'code' => 'NOT_FOUND', 'message' => 'Recurso não encontrado.'], status: 404, description: 'Paciente de outra clínica, alvo que não é cliente, ou ator sem patients.view nem medical-records.full-access que não atendeu o paciente.')]
     public function summary(Request $request, User $client): JsonResponse

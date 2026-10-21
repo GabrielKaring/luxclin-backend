@@ -22,6 +22,8 @@ use Knuckles\Scribe\Attributes\Response;
 #[Group('Agendamentos', 'Agendamento com validação simultânea de recursos (permissões appointments.*)')]
 class AppointmentController extends Controller
 {
+    private const PRICE_RULE = 'price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel';
+
     private const PROFESSIONAL_INACTIVE = [
         'error' => true,
         'code' => 'VALIDATION_ERROR',
@@ -54,7 +56,7 @@ class AppointmentController extends Controller
         private readonly AppointmentSchedulingService $scheduling,
     ) {}
 
-    #[Endpoint('Listar agenda', 'Lista os agendamentos de um dia (ou intervalo) para a grade de agenda. Exige appointments.view-all ou appointments.view-own. Sem appointments.view-all, saem só os agendamentos do próprio profissional, em qualquer status, e o professional_id da query é ignorado sem erro')]
+    #[Endpoint('Listar agenda', 'Lista os agendamentos de um dia (ou intervalo) para a grade de agenda. Exige appointments.view-all ou appointments.view-own. Sem appointments.view-all, saem só os agendamentos do próprio profissional, em qualquer status, e o professional_id da query é ignorado sem erro. '.self::PRICE_RULE)]
     #[Response(['data' => []], status: 200)]
     public function index(IndexAppointmentRequest $request): AnonymousResourceCollection
     {
@@ -68,7 +70,7 @@ class AppointmentController extends Controller
         return AppointmentResource::collection($appointments);
     }
 
-    #[Endpoint('Detalhar agendamento', 'Retorna um agendamento com client, professional, procedure, room e equipment_ids. Exige appointments.view-all ou appointments.view-own; sem appointments.view-all, só o agendamento do próprio profissional')]
+    #[Endpoint('Detalhar agendamento', 'Retorna um agendamento com client, professional, procedure, room e equipment_ids. Exige appointments.view-all ou appointments.view-own; sem appointments.view-all, só o agendamento do próprio profissional. '.self::PRICE_RULE)]
     #[Response(['data' => []], status: 200)]
     #[Response(['error' => true, 'code' => 'NOT_FOUND', 'message' => 'Recurso não encontrado.'], status: 404, description: 'Agendamento inexistente, de outra clínica, ou de outro profissional quando o ator não tem appointments.view-all.')]
     public function show(Request $request, string $id): JsonResponse
@@ -80,7 +82,7 @@ class AppointmentController extends Controller
         ]);
     }
 
-    #[Endpoint('Criar agendamento', 'Cria um agendamento validando profissional, sala e todos os equipamentos do procedimento, que ficam reservados no horário (equipment_ids na resposta). Equipamento do procedimento inativo dá 422 em procedure_id ("O equipamento <nome> está inativo."), e sala que não abriga um equipamento fixo do procedimento dá 422 em room_id ("A sala selecionada não é compatível com o equipamento <nome>."). Profissional inativo dá 422 em professional_id, e o intervalo que se sobrepõe a uma ausência do profissional também; encostar no início ou no fim da ausência é aceito. Profissional, sala ou equipamento já ocupado dá 409 com conflict (o tipo), resource (o recurso e o intervalo do agendamento que o ocupa, o de início mais cedo) e a mensagem com o nome e o horário no fuso da clínica; resource fica de fora quando o agendamento concorrente que venceu a disputa não é mais encontrado')]
+    #[Endpoint('Criar agendamento', 'Cria um agendamento validando profissional, sala e todos os equipamentos do procedimento, que ficam reservados no horário (equipment_ids na resposta). Equipamento do procedimento inativo dá 422 em procedure_id ("O equipamento <nome> está inativo."), e sala que não abriga um equipamento fixo do procedimento dá 422 em room_id ("A sala selecionada não é compatível com o equipamento <nome>."). Profissional inativo dá 422 em professional_id, e o intervalo que se sobrepõe a uma ausência do profissional também; encostar no início ou no fim da ausência é aceito. Profissional, sala ou equipamento já ocupado dá 409 com conflict (o tipo), resource (o recurso e o intervalo do agendamento que o ocupa, o de início mais cedo) e a mensagem com o nome e o horário no fuso da clínica; resource fica de fora quando o agendamento concorrente que venceu a disputa não é mais encontrado. '.self::PRICE_RULE)]
     #[Response(['data' => []], status: 201)]
     #[Response(self::PROFESSIONAL_INACTIVE, status: 422)]
     #[Response(self::PROFESSIONAL_ABSENT, status: 422)]
@@ -94,7 +96,7 @@ class AppointmentController extends Controller
         ], 201);
     }
 
-    #[Endpoint('Editar agendamento', 'Reagenda/edita um agendamento revalidando profissional, sala e todos os equipamentos do procedimento; a reserva de equipamentos acompanha o novo horário e o procedimento. Equipamento do procedimento inativo dá 422 em procedure_id ("O equipamento <nome> está inativo."), e sala que não abriga um equipamento fixo do procedimento dá 422 em room_id ("A sala selecionada não é compatível com o equipamento <nome>."). Trocar para um profissional inativo dá 422 em professional_id; manter o profissional que já está no agendamento, mesmo inativo, é aceito, para remarcar o que foi para revisão. Trocar o profissional ou o intervalo para cima de uma ausência do profissional dá 422 em professional_id; mantidos os dois, a edição passa mesmo que o agendamento já caia numa ausência. O conflito de recurso dá o mesmo 409 da criação, com conflict e resource; o próprio agendamento editado não conta como conflito')]
+    #[Endpoint('Editar agendamento', 'Reagenda/edita um agendamento revalidando profissional, sala e todos os equipamentos do procedimento; a reserva de equipamentos acompanha o novo horário e o procedimento. Equipamento do procedimento inativo dá 422 em procedure_id ("O equipamento <nome> está inativo."), e sala que não abriga um equipamento fixo do procedimento dá 422 em room_id ("A sala selecionada não é compatível com o equipamento <nome>."). Trocar para um profissional inativo dá 422 em professional_id; manter o profissional que já está no agendamento, mesmo inativo, é aceito, para remarcar o que foi para revisão. Trocar o profissional ou o intervalo para cima de uma ausência do profissional dá 422 em professional_id; mantidos os dois, a edição passa mesmo que o agendamento já caia numa ausência. O conflito de recurso dá o mesmo 409 da criação, com conflict e resource; o próprio agendamento editado não conta como conflito. '.self::PRICE_RULE)]
     #[Response(['data' => []], status: 200)]
     #[Response(self::PROFESSIONAL_INACTIVE, status: 422)]
     #[Response(self::PROFESSIONAL_ABSENT, status: 422)]
@@ -122,7 +124,7 @@ class AppointmentController extends Controller
         return response()->json(['data' => $slots]);
     }
 
-    #[Endpoint('Confirmar agendamento', 'Move o agendamento pendente para confirmed')]
+    #[Endpoint('Confirmar agendamento', 'Move o agendamento pendente para confirmed. '.self::PRICE_RULE)]
     #[Response(['data' => []], status: 200)]
     public function confirm(Request $request, string $id): JsonResponse
     {
@@ -131,7 +133,7 @@ class AppointmentController extends Controller
         return response()->json(['data' => new AppointmentResource($appointment)]);
     }
 
-    #[Endpoint('Cancelar agendamento', 'Cancela um agendamento com motivo obrigatório')]
+    #[Endpoint('Cancelar agendamento', 'Cancela um agendamento com motivo obrigatório. '.self::PRICE_RULE)]
     #[Response(['data' => []], status: 200)]
     public function cancel(CancelAppointmentRequest $request, string $id): JsonResponse
     {
@@ -140,7 +142,7 @@ class AppointmentController extends Controller
         return response()->json(['data' => new AppointmentResource($appointment)]);
     }
 
-    #[Endpoint('Marcar falta', 'Move o agendamento que já começou para no_show. O intervalo deixa de bloquear a agenda, e o que dele ainda respeita a antecedência mínima volta a aceitar reserva')]
+    #[Endpoint('Marcar falta', 'Move o agendamento que já começou para no_show. O intervalo deixa de bloquear a agenda, e o que dele ainda respeita a antecedência mínima volta a aceitar reserva. '.self::PRICE_RULE)]
     #[Response(['data' => []], status: 200)]
     public function noShow(Request $request, string $id): JsonResponse
     {
@@ -149,7 +151,7 @@ class AppointmentController extends Controller
         return response()->json(['data' => new AppointmentResource($appointment)]);
     }
 
-    #[Endpoint('Iniciar atendimento', 'Move o agendamento para in_progress (check-in). Sem appointments.view-all, só o profissional do agendamento faz o check-in')]
+    #[Endpoint('Iniciar atendimento', 'Move o agendamento para in_progress (check-in). Sem appointments.view-all, só o profissional do agendamento faz o check-in. '.self::PRICE_RULE)]
     #[Response(['data' => []], status: 200)]
     #[Response(['error' => true, 'code' => 'NOT_FOUND', 'message' => 'Recurso não encontrado.'], status: 404, description: 'Agendamento inexistente, de outra clínica, ou de outro profissional quando o ator não tem appointments.view-all.')]
     public function checkIn(Request $request, string $id): JsonResponse

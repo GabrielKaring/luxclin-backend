@@ -116,6 +116,18 @@ disponibilidade (`/appointments/availability`) e os lookups do agendamento
 (`/procedures/{procedure}/professionals|rooms`) continuam só com `appointments.view-all`, porque
 servem a quem marca para qualquer profissional.
 
+O preço do agendamento segue a mesma ideia, decidido por `User::seesAppointmentPrice()`: ele sai
+para quem tem `financial.view-reports`, `appointments.view-all` ou `patients.view-own-portal`, ou
+seja, quem vê o financeiro, quem gere a agenda (a recepção inclusive, porque é ela quem informa o
+valor) e o paciente no portal, nos próprios agendamentos. Para os demais, como o `professional`
+pelos padrões do papel, o `price` do `AppointmentResource` e do `ClientAppointmentResource` sai
+`null`, com a chave presente, em todas as rotas que os devolvem (agenda, detalhe, criação, edição,
+confirmação, cancelamento, falta, check-in, `GET /clients/{client}/appointments` e portal). A mesma
+regra vale para a soma dos preços: o `total_investment` de `GET /clients/{client}/summary` sai
+`null`, anulado no `ClientService`, e a linha "Investimento total" some do PDF do prontuário,
+anulada no `MedicalRecordExportService`. O `CommissionResource` não muda: a profissional continua
+vendo o preço e o valor da própria comissão.
+
 Só dois gates continuam por papel, porque neles a pergunta é **quem é**, não **o que pode**:
 
 - `role:client` no portal e nos pedidos de privacidade do titular;

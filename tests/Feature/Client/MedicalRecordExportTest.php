@@ -586,3 +586,20 @@ describe('renderização da view do prontuário', function (): void {
         expect($this->get(mrExportUrl($this->patient))->assertOk()->getContent())->toStartWith('%PDF');
     });
 });
+
+describe('GET /api/v1/clients/{client}/medical-record.pdf — investimento total por permissão', function (): void {
+    it('imprime a linha do investimento total só para quem vê o preço do agendamento', function (string $actor, bool $printed): void {
+        Passport::actingAs($this->{$actor});
+
+        $this->get(mrExportUrl($this->patient))->assertOk();
+
+        $html = view('pdf.medical-record', $this->renderer->lastData())->render();
+
+        expect(str_contains($html, 'Investimento total'))->toBe($printed)
+            ->and(str_contains($html, 'R$ 1.234,56'))->toBe($printed)
+            ->and($html)->toContain('Sessões concluídas');
+    })->with([
+        'profissional com os padrões do papel' => ['professional', false],
+        'admin' => ['admin', true],
+    ]);
+});

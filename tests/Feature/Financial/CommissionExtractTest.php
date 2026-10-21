@@ -167,6 +167,21 @@ it('traz na linha do extrato os identificadores e os valores da comissão', func
         ->and($response->json('data.0.created_at'))->not->toBeNull();
 });
 
+it('mostra ao profissional com os padrões do papel o preço e o valor da própria comissão', function (): void {
+    extractCommission($this->clinic, $this->professional, [
+        'period' => '2026-05',
+        'price' => 200.00,
+        'amount' => 30.00,
+    ]);
+
+    Passport::actingAs($this->professional);
+
+    $response = $this->getJson(EXTRACT_URL.'?period=2026-05')->assertOk();
+
+    expect((float) $response->json('data.0.price'))->toBe(200.00)
+        ->and((float) $response->json('data.0.amount'))->toBe(30.00);
+});
+
 it('entrega o status e o tipo da comissão como string na linha do extrato', function (): void {
     extractCommission($this->clinic, $this->professional, [
         'period' => '2026-05',
