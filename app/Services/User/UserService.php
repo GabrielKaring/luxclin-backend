@@ -82,13 +82,16 @@ class UserService
         return $user->load('roles');
     }
 
-    public function update(User $admin, User $user, string $name, string $role, bool $isActive): User
+    /**
+     * @param  (Closure(User): void)|null  $withinTransaction
+     */
+    public function update(User $admin, User $user, string $name, string $role, bool $isActive, ?Closure $withinTransaction = null): User
     {
         $this->assertNotLastAdmin($admin, $user, $isActive);
 
         app(PermissionRegistrar::class)->setPermissionsTeamId($admin->clinic_id);
 
-        DB::transaction(function () use ($admin, $user, $name, $isActive, $role): void {
+        DB::transaction(function () use ($admin, $user, $name, $isActive, $role, $withinTransaction): void {
             $this->users->lockForNoKeyUpdate([$user->id]);
             $previousRole = $user->load('roles')->getRoleNames()->first();
 
@@ -98,6 +101,10 @@ class UserService
 
             if ($previousRole !== $role) {
                 $this->audit->recordUserRoleChanged($admin, $user, $previousRole, ClinicRole::from($role));
+            }
+
+            if ($withinTransaction !== null) {
+                $withinTransaction($user);
             }
         });
 

@@ -9,6 +9,7 @@ use App\Models\ProfessionalProfile;
 use App\Models\User;
 use App\Notifications\InviteUserNotification;
 use App\Repositories\Contracts\ProfessionalProfileRepositoryInterface;
+use App\Repositories\Eloquent\ProfessionalProfileRepository;
 use App\Services\Mail\Contracts\MxResolverInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -114,7 +115,7 @@ describe('POST /api/v1/professionals — cadastro', function (): void {
     });
 
     it('não grava usuário, papel nem convite quando a gravação do perfil falha', function (): void {
-        $this->app->instance(ProfessionalProfileRepositoryInterface::class, new class implements ProfessionalProfileRepositoryInterface
+        $this->app->instance(ProfessionalProfileRepositoryInterface::class, new class extends ProfessionalProfileRepository
         {
             public function saveForUser(User $user, ?string $jobTitle, ?string $councilRegistration): ProfessionalProfile
             {

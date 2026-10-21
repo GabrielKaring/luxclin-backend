@@ -86,19 +86,31 @@ class UserController extends Controller
         return response()->json(['data' => new UserResource($user)], 201);
     }
 
-    #[Endpoint('Editar usuário', 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário. Desativar manda para revisão os agendamentos pendentes ou confirmados do usuário que ainda vão começar: voltam para pendente com o motivo em review_reason. Reativar não os devolve. O papel de um owner não pode ser alterado: enviar outro papel para um owner responde 403. Usuário de outra clínica ou cliente do portal responde 404')]
-    #[Response(['data' => []], status: 200)]
+    #[Endpoint('Editar usuário', 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário. Desativar manda para revisão os agendamentos pendentes ou confirmados do usuário que ainda vão começar: voltam para pendente com o motivo em review_reason. Reativar não os devolve. Com role professional, ou owner com is_professional verdadeiro, quem ainda não tem perfil profissional ganha o perfil (função e registro) e os vínculos com procedimentos na mesma transação, com as mesmas regras do cadastro de profissional; sem job_title responde 422 e nada é alterado. Quem já tem perfil não o tem alterado por aqui: job_title, council_registration e procedure_ids enviados são validados e ignorados. Com admin ou receptionist, esses campos e is_professional são ignorados sem validação. Rebaixar quem tem perfil mantém o perfil. O papel de um owner não pode ser alterado: enviar outro papel para um owner responde 403. Usuário de outra clínica ou cliente do portal responde 404')]
+    #[Response(['data' => self::EXAMPLE], status: 200)]
+    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['job_title' => ['A função é obrigatória.']]], status: 422, description: 'role professional, ou owner com is_professional, para quem não tem perfil profissional, sem job_title; nada é alterado')]
+    #[ResponseField('data.is_professional', 'boolean', 'Tem perfil profissional, ou seja, atende na clínica')]
+    #[BodyParam('job_title', 'string', 'Função exibida na equipe (até 80 caracteres). Obrigatória com role professional, ou owner com is_professional verdadeiro, quando o usuário ainda não tem perfil profissional; ignorada nos outros casos.', required: false, example: 'Biomédica esteta')]
     public function update(UpdateUserRequest $request, User $user): JsonResponse
     {
         $this->authorize('update', [$user, $request->input('role')]);
 
-        $updated = $this->userService->update(
-            admin: $request->user(),
-            user: $user,
-            name: $request->input('name'),
-            role: $request->input('role'),
-            isActive: (bool) $request->input('is_active'),
-        );
+        $updated = $request->assignsAttendingRole()
+            ? $this->professionalService->updateAttendingMember(
+                admin: $request->user(),
+                member: $user,
+                name: $request->input('name'),
+                role: ClinicRole::from($request->input('role')),
+                isActive: (bool) $request->input('is_active'),
+                data: $request->validated('job_title') === null ? null : ProfessionalData::fromRequest($request),
+            )
+            : $this->userService->update(
+                admin: $request->user(),
+                user: $user,
+                name: $request->input('name'),
+                role: $request->input('role'),
+                isActive: (bool) $request->input('is_active'),
+            );
 
         return response()->json(['data' => new UserResource($updated)]);
     }

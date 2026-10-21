@@ -12,9 +12,12 @@ use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\User\UserService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class ProfessionalService
 {
+    public const JOB_TITLE_REQUIRED_MESSAGE = 'A função é obrigatória.';
+
     public function __construct(
         private readonly UserService $userService,
         private readonly UserRepositoryInterface $users,
@@ -43,6 +46,28 @@ class ProfessionalService
         );
 
         return $this->users->loadProfessionalListing($professional);
+    }
+
+    public function updateAttendingMember(User $admin, User $member, string $name, ClinicRole $role, bool $isActive, ?ProfessionalData $data): User
+    {
+        return $this->userService->update(
+            admin: $admin,
+            user: $member,
+            name: $name,
+            role: $role->value,
+            isActive: $isActive,
+            withinTransaction: function (User $member) use ($data): void {
+                if ($this->profiles->existsForUser($member)) {
+                    return;
+                }
+
+                if ($data === null) {
+                    throw ValidationException::withMessages(['job_title' => self::JOB_TITLE_REQUIRED_MESSAGE]);
+                }
+
+                $this->saveDetails($member, $data);
+            },
+        );
     }
 
     /**
