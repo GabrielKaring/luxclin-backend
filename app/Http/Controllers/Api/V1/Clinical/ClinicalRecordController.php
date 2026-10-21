@@ -45,8 +45,9 @@ class ClinicalRecordController extends Controller
         return response()->json(['data' => new ClinicalRecordResource($updated)]);
     }
 
-    #[Endpoint('Finalizar prontuário', 'Torna o prontuário imutável e conclui o atendimento')]
+    #[Endpoint('Finalizar prontuário', 'Torna o prontuário imutável e conclui o atendimento; exige a evolução da sessão')]
     #[Response(['data' => []], status: 200)]
+    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['notes' => ['Registre a evolução da sessão antes de finalizar.']]], status: 422, description: 'prontuário sem evolução')]
     public function finalize(Request $request, ClinicalRecord $record): JsonResponse
     {
         $finalized = $this->service->finalize($request->user(), $record->id);

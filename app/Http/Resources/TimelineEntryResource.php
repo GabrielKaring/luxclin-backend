@@ -29,7 +29,7 @@ class TimelineEntryResource extends JsonResource
             'date' => ($this->appointment?->starts_at ?? $this->created_at)?->toISOString(),
             'procedure_name' => $this->appointment?->procedure?->name,
             'professional_name' => $this->professional?->name,
-            'notes_summary' => Str::limit((string) $this->notes, 200),
+            'notes_summary' => $this->notes === null ? null : Str::limit($this->notes, 200),
             'notes' => $this->notes,
             'skin_observations' => $this->skin_observations ?? [],
             'applied_products' => $this->applied_products ?? [],
