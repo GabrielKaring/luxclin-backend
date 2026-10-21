@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\ClinicRole;
 use App\Models\Clinic;
 use App\Models\Procedure;
 use App\Models\User;
@@ -21,8 +22,7 @@ beforeEach(function (): void {
     $this->admin = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
     $this->admin->assignRole('admin');
 
-    $this->professional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $this->professional->assignRole('professional');
+    $this->professional = User::factory()->professional($this->clinic)->create(['is_active' => true]);
 });
 
 /**
@@ -68,7 +68,7 @@ it('POST /procedures vincula profissional habilitado, persiste em procedure_prof
 });
 
 it('POST /procedures aceita usuário com papel owner como profissional habilitado', function (): void {
-    $owner = userWithRoleIn($this->clinic, 'owner');
+    $owner = User::factory()->professional($this->clinic, ClinicRole::Owner)->create(['is_active' => true]);
 
     Passport::actingAs($this->admin);
 
@@ -103,7 +103,7 @@ it('POST /procedures recusa usuário sem o papel necessário na clínica', funct
 
 it('POST /procedures recusa profissional de outra clínica', function (): void {
     $otherClinic = Clinic::factory()->create();
-    $foreign = userWithRoleIn($otherClinic, 'professional');
+    $foreign = User::factory()->professional($otherClinic)->create(['is_active' => true]);
 
     Passport::actingAs($this->admin);
 
@@ -203,7 +203,7 @@ it('POST /procedures aceita professional_ids null sem estourar erro de servidor'
 // ─── PUT /api/v1/procedures/{id} ─────────────────────────────────────────────
 
 it('PUT /procedures substitui os vínculos de profissionais via sync', function (): void {
-    $novo = userWithRoleIn($this->clinic, 'professional');
+    $novo = User::factory()->professional($this->clinic)->create(['is_active' => true]);
 
     $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
     $procedure->professionals()->attach($this->professional->id);

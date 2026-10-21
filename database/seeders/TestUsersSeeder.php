@@ -8,6 +8,7 @@ use App\DTOs\Billing\ManualSubscriptionGrant;
 use App\Enums\ClinicRole;
 use App\Enums\PlanCode;
 use App\Models\Clinic;
+use App\Models\ProfessionalProfile;
 use App\Models\User;
 use App\Repositories\Contracts\RoleRepositoryInterface;
 use App\Services\Billing\EntitlementService;
@@ -57,6 +58,7 @@ class TestUsersSeeder extends Seeder
             ]
         );
         $owner->syncRoles([ClinicRole::Owner]);
+        ProfessionalProfile::firstOrCreate(['user_id' => $owner->id], ['clinic_id' => $clinic->id]);
 
         // Conta 2 — Admin
         $admin = User::updateOrCreate(
@@ -83,6 +85,10 @@ class TestUsersSeeder extends Seeder
             ]
         );
         $professional->syncRoles([ClinicRole::Professional]);
+        ProfessionalProfile::firstOrCreate(
+            ['user_id' => $professional->id],
+            ['clinic_id' => $clinic->id, 'job_title' => 'Biomédica esteta'],
+        );
 
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 

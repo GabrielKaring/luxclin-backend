@@ -63,7 +63,7 @@ function setupGuideAppointment(Clinic $clinic, array $attributes = []): Appointm
 function setupGuideCompleteEverything(Clinic $clinic): void
 {
     $clinic->forceFill(['clinic_settings_confirmed_at' => now()])->save();
-    setupGuideMember($clinic, 'professional');
+    User::factory()->professional($clinic)->create(['is_active' => true]);
     setupGuideMember($clinic, 'client');
     Room::factory()->create(['clinic_id' => $clinic->id]);
     Equipment::factory()->create(['clinic_id' => $clinic->id]);
@@ -100,8 +100,8 @@ describe('GET /api/v1/clinic/setup-guide — passos', function (): void {
     })->with([
         'clinic pelo fim do primeiro acesso' => [fn (Clinic $c) => $c->update(['onboarding_completed_at' => now()]), 'clinic'],
         'clinic pela confirmação em Configurações' => [fn (Clinic $c) => $c->forceFill(['clinic_settings_confirmed_at' => now()])->save(), 'clinic'],
-        'team com profissional ativo' => [fn (Clinic $c) => setupGuideMember($c, 'professional'), 'team'],
-        'team com profissional convidado que ainda não aceitou' => [fn (Clinic $c) => setupGuideMember($c, 'professional', ['email_verified_at' => null]), 'team'],
+        'team com profissional ativo' => [fn (Clinic $c) => User::factory()->professional($c)->create(['is_active' => true]), 'team'],
+        'team com profissional convidado que ainda não aceitou' => [fn (Clinic $c) => User::factory()->professional($c)->create(['is_active' => true, 'email_verified_at' => null]), 'team'],
         'rooms com sala e equipamento ativos' => [function (Clinic $c): void {
             Room::factory()->create(['clinic_id' => $c->id]);
             Equipment::factory()->create(['clinic_id' => $c->id]);
@@ -120,8 +120,8 @@ describe('GET /api/v1/clinic/setup-guide — passos', function (): void {
             ->assertOk()
             ->assertJsonPath('data.steps', setupGuideSteps());
     })->with([
-        'profissional inativo' => [fn (Clinic $c) => setupGuideMember($c, 'professional', ['is_active' => false])],
-        'profissional removido' => [fn (Clinic $c) => setupGuideMember($c, 'professional')->delete()],
+        'profissional inativo' => [fn (Clinic $c) => User::factory()->professional($c)->create(['is_active' => false])],
+        'profissional removido' => [fn (Clinic $c) => User::factory()->professional($c)->create(['is_active' => true])->delete()],
         'sala ativa sem equipamento' => [fn (Clinic $c) => Room::factory()->create(['clinic_id' => $c->id])],
         'sala inativa com equipamento ativo' => [function (Clinic $c): void {
             Room::factory()->create(['clinic_id' => $c->id, 'is_active' => false]);

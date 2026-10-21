@@ -30,8 +30,7 @@ beforeEach(function (): void {
     $this->receptionist->assignRole('receptionist');
 
     $this->client = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $this->professional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $this->professional->assignRole('professional');
+    $this->professional = User::factory()->professional($this->clinic)->create(['is_active' => true]);
 
     $this->room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
     $this->equipment = Equipment::factory()->create(['clinic_id' => $this->clinic->id]);
@@ -109,8 +108,7 @@ it('lista os agendamentos do dia com as relações carregadas', function (): voi
 });
 
 it('filtra a agenda por profissional', function (): void {
-    $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
-    $otherProfessional->assignRole('professional');
+    $otherProfessional = User::factory()->professional($this->clinic)->create();
     bookExisting();
     bookExisting(['professional_id' => $otherProfessional->id, 'starts_at' => $this->slotStart->copy()->addHours(3), 'ends_at' => $this->slotStart->copy()->addHours(4)]);
 
@@ -182,8 +180,7 @@ it('não conflita com agendamento que liberou o horário', function (Appointment
 ]);
 
 it('retorna 409 conflict=room quando a sala já está ocupada', function (): void {
-    $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
-    $otherProfessional->assignRole('professional');
+    $otherProfessional = User::factory()->professional($this->clinic)->create();
     enableProfessionals($this->procedure, $otherProfessional);
     bookExisting();
 
@@ -205,8 +202,7 @@ it('retorna 409 conflict=equipment quando o equipamento do procedimento está em
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
     ]), $this->equipment), $this->professional);
-    $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
-    $otherProfessional->assignRole('professional');
+    $otherProfessional = User::factory()->professional($this->clinic)->create();
     $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 
     // Ocupa o equipamento com outro profissional e outra sala no mesmo horário.
@@ -262,8 +258,7 @@ it('sugere apenas horários que respeitam os três recursos', function (): void 
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
     ]), $this->equipment), $this->professional);
-    $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
-    $otherProfessional->assignRole('professional');
+    $otherProfessional = User::factory()->professional($this->clinic)->create();
     $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 
     // Profissional pedido livre, mas o equipamento fica ocupado das 11h às 12h;
@@ -297,8 +292,7 @@ it('sugere apenas horários que respeitam os três recursos', function (): void 
 });
 
 it('no conflito de sala não sugere o horário solicitado e restringe à sala escolhida', function (): void {
-    $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
-    $otherProfessional->assignRole('professional');
+    $otherProfessional = User::factory()->professional($this->clinic)->create();
     // A sala escolhida fica ocupada das 10h às 11h por outro profissional;
     // o profissional solicitado está livre — conflito é só de sala.
     bookExisting([
@@ -876,8 +870,7 @@ it('retorna conflict=room quando sala e equipamento conflitam com outro profissi
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
     ]), $this->equipment), $this->professional);
-    $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
-    $otherProfessional->assignRole('professional');
+    $otherProfessional = User::factory()->professional($this->clinic)->create();
 
     // Sala e equipamento compartilhados, ocupados por outro profissional.
     EquipmentReservations::reserve(bookExisting([
@@ -919,8 +912,7 @@ it('libera o equipamento quando o agendamento que o usava é removido', function
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
     ]), $this->equipment), $this->professional);
-    $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
-    $otherProfessional->assignRole('professional');
+    $otherProfessional = User::factory()->professional($this->clinic)->create();
     $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 
     EquipmentReservations::reserve(bookExisting([
@@ -962,8 +954,7 @@ it('disponibilidade exclui slots com o equipamento ocupado por outro profissiona
         'clinic_id' => $this->clinic->id,
         'duration_minutes' => 60,
     ]), $this->equipment), $this->professional);
-    $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
-    $otherProfessional->assignRole('professional');
+    $otherProfessional = User::factory()->professional($this->clinic)->create();
     $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 
     // Equipamento em uso por outro profissional em outra sala às 10:00.

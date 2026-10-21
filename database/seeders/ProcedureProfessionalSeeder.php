@@ -18,7 +18,7 @@ class ProcedureProfessionalSeeder extends Seeder
     {
         $professionals = User::query()
             ->where('is_active', true)
-            ->whereHas('roles', fn ($query) => $query->where('name', 'professional'))
+            ->whereHas('professionalProfile')
             ->get();
 
         foreach ($professionals as $professional) {

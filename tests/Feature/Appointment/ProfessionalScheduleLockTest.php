@@ -92,7 +92,7 @@ beforeEach(function (): void {
     $this->admin = scheduleLockMember($this->clinic, 'admin');
     $this->receptionist = scheduleLockMember($this->clinic, 'receptionist');
     $this->client = scheduleLockMember($this->clinic, 'client');
-    $this->professional = scheduleLockMember($this->clinic, 'professional');
+    $this->professional = User::factory()->professional($this->clinic)->create(['is_active' => true]);
     $this->room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
     $this->procedure = Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,

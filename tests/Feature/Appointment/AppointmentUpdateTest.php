@@ -31,8 +31,7 @@ beforeEach(function (): void {
     $this->receptionist->assignRole('receptionist');
 
     $this->patient = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $this->professional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $this->professional->assignRole('professional');
+    $this->professional = User::factory()->professional($this->clinic)->create(['is_active' => true]);
 
     $this->room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 
@@ -295,9 +294,7 @@ it('sugere no 409 o horário que o próprio agendamento ocupa hoje', function ()
     // encontra a sala ocupada por outro profissional das 09:00 às 10:00.
     $appointment = bookedAt(11);
 
-    $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id]);
-
-    $otherProfessional->assignRole('professional');
+    $otherProfessional = User::factory()->professional($this->clinic)->create();
     bookedAt(9, overrides: [
         'professional_id' => $otherProfessional->id,
         'client_id' => User::factory()->create(['clinic_id' => $this->clinic->id])->id,
@@ -528,7 +525,7 @@ it('recusa payload inválido apontando o campo certo', function (string $case, s
     $overrides = match ($case) {
         'janela' => ['starts_at' => '2026-09-10T19:00:00'],
         'profissional-incompativel' => [
-            'professional_id' => tap(User::factory()->create(['clinic_id' => $this->clinic->id]))->assignRole('professional')->id,
+            'professional_id' => User::factory()->professional($this->clinic)->create()->id,
         ],
         'sala-incompativel' => (function (): array {
             $equipmentRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
@@ -579,8 +576,7 @@ it('recusa payload inválido apontando o campo certo', function (string $case, s
 // ─── Profissional inativo ────────────────────────────────────────────────────
 
 it('recusa trocar o profissional do agendamento por um inativo', function (): void {
-    $inactive = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => false]);
-    $inactive->assignRole('professional');
+    $inactive = User::factory()->professional($this->clinic)->create(['is_active' => false]);
     $this->procedure->professionals()->attach($inactive->id);
 
     $appointment = bookedAt(10);
@@ -668,8 +664,7 @@ describe('trilha de auditoria da edição do agendamento', function (): void {
     });
 
     it('mantém registrando status, horários, profissional e motivo de revisão no reagendamento', function (): void {
-        $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-        $otherProfessional->assignRole('professional');
+        $otherProfessional = User::factory()->professional($this->clinic)->create(['is_active' => true]);
         $this->procedure->professionals()->attach($otherProfessional->id);
 
         $appointment = bookedAt(10, 60, [

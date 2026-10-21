@@ -13,6 +13,7 @@ use App\Models\Clinic;
 use App\Models\ClinicRegistrationIntent;
 use App\Models\User;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
+use App\Repositories\Contracts\ProfessionalProfileRepositoryInterface;
 use App\Repositories\Contracts\RoleRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Billing\EntitlementService;
@@ -47,6 +48,7 @@ class ClinicProvisioningService
         private readonly TrialFingerprintService $fingerprints,
         private readonly ManualSubscriptionService $manualSubscriptions,
         private readonly EntitlementService $entitlements,
+        private readonly ProfessionalProfileRepositoryInterface $profiles,
     ) {}
 
     public function provision(string $clinicName, string $document, string $ownerName, string $ownerEmail, bool $trial = false, ?ManualSubscriptionGrant $grant = null): ProvisionedClinicData
@@ -145,6 +147,7 @@ class ClinicProvisioningService
             ]);
 
             $owner->assignRole(self::OWNER_ROLE);
+            $this->profiles->saveForUser($owner, null, null);
 
             return [$clinic, $owner];
         });

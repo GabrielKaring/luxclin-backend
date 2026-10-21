@@ -125,7 +125,7 @@ describe('GET /api/v1/professionals — payload', function (): void {
     });
 
     it('deriva especialidades e procedimentos só dos vínculos ativos, sem repetir categoria e na ordem das categorias', function (): void {
-        $professional = listingMember($this->clinic, 'professional');
+        $professional = User::factory()->professional($this->clinic)->create();
 
         $injectable = listingProcedure($this->clinic, $professional, ['name' => 'A Botox', 'category' => ProcedureCategory::Injectable]);
         $facial = listingProcedure($this->clinic, $professional, ['name' => 'B Limpeza', 'category' => ProcedureCategory::Facial]);
@@ -148,7 +148,7 @@ describe('GET /api/v1/professionals — payload', function (): void {
     });
 
     it('conta só os agendamentos pendentes ou confirmados que ainda vão começar', function (): void {
-        $professional = listingMember($this->clinic, 'professional');
+        $professional = User::factory()->professional($this->clinic)->create();
 
         listingAppointment($this->clinic, $professional, AppointmentStatus::Pending, '2026-10-01 09:00:00');
         listingAppointment($this->clinic, $professional, AppointmentStatus::Confirmed, '2026-10-01 11:00:00');
@@ -166,8 +166,8 @@ describe('GET /api/v1/professionals — payload', function (): void {
     });
 
     it('devolve como em curso a ausência que começa agora e como próxima a mais cedo das que ainda não começaram', function (): void {
-        $professional = listingMember($this->clinic, 'professional', ['name' => 'Ana Lima']);
-        listingMember($this->clinic, 'professional', ['name' => 'Bia Sem Ausência']);
+        $professional = User::factory()->professional($this->clinic)->create(['name' => 'Ana Lima']);
+        User::factory()->professional($this->clinic)->create(['name' => 'Bia Sem Ausência']);
 
         listingAbsence($professional, '2026-09-20 03:00:00', '2026-09-29 12:00:00');
         $current = listingAbsence($professional, '2026-09-29 12:00:00', '2026-09-30 03:00:00', 'Consulta médica');

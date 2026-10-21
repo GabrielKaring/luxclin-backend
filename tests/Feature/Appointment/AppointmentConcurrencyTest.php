@@ -43,8 +43,7 @@ beforeEach(function (): void {
     $this->receptionist->assignRole('receptionist');
 
     $this->client = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $this->professional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $this->professional->assignRole('professional');
+    $this->professional = User::factory()->professional($this->clinic)->create(['is_active' => true]);
 
     $this->room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 
@@ -194,8 +193,7 @@ it('aceita apenas uma de duas criações concorrentes no mesmo horário', functi
 });
 
 it('identifica a sala como recurso conflitante quando só ela colide', function (): void {
-    $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $otherProfessional->assignRole('professional');
+    $otherProfessional = User::factory()->professional($this->clinic)->create(['is_active' => true]);
 
     bypassReceptionResourceLocks();
     raceOnInsert(['professional_id' => $otherProfessional->id]);
@@ -218,9 +216,7 @@ it('identifica o equipamento como recurso conflitante quando a rival reserva só
     $this->procedure->equipment()->attach([$laser->id, $cooler->id]);
     $this->procedure->professionals()->attach($this->professional->id);
 
-    $otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-
-    $otherProfessional->assignRole('professional');
+    $otherProfessional = User::factory()->professional($this->clinic)->create(['is_active' => true]);
     $otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 
     bypassReceptionResourceLocks();

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
+use App\Enums\ClinicRole;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Equipment;
@@ -56,13 +57,7 @@ it('POST /api/v1/portal/appointments retorna 422 para conflito de horário', fun
 it('POST /api/v1/portal/appointments retorna 422 quando o profissional é de outra clínica', function (): void {
     $otherClinic = Clinic::factory()->create();
 
-    app(PermissionRegistrar::class)->setPermissionsTeamId($otherClinic->id);
-
-    $foreignProfessional = User::factory()->create([
-        'clinic_id' => $otherClinic->id,
-        'is_active' => true,
-    ]);
-    $foreignProfessional->assignRole('professional');
+    $foreignProfessional = User::factory()->professional($otherClinic)->create(['is_active' => true]);
 
     Passport::actingAs($this->client);
 
@@ -142,11 +137,7 @@ it('POST /api/v1/portal/appointments retorna 422 quando o profissional informado
 it('POST /api/v1/portal/appointments recusa profissional que não realiza o procedimento escolhido', function (): void {
     // Profissional legítimo da clínica, mas sem vínculo com o procedimento: o
     // portal precisa recusar exatamente como a recepção recusa.
-    $outsider = User::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'is_active' => true,
-    ]);
-    $outsider->assignRole('professional');
+    $outsider = User::factory()->professional($this->clinic)->create(['is_active' => true]);
 
     Passport::actingAs($this->client);
 
@@ -166,12 +157,7 @@ it('POST /api/v1/portal/appointments recusa profissional que não realiza o proc
 });
 
 it('POST /api/v1/portal/appointments aceita profissional com papel owner', function (): void {
-    $owner = User::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'is_active' => true,
-    ]);
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-    $owner->assignRole('owner');
+    $owner = User::factory()->professional($this->clinic, ClinicRole::Owner)->create(['is_active' => true]);
 
     PortalFixtures::enableProfessional($this->procedure, $owner);
 

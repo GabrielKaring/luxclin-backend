@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\ClinicRole;
 use App\Models\Clinic;
 use App\Models\Procedure;
 use App\Models\ProfessionalProfile;
@@ -98,7 +99,7 @@ describe('PUT /api/v1/professionals/{id} — edição', function (): void {
         $inactive = updateProcedure($this->clinic, active: false);
         $this->professional->proceduresAsProfessional()->attach([$kept->id, $removed->id, $inactive->id]);
 
-        $colleague = updateMember($this->clinic, 'professional');
+        $colleague = User::factory()->professional($this->clinic)->create(['is_active' => true]);
         $colleague->proceduresAsProfessional()->attach([$removed->id, $inactive->id]);
 
         Passport::actingAs($this->admin);
@@ -144,7 +145,7 @@ describe('PUT /api/v1/professionals/{id} — edição', function (): void {
     });
 
     it('deixa o admin editar o owner', function (): void {
-        $owner = updateMember($this->clinic, 'owner');
+        $owner = User::factory()->professional($this->clinic, ClinicRole::Owner)->create(['is_active' => true]);
 
         Passport::actingAs($this->admin);
 
@@ -156,7 +157,7 @@ describe('PUT /api/v1/professionals/{id} — edição', function (): void {
 
 describe('PUT /api/v1/professionals/{id} — status', function (): void {
     it('responde 403 a quem muda o status do owner ou o próprio, sem alterar o alvo', function (string $actor, Closure $body): void {
-        $owner = updateMember($this->clinic, 'owner');
+        $owner = User::factory()->professional($this->clinic, ClinicRole::Owner)->create(['is_active' => true]);
 
         Passport::actingAs($actor === 'admin' ? $this->admin : $owner);
 
@@ -172,7 +173,7 @@ describe('PUT /api/v1/professionals/{id} — status', function (): void {
     ]);
 
     it('aceita o owner reenviar só o próprio status atual sem mudar nada nele', function (): void {
-        $owner = updateMember($this->clinic, 'owner', ['name' => 'Olga Dias']);
+        $owner = User::factory()->professional($this->clinic, ClinicRole::Owner)->create(['is_active' => true, 'name' => 'Olga Dias']);
 
         Passport::actingAs($owner);
 
@@ -196,7 +197,7 @@ describe('PUT /api/v1/professionals/{id} — status', function (): void {
     });
 
     it('aceita o admin reenviar o status atual do owner no corpo completo', function (): void {
-        $owner = updateMember($this->clinic, 'owner');
+        $owner = User::factory()->professional($this->clinic, ClinicRole::Owner)->create(['is_active' => true]);
 
         Passport::actingAs($this->admin);
 
@@ -234,7 +235,7 @@ describe('PUT /api/v1/professionals/{id} — alvo inexistente para quem edita', 
 
         expect(User::query()->where('name', 'Ana Souza')->exists())->toBeFalse();
     })->with([
-        'profissional de outra clínica' => [fn ($test) => updateMember(Clinic::factory()->create(), 'professional')->id],
+        'profissional de outra clínica' => [fn ($test) => User::factory()->professional(Clinic::factory()->create())->create(['is_active' => true])->id],
         'recepcionista da clínica' => [fn ($test) => updateMember($test->clinic, 'receptionist')->id],
         'id que não é uuid' => [fn ($test) => '123'],
     ]);

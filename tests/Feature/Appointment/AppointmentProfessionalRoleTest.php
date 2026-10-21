@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
+use App\Models\ProfessionalProfile;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -88,6 +89,7 @@ describe('papel de quem atende no agendamento da recepção', function (): void 
 
     it('aceita o owner como profissional na criação', function (): void {
         $owner = enabledClinicMember('owner');
+        ProfessionalProfile::factory()->create(['user_id' => $owner->id]);
 
         storeAppointmentWithProfessional($owner)->assertCreated();
 

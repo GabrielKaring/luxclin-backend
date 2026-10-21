@@ -141,8 +141,8 @@ describe('desativação do profissional com agendamentos futuros', function (): 
     })->with([
         'confirmado que já começou' => [fn ($test) => deactivationAppointment($test->professional, '2026-09-09 11:30:00', AppointmentStatus::Confirmed), AppointmentStatus::Confirmed],
         'futuro em atendimento' => [fn ($test) => deactivationAppointment($test->professional, '2026-09-10 13:00:00', AppointmentStatus::InProgress), AppointmentStatus::InProgress],
-        'futuro confirmado de outro profissional' => [fn ($test) => deactivationAppointment(deactivationMember($test->clinic, 'professional'), '2026-09-10 13:00:00', AppointmentStatus::Confirmed), AppointmentStatus::Confirmed],
-        'futuro confirmado de outra clínica' => [fn ($test) => deactivationAppointment(deactivationMember(Clinic::factory()->create(), 'professional'), '2026-09-10 13:00:00', AppointmentStatus::Confirmed), AppointmentStatus::Confirmed],
+        'futuro confirmado de outro profissional' => [fn ($test) => deactivationAppointment(User::factory()->professional($test->clinic)->create(['is_active' => true]), '2026-09-10 13:00:00', AppointmentStatus::Confirmed), AppointmentStatus::Confirmed],
+        'futuro confirmado de outra clínica' => [fn ($test) => deactivationAppointment(User::factory()->professional(Clinic::factory()->create())->create(['is_active' => true]), '2026-09-10 13:00:00', AppointmentStatus::Confirmed), AppointmentStatus::Confirmed],
     ]);
 
     it('não remarca quando o profissional já estava inativo nem restaura quando é reativado, e não traz a contagem', function (bool $isActive, Closure $put): void {

@@ -113,7 +113,7 @@ describe('POST /api/v1/professionals — cadastro', function (): void {
     it('não grava usuário, papel nem convite quando a gravação do perfil falha', function (): void {
         $this->app->instance(ProfessionalProfileRepositoryInterface::class, new class implements ProfessionalProfileRepositoryInterface
         {
-            public function saveForUser(User $user, string $jobTitle, ?string $councilRegistration): ProfessionalProfile
+            public function saveForUser(User $user, ?string $jobTitle, ?string $councilRegistration): ProfessionalProfile
             {
                 throw new RuntimeException('falha simulada na gravação do perfil');
             }

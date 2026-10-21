@@ -10,7 +10,7 @@ use App\Repositories\Contracts\ProfessionalProfileRepositoryInterface;
 
 class ProfessionalProfileRepository implements ProfessionalProfileRepositoryInterface
 {
-    public function saveForUser(User $user, string $jobTitle, ?string $councilRegistration): ProfessionalProfile
+    public function saveForUser(User $user, ?string $jobTitle, ?string $councilRegistration): ProfessionalProfile
     {
         return ProfessionalProfile::query()->updateOrCreate(
             ['clinic_id' => $user->clinic_id, 'user_id' => $user->id],

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\ClinicRole;
 use App\Models\Clinic;
 use App\Models\Procedure;
 use App\Models\User;
@@ -16,8 +17,7 @@ beforeEach(function (): void {
 
     app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
 
-    $this->professional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $this->professional->assignRole('professional');
+    $this->professional = User::factory()->professional($this->clinic)->create(['is_active' => true]);
 });
 
 // ─── Relações procedimento ↔ profissional ────────────────────────────────────
@@ -54,20 +54,21 @@ it('seeder não vincula procedimentos de outra clínica', function (): void {
     expect($this->professional->proceduresAsProfessional()->count())->toBe(0);
 });
 
-it('seeder não vincula usuários sem papel de profissional', function (): void {
-    $client = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $client->assignRole('client');
+it('seeder vincula quem tem perfil profissional, qualquer que seja o papel, e ignora quem não tem perfil', function (): void {
+    $receptionistWithProfile = User::factory()->professional($this->clinic, ClinicRole::Receptionist)->create(['is_active' => true]);
+    $professionalWithoutProfile = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $professionalWithoutProfile->assignRole('professional');
 
-    Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
 
     $this->seed(ProcedureProfessionalSeeder::class);
 
-    expect($client->proceduresAsProfessional()->count())->toBe(0);
+    expect($receptionistWithProfile->proceduresAsProfessional()->pluck('procedures.id')->all())->toBe([$procedure->id])
+        ->and($professionalWithoutProfile->proceduresAsProfessional()->count())->toBe(0);
 });
 
 it('seeder não vincula profissional inativo', function (): void {
-    $inactive = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => false]);
-    $inactive->assignRole('professional');
+    $inactive = User::factory()->professional($this->clinic)->create(['is_active' => false]);
 
     Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
 

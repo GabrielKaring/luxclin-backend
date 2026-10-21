@@ -209,7 +209,7 @@ beforeEach(function (): void {
     ]);
     $this->admin = concurrentFlaggingMember($this->clinic, 'admin');
     $this->client = concurrentFlaggingMember($this->clinic, 'client');
-    $this->professional = concurrentFlaggingMember($this->clinic, 'professional', ['name' => 'Ana Lima']);
+    $this->professional = User::factory()->professional($this->clinic)->create(['is_active' => true, 'name' => 'Ana Lima']);
     $this->room = Room::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'Sala 4']);
     $this->procedure = Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
