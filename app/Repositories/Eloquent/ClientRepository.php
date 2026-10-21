@@ -11,6 +11,7 @@ use App\Models\Appointment;
 use App\Models\User;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Support\Cpf;
+use App\Support\LikePattern;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -46,7 +47,7 @@ class ClientRepository implements ClientRepositoryInterface
                 $digits = Cpf::digits($search);
 
                 $q->where(function ($q) use ($search, $digits): void {
-                    $q->where('users.name', 'ilike', "%{$search}%");
+                    $q->where('users.name', 'ilike', LikePattern::contains($search));
 
                     if ($digits !== '') {
                         $q->orWhereRaw("regexp_replace(users.phone, '\\D', '', 'g') ilike ?", ["%{$digits}%"])

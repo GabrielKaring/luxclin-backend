@@ -24,7 +24,7 @@ class UserController extends Controller
         private readonly UserService $userService,
     ) {}
 
-    #[Endpoint('Listar usuários', 'Lista usuários da clínica com paginação (15/pág) e busca opcional')]
+    #[Endpoint('Listar usuários', 'Lista a equipe da clínica (owner, admin, profissional e recepção, ativos e inativos), com paginação (15/pág) e busca opcional por nome ou e-mail. Clientes do portal não entram')]
     #[Response(['data' => []], status: 200)]
     public function index(Request $request): AnonymousResourceCollection
     {
@@ -52,7 +52,7 @@ class UserController extends Controller
         return response()->json(['data' => new UserResource($user)], 201);
     }
 
-    #[Endpoint('Editar usuário', 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário. Desativar manda para revisão os agendamentos pendentes ou confirmados do usuário que ainda vão começar: voltam para pendente com o motivo em review_reason. Tirar o papel de profissional de um usuário ativo faz o mesmo, com o mesmo motivo. Reativar não os devolve. O papel de um owner não pode ser alterado: enviar outro papel para um owner responde 403')]
+    #[Endpoint('Editar usuário', 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário. Desativar manda para revisão os agendamentos pendentes ou confirmados do usuário que ainda vão começar: voltam para pendente com o motivo em review_reason. Tirar o papel de profissional de um usuário ativo faz o mesmo, com o mesmo motivo. Reativar não os devolve. O papel de um owner não pode ser alterado: enviar outro papel para um owner responde 403. Usuário de outra clínica ou cliente do portal responde 404')]
     #[Response(['data' => []], status: 200)]
     public function update(UpdateUserRequest $request, User $user): JsonResponse
     {
