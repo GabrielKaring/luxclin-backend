@@ -145,15 +145,22 @@ describe('PUT /api/v1/professionals/{id} — edição', function (): void {
             ->toBe('Dermatologista');
     });
 
-    it('edita quem tem perfil profissional com papel de recepcionista', function (): void {
+    it('edita quem tem perfil profissional com papel de recepcionista sem trocar o papel, mesmo com role no corpo', function (): void {
         $receptionist = User::factory()->professional($this->clinic, ClinicRole::Receptionist)->create(['is_active' => true]);
 
         Passport::actingAs($this->admin);
 
-        $this->putJson("/api/v1/professionals/{$receptionist->id}", updatePayload())
+        $this->putJson("/api/v1/professionals/{$receptionist->id}", updatePayload(['role' => 'admin']))
             ->assertOk()
             ->assertJsonPath('data.name', 'Ana Souza')
-            ->assertJsonPath('data.job_title', 'Dermatologista');
+            ->assertJsonPath('data.job_title', 'Dermatologista')
+            ->assertJsonPath('data.role', 'receptionist');
+
+        expect(DB::table('model_has_roles')
+            ->join('roles', 'roles.id', '=', 'model_has_roles.role_id')
+            ->where('model_has_roles.model_uuid', $receptionist->id)
+            ->pluck('roles.name')
+            ->all())->toBe(['receptionist']);
     });
 
     it('deixa o admin editar o owner', function (): void {

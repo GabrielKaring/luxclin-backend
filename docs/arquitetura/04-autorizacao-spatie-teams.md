@@ -75,7 +75,7 @@ listagem de profissionais e pode ser escolhido no agendamento, e continua com as
 próprio papel. O owner nasce com perfil no provisionamento, por isso atende desde o início.
 
 O critério mora no `QueriesProfessionalsInClinic`, que consulta o perfil da clínica informada, e
-não o tenant ambiente. Ele é usado em quatro pontos:
+não o tenant ambiente. Ele é usado em três pontos:
 
 - `UserRepository::professionalsForClinic`: a listagem de `GET /professionals`, inclusive inativos;
 - `UserRepository::isProfessionalInClinic`: a `ProfessionalPolicy` (`PUT /professionals/{id}` e as
@@ -88,6 +88,10 @@ não o tenant ambiente. Ele é usado em quatro pontos:
 
 Trocar o papel de quem atende não muda quem atende, e por isso não manda os agendamentos dela para
 revisão. Só desativar a conta faz isso.
+
+O `POST /professionals` cria a conta com o papel de `role` (`professional` quando omitido; `owner`
+não é aceito). Papel diferente de `professional` dá acesso de equipe, por isso a
+`ProfessionalPolicy::create` exige também `users.manage`, além do `professionals.manage` da rota.
 
 **Consequência das permissões.** Os padrões do `receptionist` não trazem `medical-records.*` nem
 `financial.view-own-commissions`. A recepcionista que atende aparece na agenda, mas não abre o

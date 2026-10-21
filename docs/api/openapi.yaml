@@ -9930,6 +9930,7 @@ paths:
                       id: uuid
                       name: 'Ana Lima'
                       email: ana@example.com
+                      role: professional
                       is_owner: false
                       is_active: true
                       pending_activation: false
@@ -9963,6 +9964,7 @@ paths:
                         id: uuid
                         name: 'Ana Lima'
                         email: ana@example.com
+                        role: professional
                         is_owner: false
                         is_active: true
                         pending_activation: false
@@ -10001,6 +10003,10 @@ paths:
                           type: string
                           example: ana@example.com
                           description: 'E-mail de acesso'
+                        role:
+                          type: string
+                          example: professional
+                          description: 'Papel na clínica (owner, admin, professional ou receptionist); decide as permissões, não quem atende'
                         is_owner:
                           type: boolean
                           example: false
@@ -10089,6 +10095,7 @@ paths:
                           nullable: true
                     required:
                       - email
+                      - role
                       - is_owner
                       - is_active
                       - pending_activation
@@ -10104,7 +10111,7 @@ paths:
     post:
       summary: 'Cadastrar profissional'
       operationId: cadastrarProfissional
-      description: 'Cria o usuário com papel professional, a função, o registro e os vínculos com procedimentos, e envia o convite para definir a senha. E-mail já usado, inclusive por conta removida, dá 422'
+      description: 'Cria o usuário com o papel informado em role (professional quando omitido), o perfil profissional com função e registro e os vínculos com procedimentos, e envia o convite para definir a senha. Papel diferente de professional exige users.manage e, sem ela, dá 403 sem criar nada. role owner ou desconhecido dá 422. O papel decide só as permissões: uma recepcionista que atende aparece na agenda, mas não abre prontuário nem vê a própria comissão até a clínica liberar essas permissões para o papel. E-mail já usado, inclusive por conta removida, dá 422'
       parameters: []
       responses:
         201:
@@ -10118,6 +10125,7 @@ paths:
                     id: uuid
                     name: 'Ana Lima'
                     email: ana@example.com
+                    role: professional
                     is_owner: false
                     is_active: true
                     pending_activation: true
@@ -10156,6 +10164,9 @@ paths:
                       email:
                         type: string
                         example: ana@example.com
+                      role:
+                        type: string
+                        example: professional
                       is_owner:
                         type: boolean
                         example: false
@@ -10228,6 +10239,26 @@ paths:
                           reason:
                             type: string
                             example: Férias
+        403:
+          description: 'papel diferente de professional sem users.manage'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
       tags:
         - Profissionais
       requestBody:
@@ -10261,6 +10292,15 @@ paths:
                   type: string
                   description: 'E-mail de acesso, único no sistema; recebe o convite para definir a senha. O campo value deve ser um e-mail válido. O campo value não pode ter mais de 255 caracteres.'
                   example: ana@luxclin.app.br
+                role:
+                  type: string
+                  description: 'Papel na clínica. Omitido ou nulo vale professional; papel diferente de professional exige a permissão users.manage.'
+                  example: professional
+                  enum:
+                    - admin
+                    - professional
+                    - receptionist
+                  nullable: true
               required:
                 - name
                 - job_title
@@ -10286,6 +10326,7 @@ paths:
                         id: uuid
                         name: 'Ana Lima'
                         email: ana@example.com
+                        role: professional
                         is_owner: false
                         is_active: true
                         pending_activation: false
@@ -10324,6 +10365,9 @@ paths:
                           email:
                             type: string
                             example: ana@example.com
+                          role:
+                            type: string
+                            example: professional
                           is_owner:
                             type: boolean
                             example: false
@@ -10404,6 +10448,7 @@ paths:
                         id: uuid
                         name: 'Ana Lima'
                         email: ana@example.com
+                        role: professional
                         is_owner: false
                         is_active: false
                         pending_activation: false
@@ -10443,6 +10488,9 @@ paths:
                           email:
                             type: string
                             example: ana@example.com
+                          role:
+                            type: string
+                            example: professional
                           is_owner:
                             type: boolean
                             example: false

@@ -98,6 +98,7 @@ describe('GET /api/v1/professionals — payload', function (): void {
                 'id' => $owner->id,
                 'name' => 'Olga Dona',
                 'email' => 'olga@example.com',
+                'role' => 'owner',
                 'is_owner' => true,
                 'is_active' => true,
                 'pending_activation' => true,
@@ -124,6 +125,7 @@ describe('GET /api/v1/professionals — payload', function (): void {
 
         $this->getJson('/api/v1/professionals')
             ->assertOk()
+            ->assertJsonPath('data.0.role', 'professional')
             ->assertJsonPath('data.0.is_owner', false)
             ->assertJsonPath('data.0.is_active', false)
             ->assertJsonPath('data.0.pending_activation', false)
@@ -221,7 +223,7 @@ describe('GET /api/v1/professionals — payload', function (): void {
 });
 
 describe('GET /api/v1/professionals — quem atende', function (): void {
-    it('lista quem tem perfil profissional, qualquer que seja o papel e inclusive inativo, e deixa de fora quem só tem o papel', function (): void {
+    it('lista com o papel real quem tem perfil profissional, qualquer que seja o papel e inclusive inativo, e deixa de fora quem só tem o papel', function (): void {
         $receptionist = User::factory()->professional($this->clinic, ClinicRole::Receptionist)->create(['is_active' => false]);
         $admin = User::factory()->professional($this->clinic, ClinicRole::Admin)->create(['is_active' => true]);
         listingMember($this->clinic, 'professional', ['is_active' => true]);
@@ -229,9 +231,9 @@ describe('GET /api/v1/professionals — quem atende', function (): void {
 
         Passport::actingAs($this->admin);
 
-        $ids = collect($this->getJson('/api/v1/professionals')->assertOk()->json('data'))->pluck('id')->sort()->values()->all();
+        $roles = collect($this->getJson('/api/v1/professionals')->assertOk()->json('data'))->pluck('role', 'id')->all();
 
-        expect($ids)->toBe(collect([$receptionist->id, $admin->id])->sort()->values()->all());
+        expect($roles)->toEqualCanonicalizing([$receptionist->id => 'receptionist', $admin->id => 'admin']);
     });
 });
 

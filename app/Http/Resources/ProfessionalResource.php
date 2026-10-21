@@ -32,6 +32,7 @@ class ProfessionalResource extends JsonResource
             'id' => $this->id,
             'name' => $this->name,
             'email' => $this->email,
+            'role' => $this->getRoleNames()->first(),
             'is_owner' => $this->hasRole('owner'),
             'is_active' => $this->is_active,
             'pending_activation' => is_null($this->email_verified_at),

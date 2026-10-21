@@ -14,6 +14,7 @@ use App\Services\Professional\ProfessionalService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Knuckles\Scribe\Attributes\BodyParam;
 use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
 use Knuckles\Scribe\Attributes\Response;
@@ -26,6 +27,7 @@ class ProfessionalController extends Controller
         'id' => 'uuid',
         'name' => 'Ana Lima',
         'email' => 'ana@example.com',
+        'role' => 'professional',
         'is_owner' => false,
         'is_active' => true,
         'pending_activation' => false,
@@ -45,6 +47,7 @@ class ProfessionalController extends Controller
     #[Endpoint('Listar profissionais', 'Lista quem tem perfil profissional na clínica autenticada, qualquer que seja o papel, incluindo inativos, ordenados por nome')]
     #[Response(['data' => [self::EXAMPLE]], status: 200)]
     #[ResponseField('data.email', 'string', 'E-mail de acesso')]
+    #[ResponseField('data.role', 'string', 'Papel na clínica (owner, admin, professional ou receptionist); decide as permissões, não quem atende')]
     #[ResponseField('data.is_owner', 'boolean', 'Tem o papel owner na clínica')]
     #[ResponseField('data.is_active', 'boolean', 'Conta ativa; a listagem inclui inativos')]
     #[ResponseField('data.pending_activation', 'boolean', 'Convite ainda não aceito (e-mail não verificado)')]
@@ -62,13 +65,20 @@ class ProfessionalController extends Controller
         );
     }
 
-    #[Endpoint('Cadastrar profissional', 'Cria o usuário com papel professional, a função, o registro e os vínculos com procedimentos, e envia o convite para definir a senha. E-mail já usado, inclusive por conta removida, dá 422')]
+    #[Endpoint('Cadastrar profissional', 'Cria o usuário com o papel informado em role (professional quando omitido), o perfil profissional com função e registro e os vínculos com procedimentos, e envia o convite para definir a senha. Papel diferente de professional exige users.manage e, sem ela, dá 403 sem criar nada. role owner ou desconhecido dá 422. O papel decide só as permissões: uma recepcionista que atende aparece na agenda, mas não abre prontuário nem vê a própria comissão até a clínica liberar essas permissões para o papel. E-mail já usado, inclusive por conta removida, dá 422')]
     #[Response(['data' => [...self::EXAMPLE, 'pending_activation' => true, 'upcoming_appointments_count' => 0]], status: 201)]
+    #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403, description: 'papel diferente de professional sem users.manage')]
+    #[BodyParam('role', 'string', 'Papel na clínica. Omitido ou nulo vale professional; papel diferente de professional exige a permissão users.manage.', required: false, example: 'professional', enum: ['admin', 'professional', 'receptionist'], nullable: true)]
     public function store(StoreProfessionalRequest $request): JsonResponse
     {
+        $role = $request->role();
+
+        $this->authorize('create-professional', $role);
+
         $professional = $this->professionalService->create(
             admin: $request->user(),
             email: $request->validated('email'),
+            role: $role,
             data: ProfessionalData::fromRequest($request),
         );
 

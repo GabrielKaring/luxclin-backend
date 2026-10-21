@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Professional;
 
 use App\DTOs\Professional\ProfessionalData;
+use App\Enums\ClinicRole;
 use App\Models\User;
 use App\Repositories\Contracts\ProfessionalProfileRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
@@ -31,13 +32,13 @@ class ProfessionalService
         return $this->users->professionalsForClinic($actor->clinic_id);
     }
 
-    public function create(User $admin, string $email, ProfessionalData $data): User
+    public function create(User $admin, string $email, ClinicRole $role, ProfessionalData $data): User
     {
         $professional = $this->userService->create(
             admin: $admin,
             name: $data->name,
             email: $email,
-            role: 'professional',
+            role: $role->value,
             withinTransaction: fn (User $user) => $this->saveDetails($user, $data),
         );
 
