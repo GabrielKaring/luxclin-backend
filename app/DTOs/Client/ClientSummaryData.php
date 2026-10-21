@@ -13,6 +13,17 @@ readonly class ClientSummaryData
         public ?CarbonInterface $firstVisit,
         public ?CarbonInterface $lastVisit,
         public ?CarbonInterface $nextAppointment,
-        public float $totalInvestment,
+        public ?float $totalInvestment,
     ) {}
+
+    public function withoutTotalInvestment(): self
+    {
+        return new self(
+            completedSessions: $this->completedSessions,
+            firstVisit: $this->firstVisit,
+            lastVisit: $this->lastVisit,
+            nextAppointment: $this->nextAppointment,
+            totalInvestment: null,
+        );
+    }
 }

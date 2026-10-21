@@ -110,7 +110,9 @@ class ClientService
         $this->ensureClientOfClinic($actor, $client);
         $this->ensureCanReadClient($actor, $client);
 
-        return $this->clients->summarizeAppointments($client, CarbonImmutable::now('UTC'));
+        $summary = $this->clients->summarizeAppointments($client, CarbonImmutable::now('UTC'));
+
+        return $actor->seesAppointmentPrice() ? $summary : $summary->withoutTotalInvestment();
     }
 
     private function isNewSince(ClientListEntry $entry, CarbonInterface $since): bool

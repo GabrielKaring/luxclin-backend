@@ -234,11 +234,43 @@ paths:
         required: true
         schema:
           type: string
+  /api/v1/appointments/unfinished:
+    get:
+      summary: 'Atendimentos não finalizados'
+      operationId: atendimentosNoFinalizados
+      description: 'Lista os atendimentos em andamento (in_progress) cujo término passou há mais de 60 minutos sem o prontuário finalizado; finalizar o prontuário conclui o atendimento e o tira da lista. Exige medical-records.create. Com medical-records.full-access saem os da clínica inteira; sem ela, só os do próprio profissional. Cada item traz client, professional, procedure, room e equipment_ids. Sem parâmetros. Devolve no máximo 50, por starts_at ascendente. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                  meta:
+                    total: 0
+                properties:
+                  data:
+                    type: array
+                    example: []
+                  meta:
+                    type: object
+                    properties:
+                      total:
+                        type: integer
+                        example: 0
+                        description: 'Quantos atendimentos não finalizados existem no recorte do ator, inclusive os que passam do limite de 50 da lista'
+                    required:
+                      - total
+      tags:
+        - Agendamentos
   /api/v1/appointments:
     get:
       summary: 'Listar agenda'
       operationId: listarAgenda
-      description: 'Lista os agendamentos de um dia (ou intervalo) para a grade de agenda'
+      description: 'Lista os agendamentos de um dia (ou intervalo) para a grade de agenda. Exige appointments.view-all ou appointments.view-own. Sem appointments.view-all, saem só os agendamentos do próprio profissional, em qualquer status, e o professional_id da query é ignorado sem erro. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel'
       parameters:
         -
           in: query
@@ -290,7 +322,7 @@ paths:
     post:
       summary: 'Criar agendamento'
       operationId: criarAgendamento
-      description: 'Cria um agendamento validando profissional, sala e todos os equipamentos do procedimento, que ficam reservados no horário (equipment_ids na resposta). Equipamento do procedimento inativo dá 422 em procedure_id ("O equipamento <nome> está inativo."), e sala que não abriga um equipamento fixo do procedimento dá 422 em room_id ("A sala selecionada não é compatível com o equipamento <nome>."). Profissional inativo dá 422 em professional_id, e o intervalo que se sobrepõe a uma ausência do profissional também; encostar no início ou no fim da ausência é aceito. Profissional, sala ou equipamento já ocupado dá 409 com conflict (o tipo), resource (o recurso e o intervalo do agendamento que o ocupa, o de início mais cedo) e a mensagem com o nome e o horário no fuso da clínica; resource fica de fora quando o agendamento concorrente que venceu a disputa não é mais encontrado'
+      description: 'Cria um agendamento validando profissional, sala e todos os equipamentos do procedimento, que ficam reservados no horário (equipment_ids na resposta). Equipamento do procedimento inativo dá 422 em procedure_id ("O equipamento <nome> está inativo."), e sala que não abriga um equipamento fixo do procedimento dá 422 em room_id ("A sala selecionada não é compatível com o equipamento <nome>."). Profissional inativo dá 422 em professional_id, e o intervalo que se sobrepõe a uma ausência do profissional também; encostar no início ou no fim da ausência é aceito. Profissional, sala ou equipamento já ocupado dá 409 com conflict (o tipo), resource (o recurso e o intervalo do agendamento que o ocupa, o de início mais cedo) e a mensagem com o nome e o horário no fuso da clínica; resource fica de fora quando o agendamento concorrente que venceu a disputa não é mais encontrado. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel'
       parameters: []
       responses:
         201:
@@ -466,10 +498,50 @@ paths:
                 - room_id
                 - starts_at
   '/api/v1/appointments/{id}':
+    get:
+      summary: 'Detalhar agendamento'
+      operationId: detalharAgendamento
+      description: 'Retorna um agendamento com client, professional, procedure, room e equipment_ids. Exige appointments.view-all ou appointments.view-own; sem appointments.view-all, só o agendamento do próprio profissional. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+        404:
+          description: 'Agendamento inexistente, de outra clínica, ou de outro profissional quando o ator não tem appointments.view-all.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+      tags:
+        - Agendamentos
     put:
       summary: 'Editar agendamento'
       operationId: editarAgendamento
-      description: 'Reagenda/edita um agendamento revalidando profissional, sala e todos os equipamentos do procedimento; a reserva de equipamentos acompanha o novo horário e o procedimento. Equipamento do procedimento inativo dá 422 em procedure_id ("O equipamento <nome> está inativo."), e sala que não abriga um equipamento fixo do procedimento dá 422 em room_id ("A sala selecionada não é compatível com o equipamento <nome>."). Trocar para um profissional inativo dá 422 em professional_id; manter o profissional que já está no agendamento, mesmo inativo, é aceito, para remarcar o que foi para revisão. Trocar o profissional ou o intervalo para cima de uma ausência do profissional dá 422 em professional_id; mantidos os dois, a edição passa mesmo que o agendamento já caia numa ausência. O conflito de recurso dá o mesmo 409 da criação, com conflict e resource; o próprio agendamento editado não conta como conflito'
+      description: 'Reagenda/edita um agendamento revalidando profissional, sala e todos os equipamentos do procedimento; a reserva de equipamentos acompanha o novo horário e o procedimento. Equipamento do procedimento inativo dá 422 em procedure_id ("O equipamento <nome> está inativo."), e sala que não abriga um equipamento fixo do procedimento dá 422 em room_id ("A sala selecionada não é compatível com o equipamento <nome>."). Trocar para um profissional inativo dá 422 em professional_id; manter o profissional que já está no agendamento, mesmo inativo, é aceito, para remarcar o que foi para revisão. Trocar o profissional ou o intervalo para cima de uma ausência do profissional dá 422 em professional_id; mantidos os dois, a edição passa mesmo que o agendamento já caia numa ausência. O conflito de recurso dá o mesmo 409 da criação, com conflict e resource; o próprio agendamento editado não conta como conflito. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel'
       parameters: []
       responses:
         200:
@@ -644,7 +716,7 @@ paths:
         in: path
         name: id
         description: 'The ID of the appointment.'
-        example: architecto
+        example: BcECdBDA-CdED-bFEA-CbCE-BcCdeBfbbebc
         required: true
         schema:
           type: string
@@ -652,7 +724,7 @@ paths:
     patch:
       summary: 'Confirmar agendamento'
       operationId: confirmarAgendamento
-      description: 'Move o agendamento pendente para confirmed'
+      description: 'Move o agendamento pendente para confirmed. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel'
       parameters: []
       responses:
         200:
@@ -682,7 +754,7 @@ paths:
     patch:
       summary: 'Cancelar agendamento'
       operationId: cancelarAgendamento
-      description: 'Cancela um agendamento com motivo obrigatório'
+      description: 'Cancela um agendamento com motivo obrigatório. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel'
       parameters: []
       responses:
         200:
@@ -725,7 +797,7 @@ paths:
     patch:
       summary: 'Marcar falta'
       operationId: marcarFalta
-      description: 'Move o agendamento que já começou para no_show. O intervalo deixa de bloquear a agenda, e o que dele ainda respeita a antecedência mínima volta a aceitar reserva'
+      description: 'Move o agendamento que já começou para no_show. O intervalo deixa de bloquear a agenda, e o que dele ainda respeita a antecedência mínima volta a aceitar reserva. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel'
       parameters: []
       responses:
         200:
@@ -755,7 +827,7 @@ paths:
     patch:
       summary: 'Iniciar atendimento'
       operationId: iniciarAtendimento
-      description: 'Move o agendamento para in_progress (check-in). Sem appointments.view-all, só o profissional do agendamento faz o check-in'
+      description: 'Move o agendamento para in_progress (check-in). Sem appointments.view-all, só o profissional do agendamento faz o check-in. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel'
       parameters: []
       responses:
         200:
@@ -4982,7 +5054,7 @@ paths:
     get:
       summary: 'Histórico de agendamentos'
       operationId: histricoDeAgendamentos
-      description: 'Retorna os agendamentos do cliente com paginação e filtro opcional por status'
+      description: 'Retorna os agendamentos do cliente com paginação e filtro opcional por status. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel'
       parameters:
         -
           in: query
@@ -5030,7 +5102,7 @@ paths:
     get:
       summary: 'Resumo do cliente'
       operationId: resumoDoCliente
-      description: 'Indicadores do paciente para o cabeçalho da ficha. completed_sessions, first_visit, last_visit e total_investment contam só os atendimentos concluídos: a quantidade, o início do mais antigo, o início do mais recente e a soma dos preços. first_visit é o "paciente desde": a data do primeiro atendimento concluído, não a do cadastro. total_investment é sempre number, e valor sem centavos pode chegar inteiro (720). next_appointment é o início do atendimento pendente ou confirmado mais próximo que começa depois de agora; cancelado, falta, em andamento e concluído ficam fora. Atendimento excluído não conta. Paciente sem atendimento devolve 0, null, null, null e 0. Datas em ISO 8601 UTC. Quem não tem patients.view nem medical-records.full-access só lê o paciente que atendeu; os demais recebem 404, como paciente de outra clínica'
+      description: 'Indicadores do paciente para o cabeçalho da ficha. completed_sessions, first_visit, last_visit e total_investment contam só os atendimentos concluídos: a quantidade, o início do mais antigo, o início do mais recente e a soma dos preços. first_visit é o "paciente desde": a data do primeiro atendimento concluído, não a do cadastro. total_investment é number, e valor sem centavos pode chegar inteiro (720); sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional. next_appointment é o início do atendimento pendente ou confirmado mais próximo que começa depois de agora; cancelado, falta, em andamento e concluído ficam fora. Atendimento excluído não conta. Paciente sem atendimento devolve 0, null, null, null e 0 (ou null em total_investment, pela regra do preço). Datas em ISO 8601 UTC. Quem não tem patients.view nem medical-records.full-access só lê o paciente que atendeu; os demais recebem 404, como paciente de outra clínica'
       parameters: []
       responses:
         200:
@@ -5072,7 +5144,8 @@ paths:
                       total_investment:
                         type: number
                         example: 4820.5
-                        description: 'Soma dos preços dos concluídos; sem centavos pode chegar inteiro'
+                        description: 'Soma dos preços dos concluídos; sem centavos pode chegar inteiro. null para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal'
+                        nullable: true
                     required:
                       - completed_sessions
                       - first_visit
@@ -8687,7 +8760,7 @@ paths:
     get:
       summary: 'Meus agendamentos'
       operationId: meusAgendamentos
-      description: 'Lista os agendamentos do cliente autenticado. `scope` recorta por tempo e `status` por situação — os dois eixos são independentes e se combinam.'
+      description: 'Lista os agendamentos do cliente autenticado. `scope` recorta por tempo e `status` por situação — os dois eixos são independentes e se combinam. price (string decimal) sai preenchido: o paciente vê o preço dos próprios agendamentos'
       parameters:
         -
           in: query
@@ -8761,7 +8834,7 @@ paths:
     post:
       summary: 'Agendar procedimento'
       operationId: agendarProcedimento
-      description: 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id. O professional_id enviado inativo ou que não realiza o procedimento dá 422 em professional_id. Se o enviado não puder atender o horário (ausência ou agenda ocupada), outro profissional ativo habilitado assume, então o professional da resposta pode ser diferente do enviado. Quando ninguém atende o horário, inclusive pela ausência do enviado, a recusa sai em 422 em starts_at.'
+      description: 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id. O professional_id enviado inativo ou que não realiza o procedimento dá 422 em professional_id. Se o enviado não puder atender o horário (ausência ou agenda ocupada), outro profissional ativo habilitado assume, então o professional da resposta pode ser diferente do enviado. Quando ninguém atende o horário, inclusive pela ausência do enviado, a recusa sai em 422 em starts_at. price (string decimal) sai preenchido: o paciente vê o preço dos próprios agendamentos'
       parameters: []
       responses:
         201:
@@ -8874,7 +8947,7 @@ paths:
     patch:
       summary: 'Cancelar meu agendamento'
       operationId: cancelarMeuAgendamento
-      description: 'Cancela um agendamento com validação de 24h de antecedência'
+      description: 'Cancela um agendamento com validação de 24h de antecedência. price (string decimal) sai preenchido: o paciente vê o preço dos próprios agendamentos'
       parameters: []
       responses:
         200:

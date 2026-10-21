@@ -35,7 +35,9 @@
         <tr><td class="label">Paciente desde</td><td>{{ $summary['first_visit'] ?? '—' }}</td></tr>
         <tr><td class="label">Última visita</td><td>{{ $summary['last_visit'] ?? '—' }}</td></tr>
         <tr><td class="label">Próximo agendamento</td><td>{{ $summary['next_appointment'] ?? '—' }}</td></tr>
-        <tr><td class="label">Investimento total</td><td>{{ $summary['total_investment'] }}</td></tr>
+        @if ($summary['total_investment'] !== null)
+            <tr><td class="label">Investimento total</td><td>{{ $summary['total_investment'] }}</td></tr>
+        @endif
     </table>
 
     <h2>Alertas</h2>

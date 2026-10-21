@@ -374,6 +374,33 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->get();
     }
 
+    public function inProgressEndedBefore(string $clinicId, CarbonInterface $endedBefore, ?string $professionalId, int $limit): Collection
+    {
+        return $this->inProgressEndedBeforeQuery($clinicId, $endedBefore, $professionalId)
+            ->with(['client', 'professional', 'procedure', 'room', 'equipment'])
+            ->orderBy('starts_at')
+            ->orderBy('id')
+            ->limit($limit)
+            ->get();
+    }
+
+    public function countInProgressEndedBefore(string $clinicId, CarbonInterface $endedBefore, ?string $professionalId): int
+    {
+        return $this->inProgressEndedBeforeQuery($clinicId, $endedBefore, $professionalId)->count();
+    }
+
+    /**
+     * @return Builder<Appointment>
+     */
+    private function inProgressEndedBeforeQuery(string $clinicId, CarbonInterface $endedBefore, ?string $professionalId): Builder
+    {
+        return Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->where('status', AppointmentStatus::InProgress)
+            ->where('ends_at', '<', $endedBefore)
+            ->when($professionalId, fn (Builder $q) => $q->where('professional_id', $professionalId));
+    }
+
     public function openForProfessionalStartingAfter(string $clinicId, string $professionalId, CarbonInterface $moment): Collection
     {
         return Appointment::query()

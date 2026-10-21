@@ -22,12 +22,14 @@ use Knuckles\Scribe\Attributes\Response;
 #[Group('Portal do Cliente', 'Endpoints do portal self-service do paciente')]
 class PortalAppointmentController extends Controller
 {
+    private const PRICE_RULE = 'price (string decimal) sai preenchido: o paciente vê o preço dos próprios agendamentos';
+
     public function __construct(
         private readonly AppointmentService $appointmentService,
         private readonly AppointmentSchedulingService $scheduling,
     ) {}
 
-    #[Endpoint('Meus agendamentos', 'Lista os agendamentos do cliente autenticado. `scope` recorta por tempo e `status` por situação — os dois eixos são independentes e se combinam.')]
+    #[Endpoint('Meus agendamentos', 'Lista os agendamentos do cliente autenticado. `scope` recorta por tempo e `status` por situação — os dois eixos são independentes e se combinam. '.self::PRICE_RULE)]
     #[Response(['data' => []], status: 200)]
     public function index(PortalIndexAppointmentRequest $request): JsonResponse
     {
@@ -56,7 +58,7 @@ class PortalAppointmentController extends Controller
         return response()->json(['data' => $slots]);
     }
 
-    #[Endpoint('Agendar procedimento', 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id. O professional_id enviado inativo ou que não realiza o procedimento dá 422 em professional_id. Se o enviado não puder atender o horário (ausência ou agenda ocupada), outro profissional ativo habilitado assume, então o professional da resposta pode ser diferente do enviado. Quando ninguém atende o horário, inclusive pela ausência do enviado, a recusa sai em 422 em starts_at.')]
+    #[Endpoint('Agendar procedimento', 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id. O professional_id enviado inativo ou que não realiza o procedimento dá 422 em professional_id. Se o enviado não puder atender o horário (ausência ou agenda ocupada), outro profissional ativo habilitado assume, então o professional da resposta pode ser diferente do enviado. Quando ninguém atende o horário, inclusive pela ausência do enviado, a recusa sai em 422 em starts_at. '.self::PRICE_RULE)]
     #[Response(['data' => []], status: 201)]
     #[Response([
         'error' => true,
@@ -84,7 +86,7 @@ class PortalAppointmentController extends Controller
         ], 201);
     }
 
-    #[Endpoint('Cancelar meu agendamento', 'Cancela um agendamento com validação de 24h de antecedência')]
+    #[Endpoint('Cancelar meu agendamento', 'Cancela um agendamento com validação de 24h de antecedência. '.self::PRICE_RULE)]
     #[Response(['data' => []], status: 200)]
     public function cancel(Request $request, string $id): JsonResponse
     {

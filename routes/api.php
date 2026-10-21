@@ -101,7 +101,7 @@ Route::prefix('v1')->group(function () {
             // Módulo de Prontuário (permissões medical-records.*)
             require base_path('routes/api/clinical.php');
 
-            // Módulo de Agendamentos (proteção appointments.* aplicada dentro do arquivo)
+            // Módulo de Agendamentos (proteção appointments.* e, nos não finalizados, medical-records.create aplicada dentro do arquivo)
             require base_path('routes/api/appointments.php');
 
             // Módulo de Clientes/Pacientes (proteção via permissões patients.* aplicada dentro do arquivo)

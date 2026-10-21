@@ -13,9 +13,6 @@ use Illuminate\Support\Collection;
 interface AppointmentRepositoryInterface
 {
     /**
-     * O agendamento de início mais cedo que ocupa o recurso no intervalo, com
-     * profissional e sala carregados.
-     *
      * @param  bool  $lock  aplica lock pessimista (FOR UPDATE)
      */
     public function firstOverlap(
@@ -29,10 +26,6 @@ interface AppointmentRepositoryInterface
     ): ?Appointment;
 
     /**
-     * O agendamento de início mais cedo que reserva algum dos equipamentos no
-     * intervalo; no empate, o do equipamento de menor nome. Carrega só os
-     * equipamentos pedidos que ele reserva, por nome.
-     *
      * @param  list<string>  $equipmentIds
      * @param  bool  $lock  aplica lock pessimista (FOR UPDATE)
      */
@@ -61,9 +54,6 @@ interface AppointmentRepositoryInterface
      */
     public function findForClinic(string $clinicId, string $id, bool $lock = false): ?Appointment;
 
-    /**
-     * Trava a linha do agendamento (FOR UPDATE).
-     */
     public function findForClientForUpdate(string $clientId, string $id): ?Appointment;
 
     /**
@@ -72,23 +62,14 @@ interface AppointmentRepositoryInterface
     public function listForClient(string $clientId, ClientAppointmentFilters $filters): LengthAwarePaginator;
 
     /**
-     * Toda gravação leva o período e a ocupação do agendamento para os
-     * equipamentos que ele reserva.
-     *
      * @param  array<string, mixed>  $data
      * @param  list<string>|null  $equipmentIds  substitui os equipamentos reservados; null mantém os atuais
      */
     public function update(Appointment $appointment, array $data, ?array $equipmentIds = null): Appointment;
 
-    /**
-     * Regrava período e ocupação dos equipamentos reservados a partir do estado
-     * atual do agendamento — removido não ocupa, seja qual for o status.
-     */
     public function refreshEquipmentReservation(Appointment $appointment): void;
 
     /**
-     * Com os equipamentos reservados carregados.
-     *
      * @return Collection<int, Appointment>
      */
     public function activeBetween(string $clinicId, CarbonInterface $from, CarbonInterface $to): Collection;
@@ -99,8 +80,6 @@ interface AppointmentRepositoryInterface
     public function openStartingAfter(string $clinicId, CarbonInterface $moment): Collection;
 
     /**
-     * Trava as linhas (FOR UPDATE), em ordem de id.
-     *
      * @param  list<string>  $ids
      * @return Collection<int, Appointment> os que continuam em aberto depois da trava
      */
@@ -119,6 +98,13 @@ interface AppointmentRepositoryInterface
     public function upcomingOpenForProfessional(string $clinicId, string $professionalId, CarbonInterface $moment, int $limit): Collection;
 
     /**
+     * @return Collection<int, Appointment>
+     */
+    public function inProgressEndedBefore(string $clinicId, CarbonInterface $endedBefore, ?string $professionalId, int $limit): Collection;
+
+    public function countInProgressEndedBefore(string $clinicId, CarbonInterface $endedBefore, ?string $professionalId): int;
+
+    /**
      * Trava as linhas (FOR UPDATE), em ordem de id.
      *
      * @return Collection<int, Appointment>
@@ -127,7 +113,6 @@ interface AppointmentRepositoryInterface
 
     public function countOpenForProfessionalOverlapping(string $clinicId, string $professionalId, CarbonInterface $from, CarbonInterface $to): int;
 
-    /** Soma os concluídos de `$from` (inclusivo) até `$until` (exclusivo), de um profissional ou da clínica toda. */
     public function sumCompletedPriceBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): float;
 
     /**

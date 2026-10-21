@@ -57,7 +57,7 @@ class MedicalRecordExportService
             'clinic' => ['name' => $this->clinics->find($clinicId)?->name],
             'issued_at' => $issuedAt->format(self::DATE_TIME),
             'patient' => $this->patient($actor, $client),
-            'summary' => $this->summary($this->clients->summarizeAppointments($client, $now), $timezone),
+            'summary' => $this->summary($actor, $this->clients->summarizeAppointments($client, $now), $timezone),
             'alerts' => $this->alerts->forClient($clinicId, $client->id)
                 ->map(fn (ClientAlert $alert): array => [
                     'type' => $alert->type->label(),
@@ -114,14 +114,14 @@ class MedicalRecordExportService
     /**
      * @return array<string, mixed>
      */
-    private function summary(ClientSummaryData $summary, string $timezone): array
+    private function summary(User $actor, ClientSummaryData $summary, string $timezone): array
     {
         return [
             'completed_sessions' => $summary->completedSessions,
             'first_visit' => $this->local($summary->firstVisit, $timezone, self::DATE),
             'last_visit' => $this->local($summary->lastVisit, $timezone, self::DATE),
             'next_appointment' => $this->local($summary->nextAppointment, $timezone, self::DATE_TIME),
-            'total_investment' => Money::brl($summary->totalInvestment),
+            'total_investment' => $actor->seesAppointmentPrice() ? Money::brl($summary->totalInvestment) : null,
         ];
     }
 
