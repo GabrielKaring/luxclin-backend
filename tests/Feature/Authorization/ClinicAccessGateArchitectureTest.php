@@ -55,6 +55,7 @@ it('passa toda rota autenticada pelos portões de leitura e de escrita da clíni
         'GET api/v1/privacy/requests' => $bothGates,
         'POST api/v1/privacy/requests' => $bothGates,
         'GET api/v1/privacy/requests/clients/{client}' => $bothGates,
+        'POST api/v1/privacy/requests/clients/{client}' => $bothGates,
         'POST api/v1/privacy/requests/{dataSubjectRequest}/export' => $bothGates,
         'POST api/v1/privacy/requests/{dataSubjectRequest}/anonymize' => $bothGates,
         'GET api/v1/clients' => $readGate,

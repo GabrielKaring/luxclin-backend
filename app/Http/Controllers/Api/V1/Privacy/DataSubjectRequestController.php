@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Privacy;
 
+use App\Enums\DataSubjectRequestChannel;
 use App\Enums\DataSubjectRequestType;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Privacy\StoreClinicDataSubjectRequestRequest;
 use App\Http\Requests\Privacy\StoreDataSubjectRequestRequest;
 use App\Http\Resources\ClientResource;
 use App\Http\Resources\ClinicalRecordResource;
+use App\Http\Resources\ClinicDataSubjectRequestResource;
 use App\Http\Resources\DataSubjectRequestResource;
 use App\Http\Resources\ExportedClientDocumentResource;
 use App\Http\Resources\ExportedClientNoteResource;
@@ -56,6 +59,21 @@ class DataSubjectRequestController extends Controller
         );
 
         return response()->json(['data' => new DataSubjectRequestResource($solicitation)], 201);
+    }
+
+    #[Endpoint('Registrar solicitação em nome do titular', 'Quem tem privacy.manage registra a solicitação de um paciente da clínica, com o canal pelo qual o pedido chegou')]
+    #[Response(['data' => []], status: 201)]
+    public function storeForClient(StoreClinicDataSubjectRequestRequest $request, User $client): JsonResponse
+    {
+        $solicitation = $this->service->registerForClientAsStaff(
+            $request->user(),
+            $client,
+            $request->enum('type', DataSubjectRequestType::class),
+            $request->enum('channel', DataSubjectRequestChannel::class),
+            $request->validated('notes'),
+        );
+
+        return response()->json(['data' => new ClinicDataSubjectRequestResource($solicitation)], 201);
     }
 
     #[Endpoint('Executar exportação', 'Executa uma solicitação de exportação, com privacy.manage, e devolve os prontuários, as anotações e os metadados dos documentos do titular')]

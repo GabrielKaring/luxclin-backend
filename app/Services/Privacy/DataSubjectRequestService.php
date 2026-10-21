@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Privacy;
 
+use App\Enums\DataSubjectRequestChannel;
+use App\Enums\DataSubjectRequestOrigin;
 use App\Enums\DataSubjectRequestStatus;
 use App\Enums\DataSubjectRequestType;
 use App\Exceptions\ResourceConflictException;
@@ -50,6 +52,27 @@ class DataSubjectRequestService
             'type' => $type,
             'status' => DataSubjectRequestStatus::Pending,
         ]);
+    }
+
+    public function registerForClientAsStaff(
+        User $actor,
+        User $client,
+        DataSubjectRequestType $type,
+        DataSubjectRequestChannel $channel,
+        ?string $notes,
+    ): DataSubjectRequest {
+        $this->clientService->find($actor, $client);
+
+        return $this->requests->create([
+            'clinic_id' => $client->clinic_id,
+            'client_id' => $client->id,
+            'type' => $type,
+            'status' => DataSubjectRequestStatus::Pending,
+            'origin' => DataSubjectRequestOrigin::Clinic,
+            'registered_by' => $actor->id,
+            'channel' => $channel,
+            'notes' => $notes,
+        ])->load('registeredBy');
     }
 
     /**

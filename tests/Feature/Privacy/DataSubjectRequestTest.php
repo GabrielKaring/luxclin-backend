@@ -139,3 +139,21 @@ it('POST /api/v1/privacy/requests ignora client_id e clinic_id enviados no paylo
         'clinic_id' => $otherClinic->id,
     ]);
 });
+
+it('POST /api/v1/privacy/requests mantém o payload do portal sem as chaves da visão da clínica e grava origem subject sem autor, canal nem observação', function (): void {
+    Passport::actingAs($this->client);
+
+    $response = $this->postJson('/api/v1/privacy/requests', ['type' => 'deletion'])->assertCreated();
+
+    expect(array_keys($response->json('data')))->toEqualCanonicalizing([
+        'id', 'client_id', 'type', 'status', 'executed_by', 'executed_by_name', 'executed_at', 'created_at', 'updated_at',
+    ]);
+
+    $this->assertDatabaseHas('data_subject_requests', [
+        'id' => $response->json('data.id'),
+        'origin' => 'subject',
+        'registered_by' => null,
+        'channel' => null,
+        'notes' => null,
+    ]);
+});
