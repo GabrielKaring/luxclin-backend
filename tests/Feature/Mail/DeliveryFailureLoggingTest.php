@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\ClinicRole;
 use App\Models\Clinic;
 use App\Models\User;
 use App\Notifications\ClinicOnboardingNotification;
@@ -124,7 +125,7 @@ function notifiableOwner(string $email = 'owner@clinica.com'): User
 it('não registra falha quando a entrega do e-mail é bem-sucedida', function (): void {
     $handler = captureLog();
 
-    notifiableOwner()->notify(new InviteUserNotification('tok', 'owner@clinica.com', 'Ana Admin'));
+    notifiableOwner()->notify(new InviteUserNotification('tok', 'owner@clinica.com', 'Ana Admin', 'Clínica Bela Pele', ClinicRole::Admin));
 
     expect(errorRecords($handler))->toBeEmpty();
 });
@@ -133,7 +134,7 @@ it('registra a falha em nível de erro, para não ser filtrada pelo nível de lo
     $handler = captureLog();
     refuseDelivery('API key is invalid');
 
-    notifyIgnoringFailure(notifiableOwner(), new InviteUserNotification('tok', 'owner@clinica.com', 'Ana Admin'));
+    notifyIgnoringFailure(notifiableOwner(), new InviteUserNotification('tok', 'owner@clinica.com', 'Ana Admin', 'Clínica Bela Pele', ClinicRole::Admin));
 
     expect($handler->getRecords())->toHaveCount(1)
         ->and($handler->getRecords()[0]->level)->toBe(Level::Error);
@@ -156,7 +157,7 @@ it('identifica no log qual e-mail falhou e para quem, sem escrever o token que o
     }
 })->with([
     'convite de colaborador' => [
-        fn (): BaseNotification => new InviteUserNotification(SEGREDO_DO_LINK, 'destinatario@clinica.com', 'Ana Admin'),
+        fn (): BaseNotification => new InviteUserNotification(SEGREDO_DO_LINK, 'destinatario@clinica.com', 'Ana Admin', 'Clínica Bela Pele', ClinicRole::Admin),
         InviteUserNotification::class,
         true,
     ],
@@ -181,7 +182,7 @@ it('registra no log o motivo que o provedor devolveu', function (string $reason)
     $handler = captureLog();
     refuseDelivery($reason);
 
-    notifyIgnoringFailure(notifiableOwner(), new InviteUserNotification('tok', 'owner@clinica.com', 'Ana Admin'));
+    notifyIgnoringFailure(notifiableOwner(), new InviteUserNotification('tok', 'owner@clinica.com', 'Ana Admin', 'Clínica Bela Pele', ClinicRole::Admin));
 
     expect(loggedLines($handler))->toContain($reason);
 })->with([

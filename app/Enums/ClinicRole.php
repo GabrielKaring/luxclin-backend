@@ -15,6 +15,16 @@ enum ClinicRole: string
     case Professional = 'professional';
     case Receptionist = 'receptionist';
 
+    public function label(): string
+    {
+        return match ($this) {
+            self::Owner => 'Proprietário',
+            self::Admin => 'Administrador',
+            self::Professional => 'Profissional',
+            self::Receptionist => 'Recepcionista',
+        };
+    }
+
     /**
      * O owner é o dono da clínica: fica com a matriz inteira e ninguém a edita.
      */
