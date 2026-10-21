@@ -86,15 +86,18 @@ class ClinicalRecordService
      */
     public function update(User $actor, string $recordId, array $data): ClinicalRecord
     {
-        $record = $this->records->find($recordId);
-        $this->ensureCanWriteRecord($actor, $record);
-        $this->ensureNotFinalized($record);
+        $this->ensureCanWriteRecord($actor, $this->records->find($recordId));
 
-        return $this->records->update($record, [
-            'notes' => $data['notes'] ?? null,
-            'skin_observations' => $data['skin_observations'] ?? null,
-            'applied_products' => $data['applied_products'] ?? null,
-        ])->load(['photos', 'addenda']);
+        return DB::transaction(function () use ($recordId, $data): ClinicalRecord {
+            $record = $this->records->findForUpdate($recordId);
+            $this->ensureNotFinalized($record);
+
+            return $this->records->update($record, [
+                'notes' => $data['notes'] ?? null,
+                'skin_observations' => $data['skin_observations'] ?? null,
+                'applied_products' => $data['applied_products'] ?? null,
+            ])->load(['photos', 'addenda']);
+        });
     }
 
     /**
@@ -135,17 +138,18 @@ class ClinicalRecordService
      */
     public function finalize(User $actor, string $recordId): ClinicalRecord
     {
-        $record = $this->records->find($recordId);
-        $this->ensureCanWriteRecord($actor, $record);
-        $this->ensureNotFinalized($record);
+        $this->ensureCanWriteRecord($actor, $this->records->find($recordId));
 
-        if (blank($record->notes)) {
-            throw ValidationException::withMessages([
-                'notes' => ['Registre a evolução da sessão antes de finalizar.'],
-            ]);
-        }
+        return DB::transaction(function () use ($recordId): ClinicalRecord {
+            $record = $this->records->findForUpdate($recordId);
+            $this->ensureNotFinalized($record);
 
-        return DB::transaction(function () use ($record): ClinicalRecord {
+            if (blank($record->notes)) {
+                throw ValidationException::withMessages([
+                    'notes' => ['Registre a evolução da sessão antes de finalizar.'],
+                ]);
+            }
+
             $this->records->update($record, [
                 'status' => ClinicalRecordStatus::Finalized,
                 'finalized_at' => now(),
