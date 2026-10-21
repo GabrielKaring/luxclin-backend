@@ -54,7 +54,7 @@ class AppointmentController extends Controller
         private readonly AppointmentSchedulingService $scheduling,
     ) {}
 
-    #[Endpoint('Listar agenda', 'Lista os agendamentos de um dia (ou intervalo) para a grade de agenda')]
+    #[Endpoint('Listar agenda', 'Lista os agendamentos de um dia (ou intervalo) para a grade de agenda. Exige appointments.view-all ou appointments.view-own. Sem appointments.view-all, saem só os agendamentos do próprio profissional, em qualquer status, e o professional_id da query é ignorado sem erro')]
     #[Response(['data' => []], status: 200)]
     public function index(IndexAppointmentRequest $request): AnonymousResourceCollection
     {
@@ -66,6 +66,18 @@ class AppointmentController extends Controller
         );
 
         return AppointmentResource::collection($appointments);
+    }
+
+    #[Endpoint('Detalhar agendamento', 'Retorna um agendamento com client, professional, procedure, room e equipment_ids. Exige appointments.view-all ou appointments.view-own; sem appointments.view-all, só o agendamento do próprio profissional')]
+    #[Response(['data' => []], status: 200)]
+    #[Response(['error' => true, 'code' => 'NOT_FOUND', 'message' => 'Recurso não encontrado.'], status: 404, description: 'Agendamento inexistente, de outra clínica, ou de outro profissional quando o ator não tem appointments.view-all.')]
+    public function show(Request $request, string $id): JsonResponse
+    {
+        $appointment = $this->scheduling->show($request->user(), $id);
+
+        return response()->json([
+            'data' => new AppointmentResource($appointment->load(['client', 'professional', 'procedure', 'room', 'equipment'])),
+        ]);
     }
 
     #[Endpoint('Criar agendamento', 'Cria um agendamento validando profissional, sala e todos os equipamentos do procedimento, que ficam reservados no horário (equipment_ids na resposta). Equipamento do procedimento inativo dá 422 em procedure_id ("O equipamento <nome> está inativo."), e sala que não abriga um equipamento fixo do procedimento dá 422 em room_id ("A sala selecionada não é compatível com o equipamento <nome>."). Profissional inativo dá 422 em professional_id, e o intervalo que se sobrepõe a uma ausência do profissional também; encostar no início ou no fim da ausência é aceito. Profissional, sala ou equipamento já ocupado dá 409 com conflict (o tipo), resource (o recurso e o intervalo do agendamento que o ocupa, o de início mais cedo) e a mensagem com o nome e o horário no fuso da clínica; resource fica de fora quando o agendamento concorrente que venceu a disputa não é mais encontrado')]

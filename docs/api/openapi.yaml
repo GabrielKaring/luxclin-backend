@@ -238,7 +238,7 @@ paths:
     get:
       summary: 'Listar agenda'
       operationId: listarAgenda
-      description: 'Lista os agendamentos de um dia (ou intervalo) para a grade de agenda'
+      description: 'Lista os agendamentos de um dia (ou intervalo) para a grade de agenda. Exige appointments.view-all ou appointments.view-own. Sem appointments.view-all, saem só os agendamentos do próprio profissional, em qualquer status, e o professional_id da query é ignorado sem erro'
       parameters:
         -
           in: query
@@ -466,6 +466,46 @@ paths:
                 - room_id
                 - starts_at
   '/api/v1/appointments/{id}':
+    get:
+      summary: 'Detalhar agendamento'
+      operationId: detalharAgendamento
+      description: 'Retorna um agendamento com client, professional, procedure, room e equipment_ids. Exige appointments.view-all ou appointments.view-own; sem appointments.view-all, só o agendamento do próprio profissional'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+        404:
+          description: 'Agendamento inexistente, de outra clínica, ou de outro profissional quando o ator não tem appointments.view-all.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+      tags:
+        - Agendamentos
     put:
       summary: 'Editar agendamento'
       operationId: editarAgendamento
@@ -644,7 +684,7 @@ paths:
         in: path
         name: id
         description: 'The ID of the appointment.'
-        example: architecto
+        example: BcECdBDA-CdED-bFEA-CbCE-BcCdeBfbbebc
         required: true
         schema:
           type: string

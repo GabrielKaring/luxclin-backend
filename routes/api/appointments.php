@@ -11,10 +11,11 @@ use Illuminate\Support\Facades\Route;
 | Rotas do Módulo de Agendamentos
 |--------------------------------------------------------------------------
 |
-| Agendamento com validação simultânea de recursos. A leitura da agenda e os
-| lookups do agendamento exigem appointments.view-all; criar exige
-| appointments.create; editar, confirmar, cancelar e marcar falta exigem
-| appointments.edit; o check-in exige appointments.check-in.
+| Agendamento com validação simultânea de recursos. A disponibilidade e os
+| lookups do agendamento exigem appointments.view-all; a leitura da agenda
+| aceita também appointments.view-own, recortada à do próprio profissional;
+| criar exige appointments.create; editar, confirmar, cancelar e marcar falta
+| exigem appointments.edit; o check-in exige appointments.check-in.
 |
 */
 
@@ -22,7 +23,11 @@ Route::middleware('permission:appointments.view-all')->group(function (): void {
     Route::get('/appointments/availability', [AppointmentController::class, 'availability']);
     Route::get('/procedures/{procedure}/professionals', [AppointmentLookupController::class, 'professionals']);
     Route::get('/procedures/{procedure}/rooms', [AppointmentLookupController::class, 'rooms']);
+});
+
+Route::middleware('permission:appointments.view-all|appointments.view-own')->group(function (): void {
     Route::get('/appointments', [AppointmentController::class, 'index']);
+    Route::get('/appointments/{id}', [AppointmentController::class, 'show'])->whereUuid('id');
 });
 
 Route::post('/appointments', [AppointmentController::class, 'store'])->middleware('permission:appointments.create');

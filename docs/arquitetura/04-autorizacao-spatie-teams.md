@@ -106,6 +106,16 @@ outro profissional responde 404, como agendamento inexistente, sem mudar o statu
 da clínica. A checagem roda sobre a linha já travada, antes da validação do status, para que o 422
 de status não revele que o agendamento existe.
 
+A leitura da agenda segue o mesmo recorte. `GET /appointments` e `GET /appointments/{id}` aceitam
+`appointments.view-all|appointments.view-own`, e o `professional` entra pela segunda. Sem
+`view-all`, a lista sai só com os agendamentos do próprio ator, em qualquer status, e o
+`professional_id` da query é ignorado sem erro; o detalhe de agendamento de outro profissional
+responde 404, como o inexistente e o de outra clínica. Sem nenhuma das duas, 403. A regra mora num
+ponto só do `AppointmentSchedulingService`, usado pela lista, pelo detalhe e pelo check-in. A
+disponibilidade (`/appointments/availability`) e os lookups do agendamento
+(`/procedures/{procedure}/professionals|rooms`) continuam só com `appointments.view-all`, porque
+servem a quem marca para qualquer profissional.
+
 Só dois gates continuam por papel, porque neles a pergunta é **quem é**, não **o que pode**:
 
 - `role:client` no portal e nos pedidos de privacidade do titular;

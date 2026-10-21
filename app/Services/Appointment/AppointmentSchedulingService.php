@@ -355,7 +355,9 @@ class AppointmentSchedulingService
 
     /**
      * Lista os agendamentos da agenda em um intervalo (dia ou semana),
-     * opcionalmente filtrados por profissional, com relações carregadas.
+     * opcionalmente filtrados por profissional, com relações carregadas. Sem
+     * acesso à agenda da clínica, a lista é a do próprio ator, e o filtro de
+     * profissional pedido é ignorado.
      *
      * @return Collection<int, Appointment>
      */
@@ -366,7 +368,20 @@ class AppointmentSchedulingService
         $start = DayPeriod::on($from, $clinic->timezone)->start;
         $end = DayPeriod::on($to ?? $from, $clinic->timezone)->end();
 
-        return $this->appointments->listForRange($clinic->id, $start, $end, $professionalId);
+        return $this->appointments->listForRange($clinic->id, $start, $end, $this->agendaRestrictedTo($actor) ?? $professionalId);
+    }
+
+    /**
+     * @throws ModelNotFoundException
+     */
+    public function show(User $actor, string $id): Appointment
+    {
+        $appointment = $this->appointments->findForClinic($actor->clinic_id, $id)
+            ?? throw new ModelNotFoundException;
+
+        $this->ensureVisibleTo($actor, $appointment);
+
+        return $appointment;
     }
 
     /**
@@ -670,7 +685,7 @@ class AppointmentSchedulingService
     public function checkIn(User $actor, string $id): Appointment
     {
         return $this->changeStatus($actor, $id, function (Appointment $appointment) use ($actor): Appointment {
-            $this->ensureCanCheckIn($actor, $appointment);
+            $this->ensureVisibleTo($actor, $appointment);
 
             if (! $appointment->isCheckInable()) {
                 throw ValidationException::withMessages([
@@ -704,18 +719,25 @@ class AppointmentSchedulingService
     }
 
     /**
-     * O agendamento alheio responde como inexistente para não revelar a agenda
-     * de outro profissional.
+     * O profissional a que a agenda do ator se restringe: o próprio ator, sem
+     * acesso à agenda da clínica, ou nenhum, com ele.
+     */
+    private function agendaRestrictedTo(User $actor): ?string
+    {
+        return $actor->can(PermissionName::AppointmentsViewAll->value) ? null : $actor->id;
+    }
+
+    /**
+     * O agendamento fora da agenda do ator responde como inexistente para não
+     * revelar a agenda de outro profissional.
      *
      * @throws ModelNotFoundException
      */
-    private function ensureCanCheckIn(User $actor, Appointment $appointment): void
+    private function ensureVisibleTo(User $actor, Appointment $appointment): void
     {
-        if ($actor->can(PermissionName::AppointmentsViewAll->value)) {
-            return;
-        }
+        $professionalId = $this->agendaRestrictedTo($actor);
 
-        if ($appointment->professional_id !== $actor->id) {
+        if ($professionalId !== null && $appointment->professional_id !== $professionalId) {
             throw new ModelNotFoundException;
         }
     }
