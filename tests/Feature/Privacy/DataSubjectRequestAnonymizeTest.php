@@ -256,6 +256,35 @@ it('POST anonymize remove os documentos do titular e os binários, sem tocar os 
     Storage::disk($disk)->assertExists($alheio->path);
 });
 
+it('POST anonymize apaga foto, miniatura e documento do titular gravados na chave anterior à pasta por clínica', function (): void {
+    $disk = config('clinical.disk');
+    $record = makeAnonRecordFor($this->clinic, $this->client, $this->professional);
+    $photo = ClinicalRecordPhoto::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'clinical_record_id' => $record->id,
+        'disk' => $disk,
+        'path' => "clinical-records/{$record->id}/".fake()->uuid().'.jpg',
+        'thumbnail_path' => "clinical-records/{$record->id}/thumb_".fake()->uuid().'.jpg',
+    ]);
+    $documento = ClientDocument::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'client_id' => $this->client->id,
+        'path' => "client-documents/{$this->client->id}/".fake()->uuid().'.pdf',
+    ]);
+    $chaves = [$photo->path, $photo->thumbnail_path, $documento->path];
+    foreach ($chaves as $chave) {
+        Storage::disk($disk)->put($chave, 'conteudo-legado');
+    }
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")->assertOk();
+
+    $this->assertDatabaseMissing('clinical_record_photos', ['id' => $photo->id]);
+    $this->assertDatabaseMissing('client_documents', ['id' => $documento->id]);
+    Storage::disk($disk)->assertMissing($chaves);
+});
+
 it('POST anonymize preserva as anotações clínicas do titular', function (): void {
     $nota = ClientNote::factory()->create([
         'clinic_id' => $this->clinic->id,

@@ -417,6 +417,37 @@ it('anexa fotos before/after ao prontuário e grava no storage', function (): vo
     }
 });
 
+it('grava foto e miniatura na pasta da clínica e do paciente do prontuário, com nome do servidor e extensão do conteúdo', function (): void {
+    $record = ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+    ]);
+    $outraClinica = Clinic::factory()->create();
+    $pacienteAlheio = User::factory()->create(['clinic_id' => $outraClinica->id]);
+    $png = UploadedFile::fake()->image('original.png', 400, 300)->getContent();
+    $arquivo = UploadedFile::fake()->createWithContent('../../malicioso.jpg', $png)->mimeType('image/png');
+
+    Passport::actingAs($this->professional);
+
+    $this->postJson("/api/v1/appointments/{$this->appointment->id}/records/{$record->id}/photos", [
+        'type' => 'before',
+        'clinic_id' => $outraClinica->id,
+        'client_id' => $pacienteAlheio->id,
+        'photos' => [$arquivo],
+    ])->assertCreated();
+
+    $photo = $record->photos()->sole();
+    $pasta = preg_quote("clinics/{$this->clinic->id}/clients/{$this->client->id}/photos/{$record->id}/", '#');
+    $uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+
+    expect($photo->path)->toMatch("#^{$pasta}{$uuid}\.png$#")
+        ->and($photo->thumbnail_path)->toMatch("#^{$pasta}thumb_{$uuid}\.(jpg|png)$#");
+
+    Storage::disk('clinical')->assertExists([$photo->path, $photo->thumbnail_path]);
+});
+
 it('rejeita upload acima de 10 fotos dizendo o máximo por vez', function (): void {
     $record = ClinicalRecord::factory()->create([
         'clinic_id' => $this->clinic->id,
