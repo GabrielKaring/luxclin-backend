@@ -59,7 +59,7 @@ class ClientDocumentService
 
         $disk = $this->disk();
         $path = Storage::disk($disk)->putFileAs(
-            "client-documents/{$client->id}",
+            $this->directory($actor, $client),
             $file,
             Str::uuid()->toString().'.'.$extension,
             ['ContentType' => $mime],
@@ -121,5 +121,10 @@ class ClientDocumentService
     private function disk(): string
     {
         return (string) config('clinical.disk', 'clinical');
+    }
+
+    private function directory(User $actor, User $client): string
+    {
+        return "clinics/{$actor->clinic_id}/clients/{$client->id}/documents";
     }
 }

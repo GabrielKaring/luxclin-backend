@@ -74,6 +74,8 @@ O BFF Proxy é modelado como container próprio por ser uma fronteira de confian
 
 **Fotos clínicas nunca são servidas pela API.** Ficam em bucket privado e são entregues por URL assinada com TTL curto, lida direto pelo browser. É dado sensível de saúde sob a LGPD.
 
+**No bucket, os arquivos do paciente ficam agrupados por clínica e por paciente.** Foto, miniatura e documento são gravados sob `clinics/{clinic_id}/clients/{client_id}/`, em `photos/{record_id}/` e `documents/`, com clínica e paciente tirados do banco e nome UUID. Os arquivos anteriores seguem em `clinical-records/` e `client-documents/`, porque leitura e exclusão usam o `path` gravado. A estrutura completa está em [`../deploy.md`](../deploy.md), seção 2.
+
 ## Topologia de produção
 
 Equivalente ao diagrama de implantação do C4: onde cada container roda e por onde o tráfego entra. A produção é uma VPS só, com a pilha do [`docker-compose.prod.yml`](../../docker-compose.prod.yml); só o nginx publica porta. A operação está em [`../deploy.md`](../deploy.md), seção 14.
