@@ -21,7 +21,7 @@ class AppointmentLookupController extends Controller
         private readonly AppointmentLookupService $lookup,
     ) {}
 
-    #[Endpoint('Profissionais por procedimento', 'Lista os profissionais ativos que executam o procedimento')]
+    #[Endpoint('Profissionais por procedimento', 'Lista quem atende o procedimento: ativos, vinculados a ele e com perfil profissional na clínica, qualquer que seja o papel')]
     #[Response(['data' => [['id' => 'uuid', 'name' => 'Ana Lima']]], status: 200)]
     public function professionals(Request $request, string $procedure): AnonymousResourceCollection
     {

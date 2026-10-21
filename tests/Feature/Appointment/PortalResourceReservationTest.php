@@ -320,6 +320,20 @@ describe('profissional enviado que deixou de atender no horário', function (): 
         }],
     ]);
 
+    it('nunca realoca para habilitado sem perfil profissional, ainda que ele venha antes na ordem da grade', function (): void {
+        $semPerfil = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true, 'name' => 'Aaron']);
+        $semPerfil->assignRole('professional');
+        PortalFixtures::enableProfessional($this->procedure, $semPerfil);
+        $this->colleague->forceFill(['name' => 'Zuleica'])->save();
+        portalReservationOccupy(portalReservationExtraRoom(), '09:00', $this->professional);
+
+        portalReservationBook($this->professional, '09:00')
+            ->assertCreated()
+            ->assertJsonPath('data.professional.id', $this->colleague->id);
+
+        expect(Appointment::where('professional_id', $semPerfil->id)->exists())->toBeFalse();
+    });
+
     it('mantém o profissional enviado quando ele está livre, mesmo vindo depois de outro na ordem da grade', function (): void {
         $this->professional->forceFill(['name' => 'Zuleica'])->save();
         $this->colleague->forceFill(['name' => 'Amanda'])->save();

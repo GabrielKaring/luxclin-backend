@@ -372,7 +372,7 @@ class AppointmentSchedulingService
                 'procedure_id' => ['Procedimento não encontrado ou inativo.'],
             ]);
 
-        if (! $this->assignment->isActive($professionalId)) {
+        if (! $this->assignment->isActiveProfessionalInClinic($clinicId, $professionalId)) {
             return [];
         }
 

@@ -8,6 +8,7 @@ use App\Models\Clinic;
 use App\Models\ClinicalRecord;
 use App\Models\Equipment;
 use App\Models\Procedure;
+use App\Models\ProfessionalProfile;
 use App\Models\Room;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -395,6 +396,29 @@ it('lista slots livres e exclui horários já ocupados pelo profissional', funct
     expect($slots)->not->toContain($busy)
         ->and($slots)->toContain(localSlot(8, 0));
 });
+
+it('devolve grade vazia, sem recusar, para quem é da clínica e perdeu o perfil profissional nela', function (Closure $tirarPerfil): void {
+    Passport::actingAs($this->receptionist);
+
+    $url = '/api/v1/appointments/availability?'.http_build_query([
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+        'date' => $this->slotStart->format('Y-m-d'),
+    ]);
+
+    expect($this->getJson($url)->assertOk()->json('data'))->not->toBeEmpty();
+
+    $tirarPerfil->call($this);
+
+    $this->getJson($url)->assertOk()->assertExactJson(['data' => []]);
+})->with([
+    'sem perfil algum' => [function (): void {
+        ProfessionalProfile::query()->where('user_id', $this->professional->id)->delete();
+    }],
+    'com perfil só em outra clínica' => [function (): void {
+        ProfessionalProfile::query()->where('user_id', $this->professional->id)->update(['clinic_id' => Clinic::factory()->create()->id]);
+    }],
+]);
 
 // ─── PATCH /api/v1/appointments/{id}/confirm ─────────────────────────────────
 

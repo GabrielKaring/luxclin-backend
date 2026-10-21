@@ -122,7 +122,7 @@ class AppointmentController extends Controller
         ]);
     }
 
-    #[Endpoint('Disponibilidade', 'Retorna os slots livres do dia considerando profissional, sala e equipamentos. Só entram as salas compatíveis com o procedimento: a interseção das salas que abrigam os equipamentos exigidos, em que equipamento portátil (sem sala) não restringe; procedimento sem equipamento considera todas as salas ativas. O horário só é oferecido com todos os equipamentos exigidos livres. Horário que se sobrepõe a ausência do profissional, a manutenção de algum equipamento do procedimento ou a manutenção de todas as salas compatíveis não é oferecido. Profissional inativo ou equipamento do procedimento inativo devolve lista vazia. Os horários saem em UTC (ISO 8601 com Z)')]
+    #[Endpoint('Disponibilidade', 'Retorna os slots livres do dia considerando profissional, sala e equipamentos. Só entram as salas compatíveis com o procedimento: a interseção das salas que abrigam os equipamentos exigidos, em que equipamento portátil (sem sala) não restringe; procedimento sem equipamento considera todas as salas ativas. O horário só é oferecido com todos os equipamentos exigidos livres. Horário que se sobrepõe a ausência do profissional, a manutenção de algum equipamento do procedimento ou a manutenção de todas as salas compatíveis não é oferecido. Profissional inativo ou sem perfil profissional na clínica, ou equipamento do procedimento inativo, devolve lista vazia. Os horários saem em UTC (ISO 8601 com Z)')]
     #[Response(['data' => ['2026-07-10T17:00:00.000000Z']], status: 200)]
     public function availability(AvailabilityRequest $request): JsonResponse
     {

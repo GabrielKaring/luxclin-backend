@@ -19,7 +19,7 @@ Cada clínica é um tenant independente. Usuários, agendamentos, procedimentos 
 
 ## Papéis
 
-O acesso é por permissão, e cada clínica redistribui as permissões entre os papéis de equipe; a tabela mostra o padrão. O `owner` tem sempre todas.
+O acesso é por permissão, e cada clínica redistribui as permissões entre os papéis de equipe; a tabela mostra o padrão. O `owner` tem sempre todas. O papel decide só o acesso: quem atende é quem tem perfil profissional na clínica, qualquer que seja o papel.
 
 | Papel | Acesso principal |
 |---|---|

@@ -93,7 +93,7 @@ paths:
     get:
       summary: Disponibilidade
       operationId: disponibilidade
-      description: 'Retorna os slots livres do dia considerando profissional, sala e equipamentos. Só entram as salas compatíveis com o procedimento: a interseção das salas que abrigam os equipamentos exigidos, em que equipamento portátil (sem sala) não restringe; procedimento sem equipamento considera todas as salas ativas. O horário só é oferecido com todos os equipamentos exigidos livres. Horário que se sobrepõe a ausência do profissional, a manutenção de algum equipamento do procedimento ou a manutenção de todas as salas compatíveis não é oferecido. Profissional inativo ou equipamento do procedimento inativo devolve lista vazia. Os horários saem em UTC (ISO 8601 com Z)'
+      description: 'Retorna os slots livres do dia considerando profissional, sala e equipamentos. Só entram as salas compatíveis com o procedimento: a interseção das salas que abrigam os equipamentos exigidos, em que equipamento portátil (sem sala) não restringe; procedimento sem equipamento considera todas as salas ativas. O horário só é oferecido com todos os equipamentos exigidos livres. Horário que se sobrepõe a ausência do profissional, a manutenção de algum equipamento do procedimento ou a manutenção de todas as salas compatíveis não é oferecido. Profissional inativo ou sem perfil profissional na clínica, ou equipamento do procedimento inativo, devolve lista vazia. Os horários saem em UTC (ISO 8601 com Z)'
       parameters:
         -
           in: query
@@ -148,7 +148,7 @@ paths:
     get:
       summary: 'Profissionais por procedimento'
       operationId: profissionaisPorProcedimento
-      description: 'Lista os profissionais ativos que executam o procedimento'
+      description: 'Lista quem atende o procedimento: ativos, vinculados a ele e com perfil profissional na clínica, qualquer que seja o papel'
       parameters: []
       responses:
         200:
@@ -8642,7 +8642,7 @@ paths:
     get:
       summary: 'Procedimentos agendáveis'
       operationId: procedimentosAgendveis
-      description: 'Lista os procedimentos que o cliente pode agendar pelo portal: ativos, liberados para agendamento online e com ao menos um profissional ativo da clínica vinculado. Clínica sem nenhum devolve lista vazia.'
+      description: 'Lista os procedimentos que o cliente pode agendar pelo portal: ativos, liberados para agendamento online e com ao menos um profissional vinculado que esteja ativo e tenha perfil profissional na clínica. Clínica sem nenhum devolve lista vazia.'
       parameters: []
       responses:
         200:
@@ -8834,7 +8834,7 @@ paths:
     post:
       summary: 'Agendar procedimento'
       operationId: agendarProcedimento
-      description: 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id. O professional_id enviado inativo ou que não realiza o procedimento dá 422 em professional_id. Se o enviado não puder atender o horário (ausência ou agenda ocupada), outro profissional ativo habilitado assume, então o professional da resposta pode ser diferente do enviado. Quando ninguém atende o horário, inclusive pela ausência do enviado, a recusa sai em 422 em starts_at. price (string decimal) sai preenchido: o paciente vê o preço dos próprios agendamentos'
+      description: 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id. O professional_id enviado inativo ou que não realiza o procedimento dá 422 em professional_id. Se o enviado não puder atender o horário (ausência ou agenda ocupada), outro profissional ativo, habilitado e com perfil profissional na clínica assume, então o professional da resposta pode ser diferente do enviado. Quando ninguém atende o horário, inclusive pela ausência do enviado, a recusa sai em 422 em starts_at. price (string decimal) sai preenchido: o paciente vê o preço dos próprios agendamentos'
       parameters: []
       responses:
         201:

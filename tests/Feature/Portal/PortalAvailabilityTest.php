@@ -14,7 +14,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
-use Spatie\Permission\PermissionRegistrar;
 use Tests\Support\EquipmentReservations;
 use Tests\Support\PortalFixtures;
 use Tests\Support\WeeklyScheduleFixtures;
@@ -100,14 +99,7 @@ function portalAvailabilityProfessional(array $overrides = []): User
     /** @var TestCase $test */
     $test = test();
 
-    app(PermissionRegistrar::class)->setPermissionsTeamId($test->clinic->id);
-
-    $professional = User::factory()->create([
-        'clinic_id' => $test->clinic->id,
-        'is_active' => true,
-        ...$overrides,
-    ]);
-    $professional->assignRole('professional');
+    $professional = User::factory()->professional($test->clinic)->create(['is_active' => true, ...$overrides]);
 
     PortalFixtures::enableProfessional($test->procedure, $professional);
 
@@ -337,6 +329,15 @@ it('passa o horário ao segundo profissional quando o primeiro da ordem está oc
 
 it('devolve grade vazia quando nenhum profissional ativo realiza o procedimento', function (): void {
     $this->procedure->professionals()->detach();
+
+    getPortalAvailability()->assertOk()->assertExactJson(['data' => []]);
+});
+
+it('devolve grade vazia quando o único habilitado ativo não tem perfil profissional na clínica', function (): void {
+    $this->procedure->professionals()->detach();
+    $semPerfil = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $semPerfil->assignRole('professional');
+    PortalFixtures::enableProfessional($this->procedure, $semPerfil);
 
     getPortalAvailability()->assertOk()->assertExactJson(['data' => []]);
 });
