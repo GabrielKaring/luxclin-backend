@@ -286,6 +286,10 @@ class ClinicalRecordService
 
     private function canWriteRecord(User $actor, ClinicalRecord $record): bool
     {
+        if ($record->clinic_id !== $actor->clinic_id) {
+            return false;
+        }
+
         return $this->hasFullAccess($actor) || $record->professional_id === $actor->id;
     }
 

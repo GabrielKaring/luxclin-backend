@@ -55,7 +55,7 @@ it('decide pela permissão do papel na clínica: os defaults dão o acesso de ho
         'admin',
         fn (User $actor): bool => app(ClinicalRecordService::class)->canAddPhotos(
             $actor,
-            new ClinicalRecord(['professional_id' => (string) Str::uuid(), 'status' => ClinicalRecordStatus::Draft]),
+            new ClinicalRecord(['clinic_id' => $actor->clinic_id, 'professional_id' => (string) Str::uuid(), 'status' => ClinicalRecordStatus::Draft]),
         ),
     ],
     'correção de anotação de outro autor' => [
