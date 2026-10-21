@@ -67,6 +67,42 @@ Cinco papéis, em dois tipos:
   owner, como o `billing.manage`; a que fica fora da matriz e dos defaults dele não chega. Para os
   outros três, permissão nova nasce desligada nas clínicas existentes.
 
+## Quem atende: perfil, não papel
+
+Quem atende na clínica é quem tem registro em `professional_profiles` nela, qualquer que seja o
+papel. O papel diz só o que a pessoa pode fazer. Uma recepcionista ou um admin com perfil aparece na
+listagem de profissionais e pode ser escolhido no agendamento, e continua com as permissões do
+próprio papel. O owner nasce com perfil no provisionamento, por isso atende desde o início.
+
+O critério mora no `QueriesProfessionalsInClinic`, que consulta o perfil da clínica informada, e
+não o tenant ambiente. Ele é usado em quatro pontos:
+
+- `UserRepository::professionalsForClinic`: a listagem de `GET /professionals`, inclusive inativos;
+- `UserRepository::isProfessionalInClinic`: a `ProfessionalPolicy` (`PUT /professionals/{id}` e as
+  ausências), que responde 404 a quem não tem perfil, e a regra `IsClinicProfessional`
+  (`professional_id` do agendamento interno e do portal, e `professional_ids` do procedimento), que
+  responde 422 com "não atende nesta clínica", e a disponibilidade interna, que devolve lista vazia
+  a quem não tem perfil, como ao inativo;
+- `SetupGuideRepository::hasActiveProfessional`: o passo `team` do guia fica concluído com um
+  usuário ativo, com perfil e que não seja o owner. O convite pendente conta, porque a conta nasce
+  ativa;
+- `ProcedureRepository::activeProfessionals` e `bookableOnline`: só quem tem perfil, além de ativo e
+  vinculado ao procedimento, aparece em `GET /procedures/{id}/professionals`, gera horário na
+  disponibilidade do portal e entra como alternativa quando o profissional escolhido no portal não
+  está livre. O procedimento cujos vinculados não têm perfil sai do portal.
+
+Trocar o papel de quem atende não muda quem atende, e por isso não manda os agendamentos dela para
+revisão. Só desativar a conta faz isso.
+
+O `POST /professionals` cria a conta com o papel de `role` (`professional` quando omitido; `owner`
+não é aceito). Papel diferente de `professional` dá acesso de equipe, por isso a
+`ProfessionalPolicy::create` exige também `users.manage`, além do `professionals.manage` da rota.
+
+**Consequência das permissões.** Os padrões do `receptionist` não trazem `medical-records.*` nem
+`financial.view-own-commissions`. A recepcionista que atende aparece na agenda, mas não abre o
+prontuário nem vê a própria comissão até a clínica liberar essas permissões para o papel em
+`/settings/permissions`. É uma decisão de produto, e o código não concede nada por ter perfil.
+
 ## O catálogo de permissões
 
 O catálogo é o enum `PermissionName` (`app/Enums/`): o `value` é o nome em `permissions.name` e

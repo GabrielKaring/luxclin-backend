@@ -31,10 +31,10 @@ beforeEach(function (): void {
 it('retorna apenas os profissionais ativos vinculados, ordenados por nome', function (): void {
     $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);
 
-    $bruna = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true, 'name' => 'Bruna']);
-    $alice = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true, 'name' => 'Alice']);
-    $inactive = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => false, 'name' => 'Carla']);
-    User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true, 'name' => 'Não vinculada']);
+    $bruna = User::factory()->professional($this->clinic)->create(['is_active' => true, 'name' => 'Bruna']);
+    $alice = User::factory()->professional($this->clinic)->create(['is_active' => true, 'name' => 'Alice']);
+    $inactive = User::factory()->professional($this->clinic)->create(['is_active' => false, 'name' => 'Carla']);
+    User::factory()->professional($this->clinic)->create(['is_active' => true, 'name' => 'Não vinculada']);
 
     $procedure->professionals()->attach([$bruna->id, $alice->id, $inactive->id]);
 

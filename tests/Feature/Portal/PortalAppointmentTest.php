@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
+use App\Enums\ClinicRole;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Equipment;
@@ -56,13 +57,7 @@ it('POST /api/v1/portal/appointments retorna 422 para conflito de horário', fun
 it('POST /api/v1/portal/appointments retorna 422 quando o profissional é de outra clínica', function (): void {
     $otherClinic = Clinic::factory()->create();
 
-    app(PermissionRegistrar::class)->setPermissionsTeamId($otherClinic->id);
-
-    $foreignProfessional = User::factory()->create([
-        'clinic_id' => $otherClinic->id,
-        'is_active' => true,
-    ]);
-    $foreignProfessional->assignRole('professional');
+    $foreignProfessional = User::factory()->professional($otherClinic)->create(['is_active' => true]);
 
     Passport::actingAs($this->client);
 
@@ -114,10 +109,10 @@ it('POST /api/v1/portal/appointments retorna 422 quando o profissional informado
         ->assertJsonValidationErrors('professional_id', 'details');
 
     expect($response->json('details.professional_id'))
-        ->toContain('O usuário informado não possui o papel necessário nesta clínica.');
+        ->toBe(['O usuário informado não atende nesta clínica.']);
 });
 
-it('POST /api/v1/portal/appointments retorna 422 quando o profissional informado é da equipe administrativa da própria clínica', function (string $role): void {
+it('POST /api/v1/portal/appointments retorna 422 quando o profissional informado é da equipe da própria clínica sem perfil profissional', function (string $role): void {
     $staff = User::factory()->create([
         'clinic_id' => $this->clinic->id,
         'is_active' => true,
@@ -136,17 +131,13 @@ it('POST /api/v1/portal/appointments retorna 422 quando o profissional informado
         ->assertJsonValidationErrors('professional_id', 'details');
 
     expect($response->json('details.professional_id'))
-        ->toContain('O usuário informado não possui o papel necessário nesta clínica.');
-})->with(['receptionist']);
+        ->toBe(['O usuário informado não atende nesta clínica.']);
+})->with(['receptionist', 'professional', 'owner']);
 
 it('POST /api/v1/portal/appointments recusa profissional que não realiza o procedimento escolhido', function (): void {
     // Profissional legítimo da clínica, mas sem vínculo com o procedimento: o
     // portal precisa recusar exatamente como a recepção recusa.
-    $outsider = User::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'is_active' => true,
-    ]);
-    $outsider->assignRole('professional');
+    $outsider = User::factory()->professional($this->clinic)->create(['is_active' => true]);
 
     Passport::actingAs($this->client);
 
@@ -165,29 +156,24 @@ it('POST /api/v1/portal/appointments recusa profissional que não realiza o proc
     $this->assertDatabaseCount('appointments', 0);
 });
 
-it('POST /api/v1/portal/appointments aceita profissional com papel owner', function (): void {
-    $owner = User::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'is_active' => true,
-    ]);
-    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
-    $owner->assignRole('owner');
+it('POST /api/v1/portal/appointments aceita quem tem perfil profissional, qualquer que seja o papel', function (ClinicRole $role): void {
+    $member = User::factory()->professional($this->clinic, $role)->create(['is_active' => true]);
 
-    PortalFixtures::enableProfessional($this->procedure, $owner);
+    PortalFixtures::enableProfessional($this->procedure, $member);
 
     Passport::actingAs($this->client);
 
     $this->postJson('/api/v1/portal/appointments', [
-        'professional_id' => $owner->id,
+        'professional_id' => $member->id,
         'procedure_id' => $this->procedure->id,
         'starts_at' => Carbon::now()->addDays(2)->toIso8601String(),
     ])->assertCreated();
 
     $this->assertDatabaseHas('appointments', [
         'client_id' => $this->client->id,
-        'professional_id' => $owner->id,
+        'professional_id' => $member->id,
     ]);
-});
+})->with([ClinicRole::Owner, ClinicRole::Receptionist]);
 
 it('POST /api/v1/portal/appointments retorna 422 quando o procedimento é de outra clínica', function (): void {
     $otherClinic = Clinic::factory()->create();

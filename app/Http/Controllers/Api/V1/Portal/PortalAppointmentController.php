@@ -58,7 +58,7 @@ class PortalAppointmentController extends Controller
         return response()->json(['data' => $slots]);
     }
 
-    #[Endpoint('Agendar procedimento', 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id. O professional_id enviado inativo ou que não realiza o procedimento dá 422 em professional_id. Se o enviado não puder atender o horário (ausência ou agenda ocupada), outro profissional ativo habilitado assume, então o professional da resposta pode ser diferente do enviado. Quando ninguém atende o horário, inclusive pela ausência do enviado, a recusa sai em 422 em starts_at. '.self::PRICE_RULE)]
+    #[Endpoint('Agendar procedimento', 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id. O professional_id enviado inativo ou que não realiza o procedimento dá 422 em professional_id. Se o enviado não puder atender o horário (ausência ou agenda ocupada), outro profissional ativo, habilitado e com perfil profissional na clínica assume, então o professional da resposta pode ser diferente do enviado. Quando ninguém atende o horário, inclusive pela ausência do enviado, a recusa sai em 422 em starts_at. '.self::PRICE_RULE)]
     #[Response(['data' => []], status: 201)]
     #[Response([
         'error' => true,

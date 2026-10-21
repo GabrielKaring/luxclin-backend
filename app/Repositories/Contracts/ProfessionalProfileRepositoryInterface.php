@@ -9,5 +9,5 @@ use App\Models\User;
 
 interface ProfessionalProfileRepositoryInterface
 {
-    public function saveForUser(User $user, string $jobTitle, ?string $councilRegistration): ProfessionalProfile;
+    public function saveForUser(User $user, ?string $jobTitle, ?string $councilRegistration): ProfessionalProfile;
 }

@@ -35,8 +35,7 @@ beforeEach(function (): void {
 
     $this->client = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
 
-    $this->professionals = User::factory()->count(2)->create(['clinic_id' => $this->clinic->id, 'is_active' => true])
-        ->each(fn (User $professional) => $professional->assignRole('professional'));
+    $this->professionals = User::factory()->count(2)->professional($this->clinic)->create(['is_active' => true]);
 
     $this->rooms = Room::factory()->count(2)->create(['clinic_id' => $this->clinic->id]);
 

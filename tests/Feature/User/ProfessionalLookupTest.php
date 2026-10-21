@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\ClinicRole;
 use App\Models\Clinic;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -27,9 +28,9 @@ beforeEach(function (): void {
 
 describe('GET /api/v1/professionals', function (): void {
     it('lista só profissionais e owners da clínica, ordenados por nome', function (): void {
-        $bruna = professionalLookupUser($this->clinic, 'professional', ['name' => 'Bruna Souza']);
-        $ana = professionalLookupUser($this->clinic, 'professional', ['name' => 'Ana Lima']);
-        $owner = professionalLookupUser($this->clinic, 'owner', ['name' => 'Beatriz Dona']);
+        $bruna = User::factory()->professional($this->clinic)->create(['name' => 'Bruna Souza']);
+        $ana = User::factory()->professional($this->clinic)->create(['name' => 'Ana Lima']);
+        $owner = User::factory()->professional($this->clinic, ClinicRole::Owner)->create(['name' => 'Beatriz Dona']);
 
         professionalLookupUser($this->clinic, 'admin', ['name' => 'Admin Oculto']);
         professionalLookupUser($this->clinic, 'receptionist', ['name' => 'Recepção Oculta']);
@@ -47,7 +48,7 @@ describe('GET /api/v1/professionals', function (): void {
     });
 
     it('inclui quem atende mesmo inativo, para o financeiro resolver o nome de quem atendeu no passado', function (string $role): void {
-        $desativado = professionalLookupUser($this->clinic, $role, [
+        $desativado = User::factory()->professional($this->clinic, ClinicRole::from($role))->create([
             'name' => 'Carla Desativada',
             'is_active' => false,
         ]);
@@ -63,10 +64,10 @@ describe('GET /api/v1/professionals', function (): void {
 
     it('não lista profissional nem owner de outra clínica', function (): void {
         $outraClinica = Clinic::factory()->create();
-        professionalLookupUser($outraClinica, 'professional', ['name' => 'Profissional Externo']);
-        professionalLookupUser($outraClinica, 'owner', ['name' => 'Owner Externo']);
+        User::factory()->professional($outraClinica)->create(['name' => 'Profissional Externo']);
+        User::factory()->professional($outraClinica, ClinicRole::Owner)->create(['name' => 'Owner Externo']);
 
-        $migradoParaOutraClinica = professionalLookupUser($this->clinic, 'professional', ['name' => 'Profissional Migrado']);
+        $migradoParaOutraClinica = User::factory()->professional($this->clinic)->create(['name' => 'Profissional Migrado']);
         $migradoParaOutraClinica->update(['clinic_id' => $outraClinica->id]);
 
         Passport::actingAs($this->admin);

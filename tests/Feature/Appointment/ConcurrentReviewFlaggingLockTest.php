@@ -114,14 +114,14 @@ function concurrentFlaggingRoomMaintenance(TestCase $test): TestResponse
     ]);
 }
 
-function concurrentFlaggingProfessionalBecomesAdmin(TestCase $test): TestResponse
+function concurrentFlaggingProfessionalDeactivated(TestCase $test): TestResponse
 {
     Passport::actingAs($test->admin);
 
     return $test->putJson("/api/v1/users/{$test->professional->id}", [
         'name' => $test->professional->name,
-        'role' => 'admin',
-        'is_active' => true,
+        'role' => 'professional',
+        'is_active' => false,
     ]);
 }
 
@@ -209,7 +209,7 @@ beforeEach(function (): void {
     ]);
     $this->admin = concurrentFlaggingMember($this->clinic, 'admin');
     $this->client = concurrentFlaggingMember($this->clinic, 'client');
-    $this->professional = concurrentFlaggingMember($this->clinic, 'professional', ['name' => 'Ana Lima']);
+    $this->professional = User::factory()->professional($this->clinic)->create(['is_active' => true, 'name' => 'Ana Lima']);
     $this->room = Room::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'Sala 4']);
     $this->procedure = Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
@@ -296,7 +296,7 @@ it('mantém travada a linha que está sendo marcada para revisão, barrando o ca
 })->with([
     'funcionamento da clínica' => [fn (TestCase $test): TestResponse => concurrentFlaggingCloseSaturday($test)],
     'manutenção da sala' => [fn (TestCase $test): TestResponse => concurrentFlaggingRoomMaintenance($test)],
-    'profissional que vira admin' => [fn (TestCase $test): TestResponse => concurrentFlaggingProfessionalBecomesAdmin($test)],
+    'profissional desativado' => [fn (TestCase $test): TestResponse => concurrentFlaggingProfessionalDeactivated($test)],
 ]);
 
 it('trava o profissional contra quem agenda, sem barrar quem só aponta para ele, antes de travar os agendamentos dele para a marcação', function (Closure $send): void {
@@ -313,7 +313,7 @@ it('trava o profissional contra quem agenda, sem barrar quem só aponta para ele
     ]);
 })->with([
     'funcionamento da clínica' => [fn (TestCase $test): TestResponse => concurrentFlaggingCloseSaturday($test)],
-    'profissional que vira admin' => [fn (TestCase $test): TestResponse => concurrentFlaggingProfessionalBecomesAdmin($test)],
+    'profissional desativado' => [fn (TestCase $test): TestResponse => concurrentFlaggingProfessionalDeactivated($test)],
 ]);
 
 it('trava profissionais e agendamentos marcados para revisão em ordem de id, para duas marcações não se travarem em cruz', function (Closure $send, array $expected): void {
@@ -340,15 +340,7 @@ it('trava profissionais e agendamentos marcados para revisão em ordem de id, pa
         [['appointments', true]],
     ],
     'profissional desativado' => [
-        function (TestCase $test): TestResponse {
-            Passport::actingAs($test->admin);
-
-            return $test->putJson("/api/v1/users/{$test->professional->id}", [
-                'name' => $test->professional->name,
-                'role' => 'professional',
-                'is_active' => false,
-            ]);
-        },
+        fn (TestCase $test): TestResponse => concurrentFlaggingProfessionalDeactivated($test),
         [['users', true], ['users', true], ['appointments', true]],
     ],
 ]);

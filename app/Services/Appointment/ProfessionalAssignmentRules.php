@@ -21,6 +21,11 @@ class ProfessionalAssignmentRules
         return $this->users->find($professionalId)?->is_active === true;
     }
 
+    public function isActiveProfessionalInClinic(string $clinicId, string $professionalId): bool
+    {
+        return $this->isActive($professionalId) && $this->users->isProfessionalInClinic($professionalId, $clinicId);
+    }
+
     /**
      * @throws ValidationException
      */

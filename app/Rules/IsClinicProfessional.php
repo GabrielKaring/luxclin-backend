@@ -15,7 +15,7 @@ class IsClinicProfessional implements ValidationRule
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
         if (! is_string($value) || ! Str::isUuid($value)) {
-            $fail('O usuário informado não possui o papel necessário nesta clínica.');
+            $fail('O usuário informado não atende nesta clínica.');
 
             return;
         }
@@ -29,7 +29,7 @@ class IsClinicProfessional implements ValidationRule
         }
 
         if (! app(UserRepositoryInterface::class)->isProfessionalInClinic($value, $clinicId)) {
-            $fail('O usuário informado não possui o papel necessário nesta clínica.');
+            $fail('O usuário informado não atende nesta clínica.');
         }
     }
 }

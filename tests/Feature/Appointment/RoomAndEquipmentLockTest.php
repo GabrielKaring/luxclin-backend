@@ -225,7 +225,7 @@ beforeEach(function (): void {
     $this->admin = resourceLockMember($this->clinic, 'admin');
     $this->receptionist = resourceLockMember($this->clinic, 'receptionist');
     $this->client = resourceLockMember($this->clinic, 'client');
-    $this->professional = resourceLockMember($this->clinic, 'professional');
+    $this->professional = User::factory()->professional($this->clinic)->create(['is_active' => true]);
     $this->room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
     $this->otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
     $this->equipment = Equipment::factory()->create(['clinic_id' => $this->clinic->id, 'room_id' => null]);

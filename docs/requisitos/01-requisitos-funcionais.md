@@ -46,7 +46,7 @@ que comprova o status: rota da API (prefixo `/api/v1` omitido, salvo indicação
 | RF-03.04 | Só o owner pode criar ou alterar outro owner, e o papel de um owner não pode ser alterado | Essencial | Entregue | Policies de usuário; `PUT /users/{user}` |
 | RF-03.05 | O gestor deve gerir os profissionais: função, registro profissional, procedimentos que executa e status | Essencial | Entregue | `GET /professionals`, `POST /professionals`, `PUT /professionals/{professional}`; tela `/professionals` |
 | RF-03.06 | O gestor deve registrar, editar e remover ausências do profissional, que bloqueiam a agenda dele no período | Importante | Entregue | `/professionals/{professional}/absences`; tela `/professionals` |
-| RF-03.07 | Desativar um usuário ou profissional, ou retirar dele o papel de profissional, deve devolver para revisão os agendamentos futuros dele, com o motivo | Importante | Entregue | `PUT /users/{user}`, `PUT /professionals/{professional}` |
+| RF-03.07 | Desativar um usuário ou profissional deve devolver para revisão os agendamentos futuros dele, com o motivo; trocar o papel de quem atende não devolve nada | Importante | Entregue | `PUT /users/{user}`, `PUT /professionals/{professional}` |
 
 ## Módulo 04 — Recursos e procedimentos
 

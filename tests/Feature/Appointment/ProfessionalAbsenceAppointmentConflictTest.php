@@ -47,7 +47,7 @@ beforeEach(function (): void {
 
     $this->clinic = Clinic::factory()->create(['timezone' => 'America/Sao_Paulo']);
     $this->admin = conflictMember($this->clinic, 'admin');
-    $this->professional = conflictMember($this->clinic, 'professional');
+    $this->professional = User::factory()->professional($this->clinic)->create(['is_active' => true]);
 
     $this->absencePeriod = ['starts_at' => '2026-10-05 08:00:00', 'ends_at' => '2026-10-05 18:00:00', 'reason' => 'Férias'];
 });
@@ -60,7 +60,7 @@ it('responde 409 com a contagem exata dos agendamentos pendentes ou confirmados 
     appointmentFor($this->professional, AppointmentStatus::InProgress, '2026-10-05 13:00:00');
     appointmentFor($this->professional, AppointmentStatus::Cancelled, '2026-10-05 14:00:00');
     appointmentFor($this->professional, AppointmentStatus::NoShow, '2026-10-05 15:00:00');
-    appointmentFor(conflictMember($this->clinic, 'professional'), AppointmentStatus::Confirmed, '2026-10-05 16:00:00');
+    appointmentFor(User::factory()->professional($this->clinic)->create(['is_active' => true]), AppointmentStatus::Confirmed, '2026-10-05 16:00:00');
 
     Passport::actingAs($this->admin);
 
@@ -80,7 +80,7 @@ it('marca a ausência quando no período só há agendamentos encerrados, descar
     appointmentFor($this->professional, AppointmentStatus::Cancelled, '2026-10-05 14:00:00');
     appointmentFor($this->professional, AppointmentStatus::NoShow, '2026-10-05 15:00:00');
     appointmentFor($this->professional, AppointmentStatus::Confirmed, '2026-10-05 21:00:00');
-    appointmentFor(conflictMember($this->clinic, 'professional'), AppointmentStatus::Confirmed, '2026-10-05 16:00:00');
+    appointmentFor(User::factory()->professional($this->clinic)->create(['is_active' => true]), AppointmentStatus::Confirmed, '2026-10-05 16:00:00');
 
     Passport::actingAs($this->admin);
 

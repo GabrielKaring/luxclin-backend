@@ -2,9 +2,11 @@
 
 declare(strict_types=1);
 
+use App\Enums\ClinicRole;
 use App\Models\Clinic;
 use App\Models\Equipment;
 use App\Models\Procedure;
+use App\Models\ProfessionalProfile;
 use App\Models\Room;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -28,11 +30,7 @@ beforeEach(function (): void {
 // ─── GET /api/v1/procedures/{procedure}/professionals ────────────────────────
 
 it('GET professionals retorna id e nome dos profissionais vinculados', function (): void {
-    $professional = User::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'is_active' => true,
-        'name' => 'Ana Lima',
-    ]);
+    $professional = User::factory()->professional($this->clinic)->create(['is_active' => true, 'name' => 'Ana Lima']);
     $this->procedure->professionals()->attach($professional->id);
 
     Passport::actingAs($this->receptionist);
@@ -40,6 +38,21 @@ it('GET professionals retorna id e nome dos profissionais vinculados', function 
     $this->getJson("/api/v1/procedures/{$this->procedure->id}/professionals")
         ->assertOk()
         ->assertExactJson(['data' => [['id' => $professional->id, 'name' => 'Ana Lima']]]);
+});
+
+it('GET professionals lista só os vinculados com perfil profissional na clínica, qualquer que seja o papel', function (): void {
+    $recepcionistaQueAtende = User::factory()->professional($this->clinic, ClinicRole::Receptionist)->create(['is_active' => true]);
+    $semPerfil = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $semPerfil->assignRole('professional');
+    $perfilEmOutraClinica = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    ProfessionalProfile::factory()->create(['user_id' => $perfilEmOutraClinica->id, 'clinic_id' => Clinic::factory()->create()->id]);
+
+    $this->procedure->professionals()->attach([$recepcionistaQueAtende->id, $semPerfil->id, $perfilEmOutraClinica->id]);
+
+    Passport::actingAs($this->receptionist);
+
+    expect($this->getJson("/api/v1/procedures/{$this->procedure->id}/professionals")->assertOk()->json('data.*.id'))
+        ->toBe([$recepcionistaQueAtende->id]);
 });
 
 it('GET professionals retorna 422 para procedimento de outra clínica', function (): void {

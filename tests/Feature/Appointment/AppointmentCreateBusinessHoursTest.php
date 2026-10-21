@@ -36,8 +36,7 @@ function bootWindowClinic(array $clinicAttrs = [], int $durationMinutes = 60)
     $test->receptionist->assignRole('receptionist');
 
     $test->client = User::factory()->create(['clinic_id' => $test->clinic->id, 'is_active' => true]);
-    $test->professional = User::factory()->create(['clinic_id' => $test->clinic->id, 'is_active' => true]);
-    $test->professional->assignRole('professional');
+    $test->professional = User::factory()->professional($test->clinic)->create(['is_active' => true]);
 
     $test->room = Room::factory()->create(['clinic_id' => $test->clinic->id]);
 

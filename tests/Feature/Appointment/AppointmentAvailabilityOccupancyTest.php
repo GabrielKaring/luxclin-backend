@@ -133,7 +133,7 @@ beforeEach(function (): void {
     $this->clinic = Clinic::factory()->create(['timezone' => OCCUPANCY_TIMEZONE]);
     $this->receptionist = occupancyMember($this->clinic, 'receptionist');
     $this->client = occupancyMember($this->clinic, 'client');
-    $this->professional = occupancyMember($this->clinic, 'professional');
+    $this->professional = User::factory()->professional($this->clinic)->create(['is_active' => true]);
     $this->room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
     $this->procedure = Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
@@ -146,7 +146,7 @@ beforeEach(function (): void {
 describe('grade da recepção', function (): void {
     it('remove os horários que sobrepõem a ausência do profissional e mantém os encostados, ignorando a ausência de outro profissional', function (): void {
         occupancyAbsence($this->professional, $this->clinic->id, '11:00', '13:00');
-        occupancyAbsence(occupancyMember($this->clinic, 'professional'), $this->clinic->id, '14:00', '16:00');
+        occupancyAbsence(User::factory()->professional($this->clinic)->create(['is_active' => true]), $this->clinic->id, '14:00', '16:00');
 
         expect(occupancyReceptionSlots())->toBe(occupancyDayWithout(['10:30', '11:00', '11:30', '12:00', '12:30']));
     });
@@ -182,7 +182,7 @@ describe('grade da recepção', function (): void {
         Appointment::factory()->create([
             'clinic_id' => $this->clinic->id,
             'client_id' => $this->client->id,
-            'professional_id' => occupancyMember($this->clinic, 'professional')->id,
+            'professional_id' => User::factory()->professional($this->clinic)->create(['is_active' => true])->id,
             'procedure_id' => Procedure::factory()->create(['clinic_id' => $this->clinic->id])->id,
             'room_id' => $this->room->id,
             'starts_at' => occupancyAt('11:00'),
@@ -231,7 +231,7 @@ describe('grade da recepção', function (): void {
 
 describe('grade do portal', function (): void {
     it('oferece o horário com outro profissional livre quando um está ausente e remove quando todos estão ausentes', function (): void {
-        $second = occupancyMember($this->clinic, 'professional');
+        $second = User::factory()->professional($this->clinic)->create(['is_active' => true]);
         $this->procedure->professionals()->attach($second->id);
 
         occupancyAbsence($this->professional, $this->clinic->id, '11:00', '13:00');
@@ -252,7 +252,7 @@ describe('grade do portal', function (): void {
         $single = occupancyQueryCount(fn () => occupancyPortal());
 
         foreach (range(1, 3) as $ignored) {
-            $professional = occupancyMember($this->clinic, 'professional');
+            $professional = User::factory()->professional($this->clinic)->create(['is_active' => true]);
             $this->procedure->professionals()->attach($professional->id);
             occupancyAbsence($professional, $this->clinic->id, '14:00', '15:00');
         }

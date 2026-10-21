@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
+use App\Enums\ClinicRole;
 use App\Enums\ProcedureCategory;
 use App\Models\Appointment;
 use App\Models\Clinic;
@@ -75,12 +76,18 @@ afterEach(function (): void {
 });
 
 describe('GET /api/v1/professionals — payload', function (): void {
-    it('devolve o owner com convite pendente, sem perfil e sem vínculos, com campos nulos e listas vazias', function (): void {
+    it('devolve o owner com convite pendente, perfil sem função e sem vínculos, com campos nulos e listas vazias', function (): void {
         $owner = listingMember($this->clinic, 'owner', [
             'name' => 'Olga Dona',
             'email' => 'olga@example.com',
             'is_active' => true,
             'email_verified_at' => null,
+        ]);
+        ProfessionalProfile::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'user_id' => $owner->id,
+            'job_title' => null,
+            'council_registration' => null,
         ]);
 
         Passport::actingAs($this->admin);
@@ -91,6 +98,7 @@ describe('GET /api/v1/professionals — payload', function (): void {
                 'id' => $owner->id,
                 'name' => 'Olga Dona',
                 'email' => 'olga@example.com',
+                'role' => 'owner',
                 'is_owner' => true,
                 'is_active' => true,
                 'pending_activation' => true,
@@ -117,6 +125,7 @@ describe('GET /api/v1/professionals — payload', function (): void {
 
         $this->getJson('/api/v1/professionals')
             ->assertOk()
+            ->assertJsonPath('data.0.role', 'professional')
             ->assertJsonPath('data.0.is_owner', false)
             ->assertJsonPath('data.0.is_active', false)
             ->assertJsonPath('data.0.pending_activation', false)
@@ -125,7 +134,7 @@ describe('GET /api/v1/professionals — payload', function (): void {
     });
 
     it('deriva especialidades e procedimentos só dos vínculos ativos, sem repetir categoria e na ordem das categorias', function (): void {
-        $professional = listingMember($this->clinic, 'professional');
+        $professional = User::factory()->professional($this->clinic)->create();
 
         $injectable = listingProcedure($this->clinic, $professional, ['name' => 'A Botox', 'category' => ProcedureCategory::Injectable]);
         $facial = listingProcedure($this->clinic, $professional, ['name' => 'B Limpeza', 'category' => ProcedureCategory::Facial]);
@@ -148,7 +157,7 @@ describe('GET /api/v1/professionals — payload', function (): void {
     });
 
     it('conta só os agendamentos pendentes ou confirmados que ainda vão começar', function (): void {
-        $professional = listingMember($this->clinic, 'professional');
+        $professional = User::factory()->professional($this->clinic)->create();
 
         listingAppointment($this->clinic, $professional, AppointmentStatus::Pending, '2026-10-01 09:00:00');
         listingAppointment($this->clinic, $professional, AppointmentStatus::Confirmed, '2026-10-01 11:00:00');
@@ -166,8 +175,8 @@ describe('GET /api/v1/professionals — payload', function (): void {
     });
 
     it('devolve como em curso a ausência que começa agora e como próxima a mais cedo das que ainda não começaram', function (): void {
-        $professional = listingMember($this->clinic, 'professional', ['name' => 'Ana Lima']);
-        listingMember($this->clinic, 'professional', ['name' => 'Bia Sem Ausência']);
+        $professional = User::factory()->professional($this->clinic)->create(['name' => 'Ana Lima']);
+        User::factory()->professional($this->clinic)->create(['name' => 'Bia Sem Ausência']);
 
         listingAbsence($professional, '2026-09-20 03:00:00', '2026-09-29 12:00:00');
         $current = listingAbsence($professional, '2026-09-29 12:00:00', '2026-09-30 03:00:00', 'Consulta médica');
@@ -213,16 +222,27 @@ describe('GET /api/v1/professionals — payload', function (): void {
     })->with(['receptionist']);
 });
 
-describe('GET /api/v1/professionals — isolamento e consultas', function (): void {
-    it('não conta nem deriva dados de outra clínica para o profissional listado', function (): void {
-        $professional = listingMember($this->clinic, 'professional');
-        $other = Clinic::factory()->create();
+describe('GET /api/v1/professionals — quem atende', function (): void {
+    it('lista com o papel real quem tem perfil profissional, qualquer que seja o papel e inclusive inativo, e deixa de fora quem só tem o papel', function (): void {
+        $receptionist = User::factory()->professional($this->clinic, ClinicRole::Receptionist)->create(['is_active' => false]);
+        $admin = User::factory()->professional($this->clinic, ClinicRole::Admin)->create(['is_active' => true]);
+        listingMember($this->clinic, 'professional', ['is_active' => true]);
+        listingMember($this->clinic, 'owner', ['is_active' => true]);
 
-        ProfessionalProfile::factory()->create([
-            'clinic_id' => $other->id,
-            'user_id' => $professional->id,
-            'job_title' => 'Perfil Externo',
-        ]);
+        Passport::actingAs($this->admin);
+
+        $roles = collect($this->getJson('/api/v1/professionals')->assertOk()->json('data'))->pluck('role', 'id')->all();
+
+        expect($roles)->toEqualCanonicalizing([$receptionist->id => 'receptionist', $admin->id => 'admin']);
+    });
+});
+
+describe('GET /api/v1/professionals — isolamento e consultas', function (): void {
+    it('não lista quem só tem perfil em outra clínica nem conta ou deriva dados de outra clínica para quem é listado', function (): void {
+        $other = Clinic::factory()->create();
+        $professional = User::factory()->professional($this->clinic)->create(['name' => 'Ana Lima']);
+        $profiledElsewhere = listingMember($this->clinic, 'professional', ['name' => 'Bia Rocha']);
+        ProfessionalProfile::factory()->create(['clinic_id' => $other->id, 'user_id' => $profiledElsewhere->id]);
         listingProcedure($other, $professional, ['category' => ProcedureCategory::Body]);
         listingAppointment($other, $professional, AppointmentStatus::Confirmed, '2026-10-01 09:00:00');
 
@@ -230,8 +250,8 @@ describe('GET /api/v1/professionals — isolamento e consultas', function (): vo
 
         $this->getJson('/api/v1/professionals')
             ->assertOk()
+            ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $professional->id)
-            ->assertJsonPath('data.0.job_title', null)
             ->assertJsonPath('data.0.specialties', [])
             ->assertJsonPath('data.0.procedure_ids', [])
             ->assertJsonPath('data.0.upcoming_appointments_count', 0);

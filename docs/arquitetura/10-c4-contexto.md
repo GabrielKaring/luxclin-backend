@@ -42,7 +42,7 @@ C4Context
 | Profissional de estética | `professional` | Check-in, prontuário (rascunho, fotos, finalização, adendos), histórico e comparação de sessões dos pacientes que atendeu |
 | Cliente / Paciente | `client` | Registro no portal, agendamento e cancelamento dos próprios atendimentos, solicitações de exportação e exclusão de dados |
 
-Os quatro papéis de equipe (`owner`, `admin`, `professional`, `receptionist`) são de cada clínica, criados no provisionamento com permissões padrão, e o `client` é global; o vínculo do usuário com o papel fica na clínica, que é o *team* do Spatie Permission — o `clinic_id` do usuário é o team ID. A tabela acima descreve o acesso padrão: cada clínica pode redistribuir as permissões de `admin`, `professional` e `receptionist`, e o `owner` fica sempre com todas. Ver [Autorização](04-autorizacao-spatie-teams.md).
+Os quatro papéis de equipe (`owner`, `admin`, `professional`, `receptionist`) são de cada clínica, criados no provisionamento com permissões padrão, e o `client` é global; o vínculo do usuário com o papel fica na clínica, que é o *team* do Spatie Permission — o `clinic_id` do usuário é o team ID. A tabela acima descreve o acesso padrão: cada clínica pode redistribuir as permissões de `admin`, `professional` e `receptionist`, e o `owner` fica sempre com todas. O papel decide só o acesso: quem atende é quem tem perfil profissional na clínica, qualquer que seja o papel. Ver [Autorização](04-autorizacao-spatie-teams.md).
 
 ## Sistemas externos
 

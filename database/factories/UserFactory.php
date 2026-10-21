@@ -2,10 +2,14 @@
 
 namespace Database\Factories;
 
+use App\Enums\ClinicRole;
+use App\Models\Clinic;
+use App\Models\ProfessionalProfile;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Spatie\Permission\PermissionRegistrar;
 
 /**
  * @extends Factory<User>
@@ -41,5 +45,22 @@ class UserFactory extends Factory
         return $this->state(fn (array $attributes) => [
             'email_verified_at' => null,
         ]);
+    }
+
+    /**
+     * Papel na clínica e perfil profissional; deixa o team do Spatie apontado para a clínica.
+     */
+    public function professional(Clinic|string $clinic, ClinicRole $role = ClinicRole::Professional): static
+    {
+        $clinicId = $clinic instanceof Clinic ? $clinic->id : $clinic;
+
+        return $this
+            ->state(fn (): array => ['clinic_id' => $clinicId])
+            ->afterCreating(function (User $user) use ($clinicId, $role): void {
+                app(PermissionRegistrar::class)->setPermissionsTeamId($clinicId);
+                $user->assignRole($role);
+
+                ProfessionalProfile::factory()->create(['user_id' => $user->id, 'clinic_id' => $clinicId]);
+            });
     }
 }

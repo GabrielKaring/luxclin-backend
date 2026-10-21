@@ -220,6 +220,7 @@ class AppServiceProvider extends ServiceProvider
 
     private function defineAbilities(): void
     {
+        Gate::define('create-professional', [ProfessionalPolicy::class, 'create']);
         Gate::define('view-professional', [ProfessionalPolicy::class, 'view']);
         Gate::define('update-professional', [ProfessionalPolicy::class, 'update']);
         Gate::define('change-professional-activation', [ProfessionalPolicy::class, 'changeActivation']);

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Policies;
 
+use App\Enums\ClinicRole;
+use App\Enums\PermissionName;
 use App\Models\User;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use Illuminate\Auth\Access\Response;
@@ -13,6 +15,16 @@ class ProfessionalPolicy
     public function __construct(
         private readonly UserRepositoryInterface $users,
     ) {}
+
+    /**
+     * Cadastrar com outro papel é dar acesso de equipe, que é de quem gere usuários.
+     */
+    public function create(User $auth, ClinicRole $role): Response
+    {
+        return $role === ClinicRole::Professional || $auth->can(PermissionName::UsersManage->value)
+            ? Response::allow()
+            : Response::deny();
+    }
 
     public function view(User $auth, User $professional): Response
     {

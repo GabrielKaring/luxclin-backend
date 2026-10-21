@@ -15,7 +15,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
-use Spatie\Permission\PermissionRegistrar;
 use Tests\Support\EquipmentReservations;
 use Tests\Support\PortalFixtures;
 use Tests\TestCase;
@@ -30,8 +29,7 @@ beforeEach(function (): void {
 
     PortalFixtures::boot($this, ['timezone' => PORTAL_RESERVATION_TIMEZONE]);
 
-    $this->colleague = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $this->colleague->assignRole('professional');
+    $this->colleague = User::factory()->professional($this->clinic)->create(['is_active' => true]);
     PortalFixtures::enableProfessional($this->procedure, $this->colleague);
 
     $this->receptionist = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
@@ -120,8 +118,7 @@ function portalReservationOccupy(?Room $room, string $time, ?User $professional 
     /** @var TestCase $test */
     $test = test();
 
-    $professional ??= tap(User::factory()->create(['clinic_id' => $test->clinic->id, 'is_active' => true]))
-        ->assignRole('professional');
+    $professional ??= User::factory()->professional($test->clinic)->create(['is_active' => true]);
 
     return Appointment::factory()->create([
         'clinic_id' => $test->clinic->id,
@@ -323,6 +320,20 @@ describe('profissional enviado que deixou de atender no horário', function (): 
         }],
     ]);
 
+    it('nunca realoca para habilitado sem perfil profissional, ainda que ele venha antes na ordem da grade', function (): void {
+        $semPerfil = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true, 'name' => 'Aaron']);
+        $semPerfil->assignRole('professional');
+        PortalFixtures::enableProfessional($this->procedure, $semPerfil);
+        $this->colleague->forceFill(['name' => 'Zuleica'])->save();
+        portalReservationOccupy(portalReservationExtraRoom(), '09:00', $this->professional);
+
+        portalReservationBook($this->professional, '09:00')
+            ->assertCreated()
+            ->assertJsonPath('data.professional.id', $this->colleague->id);
+
+        expect(Appointment::where('professional_id', $semPerfil->id)->exists())->toBeFalse();
+    });
+
     it('mantém o profissional enviado quando ele está livre, mesmo vindo depois de outro na ordem da grade', function (): void {
         $this->professional->forceFill(['name' => 'Zuleica'])->save();
         $this->colleague->forceFill(['name' => 'Amanda'])->save();
@@ -382,13 +393,10 @@ describe('profissional enviado que deixou de atender no horário', function (): 
         portalReservationOccupy(portalReservationExtraRoom(), '09:00', $this->professional);
         $this->colleague->forceFill(['is_active' => false])->save();
 
-        tap(User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]))
-            ->assignRole('professional');
+        User::factory()->professional($this->clinic)->create(['is_active' => true]);
 
         $otherClinic = Clinic::factory()->create(['timezone' => PORTAL_RESERVATION_TIMEZONE]);
-        app(PermissionRegistrar::class)->setPermissionsTeamId($otherClinic->id);
-        $foreign = tap(User::factory()->create(['clinic_id' => $otherClinic->id, 'is_active' => true]))
-            ->assignRole('professional');
+        $foreign = User::factory()->professional($otherClinic)->create(['is_active' => true]);
         PortalFixtures::enableProfessional($this->procedure, $foreign);
 
         portalReservationBook($this->professional, '09:00')

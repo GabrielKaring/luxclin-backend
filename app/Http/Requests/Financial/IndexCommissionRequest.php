@@ -6,7 +6,7 @@ namespace App\Http\Requests\Financial;
 
 /**
  * Mesmos filtros dos relatórios do painel. Quem pode filtrar por quem é regra
- * de negócio e vive no CommissionService: para o papel professional o
+ * de negócio e vive no CommissionService: sem financial.view-reports o
  * professional_id é ignorado, não recusado.
  */
 class IndexCommissionRequest extends FinancialReportRequest

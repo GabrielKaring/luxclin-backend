@@ -38,8 +38,7 @@ final class PortalFixtures
         $test->client = User::factory()->create(['clinic_id' => $test->clinic->id, 'is_active' => true]);
         $test->client->assignRole('client');
 
-        $test->professional = User::factory()->create(['clinic_id' => $test->clinic->id, 'is_active' => true]);
-        $test->professional->assignRole('professional');
+        $test->professional = User::factory()->professional($test->clinic)->create(['is_active' => true]);
 
         $test->procedure = Procedure::factory()->create([
             'clinic_id' => $test->clinic->id,
