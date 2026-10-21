@@ -11,6 +11,7 @@ use App\Http\Requests\User\CreateUserRequest;
 use App\Http\Requests\User\UpdateUserRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
+use App\Services\Mail\DeliverabilityGuard;
 use App\Services\Professional\ProfessionalService;
 use App\Services\User\UserService;
 use Illuminate\Http\JsonResponse;
@@ -117,5 +118,26 @@ class UserController extends Controller
             );
 
         return response()->json(['data' => new UserResource($updated)]);
+    }
+
+    #[Endpoint('Reenviar o convite', 'Gera um link novo de definição de senha para quem ainda não ativou a conta e reenvia o e-mail de convite, com quem reenviou como remetente e a clínica e o papel do convidado. O link anterior deixa de valer. Cada reenvio entra na trilha de auditoria do convidado. Usuário de outra clínica ou cliente do portal responde 404; convite de owner reenviado por quem não é owner responde 403')]
+    #[Response(['data' => self::EXAMPLE], status: 200)]
+    #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403, description: 'convidado owner e quem reenvia não é owner')]
+    #[Response(['error' => true, 'code' => 'NOT_FOUND', 'message' => 'Recurso não encontrado.'], status: 404, description: 'usuário de outra clínica, inexistente ou cliente do portal')]
+    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'Este usuário já ativou a conta.'], status: 409, description: 'o convidado já definiu a senha')]
+    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'Reative o usuário antes de reenviar o convite.'], status: 409, description: 'o convidado está inativo')]
+    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['email' => [DeliverabilityGuard::BLOCKED_ADDRESS_MESSAGE]]], status: 422, description: 'o e-mail do convidado foi devolvido pelo provedor; nenhum link novo é gerado e o anterior continua valendo')]
+    #[Response(['error' => true, 'code' => 'TOO_MANY_REQUESTS', 'message' => 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'], status: 429, description: 'Teto de 3 por hora por convidado e 20 por hora por quem reenvia. O cabeçalho Retry-After diz quantos segundos esperar.')]
+    #[ResponseField('data.is_professional', 'boolean', self::IS_PROFESSIONAL_DESCRIPTION)]
+    public function resendInvite(Request $request, User $user): JsonResponse
+    {
+        $this->authorize('resendInvite', $user);
+
+        $invitee = $this->userService->resendInvite(
+            author: $request->user(),
+            invitee: $user,
+        );
+
+        return response()->json(['data' => new UserResource($invitee)]);
     }
 }
