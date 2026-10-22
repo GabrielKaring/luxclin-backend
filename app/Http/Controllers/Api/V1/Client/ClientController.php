@@ -106,12 +106,13 @@ class ClientController extends Controller
         return response()->json(null, 204);
     }
 
-    #[Endpoint('Excluir paciente', 'Exclusão lógica do paciente já inativado e sem agendamento pendente ou confirmado pela frente: ele sai de Clientes, da agenda e dos seletores, não entra mais no portal (o login responde INVALID_CREDENTIALS) e tem as sessões e os links pendentes revogados. Agendamentos, prontuário e comissões continuam com o nome dele. O e-mail e o CPF continuam ocupados: recadastrar responde 422 no e-mail e 409 no CPF. Paciente de outra clínica, inexistente ou que não é cliente responde 404')]
+    #[Endpoint('Excluir paciente', 'Exclusão lógica do paciente já inativado, sem agendamento pendente ou confirmado pela frente e sem solicitação LGPD pendente: ele sai de Clientes, da agenda e dos seletores, não entra mais no portal (o login responde INVALID_CREDENTIALS) e tem as sessões e os links pendentes revogados. Agendamentos, prontuário e comissões continuam com o nome dele. O e-mail e o CPF continuam ocupados: recadastrar responde 422 no e-mail e 409 no CPF. Paciente de outra clínica, inexistente ou que não é cliente responde 404')]
     #[Response([], status: 204)]
     #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403, description: 'sem patients.delete')]
     #[Response(['error' => true, 'code' => 'NOT_FOUND', 'message' => 'Recurso não encontrado.'], status: 404, description: 'paciente de outra clínica, inexistente ou alvo que não é cliente')]
-    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'Inative o paciente antes de excluí-lo.'], status: 409, description: 'o paciente está ativo')]
-    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'O paciente tem agendamento futuro; cancele antes de excluir.'], status: 409, description: 'há agendamento pendente ou confirmado que ainda vai começar')]
+    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'Inative o paciente antes de excluí-lo.', 'suggestions' => []], status: 409, description: 'o paciente está ativo')]
+    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'O paciente tem agendamento futuro; cancele antes de excluir.', 'suggestions' => []], status: 409, description: 'há agendamento pendente ou confirmado que ainda vai começar')]
+    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'O paciente tem solicitação LGPD pendente; atenda antes de excluir.', 'suggestions' => []], status: 409, description: 'há solicitação LGPD pendente, de qualquer tipo')]
     public function destroyAccount(Request $request, User $client): JsonResponse
     {
         $this->clientService->deleteAccount($request->user(), $client);

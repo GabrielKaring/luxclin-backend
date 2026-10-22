@@ -114,6 +114,22 @@ describe('visão da clínica na listagem', function (): void {
             ->and($row['notes'])->toBe('Pedido feito no balcão');
     });
 
+    it('mantém o nome do autor depois que ele é excluído', function (): void {
+        $registrar = User::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'Recepção Já Excluída']);
+        DataSubjectRequest::factory()->registeredByClinic($registrar)->create([
+            'clinic_id' => $this->clinic->id,
+            'client_id' => $this->client->id,
+        ]);
+        $registrar->delete();
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson("/api/v1/privacy/requests/clients/{$this->client->id}")
+            ->assertOk()
+            ->assertJsonPath('data.0.registered_by', $registrar->id)
+            ->assertJsonPath('data.0.registered_by_name', 'Recepção Já Excluída');
+    });
+
     it('devolve origem subject e autor, nome do autor, canal e observação nulos no pedido aberto pelo titular', function (): void {
         DataSubjectRequest::factory()->create([
             'clinic_id' => $this->clinic->id,

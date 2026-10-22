@@ -21,6 +21,8 @@ interface DataSubjectRequestRepositoryInterface
 
     public function hasPendingOfType(string $clientId, DataSubjectRequestType $type): bool;
 
+    public function hasPendingForClient(string $clientId): bool;
+
     public function clearNotesForClient(string $clientId): void;
 
     /**

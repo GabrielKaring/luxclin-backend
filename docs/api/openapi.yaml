@@ -5276,7 +5276,7 @@ paths:
     delete:
       summary: 'Excluir paciente'
       operationId: excluirPaciente
-      description: 'Exclusão lógica do paciente já inativado e sem agendamento pendente ou confirmado pela frente: ele sai de Clientes, da agenda e dos seletores, não entra mais no portal (o login responde INVALID_CREDENTIALS) e tem as sessões e os links pendentes revogados. Agendamentos, prontuário e comissões continuam com o nome dele. O e-mail e o CPF continuam ocupados: recadastrar responde 422 no e-mail e 409 no CPF. Paciente de outra clínica, inexistente ou que não é cliente responde 404'
+      description: 'Exclusão lógica do paciente já inativado, sem agendamento pendente ou confirmado pela frente e sem solicitação LGPD pendente: ele sai de Clientes, da agenda e dos seletores, não entra mais no portal (o login responde INVALID_CREDENTIALS) e tem as sessões e os links pendentes revogados. Agendamentos, prontuário e comissões continuam com o nome dele. O e-mail e o CPF continuam ocupados: recadastrar responde 422 no e-mail e 409 no CPF. Paciente de outra clínica, inexistente ou que não é cliente responde 404'
       parameters: []
       responses:
         204:
@@ -5341,6 +5341,7 @@ paths:
                       error: true
                       code: RESOURCE_CONFLICT
                       message: 'Inative o paciente antes de excluí-lo.'
+                      suggestions: []
                     properties:
                       error:
                         type: boolean
@@ -5351,6 +5352,9 @@ paths:
                       message:
                         type: string
                         example: 'Inative o paciente antes de excluí-lo.'
+                      suggestions:
+                        type: array
+                        example: []
                   -
                     description: 'há agendamento pendente ou confirmado que ainda vai começar'
                     type: object
@@ -5358,6 +5362,7 @@ paths:
                       error: true
                       code: RESOURCE_CONFLICT
                       message: 'O paciente tem agendamento futuro; cancele antes de excluir.'
+                      suggestions: []
                     properties:
                       error:
                         type: boolean
@@ -5368,6 +5373,30 @@ paths:
                       message:
                         type: string
                         example: 'O paciente tem agendamento futuro; cancele antes de excluir.'
+                      suggestions:
+                        type: array
+                        example: []
+                  -
+                    description: 'há solicitação LGPD pendente, de qualquer tipo'
+                    type: object
+                    example:
+                      error: true
+                      code: RESOURCE_CONFLICT
+                      message: 'O paciente tem solicitação LGPD pendente; atenda antes de excluir.'
+                      suggestions: []
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: RESOURCE_CONFLICT
+                      message:
+                        type: string
+                        example: 'O paciente tem solicitação LGPD pendente; atenda antes de excluir.'
+                      suggestions:
+                        type: array
+                        example: []
       tags:
         - Clientes
     parameters:
@@ -9189,7 +9218,7 @@ paths:
     post:
       summary: 'Registrar solicitação em nome do titular'
       operationId: registrarSolicitaoEmNomeDoTitular
-      description: 'Quem tem privacy.manage registra a solicitação de um paciente da clínica, com o canal pelo qual o pedido chegou'
+      description: 'Quem tem privacy.manage registra a solicitação de um paciente da clínica, com o canal pelo qual o pedido chegou. Paciente já anonimizado é recusado com 409, qualquer que seja o tipo'
       parameters: []
       responses:
         201:
@@ -9209,25 +9238,49 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                example:
-                  error: true
-                  code: RESOURCE_CONFLICT
-                  message: 'Já existe uma solicitação pendente deste tipo para este paciente.'
-                  suggestions: []
-                properties:
-                  error:
-                    type: boolean
-                    example: true
-                  code:
-                    type: string
-                    example: RESOURCE_CONFLICT
-                  message:
-                    type: string
-                    example: 'Já existe uma solicitação pendente deste tipo para este paciente.'
-                  suggestions:
-                    type: array
-                    example: []
+                oneOf:
+                  -
+                    description: 'o paciente já foi anonimizado, qualquer que seja o tipo'
+                    type: object
+                    example:
+                      error: true
+                      code: RESOURCE_CONFLICT
+                      message: 'Este paciente já foi anonimizado.'
+                      suggestions: []
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: RESOURCE_CONFLICT
+                      message:
+                        type: string
+                        example: 'Este paciente já foi anonimizado.'
+                      suggestions:
+                        type: array
+                        example: []
+                  -
+                    description: 'já há solicitação pendente do mesmo tipo'
+                    type: object
+                    example:
+                      error: true
+                      code: RESOURCE_CONFLICT
+                      message: 'Já existe uma solicitação pendente deste tipo para este paciente.'
+                      suggestions: []
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: RESOURCE_CONFLICT
+                      message:
+                        type: string
+                        example: 'Já existe uma solicitação pendente deste tipo para este paciente.'
+                      suggestions:
+                        type: array
+                        example: []
       tags:
         - 'Privacidade (LGPD)'
       requestBody:
@@ -9321,7 +9374,7 @@ paths:
     post:
       summary: 'Executar anonimização'
       operationId: executarAnonimizao
-      description: 'Executa a exclusão, com privacy.manage, anonimizando o titular e removendo as fotos, preservando os registros clínicos'
+      description: 'Executa a exclusão, com privacy.manage, anonimizando o titular e removendo as fotos e encerrando as sessões dele, preservando os registros clínicos'
       parameters: []
       responses:
         200:

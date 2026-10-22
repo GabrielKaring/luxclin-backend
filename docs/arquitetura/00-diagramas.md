@@ -779,6 +779,15 @@ flowchart TD
     end
 
     subgraph staff["Quem tem privacy.manage"]
+        R["POST /privacy/requests/clients/{client}<br/>pedido que chegou por fora do sistema<br/>type + channel + notes opcional"]
+        R --> R1{"Titular é cliente<br/>desta clínica?"}
+        R1 -->|Não| R2["404"]
+        R1 -->|Sim| R3{"Já anonimizado?"}
+        R3 -->|Sim| R4["409 paciente já anonimizado<br/>qualquer tipo, nada gravado"]
+        R3 -->|Não| R5{"Pendente do<br/>mesmo tipo?"}
+        R5 -->|Sim| R6["409 pendente duplicada"]
+        R5 -->|Não| R7(["status = pending<br/>origin = clinic<br/>registered_by = ator"])
+
         E["GET /privacy/requests/clients/{client}<br/>valida que o titular é cliente<br/>desta clínica antes de listar"]
         E --> F{"Tipo da solicitação"}
 
@@ -791,20 +800,21 @@ flowchart TD
         F -->|deletion| H["POST /{id}/anonymize"]
         H --> H1{"Tipo confere e<br/>ainda não executada?"}
         H1 -->|Não| G2
-        H1 -->|Sim| H2["Transação:<br/>apaga linhas das fotos<br/>+ anonimiza PII do cliente<br/>anonymized_at = now()"]
+        H1 -->|Sim| H2["Transação:<br/>apaga linhas das fotos<br/>+ anonimiza PII do cliente<br/>anonymized_at = now()<br/>+ revoga access e refresh tokens"]
         H2 --> H3["Após o commit:<br/>remove binários do storage"]
         H3 --> H4(["status = completed"])
     end
 
     C --> E
+    R7 --> E
     I["Registros clínicos são preservados<br/>retenção legal — sem hard delete"] -.- H2
     J["Binários fora da transação:<br/>storage não é transacional.<br/>O resíduo aceitável é arquivo órfão,<br/>nunca linha apontando para<br/>arquivo apagado"] -.- H3
 
     classDef ok fill:#dcfce7,stroke:#16a34a,color:#14532d
     classDef bad fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
     classDef warn fill:#fef3c7,stroke:#d97706,color:#78350f
-    class G4,H4 ok
-    class G2 bad
+    class G4,H4,R7 ok
+    class G2,R2,R4,R6 bad
     class H2,H3 warn
 ```
 

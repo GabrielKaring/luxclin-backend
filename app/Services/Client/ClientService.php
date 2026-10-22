@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
+use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
 use App\Services\Clinic\ClinicProfile;
 use App\Services\User\AccountDeletion;
 use App\Support\Cpf;
@@ -35,6 +36,7 @@ class ClientService
         private readonly ClinicProfile $clinic,
         private readonly AppointmentRepositoryInterface $appointments,
         private readonly AccountDeletion $accountDeletion,
+        private readonly DataSubjectRequestRepositoryInterface $dataSubjectRequests,
     ) {}
 
     /** @return LengthAwarePaginator<int, ClientListItem> */
@@ -111,6 +113,10 @@ class ClientService
 
         if ($this->appointments->hasOpenForClientStartingAfter($client->clinic_id, $client->id, now())) {
             throw new ResourceConflictException('O paciente tem agendamento futuro; cancele antes de excluir.');
+        }
+
+        if ($this->dataSubjectRequests->hasPendingForClient($client->id)) {
+            throw new ResourceConflictException('O paciente tem solicitação LGPD pendente; atenda antes de excluir.');
         }
 
         $this->accountDeletion->delete($client);

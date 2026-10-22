@@ -6,6 +6,7 @@ use App\Enums\AppointmentStatus;
 use App\Enums\InvitationContext;
 use App\Models\Appointment;
 use App\Models\Clinic;
+use App\Models\DataSubjectRequest;
 use App\Models\Procedure;
 use App\Models\User;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
@@ -64,6 +65,11 @@ function clientDeleteAppointment(User $client, AppointmentStatus $status, Carbon
     ]);
 }
 
+function clientDeletePendingRequest(User $client): DataSubjectRequest
+{
+    return DataSubjectRequest::factory()->create(['clinic_id' => $client->clinic_id, 'client_id' => $client->id]);
+}
+
 function clientDeleteAs(User $actor, string $clientId): TestResponse
 {
     Passport::actingAs($actor);
@@ -107,6 +113,15 @@ describe('DELETE /api/v1/clients/{client}/account — exclusão aceita', functio
         'em andamento futuro' => [AppointmentStatus::InProgress, '2026-10-23 10:00:00'],
         'não compareceu futuro' => [AppointmentStatus::NoShow, '2026-10-23 10:00:00'],
     ]);
+
+    it('exclui o paciente cujas solicitações LGPD já foram atendidas', function (): void {
+        $client = clientDeletePatient($this->clinic);
+        DataSubjectRequest::factory()->deletion()->completed()->create(['clinic_id' => $this->clinic->id, 'client_id' => $client->id]);
+
+        clientDeleteAs($this->admin, $client->id)->assertNoContent();
+
+        expect(User::withTrashed()->find($client->id)->trashed())->toBeTrue();
+    });
 
     it('revoga as sessões e descarta os links pendentes do paciente, que não renova nem entra no portal', function (): void {
         PassportProxyClient::configure();
@@ -197,6 +212,37 @@ describe('DELETE /api/v1/clients/{client}/account — exclusão recusada', funct
         expect(User::query()->find($client->id))->not->toBeNull();
     })->with([AppointmentStatus::Pending, AppointmentStatus::Confirmed]);
 
+    it('responde 409 e não exclui o paciente com solicitação LGPD pendente, do titular ou registrada pela clínica', function (Closure $requestFor): void {
+        $client = clientDeletePatient($this->clinic);
+        $requestFor($client, $this->admin);
+
+        clientDeleteAs($this->admin, $client->id)
+            ->assertConflict()
+            ->assertJsonPath('code', 'RESOURCE_CONFLICT')
+            ->assertJsonPath('message', 'O paciente tem solicitação LGPD pendente; atenda antes de excluir.');
+
+        expect(User::query()->find($client->id))->not->toBeNull();
+    })->with([
+        'exportação do titular' => [fn (User $client): DataSubjectRequest => clientDeletePendingRequest($client)],
+        'exclusão registrada pela clínica' => [fn (User $client, User $admin): DataSubjectRequest => DataSubjectRequest::factory()->deletion()->registeredByClinic($admin)->create(['clinic_id' => $client->clinic_id, 'client_id' => $client->id])],
+    ]);
+
+    it('recusa pelo motivo anterior quando o paciente com solicitação LGPD pendente também está ativo ou tem agendamento futuro', function (array $attributes, bool $withFutureAppointment, string $message): void {
+        $client = clientDeletePatient($this->clinic, $attributes);
+        clientDeletePendingRequest($client);
+
+        if ($withFutureAppointment) {
+            clientDeleteAppointment($client, AppointmentStatus::Confirmed, CarbonImmutable::parse('2026-10-23 10:00:00'));
+        }
+
+        clientDeleteAs($this->admin, $client->id)
+            ->assertConflict()
+            ->assertJsonPath('message', $message);
+    })->with([
+        'ativo' => [['is_active' => true], false, 'Inative o paciente antes de excluí-lo.'],
+        'agendamento futuro' => [[], true, 'O paciente tem agendamento futuro; cancele antes de excluir.'],
+    ]);
+
     it('responde 404 para paciente de outra clínica ou inexistente, sem excluir ninguém', function (Closure $targetOf): void {
         $targetId = $targetOf();
 
@@ -207,6 +253,7 @@ describe('DELETE /api/v1/clients/{client}/account — exclusão recusada', funct
         expect(User::onlyTrashed()->exists())->toBeFalse();
     })->with([
         'outra clínica' => [fn (): string => clientDeletePatient(Clinic::factory()->create())->id],
+        'outra clínica com solicitação LGPD pendente' => [fn (): string => clientDeletePendingRequest(clientDeletePatient(Clinic::factory()->create()))->client_id],
         'inexistente' => [fn (): string => (string) Str::uuid()],
     ]);
 

@@ -142,6 +142,14 @@ describe('alvo fora do alcance da clínica', function (): void {
 
             return $otherClient->id;
         },
+        'paciente anonimizado de outra clínica' => function (): string {
+            $otherClinic = Clinic::factory()->create();
+            app(PermissionRegistrar::class)->setPermissionsTeamId($otherClinic->id);
+            $otherClient = User::factory()->create(['clinic_id' => $otherClinic->id, 'is_active' => false, 'anonymized_at' => now()]);
+            $otherClient->assignRole('client');
+
+            return $otherClient->id;
+        },
         'usuário da mesma clínica que não é cliente' => function (): string {
             $professional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
             $professional->assignRole('professional');
@@ -249,6 +257,40 @@ describe('pendente do mesmo tipo', function (): void {
         $this->postJson(($this->url)($otherClient->id), ['type' => 'export', 'channel' => 'phone'])
             ->assertNotFound()
             ->assertJsonPath('code', 'NOT_FOUND');
+
+        $this->assertDatabaseCount('data_subject_requests', 1);
+    });
+});
+
+describe('paciente já anonimizado', function (): void {
+    beforeEach(function (): void {
+        $this->client->forceFill(['is_active' => false, 'anonymized_at' => now()])->save();
+    });
+
+    it('responde 409 RESOURCE_CONFLICT de paciente anonimizado e não cria nada', function (string $type): void {
+        Passport::actingAs($this->admin);
+
+        $this->postJson(($this->url)($this->client->id), ['type' => $type, 'channel' => 'phone'])
+            ->assertConflict()
+            ->assertExactJson([
+                'error' => true,
+                'code' => 'RESOURCE_CONFLICT',
+                'message' => 'Este paciente já foi anonimizado.',
+                'suggestions' => [],
+            ]);
+
+        $this->assertDatabaseCount('data_subject_requests', 0);
+    })->with(['export', 'deletion']);
+
+    it('responde com a mensagem de anonimizado e não a de pendente quando também há pendente do mesmo tipo', function (): void {
+        DataSubjectRequest::factory()->deletion()->create(['clinic_id' => $this->clinic->id, 'client_id' => $this->client->id]);
+
+        Passport::actingAs($this->admin);
+
+        $this->postJson(($this->url)($this->client->id), ['type' => 'deletion', 'channel' => 'phone'])
+            ->assertConflict()
+            ->assertJsonPath('code', 'RESOURCE_CONFLICT')
+            ->assertJsonPath('message', 'Este paciente já foi anonimizado.');
 
         $this->assertDatabaseCount('data_subject_requests', 1);
     });

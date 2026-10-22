@@ -62,9 +62,10 @@ class DataSubjectRequestController extends Controller
         return response()->json(['data' => new DataSubjectRequestResource($solicitation)], 201);
     }
 
-    #[Endpoint('Registrar solicitação em nome do titular', 'Quem tem privacy.manage registra a solicitação de um paciente da clínica, com o canal pelo qual o pedido chegou')]
+    #[Endpoint('Registrar solicitação em nome do titular', 'Quem tem privacy.manage registra a solicitação de um paciente da clínica, com o canal pelo qual o pedido chegou. Paciente já anonimizado é recusado com 409, qualquer que seja o tipo')]
     #[Response(['data' => []], status: 201)]
-    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'Já existe uma solicitação pendente deste tipo para este paciente.', 'suggestions' => []], status: 409)]
+    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'Este paciente já foi anonimizado.', 'suggestions' => []], status: 409, description: 'o paciente já foi anonimizado, qualquer que seja o tipo')]
+    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'Já existe uma solicitação pendente deste tipo para este paciente.', 'suggestions' => []], status: 409, description: 'já há solicitação pendente do mesmo tipo')]
     public function storeForClient(StoreClinicDataSubjectRequestRequest $request, User $client): JsonResponse
     {
         $solicitation = $this->service->registerForClientAsStaff(
@@ -94,7 +95,7 @@ class DataSubjectRequestController extends Controller
         ]);
     }
 
-    #[Endpoint('Executar anonimização', 'Executa a exclusão, com privacy.manage, anonimizando o titular e removendo as fotos, preservando os registros clínicos')]
+    #[Endpoint('Executar anonimização', 'Executa a exclusão, com privacy.manage, anonimizando o titular e removendo as fotos e encerrando as sessões dele, preservando os registros clínicos')]
     #[Response(['data' => []], status: 200)]
     public function anonymize(Request $request, DataSubjectRequest $dataSubjectRequest): JsonResponse
     {
