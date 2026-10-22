@@ -13,7 +13,6 @@ use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -219,10 +218,7 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->where('starts_at', '>=', $from)
             ->where('starts_at', '<', $until)
             ->when($professionalId, fn (Builder $q) => $q->where('professional_id', $professionalId))
-            ->with([
-                'professional' => fn (BelongsTo $relation) => $relation->withTrashed()->select('id', 'name', 'deleted_at'),
-                'procedure' => fn (BelongsTo $relation) => $relation->withTrashed()->select('id', 'name', 'deleted_at'),
-            ])
+            ->with(['professional:id,name,deleted_at', 'procedure:id,name,deleted_at'])
             ->orderBy('starts_at')
             ->orderBy('id')
             ->get(['id', 'clinic_id', 'professional_id', 'procedure_id', 'starts_at', 'price']);
@@ -367,7 +363,7 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->where('professional_id', $professionalId)
             ->whereIn('status', AppointmentStatus::valuesStillOpen())
             ->where('starts_at', '>=', $moment)
-            ->with(['client:id,name', 'procedure:id,name,deleted_at'])
+            ->with(['client:id,name,deleted_at', 'procedure:id,name,deleted_at'])
             ->orderBy('starts_at')
             ->orderBy('id')
             ->limit($limit)
@@ -411,6 +407,16 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->orderBy('id')
             ->lockForUpdate()
             ->get();
+    }
+
+    public function hasOpenForClientStartingAfter(string $clinicId, string $clientId, CarbonInterface $moment): bool
+    {
+        return Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->where('client_id', $clientId)
+            ->whereIn('status', AppointmentStatus::valuesStillOpen())
+            ->where('starts_at', '>', $moment)
+            ->exists();
     }
 
     public function countOpenForProfessionalOverlapping(string $clinicId, string $professionalId, CarbonInterface $from, CarbonInterface $to): int

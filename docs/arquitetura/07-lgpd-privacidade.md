@@ -55,8 +55,8 @@ qualquer reformulação contratual, deixaria o produto **menos** conforme, não 
 ## O que some e o que fica
 
 - **Some (ou vira placeholder):** nome, e-mail, e-mail pendente de troca, CPF, telefone, data de nascimento, gênero,
-  observações e os dados do responsável. A conta é desativada e fica registrado o momento em que a
-  anonimização aconteceu.
+  observações e os dados do responsável. A conta é desativada, as sessões abertas do titular são
+  encerradas e fica registrado o momento em que a anonimização aconteceu.
 - **Fica:** o prontuário e seus adendos. É o histórico clínico que a lei manda guardar — ele
   permanece, só que desligado da identidade da pessoa.
 - **Também é removido:** as fotos clínicas, inclusive as de prontuário excluído. Uma foto
@@ -87,6 +87,25 @@ O processo tem dois passos, de propósito:
   clínica e qualquer que tenha sido a origem do pendente. Tipo diferente, ou pedido anterior já
   concluído, é aceito. A conferência fica no Service, sem índice no banco: dois registros
   simultâneos ainda podem passar.
+- **Paciente anonimizado não recebe pedido novo.** O registro pela clínica para quem já tem
+  `anonymized_at` é recusado com `409 RESOURCE_CONFLICT` ("Este paciente já foi anonimizado."),
+  qualquer que seja o tipo, e nada é gravado. Essa recusa vem antes da de pedido pendente, e o
+  paciente de outra clínica continua `404`. O registro pelo portal não precisa da regra, porque o
+  titular anonimizado não entra mais no sistema: a anonimização desativa a conta, e o password
+  grant recusa conta inativa (`User::validateForPassportPasswordGrant`); o e-mail vira um endereço
+  `.invalid`; e, na mesma transação, todos os access e refresh tokens dele são revogados
+  (`TokenRepository::revokeAllSessions`, o mesmo da exclusão de conta). Sem essa revogação, o token
+  já emitido seguiria valendo até expirar e o refresh, que não confere `is_active`, renovaria a
+  sessão.
+- **Pedido pendente segura a exclusão do paciente.** A exclusão lógica do paciente
+  (`DELETE /clients/{client}/account`) é recusada com `409 RESOURCE_CONFLICT` ("O paciente tem
+  solicitação LGPD pendente; atenda antes de excluir.") enquanto houver solicitação pendente dele,
+  de qualquer tipo e qualquer origem, e nada é excluído. Pedido concluído não bloqueia. A recusa vem
+  depois das de paciente ativo e de agendamento futuro. Sem ela, o pedido ficaria inalcançável: as
+  rotas de privacidade por paciente (`GET` e `POST /privacy/requests/clients/{client}`) respondem
+  `404` para o paciente excluído, porque o binding não o encontra, e ele perde a sessão. A execução
+  pelo id da solicitação (`/privacy/requests/{id}/export` e `/anonymize`) continua funcionando para
+  o titular excluído, mas não há outra rota em que a clínica liste o pedido para chegar a esse id.
 - **Quem tem `privacy.manage` executa** (admin e owner, por padrão). A anonimização não tem volta,
   então quem aperta o botão é sempre um responsável da clínica — não é algo que acontece
   automaticamente no instante do pedido. Só se executam pedidos da própria clínica, e a execução é
@@ -99,8 +118,8 @@ O processo tem dois passos, de propósito:
 
 Ao executar, os registros no banco mudam de uma vez só (ou tudo, ou nada): as fotos e os documentos
 são removidos, o prontuário é preservado, os dados pessoais do cliente são substituídos, o log é
-expurgado, a observação das solicitações do titular é apagada e o pedido é marcado como concluído,
-guardando quem executou. Se qualquer etapa falhar,
+expurgado, a observação das solicitações do titular é apagada, as sessões dele são revogadas e o
+pedido é marcado como concluído, guardando quem executou. Se qualquer etapa falhar,
 nada fica pela metade — não dá para acabar com os dados pessoais apagados mas as fotos ainda no
 lugar, nem o contrário.
 
@@ -127,11 +146,12 @@ deixaria a pessoa reconhecível pelo log.
   `gender`, `guardian_name` e `guardian_cpf`; do documento, o `name`; da anotação, o `content`; do alerta,
   a `description`; da solicitação LGPD, o `notes`; da foto, o `original_name`; do agendamento, o
   `cancellation_reason`. O documento, a anotação, o alerta e a solicitação LGPD são ligados ao
-  titular pelo `client_id` do log `created` ou `deleted` deles, e daí todos os logs do mesmo registro
-  são expurgados, inclusive os `updated` que não gravam o `client_id`, a foto pelo `clinical_record_id`, inclusive de prontuário excluído, e o
-  agendamento pelo `client_id` da tabela `appointments`, inclusive de agendamento excluído e sem o
-  escopo de tenant, porque o log dele não grava o `client_id`. A linha, o evento, o causer e as
-  chaves que não são PII continuam, e a auditoria segue de pé.
+  titular pelo `client_id` do log `created` ou `deleted` deles, e daí todos os logs do mesmo
+  registro são expurgados, inclusive os `updated` que não gravam o `client_id`. A foto é ligada pelo
+  `clinical_record_id`, inclusive a de prontuário excluído. O agendamento é ligado pelo `client_id`
+  da tabela `appointments`, inclusive o excluído e sem o escopo de tenant, porque o log dele não
+  grava o `client_id`. A linha, o evento, o causer e as chaves que não são PII continuam, e a
+  auditoria segue de pé.
 - **O log do prontuário é retido.** A trilha de alteração do prontuário é exigida pelo CFM
   (Resolução CFM nº 1.821/2007) e o conteúdo atual dele já fica guardado, então o expurgo não toca esses logs.
 - **O ator é da mesma clínica, ou não há ator.** A busca dos prontuários do titular passa pelo
@@ -161,9 +181,11 @@ texto livre sobre uma pessoa (titular ou profissional) que pode trazer dado de s
 que descreve recurso da clínica, como o `notes` da manutenção e o `description` do procedimento,
 segue o padrão. Onde o código ainda não cumpre a regra, a lista abaixo diz.
 
-O `DataSubjectRequest` segue com `logFillable()` mesmo com o `notes`, texto livre sobre o titular,
-no `fillable`, porque o expurgo da anonimização o alcança (ver "O que o histórico de auditoria
-guarda").
+O `DataSubjectRequest` segue com `logFillable()` mesmo com o `notes` no `fillable`. O `notes` é a
+observação que a clínica escreve ao registrar o pedido em nome do titular, texto livre sobre ele, e
+o expurgo da anonimização o alcança (ver "O que o histórico de auditoria guarda"). Depois do
+expurgo não nasce observação nova: a clínica não registra pedido para paciente já anonimizado
+(`409 RESOURCE_CONFLICT`, ver "Quem pede e quem executa").
 
 A exceção é o `ClinicalRecord`: ele usa `logFillable()` e loga `notes`, `skin_observations` e
 `applied_products` de propósito, porque a trilha de alteração do prontuário é retida e fica fora do

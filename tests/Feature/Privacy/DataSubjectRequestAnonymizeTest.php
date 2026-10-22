@@ -15,10 +15,13 @@ use App\Models\FeatureSnapshot;
 use App\Models\User;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
+use App\Repositories\Contracts\TokenRepositoryInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\FailingSessionRevocationTokenRepository;
+use Tests\Support\PassportProxyClient;
 
 uses(RefreshDatabase::class);
 
@@ -51,6 +54,20 @@ function makeAnonPhotoFor(Clinic $clinic, ClinicalRecord $record): ClinicalRecor
     Storage::disk($disk)->put($photo->thumbnail_path, 'conteudo-thumb');
 
     return $photo;
+}
+
+/**
+ * @return array{access_token: string, refresh_token: string}
+ */
+function loginAnonSubject(User $client): array
+{
+    PassportProxyClient::configure();
+    $client->forceFill(['password' => 'SenhaTitular@2026'])->save();
+    app('auth')->forgetGuards();
+
+    return test()->postJson('/api/v1/auth/login', ['email' => $client->email, 'password' => 'SenhaTitular@2026'])
+        ->assertOk()
+        ->json('data');
 }
 
 function makeAnonAdminFor(Clinic $clinic): User
@@ -120,6 +137,22 @@ it('POST anonymize executa solicitação deletion pending e conclui como complet
     ]);
 
     expect($this->request->fresh()->executed_at)->not->toBeNull();
+});
+
+it('POST anonymize conclui a solicitação aberta do titular já excluído e apaga a PII dele', function (): void {
+    $this->client->delete();
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")
+        ->assertOk()
+        ->assertJsonPath('data.status', DataSubjectRequestStatus::Completed->value);
+
+    $fresh = User::withTrashed()->findOrFail($this->client->id);
+
+    expect($fresh->name)->toBe('Titular anonimizado')
+        ->and($fresh->cpf)->toBeNull()
+        ->and($fresh->anonymized_at)->not->toBeNull();
 });
 
 // ─── Anonimização da PII ─────────────────────────────────────────────────────
@@ -332,6 +365,38 @@ it('POST anonymize preserva fotos (linhas e binários) e não conclui a solicita
     ]);
     Storage::disk($disk)->assertExists($photo->path);
     Storage::disk($disk)->assertExists($photo->thumbnail_path);
+});
+
+it('POST anonymize revoga as sessões do titular, que não acessa com o token antigo nem renova', function (): void {
+    $session = loginAnonSubject($this->client);
+
+    Passport::actingAs($this->admin);
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")->assertOk();
+
+    app('auth')->forgetGuards();
+
+    $this->withToken($session['access_token'])->getJson('/api/v1/me')
+        ->assertUnauthorized()
+        ->assertJsonPath('code', 'UNAUTHENTICATED');
+
+    $this->withoutToken()->postJson('/api/v1/auth/refresh', ['refresh_token' => $session['refresh_token']])
+        ->assertUnauthorized()
+        ->assertJsonPath('code', 'INVALID_CREDENTIALS');
+});
+
+it('POST anonymize não anonimiza nem conclui a solicitação se a revogação das sessões falhar', function (): void {
+    $name = $this->client->name;
+    $this->app->bind(TokenRepositoryInterface::class, FailingSessionRevocationTokenRepository::class);
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")->assertServerError();
+
+    $fresh = $this->client->fresh();
+
+    expect($fresh->anonymized_at)->toBeNull()
+        ->and($fresh->name)->toBe($name)
+        ->and($this->request->fresh()->status)->toBe(DataSubjectRequestStatus::Pending);
 });
 
 // ─── Purga da feature store ──────────────────────────────────────────────────

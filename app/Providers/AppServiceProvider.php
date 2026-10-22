@@ -199,6 +199,7 @@ class AppServiceProvider extends ServiceProvider
         $this->limitOnboardingResend();
         $this->limitPasswordReset();
         $this->limitEmailChange();
+        $this->limitInviteResend();
         $this->limitMailWebhook();
         $this->limitPortalRegister();
         $this->limitClinicRegistration();
@@ -290,6 +291,18 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('email-change', fn (Request $request): array => [
             Limit::perMinute(5)->by($request->ip()),
             Limit::perHour(3)->by(self::userKey($request, 'email-change')),
+        ]);
+    }
+
+    /**
+     * O limiter roda antes do binding, então o convidado entra pela UUID crua da rota.
+     * A clínica de quem reenvia entra na chave para que outra clínica não gaste o balde.
+     */
+    private function limitInviteResend(): void
+    {
+        RateLimiter::for('invite-resend', fn (Request $request): array => [
+            Limit::perHour(3)->by('invite-resend:invitee:'.$request->user()->clinic_id.':'.$request->route()->originalParameter('user')),
+            Limit::perHour(20)->by(self::userKey($request, 'invite-resend:author')),
         ]);
     }
 

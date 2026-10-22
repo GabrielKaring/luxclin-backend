@@ -21,6 +21,7 @@ use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
 use App\Repositories\Contracts\FeatureSnapshotRepositoryInterface;
 use App\Repositories\Contracts\PrivacyAuditRepositoryInterface;
+use App\Repositories\Contracts\TokenRepositoryInterface;
 use App\Services\Client\ClientService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -38,6 +39,7 @@ class DataSubjectRequestService
         private readonly ClientDocumentRepositoryInterface $documents,
         private readonly ClientNoteRepositoryInterface $notes,
         private readonly PrivacyAuditRepositoryInterface $privacyAudit,
+        private readonly TokenRepositoryInterface $tokens,
     ) {}
 
     /**
@@ -65,6 +67,7 @@ class DataSubjectRequestService
         ?string $notes,
     ): DataSubjectRequest {
         $this->clientService->find($actor, $client);
+        $this->ensureNotAnonymized($client);
         $this->ensureNoPendingOfType($client, $type);
 
         return $this->requests->create([
@@ -134,6 +137,7 @@ class DataSubjectRequestService
             $this->records->deletePhotos($photos);
             $this->documents->deleteMany($documents);
             $this->clients->anonymize($client);
+            $this->tokens->revokeAllSessions($client->id);
             $this->requests->clearNotesForClient($client->id);
             $this->privacyAudit->recordAnonymization($client, $actor, $request);
             $this->privacyAudit->expungeSubjectPii($client);
@@ -151,6 +155,16 @@ class DataSubjectRequestService
         }
 
         return $executed;
+    }
+
+    /**
+     * @throws ResourceConflictException
+     */
+    private function ensureNotAnonymized(User $client): void
+    {
+        if ($client->anonymized_at !== null) {
+            throw new ResourceConflictException('Este paciente já foi anonimizado.');
+        }
     }
 
     /**

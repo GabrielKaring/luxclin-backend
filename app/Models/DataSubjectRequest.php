@@ -59,17 +59,17 @@ class DataSubjectRequest extends Model
 
     public function client(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'client_id');
+        return $this->belongsTo(User::class, 'client_id')->withTrashed();
     }
 
     public function executedBy(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'executed_by');
+        return $this->belongsTo(User::class, 'executed_by')->withTrashed();
     }
 
     public function registeredBy(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'registered_by');
+        return $this->belongsTo(User::class, 'registered_by')->withTrashed();
     }
 
     public function isCompleted(): bool

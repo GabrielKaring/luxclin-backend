@@ -123,6 +123,20 @@ it('mostra a quem acessa o prontuário da clínica os atendimentos de todos os p
         ->assertJsonPath('meta.total', 2);
 })->with(['owner', 'admin']);
 
+it('mantém na lista o atendimento do profissional e do cliente desligados, com o nome de cada um', function (): void {
+    $overdue = ($this->endingAt)($this->colleague, ($this->hoursAgo)(2));
+    $this->colleague->delete();
+    $this->client->delete();
+
+    Passport::actingAs(unfinishedMember($this->clinic, 'owner'));
+
+    $this->getJson('/api/v1/appointments/unfinished')
+        ->assertOk()
+        ->assertJsonPath('data.*.id', [$overdue->id])
+        ->assertJsonPath('data.0.professional', ['id' => $this->colleague->id, 'name' => $this->colleague->name])
+        ->assertJsonPath('data.0.client', ['id' => $this->client->id, 'name' => $this->client->name]);
+});
+
 it('nunca mostra nem conta atendimento de outra clínica', function (): void {
     $own = ($this->endingAt)($this->professional, ($this->hoursAgo)(3));
     $otherClinic = Clinic::factory()->create();

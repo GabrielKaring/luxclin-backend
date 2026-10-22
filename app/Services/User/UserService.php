@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Services\User;
 
 use App\Enums\ClinicRole;
+use App\Exceptions\ResourceConflictException;
 use App\Models\User;
 use App\Notifications\InviteUserNotification;
 use App\Repositories\Contracts\PermissionAuditRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Appointment\AppointmentReviewFlagging;
 use App\Services\Mail\DeliverabilityGuard;
+use App\Services\Mail\MailConfigurationGuard;
 use Closure;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
@@ -26,6 +28,9 @@ class UserService
         private readonly DeliverabilityGuard $deliverability,
         private readonly AppointmentReviewFlagging $reviewFlagging,
         private readonly PermissionAuditRepositoryInterface $audit,
+        private readonly InviteAuditLog $inviteAudit,
+        private readonly MailConfigurationGuard $mailConfiguration,
+        private readonly AccountDeletion $accountDeletion,
     ) {}
 
     public function list(User $admin, ?string $search = null): LengthAwarePaginator
@@ -50,13 +55,12 @@ class UserService
             throw ValidationException::withMessages(['email' => 'E-mail já está em uso.']);
         }
 
-        if ($this->deliverability->blocking($email) !== null) {
-            throw ValidationException::withMessages(['email' => DeliverabilityGuard::BLOCKED_ADDRESS_MESSAGE]);
-        }
+        $this->assertDeliverable($email);
 
         app(PermissionRegistrar::class)->setPermissionsTeamId($admin->clinic_id);
+        $clinicRole = ClinicRole::from($role);
 
-        $user = DB::transaction(function () use ($name, $email, $admin, $role, $withinTransaction): User {
+        $user = DB::transaction(function () use ($name, $email, $admin, $clinicRole, $withinTransaction): User {
             $user = $this->users->create([
                 'name' => $name,
                 'email' => $email,
@@ -66,8 +70,8 @@ class UserService
                 'email_verified_at' => null,
             ]);
 
-            $user->assignRole($role);
-            $this->audit->recordUserRoleAssigned($admin, $user, ClinicRole::from($role));
+            $user->assignRole($clinicRole->value);
+            $this->audit->recordUserRoleAssigned($admin, $user, $clinicRole);
 
             if ($withinTransaction !== null) {
                 $withinTransaction($user);
@@ -76,10 +80,39 @@ class UserService
             return $user;
         });
 
-        $token = Password::broker('invites')->createToken($user);
-        $user->notify(new InviteUserNotification($token, $user->email, $admin->name));
+        $this->sendInvite($admin, $user, $clinicRole);
 
         return $user->load('roles');
+    }
+
+    /**
+     * Gera um link novo de convite, o que invalida o anterior, e o envia de novo.
+     */
+    public function resendInvite(User $author, User $invitee): User
+    {
+        if ($invitee->email_verified_at !== null) {
+            throw new ResourceConflictException('Este usuário já ativou a conta.');
+        }
+
+        if (! $invitee->is_active) {
+            throw new ResourceConflictException('Reative o usuário antes de reenviar o convite.');
+        }
+
+        $this->assertDeliverable($invitee->email);
+
+        $this->sendInvite($author, $invitee, ClinicRole::from($invitee->getRoleNames()->first()));
+        $this->inviteAudit->resent($invitee, $author);
+
+        return $invitee->load('roles');
+    }
+
+    public function delete(User $user): void
+    {
+        if ($user->is_active) {
+            throw new ResourceConflictException('Desative o usuário antes de excluí-lo.');
+        }
+
+        $this->accountDeletion->delete($user);
     }
 
     /**
@@ -125,6 +158,24 @@ class UserService
         $this->users->update($user, [...$attributes, 'is_active' => $isActive]);
 
         return $deactivating ? $this->reviewFlagging->flagForDeactivatedProfessional($user) : null;
+    }
+
+    private function assertDeliverable(string $email): void
+    {
+        if ($this->deliverability->blocking($email) !== null) {
+            throw ValidationException::withMessages(['email' => DeliverabilityGuard::BLOCKED_ADDRESS_MESSAGE]);
+        }
+    }
+
+    /**
+     * A configuração de envio é conferida antes do token: trocá-lo invalida o link anterior.
+     */
+    private function sendInvite(User $inviter, User $invitee, ClinicRole $role): void
+    {
+        $this->mailConfiguration->ensureCanDispatch();
+
+        $token = Password::broker('invites')->createToken($invitee);
+        $invitee->notify(new InviteUserNotification($token, $invitee->email, $inviter->name, $inviter->clinic->name, $role));
     }
 
     private function assertNotLastAdmin(User $admin, User $user, bool $isActive): void

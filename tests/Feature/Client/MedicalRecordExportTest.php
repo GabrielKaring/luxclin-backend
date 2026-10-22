@@ -279,6 +279,26 @@ describe('GET /api/v1/clients/{client}/medical-record.pdf — conteúdo', functi
         ]);
     });
 
+    it('traz na sessão e no adendo o nome do profissional já desligado', function (): void {
+        $byColleague = mrExportAppointment($this->patient, $this->colleague, AppointmentStatus::Completed, '2029-12-20 12:00:00');
+        $record = mrExportRecord($byColleague, ['status' => ClinicalRecordStatus::Finalized, 'finalized_at' => '2029-12-20 13:00:00']);
+        ClinicalRecordAddendum::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'clinical_record_id' => $record->id,
+            'author_id' => $this->colleague->id,
+        ]);
+        $this->colleague->delete();
+
+        Passport::actingAs($this->admin);
+
+        $this->get(mrExportUrl($this->patient))->assertOk();
+
+        $session = $this->renderer->lastData()['sessions'][0];
+
+        expect($session['professional'])->toBe('Carla Fisioterapeuta')
+            ->and(array_column($session['addenda'], 'author'))->toBe(['Carla Fisioterapeuta']);
+    });
+
     it('traz os alertas com a alergia primeiro e as anotações com autor, data local e texto', function (): void {
         ClientAlert::factory()->create([
             'clinic_id' => $this->clinic->id,

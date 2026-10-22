@@ -8,6 +8,7 @@ use App\Enums\DataSubjectRequestStatus;
 use App\Enums\DataSubjectRequestType;
 use App\Models\DataSubjectRequest;
 use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 
 class DataSubjectRequestRepository implements DataSubjectRequestRepositoryInterface
@@ -28,11 +29,12 @@ class DataSubjectRequestRepository implements DataSubjectRequestRepositoryInterf
 
     public function hasPendingOfType(string $clientId, DataSubjectRequestType $type): bool
     {
-        return DataSubjectRequest::query()
-            ->where('client_id', $clientId)
-            ->where('type', $type)
-            ->where('status', DataSubjectRequestStatus::Pending)
-            ->exists();
+        return $this->pendingForClient($clientId)->where('type', $type)->exists();
+    }
+
+    public function hasPendingForClient(string $clientId): bool
+    {
+        return $this->pendingForClient($clientId)->exists();
     }
 
     public function clearNotesForClient(string $clientId): void
@@ -53,5 +55,15 @@ class DataSubjectRequestRepository implements DataSubjectRequestRepositoryInterf
         ]);
 
         return $request;
+    }
+
+    /**
+     * @return Builder<DataSubjectRequest>
+     */
+    private function pendingForClient(string $clientId): Builder
+    {
+        return DataSubjectRequest::query()
+            ->where('client_id', $clientId)
+            ->where('status', DataSubjectRequestStatus::Pending);
     }
 }

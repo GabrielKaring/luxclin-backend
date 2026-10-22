@@ -5272,6 +5272,142 @@ paths:
         required: true
         schema:
           type: string
+  '/api/v1/clients/{client_id}/account':
+    delete:
+      summary: 'Excluir paciente'
+      operationId: excluirPaciente
+      description: 'Exclusão lógica do paciente já inativado, sem agendamento pendente ou confirmado pela frente e sem solicitação LGPD pendente: ele sai de Clientes, da agenda e dos seletores, não entra mais no portal (o login responde INVALID_CREDENTIALS) e tem as sessões e os links pendentes revogados. Agendamentos, prontuário e comissões continuam com o nome dele. O e-mail e o CPF continuam ocupados: recadastrar responde 422 no e-mail e 409 no CPF. Paciente de outra clínica, inexistente ou que não é cliente responde 404'
+      parameters: []
+      responses:
+        204:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                example: []
+        403:
+          description: 'sem patients.delete'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        404:
+          description: 'paciente de outra clínica, inexistente ou alvo que não é cliente'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+        409:
+          description: ''
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  -
+                    description: 'o paciente está ativo'
+                    type: object
+                    example:
+                      error: true
+                      code: RESOURCE_CONFLICT
+                      message: 'Inative o paciente antes de excluí-lo.'
+                      suggestions: []
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: RESOURCE_CONFLICT
+                      message:
+                        type: string
+                        example: 'Inative o paciente antes de excluí-lo.'
+                      suggestions:
+                        type: array
+                        example: []
+                  -
+                    description: 'há agendamento pendente ou confirmado que ainda vai começar'
+                    type: object
+                    example:
+                      error: true
+                      code: RESOURCE_CONFLICT
+                      message: 'O paciente tem agendamento futuro; cancele antes de excluir.'
+                      suggestions: []
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: RESOURCE_CONFLICT
+                      message:
+                        type: string
+                        example: 'O paciente tem agendamento futuro; cancele antes de excluir.'
+                      suggestions:
+                        type: array
+                        example: []
+                  -
+                    description: 'há solicitação LGPD pendente, de qualquer tipo'
+                    type: object
+                    example:
+                      error: true
+                      code: RESOURCE_CONFLICT
+                      message: 'O paciente tem solicitação LGPD pendente; atenda antes de excluir.'
+                      suggestions: []
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: RESOURCE_CONFLICT
+                      message:
+                        type: string
+                        example: 'O paciente tem solicitação LGPD pendente; atenda antes de excluir.'
+                      suggestions:
+                        type: array
+                        example: []
+      tags:
+        - Clientes
+    parameters:
+      -
+        in: path
+        name: client_id
+        description: 'The ID of the client.'
+        example: architecto
+        required: true
+        schema:
+          type: string
   /api/v1/clinic/settings:
     get:
       summary: 'Consultar configuração'
@@ -9082,7 +9218,7 @@ paths:
     post:
       summary: 'Registrar solicitação em nome do titular'
       operationId: registrarSolicitaoEmNomeDoTitular
-      description: 'Quem tem privacy.manage registra a solicitação de um paciente da clínica, com o canal pelo qual o pedido chegou'
+      description: 'Quem tem privacy.manage registra a solicitação de um paciente da clínica, com o canal pelo qual o pedido chegou. Paciente já anonimizado é recusado com 409, qualquer que seja o tipo'
       parameters: []
       responses:
         201:
@@ -9102,25 +9238,49 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                example:
-                  error: true
-                  code: RESOURCE_CONFLICT
-                  message: 'Já existe uma solicitação pendente deste tipo para este paciente.'
-                  suggestions: []
-                properties:
-                  error:
-                    type: boolean
-                    example: true
-                  code:
-                    type: string
-                    example: RESOURCE_CONFLICT
-                  message:
-                    type: string
-                    example: 'Já existe uma solicitação pendente deste tipo para este paciente.'
-                  suggestions:
-                    type: array
-                    example: []
+                oneOf:
+                  -
+                    description: 'o paciente já foi anonimizado, qualquer que seja o tipo'
+                    type: object
+                    example:
+                      error: true
+                      code: RESOURCE_CONFLICT
+                      message: 'Este paciente já foi anonimizado.'
+                      suggestions: []
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: RESOURCE_CONFLICT
+                      message:
+                        type: string
+                        example: 'Este paciente já foi anonimizado.'
+                      suggestions:
+                        type: array
+                        example: []
+                  -
+                    description: 'já há solicitação pendente do mesmo tipo'
+                    type: object
+                    example:
+                      error: true
+                      code: RESOURCE_CONFLICT
+                      message: 'Já existe uma solicitação pendente deste tipo para este paciente.'
+                      suggestions: []
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: RESOURCE_CONFLICT
+                      message:
+                        type: string
+                        example: 'Já existe uma solicitação pendente deste tipo para este paciente.'
+                      suggestions:
+                        type: array
+                        example: []
       tags:
         - 'Privacidade (LGPD)'
       requestBody:
@@ -9214,7 +9374,7 @@ paths:
     post:
       summary: 'Executar anonimização'
       operationId: executarAnonimizao
-      description: 'Executa a exclusão, com privacy.manage, anonimizando o titular e removendo as fotos, preservando os registros clínicos'
+      description: 'Executa a exclusão, com privacy.manage, anonimizando o titular e removendo as fotos e encerrando as sessões dele, preservando os registros clínicos'
       parameters: []
       responses:
         200:
@@ -12832,6 +12992,315 @@ paths:
                 - name
                 - role
                 - is_active
+    delete:
+      summary: 'Excluir usuário'
+      operationId: excluirUsurio
+      description: 'Exclusão lógica de quem já foi desativado: a pessoa sai de Usuários, Profissionais, da agenda e dos seletores, não entra mais (o login responde INVALID_CREDENTIALS) e tem as sessões e os links pendentes revogados. Agendamentos, comissões, prontuários e a trilha de auditoria continuam com o nome dela. O e-mail não volta a ficar livre para outro cadastro. Owner e o próprio usuário não são excluídos (403); usuário de outra clínica, inexistente ou cliente do portal responde 404'
+      parameters: []
+      responses:
+        204:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                example: []
+        403:
+          description: 'alvo owner ou o próprio usuário'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        404:
+          description: 'usuário de outra clínica, inexistente ou cliente do portal'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+        409:
+          description: 'o usuário está ativo'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                  message: 'Desative o usuário antes de excluí-lo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+                  message:
+                    type: string
+                    example: 'Desative o usuário antes de excluí-lo.'
+      tags:
+        - Usuários
+    parameters:
+      -
+        in: path
+        name: user_id
+        description: 'The ID of the user.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/users/{user_id}/resend-invite':
+    post:
+      summary: 'Reenviar o convite'
+      operationId: reenviarOConvite
+      description: 'Gera um link novo de definição de senha para quem ainda não ativou a conta e reenvia o e-mail de convite, com quem reenviou como remetente e a clínica e o papel do convidado. O link anterior deixa de valer. Cada reenvio entra na trilha de auditoria do convidado. Usuário de outra clínica ou cliente do portal responde 404; convite de owner reenviado por quem não é owner responde 403'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    id: 01900000-0000-7000-8000-000000000002
+                    name: 'Ana Lima'
+                    email: ana@luxclin.app.br
+                    pending_email: null
+                    clinic_id: 01900000-0000-7000-8000-000000000010
+                    roles:
+                      - professional
+                    permissions:
+                      - appointments.check-in
+                      - appointments.view-own
+                      - medical-records.view
+                    is_active: true
+                    is_professional: true
+                    pending_activation: true
+                    email_verified_at: null
+                    created_at: '2026-10-21T12:00:00.000000Z'
+                    setup_tour_completed_at: null
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 01900000-0000-7000-8000-000000000002
+                      name:
+                        type: string
+                        example: 'Ana Lima'
+                      email:
+                        type: string
+                        example: ana@luxclin.app.br
+                      pending_email:
+                        type: string
+                        example: null
+                        nullable: true
+                      clinic_id:
+                        type: string
+                        example: 01900000-0000-7000-8000-000000000010
+                      roles:
+                        type: array
+                        example:
+                          - professional
+                        items:
+                          type: string
+                      permissions:
+                        type: array
+                        example:
+                          - appointments.check-in
+                          - appointments.view-own
+                          - medical-records.view
+                        items:
+                          type: string
+                      is_active:
+                        type: boolean
+                        example: true
+                      is_professional:
+                        type: boolean
+                        example: true
+                        description: 'Tem perfil profissional, ou seja, atende na clínica'
+                      pending_activation:
+                        type: boolean
+                        example: true
+                      email_verified_at:
+                        type: string
+                        example: null
+                        nullable: true
+                      created_at:
+                        type: string
+                        example: '2026-10-21T12:00:00.000000Z'
+                      setup_tour_completed_at:
+                        type: string
+                        example: null
+                        nullable: true
+                    required:
+                      - is_professional
+        403:
+          description: 'convidado owner e quem reenvia não é owner'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        404:
+          description: 'usuário de outra clínica, inexistente ou cliente do portal'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+        409:
+          description: ''
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  -
+                    description: 'o convidado já definiu a senha'
+                    type: object
+                    example:
+                      error: true
+                      code: RESOURCE_CONFLICT
+                      message: 'Este usuário já ativou a conta.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: RESOURCE_CONFLICT
+                      message:
+                        type: string
+                        example: 'Este usuário já ativou a conta.'
+                  -
+                    description: 'o convidado está inativo'
+                    type: object
+                    example:
+                      error: true
+                      code: RESOURCE_CONFLICT
+                      message: 'Reative o usuário antes de reenviar o convite.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: RESOURCE_CONFLICT
+                      message:
+                        type: string
+                        example: 'Reative o usuário antes de reenviar o convite.'
+        422:
+          description: 'o e-mail do convidado foi devolvido pelo provedor; nenhum link novo é gerado e o anterior continua valendo'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    email:
+                      - 'Este e-mail foi devolvido pelo provedor e não recebe mensagens. Confirme o endereço com a pessoa.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      email:
+                        type: array
+                        example:
+                          - 'Este e-mail foi devolvido pelo provedor e não recebe mensagens. Confirme o endereço com a pessoa.'
+                        items:
+                          type: string
+        429:
+          description: 'Teto de 3 por hora por convidado e 20 por hora por quem reenvia. O cabeçalho Retry-After diz quantos segundos esperar.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+      tags:
+        - Usuários
     parameters:
       -
         in: path

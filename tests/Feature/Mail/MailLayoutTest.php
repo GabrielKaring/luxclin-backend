@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\ClinicRole;
 use App\Notifications\ClinicOnboardingNotification;
 use App\Notifications\InviteUserNotification;
 use App\Notifications\LoginLockedNotification;
@@ -46,7 +47,7 @@ function transactionalMails(): array
             'Olá!',
         ],
         'convite de usuário' => [
-            new InviteUserNotification('tok-invite', 'convidado@luxclin.app.br', 'Maria Admin'),
+            new InviteUserNotification('tok-invite', 'convidado@luxclin.app.br', 'Maria Admin', 'Clínica Bela Pele', ClinicRole::Admin),
             'Você foi convidado para o Luxclin',
             'https://app.luxclin.example/set-password?token=tok-invite&email=convidado%40luxclin.app.br',
             'Convite de equipe',
@@ -160,7 +161,7 @@ it('destaca a chamada com o título em negrito e só imprime o segundo parágraf
         ->and($textoComCorpo)->toContain('Se você não reconhece este cadastro, ignore este e-mail.');
 
     ['html' => $semCorpo] = renderTransactionalMail(
-        new InviteUserNotification('tok-invite', 'convidado@luxclin.app.br', 'Maria Admin')
+        new InviteUserNotification('tok-invite', 'convidado@luxclin.app.br', 'Maria Admin', 'Clínica Bela Pele', ClinicRole::Admin)
     );
 
     $caixaSemCorpo = highlightBoxOf($semCorpo);
