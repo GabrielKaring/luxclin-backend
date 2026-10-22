@@ -122,6 +122,18 @@ it('devolve sem scope todos os agendamentos, do mais recente para o mais antigo'
     expect(portalListedIds($response->json()))->toBe([$futuro->id, $recente->id, $antigo->id]);
 });
 
+it('mostra ao titular o agendamento passado com o nome do profissional já desligado', function (): void {
+    $atendido = portalAppointmentAt('2026-09-01 09:00:00', AppointmentStatus::Completed);
+    $this->professional->delete();
+
+    Passport::actingAs($this->client);
+
+    $this->getJson('/api/v1/portal/appointments?scope=past')
+        ->assertOk()
+        ->assertJsonPath('data.data.0.id', $atendido->id)
+        ->assertJsonPath('data.data.0.professional.name', $this->professional->name);
+});
+
 it('trata como futuro o agendamento que começa exatamente agora e como passado o que começou um segundo atrás', function (): void {
     $agora = portalAppointmentAt('2026-09-09 12:00:00');
     $recemComecado = portalAppointmentAt('2026-09-09 11:59:59', professional: portalExtraProfessional());

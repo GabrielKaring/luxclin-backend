@@ -246,7 +246,7 @@ it('não expõe o clinic_id nem nenhum dado do cliente do atendimento na linha d
 
 // ─── Relacionamento ausente (registro removido) ─────────────────────────────
 
-it('devolve procedure_name e professional_name nulos quando o procedimento e o profissional da comissão foram removidos', function (): void {
+it('devolve procedure_name nulo para o procedimento removido e o nome do profissional desligado em professional_name', function (): void {
     $leaver = extractMember($this->clinic->id, 'professional');
     $commission = extractCommission($this->clinic, $leaver, ['period' => '2026-05']);
 
@@ -260,7 +260,7 @@ it('devolve procedure_name e professional_name nulos quando o procedimento e o p
         ->assertJsonPath('data.0.id', $commission->id)
         ->assertJsonPath('data.0.procedure_name', null)
         ->assertJsonPath('data.0.procedure_id', $commission->procedure_id)
-        ->assertJsonPath('data.0.professional_name', null);
+        ->assertJsonPath('data.0.professional_name', $leaver->name);
 });
 
 // ─── Totais sobre o conjunto filtrado, não sobre a página ───────────────────

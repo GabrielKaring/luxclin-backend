@@ -203,7 +203,7 @@ it('identifica o profissional de cada lado ao comparar sessões de profissionais
         ->assertJsonPath('data.session_b.professional_name', 'Dr. Ivo Salgado');
 });
 
-it('documenta o comportamento com profissional removido: professional_name nulo', function (): void {
+it('identifica na comparação o profissional desligado pelo nome que ele tinha', function (): void {
     $fromColleague = makeCompareSession($this, professional: $this->otherProfessional);
     $this->otherProfessional->delete();
 
@@ -213,7 +213,7 @@ it('documenta o comportamento com profissional removido: professional_name nulo'
     $this->getJson(compareUrl($this->client->id, $this->recordA->id, $fromColleague->id))
         ->assertOk()
         ->assertJsonPath('data.session_a.professional_name', $this->professional->name)
-        ->assertJsonPath('data.session_b.professional_name', null);
+        ->assertJsonPath('data.session_b.professional_name', $this->otherProfessional->name);
 });
 
 it('expõe a data da sessão a partir do horário do atendimento', function (): void {

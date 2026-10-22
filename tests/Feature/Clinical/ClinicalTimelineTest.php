@@ -329,7 +329,7 @@ it('não expõe na timeline adendo gravado sob outra clínica', function (): voi
     expect($ids)->not->toContain($foreign->id);
 });
 
-it('documenta o comportamento com autor removido: author_name nulo e author_id preservado', function (): void {
+it('mantém no adendo o nome do autor desligado, com o author_id preservado', function (): void {
     $record = makeTimelineRecord($this, $this->professional);
     ClinicalRecordAddendum::factory()->create([
         'clinic_id' => $this->clinic->id,
@@ -345,7 +345,7 @@ it('documenta o comportamento com autor removido: author_name nulo e author_id p
     $this->getJson("/api/v1/clients/{$this->client->id}/timeline")
         ->assertOk()
         ->assertJsonPath('data.0.addenda.0.author_id', $this->otherProfessional->id)
-        ->assertJsonPath('data.0.addenda.0.author_name', null);
+        ->assertJsonPath('data.0.addenda.0.author_name', $this->otherProfessional->name);
 });
 
 // ─── Regressão: author_name não vaza onde a relação não é carregada ──────────

@@ -122,6 +122,22 @@ it('POST anonymize executa solicitação deletion pending e conclui como complet
     expect($this->request->fresh()->executed_at)->not->toBeNull();
 });
 
+it('POST anonymize conclui a solicitação aberta do titular já excluído e apaga a PII dele', function (): void {
+    $this->client->delete();
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")
+        ->assertOk()
+        ->assertJsonPath('data.status', DataSubjectRequestStatus::Completed->value);
+
+    $fresh = User::withTrashed()->findOrFail($this->client->id);
+
+    expect($fresh->name)->toBe('Titular anonimizado')
+        ->and($fresh->cpf)->toBeNull()
+        ->and($fresh->anonymized_at)->not->toBeNull();
+});
+
 // ─── Anonimização da PII ─────────────────────────────────────────────────────
 
 it('POST anonymize apaga a PII do titular e marca anonymized_at', function (): void {

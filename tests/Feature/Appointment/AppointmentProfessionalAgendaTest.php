@@ -77,6 +77,20 @@ describe('GET /api/v1/appointments', function (): void {
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $own->id);
     });
+
+    it('lista à recepção o agendamento do profissional e do cliente desligados com o nome de cada um', function (): void {
+        $appointment = ($this->appointmentOf)($this->colleague);
+        $this->colleague->delete();
+        $this->client->delete();
+
+        Passport::actingAs($this->receptionist);
+
+        $this->getJson('/api/v1/appointments?date='.PROFESSIONAL_AGENDA_DAY)
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $appointment->id)
+            ->assertJsonPath('data.0.professional', ['id' => $this->colleague->id, 'name' => $this->colleague->name])
+            ->assertJsonPath('data.0.client', ['id' => $this->client->id, 'name' => $this->client->name]);
+    });
 });
 
 describe('GET /api/v1/appointments/{id}', function (): void {
@@ -94,6 +108,19 @@ describe('GET /api/v1/appointments/{id}', function (): void {
             ->assertJsonPath('data.procedure.id', $this->procedure->id)
             ->assertJsonPath('data.room.id', $this->room->id)
             ->assertJsonPath('data.equipment_ids', [$equipment->id]);
+    });
+
+    it('detalha à recepção o agendamento do profissional e do cliente desligados com o nome de cada um', function (): void {
+        $appointment = ($this->appointmentOf)($this->colleague);
+        $this->colleague->delete();
+        $this->client->delete();
+
+        Passport::actingAs($this->receptionist);
+
+        $this->getJson("/api/v1/appointments/{$appointment->id}")
+            ->assertOk()
+            ->assertJsonPath('data.professional', ['id' => $this->colleague->id, 'name' => $this->colleague->name])
+            ->assertJsonPath('data.client', ['id' => $this->client->id, 'name' => $this->client->name]);
     });
 
     it('detalha à recepção, que tem a agenda da clínica, o agendamento de qualquer profissional', function (): void {
