@@ -29,6 +29,8 @@ class ClientController extends Controller
 {
     private const EXAMPLE_LAST_VISIT = '2026-09-18T14:00:00.000000Z';
 
+    private const ACCESS_DENIED = 'Acesso negado.';
+
     public function __construct(
         private readonly ClientService $clientService,
     ) {}
@@ -54,7 +56,7 @@ class ClientController extends Controller
         'last_visit' => self::EXAMPLE_LAST_VISIT,
         'is_new' => false,
     ]]], status: 200)]
-    #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403, description: 'sem patients.view nem medical-records.view; medical-records.full-access sozinho não abre a rota')]
+    #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => self::ACCESS_DENIED], status: 403, description: 'sem patients.view nem medical-records.view; medical-records.full-access sozinho não abre a rota')]
     #[ResponseField('data.completed_sessions', 'integer', 'Quantidade de atendimentos concluídos')]
     #[ResponseField('data.last_visit', 'string', 'Início do concluído mais recente; null sem concluídos', nullable: true)]
     #[ResponseField('data.is_new', 'boolean', 'Primeiro concluído nos últimos 30 dias ou, sem concluídos, cadastro nos últimos 30 dias, no fuso da clínica')]
@@ -108,7 +110,7 @@ class ClientController extends Controller
 
     #[Endpoint('Excluir paciente', 'Exclusão lógica do paciente já inativado, sem agendamento pendente ou confirmado pela frente e sem solicitação LGPD pendente: ele sai de Clientes, da agenda e dos seletores, não entra mais no portal (o login responde INVALID_CREDENTIALS) e tem as sessões e os links pendentes revogados. Agendamentos, prontuário e comissões continuam com o nome dele. O e-mail e o CPF continuam ocupados: recadastrar responde 422 no e-mail e 409 no CPF. Paciente de outra clínica, inexistente ou que não é cliente responde 404')]
     #[Response([], status: 204)]
-    #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403, description: 'sem patients.delete')]
+    #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => self::ACCESS_DENIED], status: 403, description: 'sem patients.delete')]
     #[Response(['error' => true, 'code' => 'NOT_FOUND', 'message' => 'Recurso não encontrado.'], status: 404, description: 'paciente de outra clínica, inexistente ou alvo que não é cliente')]
     #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'Inative o paciente antes de excluí-lo.', 'suggestions' => []], status: 409, description: 'o paciente está ativo')]
     #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'O paciente tem agendamento futuro; cancele antes de excluir.', 'suggestions' => []], status: 409, description: 'há agendamento pendente ou confirmado que ainda vai começar')]
@@ -146,7 +148,7 @@ class ClientController extends Controller
     #[ResponseField('data.last_visit', 'string', 'Início do concluído mais recente; null sem concluídos', nullable: true)]
     #[ResponseField('data.next_appointment', 'string', 'Início do pendente ou confirmado mais próximo depois de agora; null sem nenhum', nullable: true)]
     #[ResponseField('data.total_investment', 'number', 'Soma dos preços dos concluídos; sem centavos pode chegar inteiro. null para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal', nullable: true)]
-    #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403, description: 'Papel sem patients.view nem medical-records.view, como o client.')]
+    #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => self::ACCESS_DENIED], status: 403, description: 'Papel sem patients.view nem medical-records.view, como o client.')]
     #[Response(['error' => true, 'code' => 'NOT_FOUND', 'message' => 'Recurso não encontrado.'], status: 404, description: 'Paciente de outra clínica, alvo que não é cliente, ou ator sem patients.view nem medical-records.full-access que não atendeu o paciente.')]
     public function summary(Request $request, User $client): JsonResponse
     {
