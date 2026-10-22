@@ -9016,6 +9016,30 @@ paths:
                   data:
                     type: array
                     example: []
+        409:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                  message: 'Já existe uma solicitação pendente deste tipo para este paciente.'
+                  suggestions: []
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+                  message:
+                    type: string
+                    example: 'Já existe uma solicitação pendente deste tipo para este paciente.'
+                  suggestions:
+                    type: array
+                    example: []
       tags:
         - 'Privacidade (LGPD)'
       requestBody:
@@ -9055,6 +9079,82 @@ paths:
                     example: []
       tags:
         - 'Privacidade (LGPD)'
+    post:
+      summary: 'Registrar solicitação em nome do titular'
+      operationId: registrarSolicitaoEmNomeDoTitular
+      description: 'Quem tem privacy.manage registra a solicitação de um paciente da clínica, com o canal pelo qual o pedido chegou'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+        409:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                  message: 'Já existe uma solicitação pendente deste tipo para este paciente.'
+                  suggestions: []
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+                  message:
+                    type: string
+                    example: 'Já existe uma solicitação pendente deste tipo para este paciente.'
+                  suggestions:
+                    type: array
+                    example: []
+      tags:
+        - 'Privacidade (LGPD)'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type:
+                  type: string
+                  description: 'Tipo de solicitação: export (portabilidade) ou deletion (exclusão).'
+                  example: deletion
+                  enum:
+                    - export
+                    - deletion
+                channel:
+                  type: string
+                  description: 'Canal pelo qual o paciente fez o pedido: in_person, phone, email, whatsapp ou other.'
+                  example: phone
+                  enum:
+                    - in_person
+                    - phone
+                    - email
+                    - whatsapp
+                    - other
+                notes:
+                  type: string
+                  description: 'Observação sobre o atendimento do pedido, até 500 caracteres. O campo value não pode ter mais de 500 caracteres.'
+                  example: 'Paciente ligou pedindo a exclusão dos dados.'
+                  nullable: true
+              required:
+                - type
+                - channel
     parameters:
       -
         in: path
