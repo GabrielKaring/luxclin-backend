@@ -120,3 +120,21 @@ it('export executado popula executed_by, visível na listagem do titular', funct
         ->and($row['executed_by'])->toBe($this->admin->id)
         ->and($row['executed_by_name'])->toBe($this->admin->name);
 });
+
+it('anonymize devolve a visão da clínica com origem, autor e nome de quem registrou a solicitação', function (): void {
+    $registrar = User::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'Recepção Que Registrou']);
+    $request = DataSubjectRequest::factory()->deletion()->registeredByClinic($registrar)->create([
+        'clinic_id' => $this->clinic->id,
+        'client_id' => $this->client->id,
+    ]);
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$request->id}/anonymize")
+        ->assertOk()
+        ->assertJsonPath('data.origin', 'clinic')
+        ->assertJsonPath('data.registered_by', $registrar->id)
+        ->assertJsonPath('data.registered_by_name', 'Recepção Que Registrou')
+        ->assertJsonPath('data.channel', 'phone')
+        ->assertJsonPath('data.executed_by_name', $this->admin->name);
+});

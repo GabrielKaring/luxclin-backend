@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\DataSubjectRequestChannel;
+use App\Enums\DataSubjectRequestOrigin;
 use App\Enums\DataSubjectRequestStatus;
 use App\Enums\DataSubjectRequestType;
 use App\Models\Concerns\HasTenantScope;
@@ -16,7 +18,8 @@ use Spatie\Activitylog\Traits\LogsActivity;
 
 /**
  * Solicitação do titular (LGPD) sobre os próprios prontuários: exportação
- * (portabilidade) ou exclusão. O cliente registra; quem tem privacy.manage executa.
+ * (portabilidade) ou exclusão. O titular registra, ou a clínica em nome dele;
+ * quem tem privacy.manage executa.
  */
 class DataSubjectRequest extends Model
 {
@@ -29,6 +32,10 @@ class DataSubjectRequest extends Model
         'status',
         'executed_by',
         'executed_at',
+        'origin',
+        'registered_by',
+        'channel',
+        'notes',
     ];
 
     protected function casts(): array
@@ -37,6 +44,8 @@ class DataSubjectRequest extends Model
             'type' => DataSubjectRequestType::class,
             'status' => DataSubjectRequestStatus::class,
             'executed_at' => 'datetime',
+            'origin' => DataSubjectRequestOrigin::class,
+            'channel' => DataSubjectRequestChannel::class,
         ];
     }
 
@@ -56,6 +65,11 @@ class DataSubjectRequest extends Model
     public function executedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'executed_by')->withTrashed();
+    }
+
+    public function registeredBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'registered_by');
     }
 
     public function isCompleted(): bool

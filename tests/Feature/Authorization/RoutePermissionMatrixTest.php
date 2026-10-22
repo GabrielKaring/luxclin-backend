@@ -132,6 +132,7 @@ const ROUTE_MATRIX_ROUTES_CREATED_WITH_PERMISSIONS = [
     'POST api/v1/billing/subscription/cancel' => ['owner'],
     'GET api/v1/appointments/{id}' => ['owner', 'admin', 'professional', 'receptionist'],
     'GET api/v1/appointments/unfinished' => ['owner', 'admin', 'professional'],
+    'POST api/v1/privacy/requests/clients/{client}' => ['owner', 'admin'],
 ];
 
 /**

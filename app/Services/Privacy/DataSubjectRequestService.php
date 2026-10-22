@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Privacy;
 
+use App\Enums\DataSubjectRequestChannel;
+use App\Enums\DataSubjectRequestOrigin;
 use App\Enums\DataSubjectRequestStatus;
 use App\Enums\DataSubjectRequestType;
 use App\Exceptions\ResourceConflictException;
@@ -44,12 +46,37 @@ class DataSubjectRequestService
      */
     public function createForClient(User $client, DataSubjectRequestType $type): DataSubjectRequest
     {
+        $this->ensureNoPendingOfType($client, $type);
+
         return $this->requests->create([
             'clinic_id' => $client->clinic_id,
             'client_id' => $client->id,
             'type' => $type,
             'status' => DataSubjectRequestStatus::Pending,
+            'origin' => DataSubjectRequestOrigin::Subject,
         ]);
+    }
+
+    public function registerForClientAsStaff(
+        User $actor,
+        User $client,
+        DataSubjectRequestType $type,
+        DataSubjectRequestChannel $channel,
+        ?string $notes,
+    ): DataSubjectRequest {
+        $this->clientService->find($actor, $client);
+        $this->ensureNoPendingOfType($client, $type);
+
+        return $this->requests->create([
+            'clinic_id' => $client->clinic_id,
+            'client_id' => $client->id,
+            'type' => $type,
+            'status' => DataSubjectRequestStatus::Pending,
+            'origin' => DataSubjectRequestOrigin::Clinic,
+            'registered_by' => $actor->id,
+            'channel' => $channel,
+            'notes' => $notes,
+        ])->load('registeredBy');
     }
 
     /**
@@ -107,11 +134,12 @@ class DataSubjectRequestService
             $this->records->deletePhotos($photos);
             $this->documents->deleteMany($documents);
             $this->clients->anonymize($client);
+            $this->requests->clearNotesForClient($client->id);
             $this->privacyAudit->recordAnonymization($client, $actor, $request);
             $this->privacyAudit->expungeSubjectPii($client);
             $this->featureSnapshots->purgeForClient($request->clinic_id, $request->client_id);
 
-            return $this->requests->markExecuted($request, $actor->id)->load('executedBy');
+            return $this->requests->markExecuted($request->refresh(), $actor->id)->load(['executedBy', 'registeredBy']);
         });
 
         foreach ($photos as $photo) {
@@ -123,6 +151,16 @@ class DataSubjectRequestService
         }
 
         return $executed;
+    }
+
+    /**
+     * @throws ResourceConflictException
+     */
+    private function ensureNoPendingOfType(User $client, DataSubjectRequestType $type): void
+    {
+        if ($this->requests->hasPendingOfType($client->id, $type)) {
+            throw new ResourceConflictException('Já existe uma solicitação pendente deste tipo para este paciente.');
+        }
     }
 
     /**

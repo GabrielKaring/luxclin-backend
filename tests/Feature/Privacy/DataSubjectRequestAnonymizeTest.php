@@ -374,6 +374,7 @@ it('POST anonymize preserva os snapshots se um passo posterior da transação fa
     ]);
 
     $mock = Mockery::mock(DataSubjectRequestRepositoryInterface::class);
+    $mock->shouldReceive('clearNotesForClient')->once()->with($this->client->id);
     $mock->shouldReceive('markExecuted')->once()->andThrow(new RuntimeException('falha simulada após a purga'));
     $this->app->instance(DataSubjectRequestRepositoryInterface::class, $mock);
 

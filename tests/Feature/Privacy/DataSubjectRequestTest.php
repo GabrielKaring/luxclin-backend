@@ -2,11 +2,13 @@
 
 declare(strict_types=1);
 
+use App\Enums\DataSubjectRequestOrigin;
 use App\Enums\DataSubjectRequestStatus;
 use App\Enums\DataSubjectRequestType;
 use App\Models\Clinic;
 use App\Models\DataSubjectRequest;
 use App\Models\User;
+use App\Services\Privacy\DataSubjectRequestService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Passport\Passport;
 use Spatie\Activitylog\Models\Activity;
@@ -139,3 +141,49 @@ it('POST /api/v1/privacy/requests ignora client_id e clinic_id enviados no paylo
         'clinic_id' => $otherClinic->id,
     ]);
 });
+
+it('POST /api/v1/privacy/requests mantém o payload do portal sem as chaves da visão da clínica e grava origem subject sem autor, canal nem observação', function (): void {
+    Passport::actingAs($this->client);
+
+    $response = $this->postJson('/api/v1/privacy/requests', ['type' => 'deletion'])->assertCreated();
+
+    expect(array_keys($response->json('data')))->toEqualCanonicalizing([
+        'id', 'client_id', 'type', 'status', 'executed_by', 'executed_by_name', 'executed_at', 'created_at', 'updated_at',
+    ]);
+
+    $this->assertDatabaseHas('data_subject_requests', [
+        'id' => $response->json('data.id'),
+        'origin' => 'subject',
+        'registered_by' => null,
+        'channel' => null,
+        'notes' => null,
+    ]);
+});
+
+it('createForClient devolve a solicitação do titular com origem subject já carregada, sem depender de releitura do banco', function (): void {
+    $created = app(DataSubjectRequestService::class)->createForClient($this->client, DataSubjectRequestType::Export);
+
+    expect($created->origin)->toBe(DataSubjectRequestOrigin::Subject);
+});
+
+it('POST /api/v1/privacy/requests responde 409 RESOURCE_CONFLICT e não cria nada quando o titular já tem pendente do mesmo tipo', function (bool $openedByClinic): void {
+    $existing = DataSubjectRequest::factory();
+    $existing = $openedByClinic ? $existing->registeredByClinic($this->client) : $existing;
+    $existing->create(['clinic_id' => $this->clinic->id, 'client_id' => $this->client->id]);
+
+    Passport::actingAs($this->client);
+
+    $this->postJson('/api/v1/privacy/requests', ['type' => 'export'])
+        ->assertConflict()
+        ->assertExactJson([
+            'error' => true,
+            'code' => 'RESOURCE_CONFLICT',
+            'message' => 'Já existe uma solicitação pendente deste tipo para este paciente.',
+            'suggestions' => [],
+        ]);
+
+    $this->assertDatabaseCount('data_subject_requests', 1);
+})->with([
+    'pendente aberta pelo titular' => [false],
+    'pendente registrada pela clínica' => [true],
+]);
