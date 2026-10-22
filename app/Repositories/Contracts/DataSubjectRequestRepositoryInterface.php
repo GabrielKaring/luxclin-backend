@@ -21,6 +21,8 @@ interface DataSubjectRequestRepositoryInterface
 
     public function hasPendingOfType(string $clientId, DataSubjectRequestType $type): bool;
 
+    public function clearNotesForClient(string $clientId): void;
+
     /**
      * Marca a solicitação como executada (concluída), registrando quem
      * executou e quando.

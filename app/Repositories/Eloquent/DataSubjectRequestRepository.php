@@ -35,6 +35,15 @@ class DataSubjectRequestRepository implements DataSubjectRequestRepositoryInterf
             ->exists();
     }
 
+    public function clearNotesForClient(string $clientId): void
+    {
+        DataSubjectRequest::query()
+            ->where('client_id', $clientId)
+            ->whereNotNull('notes')
+            ->get()
+            ->each->update(['notes' => null]);
+    }
+
     public function markExecuted(DataSubjectRequest $request, string $executedBy): DataSubjectRequest
     {
         $request->update([

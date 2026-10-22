@@ -134,11 +134,12 @@ class DataSubjectRequestService
             $this->records->deletePhotos($photos);
             $this->documents->deleteMany($documents);
             $this->clients->anonymize($client);
+            $this->requests->clearNotesForClient($client->id);
             $this->privacyAudit->recordAnonymization($client, $actor, $request);
             $this->privacyAudit->expungeSubjectPii($client);
             $this->featureSnapshots->purgeForClient($request->clinic_id, $request->client_id);
 
-            return $this->requests->markExecuted($request, $actor->id)->load(['executedBy', 'registeredBy']);
+            return $this->requests->markExecuted($request->refresh(), $actor->id)->load(['executedBy', 'registeredBy']);
         });
 
         foreach ($photos as $photo) {
