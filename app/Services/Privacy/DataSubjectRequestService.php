@@ -51,6 +51,7 @@ class DataSubjectRequestService
             'client_id' => $client->id,
             'type' => $type,
             'status' => DataSubjectRequestStatus::Pending,
+            'origin' => DataSubjectRequestOrigin::Subject,
         ]);
     }
 
@@ -134,7 +135,7 @@ class DataSubjectRequestService
             $this->privacyAudit->expungeSubjectPii($client);
             $this->featureSnapshots->purgeForClient($request->clinic_id, $request->client_id);
 
-            return $this->requests->markExecuted($request, $actor->id)->load('executedBy');
+            return $this->requests->markExecuted($request, $actor->id)->load(['executedBy', 'registeredBy']);
         });
 
         foreach ($photos as $photo) {

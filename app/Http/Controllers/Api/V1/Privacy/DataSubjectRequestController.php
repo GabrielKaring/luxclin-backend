@@ -46,7 +46,7 @@ class DataSubjectRequestController extends Controller
     {
         $solicitations = $this->service->listForClientAsStaff($request->user(), $client);
 
-        return response()->json(['data' => DataSubjectRequestResource::collection($solicitations)]);
+        return response()->json(['data' => ClinicDataSubjectRequestResource::collection($solicitations)]);
     }
 
     #[Endpoint('Registrar solicitação', 'O cliente solicita exportação (portabilidade) ou exclusão dos seus prontuários')]
@@ -98,6 +98,6 @@ class DataSubjectRequestController extends Controller
     {
         $executed = $this->service->executeAnonymization($request->user(), $dataSubjectRequest);
 
-        return response()->json(['data' => new DataSubjectRequestResource($executed)]);
+        return response()->json(['data' => new ClinicDataSubjectRequestResource($executed)]);
     }
 }

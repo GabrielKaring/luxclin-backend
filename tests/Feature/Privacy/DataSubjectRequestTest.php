@@ -2,11 +2,13 @@
 
 declare(strict_types=1);
 
+use App\Enums\DataSubjectRequestOrigin;
 use App\Enums\DataSubjectRequestStatus;
 use App\Enums\DataSubjectRequestType;
 use App\Models\Clinic;
 use App\Models\DataSubjectRequest;
 use App\Models\User;
+use App\Services\Privacy\DataSubjectRequestService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Passport\Passport;
 use Spatie\Activitylog\Models\Activity;
@@ -156,4 +158,10 @@ it('POST /api/v1/privacy/requests mantém o payload do portal sem as chaves da v
         'channel' => null,
         'notes' => null,
     ]);
+});
+
+it('createForClient devolve a solicitação do titular com origem subject já carregada, sem depender de releitura do banco', function (): void {
+    $created = app(DataSubjectRequestService::class)->createForClient($this->client, DataSubjectRequestType::Export);
+
+    expect($created->origin)->toBe(DataSubjectRequestOrigin::Subject);
 });

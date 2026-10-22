@@ -19,7 +19,7 @@ class DataSubjectRequestRepository implements DataSubjectRequestRepositoryInterf
     public function listForClient(string $clientId): Collection
     {
         return DataSubjectRequest::query()
-            ->with('executedBy')
+            ->with(['executedBy', 'registeredBy'])
             ->where('client_id', $clientId)
             ->latest()
             ->get();
