@@ -9016,6 +9016,30 @@ paths:
                   data:
                     type: array
                     example: []
+        409:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                  message: 'Já existe uma solicitação pendente deste tipo para este paciente.'
+                  suggestions: []
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+                  message:
+                    type: string
+                    example: 'Já existe uma solicitação pendente deste tipo para este paciente.'
+                  suggestions:
+                    type: array
+                    example: []
       tags:
         - 'Privacidade (LGPD)'
       requestBody:
@@ -9071,6 +9095,30 @@ paths:
                   data: []
                 properties:
                   data:
+                    type: array
+                    example: []
+        409:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                  message: 'Já existe uma solicitação pendente deste tipo para este paciente.'
+                  suggestions: []
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+                  message:
+                    type: string
+                    example: 'Já existe uma solicitação pendente deste tipo para este paciente.'
+                  suggestions:
                     type: array
                     example: []
       tags:

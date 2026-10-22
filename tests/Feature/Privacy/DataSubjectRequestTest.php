@@ -165,3 +165,25 @@ it('createForClient devolve a solicitação do titular com origem subject já ca
 
     expect($created->origin)->toBe(DataSubjectRequestOrigin::Subject);
 });
+
+it('POST /api/v1/privacy/requests responde 409 RESOURCE_CONFLICT e não cria nada quando o titular já tem pendente do mesmo tipo', function (bool $openedByClinic): void {
+    $existing = DataSubjectRequest::factory();
+    $existing = $openedByClinic ? $existing->registeredByClinic($this->client) : $existing;
+    $existing->create(['clinic_id' => $this->clinic->id, 'client_id' => $this->client->id]);
+
+    Passport::actingAs($this->client);
+
+    $this->postJson('/api/v1/privacy/requests', ['type' => 'export'])
+        ->assertConflict()
+        ->assertExactJson([
+            'error' => true,
+            'code' => 'RESOURCE_CONFLICT',
+            'message' => 'Já existe uma solicitação pendente deste tipo para este paciente.',
+            'suggestions' => [],
+        ]);
+
+    $this->assertDatabaseCount('data_subject_requests', 1);
+})->with([
+    'pendente aberta pelo titular' => [false],
+    'pendente registrada pela clínica' => [true],
+]);

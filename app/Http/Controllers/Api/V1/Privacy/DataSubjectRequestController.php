@@ -51,6 +51,7 @@ class DataSubjectRequestController extends Controller
 
     #[Endpoint('Registrar solicitação', 'O cliente solicita exportação (portabilidade) ou exclusão dos seus prontuários')]
     #[Response(['data' => []], status: 201)]
+    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'Já existe uma solicitação pendente deste tipo para este paciente.', 'suggestions' => []], status: 409)]
     public function store(StoreDataSubjectRequestRequest $request): JsonResponse
     {
         $solicitation = $this->service->createForClient(
@@ -63,6 +64,7 @@ class DataSubjectRequestController extends Controller
 
     #[Endpoint('Registrar solicitação em nome do titular', 'Quem tem privacy.manage registra a solicitação de um paciente da clínica, com o canal pelo qual o pedido chegou')]
     #[Response(['data' => []], status: 201)]
+    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'Já existe uma solicitação pendente deste tipo para este paciente.', 'suggestions' => []], status: 409)]
     public function storeForClient(StoreClinicDataSubjectRequestRequest $request, User $client): JsonResponse
     {
         $solicitation = $this->service->registerForClientAsStaff(

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Repositories\Contracts;
 
+use App\Enums\DataSubjectRequestType;
 use App\Models\DataSubjectRequest;
 use Illuminate\Database\Eloquent\Collection;
 
@@ -17,6 +18,8 @@ interface DataSubjectRequestRepositoryInterface
      * @return Collection<int, DataSubjectRequest>
      */
     public function listForClient(string $clientId): Collection;
+
+    public function hasPendingOfType(string $clientId, DataSubjectRequestType $type): bool;
 
     /**
      * Marca a solicitação como executada (concluída), registrando quem

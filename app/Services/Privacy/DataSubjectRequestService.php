@@ -46,6 +46,8 @@ class DataSubjectRequestService
      */
     public function createForClient(User $client, DataSubjectRequestType $type): DataSubjectRequest
     {
+        $this->ensureNoPendingOfType($client, $type);
+
         return $this->requests->create([
             'clinic_id' => $client->clinic_id,
             'client_id' => $client->id,
@@ -63,6 +65,7 @@ class DataSubjectRequestService
         ?string $notes,
     ): DataSubjectRequest {
         $this->clientService->find($actor, $client);
+        $this->ensureNoPendingOfType($client, $type);
 
         return $this->requests->create([
             'clinic_id' => $client->clinic_id,
@@ -147,6 +150,16 @@ class DataSubjectRequestService
         }
 
         return $executed;
+    }
+
+    /**
+     * @throws ResourceConflictException
+     */
+    private function ensureNoPendingOfType(User $client, DataSubjectRequestType $type): void
+    {
+        if ($this->requests->hasPendingOfType($client->id, $type)) {
+            throw new ResourceConflictException('Já existe uma solicitação pendente deste tipo para este paciente.');
+        }
     }
 
     /**

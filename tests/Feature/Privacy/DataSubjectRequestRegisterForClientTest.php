@@ -186,3 +186,70 @@ describe('validação', function (): void {
         'ausente' => [[], null],
     ]);
 });
+
+describe('pendente do mesmo tipo', function (): void {
+    it('responde 409 RESOURCE_CONFLICT e não cria nada quando o paciente já tem pendente do mesmo tipo', function (bool $openedByClinic): void {
+        $existing = DataSubjectRequest::factory()->deletion();
+        $existing = $openedByClinic ? $existing->registeredByClinic($this->admin) : $existing;
+        $existing->create(['clinic_id' => $this->clinic->id, 'client_id' => $this->client->id]);
+
+        Passport::actingAs($this->admin);
+
+        $this->postJson(($this->url)($this->client->id), ['type' => 'deletion', 'channel' => 'phone'])
+            ->assertConflict()
+            ->assertExactJson([
+                'error' => true,
+                'code' => 'RESOURCE_CONFLICT',
+                'message' => 'Já existe uma solicitação pendente deste tipo para este paciente.',
+                'suggestions' => [],
+            ]);
+
+        $this->assertDatabaseCount('data_subject_requests', 1);
+    })->with([
+        'pendente aberta pelo titular' => [false],
+        'pendente registrada pela clínica' => [true],
+    ]);
+
+    it('aceita com 201 quando a anterior é de outro tipo ou já foi concluída', function (string $previousState): void {
+        DataSubjectRequest::factory()->{$previousState}()->create(['clinic_id' => $this->clinic->id, 'client_id' => $this->client->id]);
+
+        Passport::actingAs($this->admin);
+
+        $this->postJson(($this->url)($this->client->id), ['type' => 'export', 'channel' => 'email'])
+            ->assertCreated()
+            ->assertJsonPath('data.status', 'pending');
+
+        $this->assertDatabaseCount('data_subject_requests', 2);
+    })->with([
+        'pendente de exclusão' => ['deletion'],
+        'exportação concluída' => ['completed'],
+    ]);
+
+    it('aceita com 201 quando a pendente do mesmo tipo é de outro paciente da clínica', function (): void {
+        $otherClient = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+        $otherClient->assignRole('client');
+        DataSubjectRequest::factory()->create(['clinic_id' => $this->clinic->id, 'client_id' => $otherClient->id]);
+
+        Passport::actingAs($this->admin);
+
+        $this->postJson(($this->url)($this->client->id), ['type' => 'export', 'channel' => 'phone'])
+            ->assertCreated()
+            ->assertJsonPath('data.client_id', $this->client->id);
+    });
+
+    it('responde 404 e não 409 para paciente de outra clínica com pendente do mesmo tipo', function (): void {
+        $otherClinic = Clinic::factory()->create();
+        app(PermissionRegistrar::class)->setPermissionsTeamId($otherClinic->id);
+        $otherClient = User::factory()->create(['clinic_id' => $otherClinic->id, 'is_active' => true]);
+        $otherClient->assignRole('client');
+        DataSubjectRequest::factory()->create(['clinic_id' => $otherClinic->id, 'client_id' => $otherClient->id]);
+
+        Passport::actingAs($this->admin);
+
+        $this->postJson(($this->url)($otherClient->id), ['type' => 'export', 'channel' => 'phone'])
+            ->assertNotFound()
+            ->assertJsonPath('code', 'NOT_FOUND');
+
+        $this->assertDatabaseCount('data_subject_requests', 1);
+    });
+});
