@@ -136,6 +136,11 @@ class UserRepository implements UserRepositoryInterface
         return $user->fresh(['roles']);
     }
 
+    public function delete(User $user): void
+    {
+        $user->delete();
+    }
+
     public function find(string $id): ?User
     {
         return User::query()->find($id);

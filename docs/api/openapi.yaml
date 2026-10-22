@@ -5272,6 +5272,113 @@ paths:
         required: true
         schema:
           type: string
+  '/api/v1/clients/{client_id}/account':
+    delete:
+      summary: 'Excluir paciente'
+      operationId: excluirPaciente
+      description: 'Exclusão lógica do paciente já inativado e sem agendamento pendente ou confirmado pela frente: ele sai de Clientes, da agenda e dos seletores, não entra mais no portal (o login responde INVALID_CREDENTIALS) e tem as sessões e os links pendentes revogados. Agendamentos, prontuário e comissões continuam com o nome dele. O e-mail e o CPF continuam ocupados: recadastrar responde 422 no e-mail e 409 no CPF. Paciente de outra clínica, inexistente ou que não é cliente responde 404'
+      parameters: []
+      responses:
+        204:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                example: []
+        403:
+          description: 'sem patients.delete'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        404:
+          description: 'paciente de outra clínica, inexistente ou alvo que não é cliente'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+        409:
+          description: ''
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  -
+                    description: 'o paciente está ativo'
+                    type: object
+                    example:
+                      error: true
+                      code: RESOURCE_CONFLICT
+                      message: 'Inative o paciente antes de excluí-lo.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: RESOURCE_CONFLICT
+                      message:
+                        type: string
+                        example: 'Inative o paciente antes de excluí-lo.'
+                  -
+                    description: 'há agendamento pendente ou confirmado que ainda vai começar'
+                    type: object
+                    example:
+                      error: true
+                      code: RESOURCE_CONFLICT
+                      message: 'O paciente tem agendamento futuro; cancele antes de excluir.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: RESOURCE_CONFLICT
+                      message:
+                        type: string
+                        example: 'O paciente tem agendamento futuro; cancele antes de excluir.'
+      tags:
+        - Clientes
+    parameters:
+      -
+        in: path
+        name: client_id
+        description: 'The ID of the client.'
+        example: architecto
+        required: true
+        schema:
+          type: string
   /api/v1/clinic/settings:
     get:
       summary: 'Consultar configuração'
@@ -12732,6 +12839,83 @@ paths:
                 - name
                 - role
                 - is_active
+    delete:
+      summary: 'Excluir usuário'
+      operationId: excluirUsurio
+      description: 'Exclusão lógica de quem já foi desativado: a pessoa sai de Usuários, Profissionais, da agenda e dos seletores, não entra mais (o login responde INVALID_CREDENTIALS) e tem as sessões e os links pendentes revogados. Agendamentos, comissões, prontuários e a trilha de auditoria continuam com o nome dela. O e-mail não volta a ficar livre para outro cadastro. Owner e o próprio usuário não são excluídos (403); usuário de outra clínica, inexistente ou cliente do portal responde 404'
+      parameters: []
+      responses:
+        204:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                example: []
+        403:
+          description: 'alvo owner ou o próprio usuário'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        404:
+          description: 'usuário de outra clínica, inexistente ou cliente do portal'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+        409:
+          description: 'o usuário está ativo'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                  message: 'Desative o usuário antes de excluí-lo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+                  message:
+                    type: string
+                    example: 'Desative o usuário antes de excluí-lo.'
+      tags:
+        - Usuários
     parameters:
       -
         in: path

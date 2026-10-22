@@ -140,4 +140,18 @@ class UserController extends Controller
 
         return response()->json(['data' => new UserResource($invitee)]);
     }
+
+    #[Endpoint('Excluir usuário', 'Exclusão lógica de quem já foi desativado: a pessoa sai de Usuários, Profissionais, da agenda e dos seletores, não entra mais (o login responde INVALID_CREDENTIALS) e tem as sessões e os links pendentes revogados. Agendamentos, comissões, prontuários e a trilha de auditoria continuam com o nome dela. O e-mail não volta a ficar livre para outro cadastro. Owner e o próprio usuário não são excluídos (403); usuário de outra clínica, inexistente ou cliente do portal responde 404')]
+    #[Response([], status: 204)]
+    #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403, description: 'alvo owner ou o próprio usuário')]
+    #[Response(['error' => true, 'code' => 'NOT_FOUND', 'message' => 'Recurso não encontrado.'], status: 404, description: 'usuário de outra clínica, inexistente ou cliente do portal')]
+    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'Desative o usuário antes de excluí-lo.'], status: 409, description: 'o usuário está ativo')]
+    public function destroy(User $user): JsonResponse
+    {
+        $this->authorize('delete', $user);
+
+        $this->userService->delete($user);
+
+        return response()->json(null, 204);
+    }
 }

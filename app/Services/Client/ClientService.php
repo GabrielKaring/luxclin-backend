@@ -12,9 +12,11 @@ use App\Enums\Gender;
 use App\Enums\PermissionName;
 use App\Exceptions\ResourceConflictException;
 use App\Models\User;
+use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use App\Services\Clinic\ClinicProfile;
+use App\Services\User\AccountDeletion;
 use App\Support\Cpf;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -31,6 +33,8 @@ class ClientService
         private readonly ClientRepositoryInterface $clients,
         private readonly ClinicalRecordRepositoryInterface $records,
         private readonly ClinicProfile $clinic,
+        private readonly AppointmentRepositoryInterface $appointments,
+        private readonly AccountDeletion $accountDeletion,
     ) {}
 
     /** @return LengthAwarePaginator<int, ClientListItem> */
@@ -95,6 +99,21 @@ class ClientService
         $this->ensureClientOfClinic($actor, $client);
 
         return $this->clients->deactivate($client);
+    }
+
+    public function deleteAccount(User $actor, User $client): void
+    {
+        $this->ensureClientOfClinic($actor, $client);
+
+        if ($client->is_active) {
+            throw new ResourceConflictException('Inative o paciente antes de excluí-lo.');
+        }
+
+        if ($this->appointments->hasOpenForClientStartingAfter($client->clinic_id, $client->id, now())) {
+            throw new ResourceConflictException('O paciente tem agendamento futuro; cancele antes de excluir.');
+        }
+
+        $this->accountDeletion->delete($client);
     }
 
     public function appointments(User $actor, User $client, ?AppointmentStatus $status = null): LengthAwarePaginator

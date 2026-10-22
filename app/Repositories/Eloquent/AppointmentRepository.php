@@ -409,6 +409,16 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->get();
     }
 
+    public function hasOpenForClientStartingAfter(string $clinicId, string $clientId, CarbonInterface $moment): bool
+    {
+        return Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->where('client_id', $clientId)
+            ->whereIn('status', AppointmentStatus::valuesStillOpen())
+            ->where('starts_at', '>', $moment)
+            ->exists();
+    }
+
     public function countOpenForProfessionalOverlapping(string $clinicId, string $professionalId, CarbonInterface $from, CarbonInterface $to): int
     {
         return Appointment::query()

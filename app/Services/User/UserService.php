@@ -30,6 +30,7 @@ class UserService
         private readonly PermissionAuditRepositoryInterface $audit,
         private readonly InviteAuditLog $inviteAudit,
         private readonly MailConfigurationGuard $mailConfiguration,
+        private readonly AccountDeletion $accountDeletion,
     ) {}
 
     public function list(User $admin, ?string $search = null): LengthAwarePaginator
@@ -103,6 +104,15 @@ class UserService
         $this->inviteAudit->resent($invitee, $author);
 
         return $invitee->load('roles');
+    }
+
+    public function delete(User $user): void
+    {
+        if ($user->is_active) {
+            throw new ResourceConflictException('Desative o usuário antes de excluí-lo.');
+        }
+
+        $this->accountDeletion->delete($user);
     }
 
     /**

@@ -38,10 +38,19 @@ class UserPolicy
         return $this->denyUnlessManageable($auth, $target) ?? Response::allow();
     }
 
+    public function delete(User $auth, User $target): Response
+    {
+        $denied = $this->denyUnlessManageable($auth, $target);
+
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        return $target->id === $auth->id || $target->hasRole('owner') ? Response::deny() : Response::allow();
+    }
+
     private function denyUnlessManageable(User $auth, User $target): ?Response
     {
-        // O model User não usa HasTenantScope, então este check é o guardião
-        // de isolamento entre clínicas: usuário de outra clínica, ou cliente do portal, "não existe" aqui.
         if ($target->clinic_id !== $auth->clinic_id || $target->hasRole('client')) {
             return Response::denyAsNotFound();
         }
