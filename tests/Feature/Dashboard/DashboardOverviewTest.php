@@ -3,10 +3,13 @@
 declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
+use App\Enums\ConflictBlockedOperation;
+use App\Enums\ResourceConflictKind;
 use App\Enums\Weekday;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\ClinicBusinessHour;
+use App\Models\ConflictBlockedEvent;
 use App\Models\Equipment;
 use App\Models\Procedure;
 use App\Models\Room;
@@ -14,6 +17,7 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Support\EquipmentReservations;
@@ -97,7 +101,19 @@ function dashboardMonth(int $completed, int $previousCompleted = 0, ?int $deltaP
         'period' => '2026-06',
         'procedures_completed' => $completed,
         'comparison' => ['period' => '2026-05', 'procedures_completed' => $previousCompleted, 'delta_percent' => $deltaPercent],
+        'conflicts_blocked' => 0,
     ];
+}
+
+function dashboardConflictBlocked(Clinic $clinic, array $attributes = []): ConflictBlockedEvent
+{
+    return ConflictBlockedEvent::factory()->create([
+        'clinic_id' => $clinic->id,
+        'actor_id' => User::factory()->create(['clinic_id' => $clinic->id])->id,
+        'kind' => ResourceConflictKind::Room,
+        'requested_starts_at' => dashboardLocal($clinic, '2026-06-20 10:00:00'),
+        ...$attributes,
+    ]);
 }
 
 function dashboardCloseOn(Clinic $clinic, Weekday $weekday): void
@@ -298,6 +314,66 @@ describe('GET /api/v1/dashboard — bloco do mês', function (): void {
         'noite do último dia local, já julho em UTC' => ['2026-06-30 23:30:00', 1],
         'noite do último dia de maio local, já junho em UTC' => ['2026-05-31 23:30:00', 0],
         'primeiro instante do mês local seguinte' => ['2026-07-01 00:30:00', 0],
+    ]);
+});
+
+describe('GET /api/v1/dashboard — agendamentos recusados por conflito no mês', function (): void {
+    it('conta uma vez a mesma tentativa repetida e à parte cada pessoa, horário ou recurso diferente', function (): void {
+        $tentativa = dashboardConflictBlocked($this->clinic);
+        $mesmaTentativa = [
+            'actor_id' => $tentativa->actor_id,
+            'resource_id' => $tentativa->resource_id,
+            'requested_starts_at' => $tentativa->requested_starts_at,
+        ];
+
+        dashboardConflictBlocked($this->clinic, $mesmaTentativa);
+        dashboardConflictBlocked($this->clinic, [...$mesmaTentativa, 'operation' => ConflictBlockedOperation::Update]);
+
+        dashboardConflictBlocked($this->clinic, [...$mesmaTentativa, 'actor_id' => User::factory()->create(['clinic_id' => $this->clinic->id])->id]);
+        dashboardConflictBlocked($this->clinic, [...$mesmaTentativa, 'requested_starts_at' => dashboardLocal($this->clinic, '2026-06-20 11:00:00')]);
+        dashboardConflictBlocked($this->clinic, [...$mesmaTentativa, 'resource_id' => Str::uuid()->toString()]);
+
+        $semRecurso = [...$mesmaTentativa, 'resource_id' => null];
+        dashboardConflictBlocked($this->clinic, $semRecurso);
+        dashboardConflictBlocked($this->clinic, $semRecurso);
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson(DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonPath('data.month.conflicts_blocked', 5);
+    });
+
+    it('conta só as recusas da clínica de quem consulta', function (): void {
+        $outraClinica = Clinic::factory()->create(['timezone' => DASHBOARD_TIMEZONE]);
+        $gerenteDaOutra = dashboardMember($outraClinica, 'admin');
+
+        dashboardConflictBlocked($this->clinic);
+        dashboardConflictBlocked($outraClinica);
+        dashboardConflictBlocked($outraClinica);
+
+        Passport::actingAs($this->admin);
+        $this->getJson(DASHBOARD_URL)->assertOk()->assertJsonPath('data.month.conflicts_blocked', 1);
+
+        Passport::actingAs($gerenteDaOutra);
+        $this->getJson(DASHBOARD_URL)->assertOk()->assertJsonPath('data.month.conflicts_blocked', 2);
+    });
+
+    it('atribui a recusa ao mês do fuso da clínica pelo momento em que aconteceu', function (array $recusas, string $agora, int $esperado): void {
+        foreach ($recusas as $momento) {
+            $this->travelTo(dashboardLocal($this->clinic, $momento));
+            dashboardConflictBlocked($this->clinic, ['requested_starts_at' => dashboardLocal($this->clinic, '2026-07-10 10:00:00')]);
+        }
+
+        $this->travelTo(dashboardLocal($this->clinic, $agora));
+        Passport::actingAs($this->admin);
+
+        $this->getJson(DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonPath('data.month.conflicts_blocked', $esperado);
+    })->with([
+        'noite do último dia local, já o mês seguinte em UTC, conta no mês que termina' => [['2026-06-30 23:50:00'], '2026-06-30 23:55:00', 1],
+        'primeiros minutos do dia 1º local contam no mês novo, sem a noite anterior' => [['2026-06-30 23:50:00', '2026-07-01 00:10:00'], '2026-07-01 00:20:00', 1],
     ]);
 });
 

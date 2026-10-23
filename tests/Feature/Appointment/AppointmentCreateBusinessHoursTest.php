@@ -100,7 +100,7 @@ it('cria o agendamento para 08:00 sem offset e persiste o instante em UTC', func
     expect(storedStartsAt())->toBe('2026-09-10 11:00:00');
 });
 
-it('recusa 07:30 sem offset por estar antes da abertura', function (): void {
+it('recusa 07:30 sem offset por estar antes da abertura, sem contar como conflito de recurso', function (): void {
     Carbon::setTestNow('2026-09-09 12:00:00');
 
     bootWindowClinic();
@@ -112,6 +112,7 @@ it('recusa 07:30 sem offset por estar antes da abertura', function (): void {
     expect(startsAtErrors($response)[0])->toContain('horário de funcionamento');
 
     $this->assertDatabaseCount('appointments', 0);
+    $this->assertDatabaseCount('conflict_blocked_events', 0);
 });
 
 it('recusa 17:30 quando o procedimento de 60 min termina depois do fechamento', function (): void {
