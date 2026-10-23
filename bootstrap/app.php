@@ -174,10 +174,14 @@ return Application::configure(basePath: dirname(__DIR__))
             if ($isApi($request)) {
                 app(RateLimitReporter::class)->report($request);
 
+                $isClientsExport = in_array('throttle:clients-export', $request->route()?->gatherMiddleware() ?? [], true);
+
                 return response()->json([
                     'error' => true,
                     'code' => 'TOO_MANY_REQUESTS',
-                    'message' => 'Muitas tentativas. Aguarde alguns instantes e tente de novo.',
+                    'message' => $isClientsExport
+                        ? 'Muitas exportações seguidas. Tente de novo em alguns minutos.'
+                        : 'Muitas tentativas. Aguarde alguns instantes e tente de novo.',
                 ], 429, array_intersect_key($e->getHeaders(), array_flip(['Retry-After'])));
             }
         });

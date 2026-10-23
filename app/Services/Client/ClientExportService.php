@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Client;
 
+use App\DTOs\Client\ClientExportState;
 use App\DTOs\Client\ClientListEntry;
 use App\Enums\ClientExportStatus;
 use App\Jobs\GenerateClientExport;
@@ -13,10 +14,12 @@ use App\Repositories\Contracts\ClientExportAuditRepositoryInterface;
 use App\Repositories\Contracts\ClientExportRepositoryInterface;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Services\Clinic\ClinicProfile;
+use App\Support\ClientExportUrl;
 use App\Support\Cpf;
 use App\Support\CsvDocument;
 use App\Support\CsvValue;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -33,8 +36,6 @@ use Throwable;
 class ClientExportService
 {
     private const TTL_HOURS = 24;
-
-    private const CONTENT_TYPE = 'text/csv; charset=utf-8';
 
     private const HEADER = [
         'Nome completo',
@@ -80,6 +81,34 @@ class ClientExportService
         });
     }
 
+    /**
+     * @throws ModelNotFoundException
+     */
+    public function find(User $actor, string $id): ClientExportState
+    {
+        $export = $this->exports->findRequestedBy($actor->id, $id);
+
+        if ($export === null) {
+            throw new ModelNotFoundException;
+        }
+
+        return $this->stateOf($export);
+    }
+
+    public function latest(User $actor): ?ClientExportState
+    {
+        $export = $this->exports->latestRequestedBy($actor->id, now()->subHours(self::TTL_HOURS));
+
+        return $export !== null ? $this->stateOf($export) : null;
+    }
+
+    public function fileNameOf(ClientExport $export): string
+    {
+        $requestedOn = $export->created_at->copy()->setTimezone($this->clinicProfile->timezoneOf($export->clinic_id));
+
+        return 'pacientes-'.$requestedOn->format('Y-m-d').'.csv';
+    }
+
     public function generate(string $clinicId, string $exportId): void
     {
         $export = $this->exports->findInClinic($clinicId, $exportId);
@@ -93,7 +122,7 @@ class ClientExportService
         [$contents, $rowCount] = $this->csv($export);
         $path = $this->pathOf($export);
 
-        if (! Storage::disk($export->disk)->put($path, $contents, ['ContentType' => self::CONTENT_TYPE])) {
+        if (! Storage::disk($export->disk)->put($path, $contents, ['ContentType' => ClientExportUrl::CONTENT_TYPE])) {
             throw new RuntimeException('O arquivo da exportação não foi gravado no disco.');
         }
 
@@ -117,6 +146,22 @@ class ClientExportService
         Storage::disk($export->disk)->delete($this->pathOf($export));
 
         $this->finish($export, ClientExportStatus::Failed, ['path' => null, 'row_count' => null]);
+    }
+
+    /**
+     * O prazo vale na hora da consulta, sem esperar a rotina que apaga o arquivo vencido.
+     */
+    private function stateOf(ClientExport $export): ClientExportState
+    {
+        $status = $export->expires_at->isPast() ? ClientExportStatus::Expired : $export->status;
+
+        return new ClientExportState(
+            export: $export,
+            status: $status,
+            downloadUrl: $status === ClientExportStatus::Ready
+                ? ClientExportUrl::signed($export, $this->fileNameOf($export))
+                : null,
+        );
     }
 
     /**

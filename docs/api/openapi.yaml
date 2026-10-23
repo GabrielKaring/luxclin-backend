@@ -4654,6 +4654,25 @@ paths:
                     example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
       tags:
         - Autenticação
+  '/api/v1/clinical/exports/{export_id}':
+    get:
+      summary: 'Baixar exportação da lista de pacientes'
+      operationId: baixarExportaoDaListaDePacientes
+      description: 'Entrega o CSV da exportação como anexo pacientes-AAAA-MM-DD.csv. Autorizado apenas pela assinatura da URL, com validade de 15 minutos; não aceita Bearer. Só existe com disco sem URL temporária nativa, como em desenvolvimento'
+      parameters: []
+      responses: {  }
+      tags:
+        - Clientes
+      security: []
+    parameters:
+      -
+        in: path
+        name: export_id
+        description: 'The ID of the export.'
+        example: architecto
+        required: true
+        schema:
+          type: string
   /api/v1/clients:
     get:
       summary: 'Listar clientes'
@@ -4926,6 +4945,250 @@ paths:
                 - birth_date
                 - phone
                 - gender
+  /api/v1/clients/export:
+    post:
+      summary: 'Pedir exportação da lista de pacientes'
+      operationId: pedirExportaoDaListaDePacientes
+      description: 'Agenda a geração do CSV com todos os pacientes da clínica, ativos e inativos; anonimizados e excluídos ficam de fora. O arquivo é gerado na fila e o pedido vale 24 horas. Funciona também com a clínica bloqueada, suspensa ou com o teste vencido. Teto de 5 pedidos por minuto e 30 por hora por usuário'
+      parameters: []
+      responses:
+        202:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    id: 9d3c1f52-6a1e-4c4b-9a43-2f0b8f1d7e10
+                    status: pending
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 9d3c1f52-6a1e-4c4b-9a43-2f0b8f1d7e10
+                      status:
+                        type: string
+                        example: pending
+        403:
+          description: 'Sem patients.export.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        429:
+          description: 'Teto de pedidos estourado; o cabeçalho Retry-After diz em quantos segundos tentar de novo.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas exportações seguidas. Tente de novo em alguns minutos.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas exportações seguidas. Tente de novo em alguns minutos.'
+      tags:
+        - Clientes
+  /api/v1/clients/exports/latest:
+    get:
+      summary: 'Última exportação da lista de pacientes'
+      operationId: ltimaExportaoDaListaDePacientes
+      description: 'O pedido mais recente de quem chama nas últimas 24 horas, no mesmo formato da consulta por id. Sem pedido nesse prazo, 204 sem corpo'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    id: 9d3c1f52-6a1e-4c4b-9a43-2f0b8f1d7e10
+                    status: ready
+                    row_count: 128
+                    created_at: '2026-10-23T18:00:00.000000Z'
+                    expires_at: '2026-10-24T18:00:00.000000Z'
+                    download_url: 'https://arquivos.exemplo/clinics/uuid/exports/clients/uuid.csv?assinatura'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 9d3c1f52-6a1e-4c4b-9a43-2f0b8f1d7e10
+                      status:
+                        type: string
+                        example: ready
+                      row_count:
+                        type: integer
+                        example: 128
+                      created_at:
+                        type: string
+                        example: '2026-10-23T18:00:00.000000Z'
+                      expires_at:
+                        type: string
+                        example: '2026-10-24T18:00:00.000000Z'
+                      download_url:
+                        type: string
+                        example: 'https://arquivos.exemplo/clinics/uuid/exports/clients/uuid.csv?assinatura'
+        204:
+          description: 'Nenhum pedido de quem chama nas últimas 24 horas.'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                example: []
+        403:
+          description: 'Sem patients.export.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+      tags:
+        - Clientes
+  '/api/v1/clients/exports/{id}':
+    get:
+      summary: 'Consultar exportação da lista de pacientes'
+      operationId: consultarExportaoDaListaDePacientes
+      description: 'Situação de um pedido feito por quem chama. status é pending, processing, ready, failed ou expired; o pedido com mais de 24 horas conta como expired. download_url só vem com ready, é gerada a cada consulta e vale 15 minutos; o arquivo chega como text/csv; charset=utf-8, anexo pacientes-AAAA-MM-DD.csv, com a data do pedido no fuso da clínica. Datas em ISO 8601 UTC'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    id: 9d3c1f52-6a1e-4c4b-9a43-2f0b8f1d7e10
+                    status: ready
+                    row_count: 128
+                    created_at: '2026-10-23T18:00:00.000000Z'
+                    expires_at: '2026-10-24T18:00:00.000000Z'
+                    download_url: 'https://arquivos.exemplo/clinics/uuid/exports/clients/uuid.csv?assinatura'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 9d3c1f52-6a1e-4c4b-9a43-2f0b8f1d7e10
+                      status:
+                        type: string
+                        example: ready
+                      row_count:
+                        type: integer
+                        example: 128
+                        description: 'Quantidade de pacientes no arquivo; null antes de ficar pronto'
+                        nullable: true
+                      created_at:
+                        type: string
+                        example: '2026-10-23T18:00:00.000000Z'
+                      expires_at:
+                        type: string
+                        example: '2026-10-24T18:00:00.000000Z'
+                      download_url:
+                        type: string
+                        example: 'https://arquivos.exemplo/clinics/uuid/exports/clients/uuid.csv?assinatura'
+                        description: 'Link de 15 minutos para baixar o CSV; null fora de ready'
+                        nullable: true
+                    required:
+                      - row_count
+                      - download_url
+        403:
+          description: 'Sem patients.export.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        404:
+          description: 'Pedido que não existe ou que foi feito por outra pessoa, da mesma clínica ou de outra.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+      tags:
+        - Clientes
+    parameters:
+      -
+        in: path
+        name: id
+        description: 'Id do pedido de exportação'
+        example: 9d3c1f52-6a1e-4c4b-9a43-2f0b8f1d7e10
+        required: true
+        schema:
+          type: string
   '/api/v1/clients/{client_id}':
     get:
       summary: 'Detalhar cliente'

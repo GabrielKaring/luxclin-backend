@@ -216,6 +216,7 @@ class AppServiceProvider extends ServiceProvider
         $this->limitClinicalUpload();
         $this->limitFinancialExport();
         $this->limitMedicalRecordExport();
+        $this->limitClientsExport();
         $this->limitTokenRefresh();
         $this->limitCredentialExchange();
         $this->limitInternalFeatureStore();
@@ -386,6 +387,16 @@ class AppServiceProvider extends ServiceProvider
                 ->by(self::userKey($request, 'medical-record-export:minute')),
             Limit::perHour((int) config('auth.route_throttle.export_per_hour'))
                 ->by(self::userKey($request, 'medical-record-export:hour')),
+        ]);
+    }
+
+    private function limitClientsExport(): void
+    {
+        RateLimiter::for('clients-export', fn (Request $request): array => [
+            Limit::perMinute((int) config('auth.route_throttle.export_per_minute'))
+                ->by(self::userKey($request, 'clients-export:minute')),
+            Limit::perHour((int) config('auth.route_throttle.export_per_hour'))
+                ->by(self::userKey($request, 'clients-export:hour')),
         ]);
     }
 

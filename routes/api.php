@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\Auth\EmailChangeController;
 use App\Http\Controllers\Api\V1\Auth\MeController;
 use App\Http\Controllers\Api\V1\Auth\SetupTourController;
 use App\Http\Controllers\Api\V1\Client\ClientDocumentFileController;
+use App\Http\Controllers\Api\V1\Client\ClientExportFileController;
 use App\Http\Controllers\Api\V1\Clinical\ClinicalPhotoController;
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\UserController;
@@ -57,6 +58,11 @@ Route::prefix('v1')->group(function () {
         ->middleware('signed')
         ->whereUuid('document')
         ->name('clinical.documents.serve');
+
+    Route::get('/clinical/exports/{export}', ClientExportFileController::class)
+        ->middleware('signed')
+        ->whereUuid('export')
+        ->name('clinical.exports.serve');
 
     // Rotas protegidas por Passport. O teto por usuário fica no grupo, e não em
     // cada rota, para que rota nova nasça coberta.
