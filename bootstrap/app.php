@@ -46,6 +46,9 @@ return Application::configure(basePath: dirname(__DIR__))
                 ->group(base_path('routes/api/internal.php'));
         },
     )
+    ->booted(static function (): void {
+        require base_path('routes/channels.php');
+    })
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->prepend(SecurityHeaders::class);
 

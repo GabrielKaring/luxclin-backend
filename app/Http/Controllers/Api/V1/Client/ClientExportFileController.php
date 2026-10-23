@@ -21,7 +21,7 @@ class ClientExportFileController extends Controller
         private readonly ClientExportService $exports,
     ) {}
 
-    #[Endpoint('Baixar exportação da lista de pacientes', 'Entrega o CSV da exportação como anexo pacientes-AAAA-MM-DD.csv. Autorizado apenas pela assinatura da URL, com validade de 15 minutos; não aceita Bearer. Só existe com disco sem URL temporária nativa, como em desenvolvimento')]
+    #[Endpoint('Baixar exportação da lista de pacientes', 'Entrega o CSV da exportação como anexo pacientes-AAAA-MM-DD.csv. Autorizado apenas pela assinatura da URL, com validade de 15 minutos; não aceita Bearer. Usada quando o disco não é S3, como em desenvolvimento')]
     #[Unauthenticated]
     public function __invoke(ClientExport $export): StreamedResponse
     {

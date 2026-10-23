@@ -13,6 +13,7 @@ const ROUTE_ARCHITECTURE_ACCOUNT_AND_ROLE_ROUTES = [
     'POST api/v1/me/setup-tour/complete',
     'POST api/v1/me/email-change',
     'POST api/v1/me/email-change/resend',
+    'POST api/v1/broadcasting/auth',
     'POST api/v1/auth/logout',
     'POST api/v1/auth/change-password',
     'GET api/v1/auth/sessions',

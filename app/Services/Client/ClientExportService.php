@@ -7,6 +7,7 @@ namespace App\Services\Client;
 use App\DTOs\Client\ClientExportState;
 use App\DTOs\Client\ClientListEntry;
 use App\Enums\ClientExportStatus;
+use App\Events\ClientExportFinished;
 use App\Jobs\GenerateClientExport;
 use App\Models\ClientExport;
 use App\Models\User;
@@ -165,7 +166,8 @@ class ClientExportService
     }
 
     /**
-     * Único ponto em que o pedido chega ao desfecho, pronto ou falho.
+     * Único ponto em que o pedido chega ao desfecho, pronto ou falho. O aviso em tempo real não
+     * desfaz o desfecho se o servidor de WebSocket estiver fora: a tela ainda o vê pela consulta.
      *
      * @param  array{path: ?string, row_count: ?int}  $attributes
      */
@@ -180,6 +182,8 @@ class ClientExportService
             ClientExportStatus::Processing,
             ClientExportStatus::Expired => throw new LogicException("A exportação não termina em {$outcome->value}."),
         };
+
+        rescue(static fn () => ClientExportFinished::dispatch($export->id, $export->requested_by, $export->status));
     }
 
     /**

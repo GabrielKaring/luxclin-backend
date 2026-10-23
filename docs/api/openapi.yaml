@@ -4654,11 +4654,73 @@ paths:
                     example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
       tags:
         - Autenticação
+  /api/v1/broadcasting/auth:
+    post:
+      summary: 'Autorizar canal de tempo real'
+      operationId: autorizarCanalDeTempoReal
+      description: 'Assina a entrada no canal privado do WebSocket no formato do protocolo Pusher. Só autoriza o canal do próprio usuário (private-users.{id}). Responde também com a clínica bloqueada, o teste gratuito vencido ou o primeiro acesso incompleto.'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  auth: 'app-key:5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c'
+                properties:
+                  auth:
+                    type: string
+                    example: 'app-key:5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c'
+                    description: 'Assinatura da conexão no canal, entregue ao servidor de WebSocket'
+                required:
+                  - auth
+        403:
+          description: 'Canal de outro usuário ou que não existe.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+      tags:
+        - Autenticação
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                socket_id:
+                  type: string
+                  description: 'Identificador da conexão de WebSocket, entregue pelo servidor no handshake. Must match the regex /\A\d+\.\d+\z/.'
+                  example: '123456.7890123'
+                channel_name:
+                  type: string
+                  description: 'Canal privado a assinar. Só o do próprio usuário é aceito.'
+                  example: private-users.9d2f1c7e-3b4a-4f5e-8a6b-1c2d3e4f5a6b
+              required:
+                - socket_id
+                - channel_name
   '/api/v1/clinical/exports/{export_id}':
     get:
       summary: 'Baixar exportação da lista de pacientes'
       operationId: baixarExportaoDaListaDePacientes
-      description: 'Entrega o CSV da exportação como anexo pacientes-AAAA-MM-DD.csv. Autorizado apenas pela assinatura da URL, com validade de 15 minutos; não aceita Bearer. Só existe com disco sem URL temporária nativa, como em desenvolvimento'
+      description: 'Entrega o CSV da exportação como anexo pacientes-AAAA-MM-DD.csv. Autorizado apenas pela assinatura da URL, com validade de 15 minutos; não aceita Bearer. Usada quando o disco não é S3, como em desenvolvimento'
       parameters: []
       responses: {  }
       tags:

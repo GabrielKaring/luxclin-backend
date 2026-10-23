@@ -6,7 +6,6 @@ use Symfony\Component\Finder\Finder;
 
 const DEV_ONLY_PACKAGES = [
     'knuckleswtf/scribe',
-    'laravel/reverb',
     'laravel/sail',
     'fakerphp/faker',
     'pestphp/pest',
@@ -122,13 +121,14 @@ function phpFilesShippedInImage(): array
     return $files;
 }
 
-it('instala sem os pacotes de documentação, WebSocket, Sail e teste quando o composer roda sem dev', function (): void {
+it('instala sem os pacotes de documentação, Sail e teste quando o composer roda sem dev, e com o servidor de WebSocket', function (): void {
     $composer = json_decode(file_get_contents(base_path('composer.json')), true);
     $lock = json_decode(file_get_contents(base_path('composer.lock')), true);
 
     $productionPackages = array_merge(array_keys($composer['require']), array_column($lock['packages'], 'name'));
 
-    expect(array_values(array_intersect(DEV_ONLY_PACKAGES, $productionPackages)))->toBe([]);
+    expect(array_values(array_intersect(DEV_ONLY_PACKAGES, $productionPackages)))->toBe([])
+        ->and($composer['require'])->toHaveKey('laravel/reverb');
 });
 
 it('deixa fora do contexto da imagem as factories, os seeders de teste, o Scribe, os scripts da VPS e o docker/ que não é de produção', function (string $path): void {
@@ -173,7 +173,7 @@ it('não referencia em runtime classe de pacote que só existe na instalação d
         preg_match_all($attributeImport, $contents, $imports, PREG_SET_ORDER);
         $attributeNames = array_map(fn (array $import): string => $import[2] ?? $import[1], $imports);
 
-        $patterns = ['/Knuckles\\\\|Laravel\\\\Reverb|Laravel\\\\Sail|Faker\\\\|\bfake\(|->faker\b|->newInstance\(/'];
+        $patterns = ['/Knuckles\\\\|Laravel\\\\Sail|Faker\\\\|\bfake\(|->faker\b|->newInstance\(/'];
 
         if ($attributeNames !== []) {
             $patterns[] = '/\bnew\s+(?:'.implode('|', $attributeNames).')\b|\b(?:'.implode('|', $attributeNames).')::/';
