@@ -330,6 +330,24 @@ it('aceita o papel e o corpo de exemplo que a spec publica para a troca de permi
         ->assertJsonPath('data.permissions', $exampleBody['permissions']);
 });
 
+it('concede e revoga a exportação de pacientes num papel editável, com a trilha da troca', function (string $role, Closure $change, bool $granted): void {
+    $permissions = array_values($change(permissionMatrixGranted($this->clinic, $role)));
+
+    Passport::actingAs($this->owner);
+
+    $this->putJson("/api/v1/settings/permissions/{$role}", ['permissions' => $permissions])->assertOk();
+
+    expect(in_array('patients.export', permissionMatrixGranted($this->clinic, $role), true))->toBe($granted)
+        ->and(permissionMatrixTrail()->get()->map(fn (Activity $entry): array => [
+            $entry->properties['role'],
+            $entry->properties['permission'],
+            $entry->properties['new'],
+        ])->all())->toBe([[$role, 'patients.export', $granted]]);
+})->with([
+    'recepção ganha' => ['receptionist', fn (array $granted): array => [...$granted, 'patients.export'], true],
+    'admin perde' => ['admin', fn (array $granted): array => array_diff($granted, ['patients.export']), false],
+]);
+
 describe('com a limitação por plano ligada', function (): void {
     beforeEach(function (): void {
         config(['billing.enforce_modules' => true]);
@@ -388,4 +406,17 @@ describe('com a limitação por plano ligada', function (): void {
         'pedido sem as permissões travadas' => [fn (array $granted): array => array_values(array_diff($granted, ['resources.manage', 'financial.view-reports', 'financial.view-own-commissions', 'analytics.view']))],
         'pedido reenviando as permissões travadas como a matriz as mostra' => [fn (array $granted): array => array_values(array_diff($granted, ['resources.manage']))],
     ]);
+
+    it('lista a exportação de pacientes no módulo Pacientes, disponível e válida para o owner mesmo no plano sem módulos pagos', function (): void {
+        ClinicSubscription::factory()->plan(PlanCode::Essencial)->create(['clinic_id' => $this->clinic->id]);
+
+        Passport::actingAs($this->owner);
+
+        $patients = collect($this->getJson('/api/v1/settings/permissions')->assertOk()->json('data.modules'))
+            ->firstWhere('key', 'patients');
+
+        expect($patients['available'])->toBeTrue()
+            ->and($patients['permissions'])->toContain(['key' => 'patients.export', 'label' => 'Exportar pacientes'])
+            ->and(User::query()->findOrFail($this->owner->id)->can('patients.export'))->toBeTrue();
+    });
 });
