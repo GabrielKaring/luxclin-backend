@@ -172,7 +172,7 @@ function portalReservationExtraRoom(): Room
     return Room::factory()->create(['clinic_id' => $test->clinic->id]);
 }
 
-it('recusa o segundo agendamento do portal no horário da única sala e tira o horário das duas grades', function (): void {
+it('recusa o segundo agendamento do portal no horário da única sala, sem contar como conflito da agenda, e tira o horário das duas grades', function (): void {
     $created = portalReservationBook($this->professional, '09:00')->assertCreated();
 
     expect(Appointment::findOrFail($created->json('data.id'))->room_id)->toBe($this->room->id);
@@ -180,6 +180,8 @@ it('recusa o segundo agendamento do portal no horário da única sala e tira o h
     portalReservationBook($this->colleague, '09:00')
         ->assertUnprocessable()
         ->assertJsonValidationErrors('starts_at', 'details');
+
+    $this->assertDatabaseCount('conflict_blocked_events', 0);
 
     expect(Appointment::count())->toBe(1)
         ->and(portalReservationPortalGrid())

@@ -3,18 +3,27 @@
 declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
+use App\Enums\ConflictBlockedOperation;
+use App\Enums\ResourceConflictKind;
 use App\Models\Appointment;
 use App\Models\Clinic;
+use App\Models\ConflictBlockedEvent;
 use App\Models\Equipment;
 use App\Models\Procedure;
 use App\Models\Room;
 use App\Models\User;
+use App\Repositories\Contracts\ConflictBlockedEventRepositoryInterface;
+use App\Services\Appointment\AppointmentResourceReservation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Support\EquipmentReservations;
+use Tests\Support\FailingConflictBlockedEventRepository;
+use Tests\Support\RaceLostRoomReservation;
+use Tests\Support\UntypedConflictReservation;
 use Tests\TestCase;
 
 uses(RefreshDatabase::class);
@@ -171,6 +180,92 @@ it('identifica no 409 o recurso ocupado e o horário que o ocupa, no fuso da cl�
 
     expect($response->json('suggestions'))->not->toBeEmpty();
 })->with('recursos ocupados')->with('operações');
+
+it('registra a recusa com a operação, quem pediu, o recurso ocupado e o horário pedido', function (
+    string $kind,
+    Closure $occupy,
+    Closure $payload,
+    Closure $resource,
+    string $message,
+    bool $editing,
+): void {
+    $occupy->call($this);
+    $body = $payload->call($this);
+
+    $edited = $editing
+        ? conflictBooked('10:00', [
+            'client_id' => $this->client->id,
+            'professional_id' => $body['professional_id'],
+            'room_id' => $body['room_id'],
+            'procedure_id' => $body['procedure_id'],
+        ], ...Procedure::findOrFail($body['procedure_id'])->equipment->all())
+        : null;
+
+    conflictRequest($edited, $body)->assertStatus(409);
+
+    $event = ConflictBlockedEvent::query()->sole();
+
+    expect($event->clinic_id)->toBe($this->clinic->id)
+        ->and($event->actor_id)->toBe($this->receptionist->id)
+        ->and($event->operation)->toBe($editing ? ConflictBlockedOperation::Update : ConflictBlockedOperation::Create)
+        ->and($event->kind)->toBe(ResourceConflictKind::from($kind))
+        ->and($event->resource_id)->toBe($resource->call($this)->id)
+        ->and($event->requested_starts_at->toISOString())->toBe(conflictLocal('10:30')->toISOString());
+})->with('recursos ocupados')->with('operações');
+
+it('responde o mesmo 409 com sugestões e registra a falha no log quando não consegue gravar a recusa', function (): void {
+    $this->app->instance(ConflictBlockedEventRepositoryInterface::class, new FailingConflictBlockedEventRepository);
+    Log::spy();
+
+    conflictBooked('11:00', ['room_id' => $this->otherRoom->id]);
+
+    $response = conflictRequest(null, [
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+        'room_id' => $this->room->id,
+    ])
+        ->assertStatus(409)
+        ->assertJsonPath('code', 'RESOURCE_CONFLICT')
+        ->assertJsonPath('conflict', 'professional')
+        ->assertJsonPath('message', 'Carolina Mendes já tem um agendamento das 11:00 às 12:00.')
+        ->assertJsonPath('resource.id', $this->professional->id);
+
+    expect($response->json('suggestions'))->not->toBeEmpty();
+
+    Log::shouldHaveReceived('error')->once();
+});
+
+it('registra sem recurso a recusa cujo ocupante já não está lá quando a agenda vai apontá-lo', function (): void {
+    $this->app->bind(AppointmentResourceReservation::class, RaceLostRoomReservation::class);
+
+    conflictRequest(null, [
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+        'room_id' => $this->room->id,
+    ])
+        ->assertStatus(409)
+        ->assertJsonPath('conflict', 'room')
+        ->assertJsonMissingPath('resource');
+
+    $event = ConflictBlockedEvent::query()->sole();
+
+    expect($event->kind)->toBe(ResourceConflictKind::Room)
+        ->and($event->resource_id)->toBeNull()
+        ->and($event->actor_id)->toBe($this->receptionist->id);
+});
+
+it('recusa como erro interno, sem registrar, o conflito sem tipo vindo da reserva', function (): void {
+    $this->app->bind(AppointmentResourceReservation::class, UntypedConflictReservation::class);
+    $this->withoutExceptionHandling();
+
+    expect(fn () => conflictRequest(null, [
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+        'room_id' => $this->room->id,
+    ]))->toThrow(LogicException::class);
+
+    expect(ConflictBlockedEvent::query()->count())->toBe(0);
+});
 
 it('aponta a reserva de início mais cedo quando mais de uma bloqueia o horário', function (string $kind, Closure $occupyAt, Closure $payload, string $message): void {
     $occupyAt->call($this, '11:00');

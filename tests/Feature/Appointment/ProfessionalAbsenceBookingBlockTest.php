@@ -136,10 +136,11 @@ beforeEach(function (): void {
 });
 
 describe('criação sobre ausência do profissional', function (): void {
-    it('recusa na recepção o intervalo que cai dentro, cruza o início ou cruza o fim da ausência, sem gravar', function (string $time): void {
+    it('recusa na recepção o intervalo que cai dentro, cruza o início ou cruza o fim da ausência, sem gravar nem contar como conflito de recurso', function (string $time): void {
         absenceBlockAssertRefused(absenceBlockReceptionPost($time));
 
         $this->assertDatabaseCount('appointments', 0);
+        $this->assertDatabaseCount('conflict_blocked_events', 0);
     })->with([
         'cruzando o início' => '12:30:00',
         'cruzando o fim' => '14:30:00',

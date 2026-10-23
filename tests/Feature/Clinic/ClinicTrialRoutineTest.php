@@ -14,6 +14,7 @@ use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordPhoto;
 use App\Models\ClinicSubscription;
 use App\Models\Commission;
+use App\Models\ConflictBlockedEvent;
 use App\Models\Equipment;
 use App\Models\PendingFileDeletion;
 use App\Models\Procedure;
@@ -146,6 +147,7 @@ function populateClinicForPurge(Clinic $clinic): array
         'professional_id' => $professional->id,
         'procedure_id' => $procedure->id,
     ]);
+    ConflictBlockedEvent::factory()->create(['clinic_id' => $clinic->id, 'actor_id' => $owner->id]);
     $record->delete();
 
     $files = [$photo->path, $photo->thumbnail_path, $document->path];
@@ -738,7 +740,7 @@ describe('eliminação', function (): void {
             ->and(routineFootprint($kept->id, $keptData))->toBe($keptBefore)
             ->and(collect($keptBefore)->only([
                 'users', 'appointments', 'appointment_equipment', 'clinical_record_photos', 'client_documents',
-                'commissions', 'roles', 'model_has_roles', 'oauth_access_tokens', 'oauth_refresh_tokens',
+                'commissions', 'conflict_blocked_events', 'roles', 'model_has_roles', 'oauth_access_tokens', 'oauth_refresh_tokens',
                 'oauth_refresh_token_rotations', 'oauth_auth_codes', 'oauth_device_codes', 'sessions',
                 'password_reset_tokens', 'activity_log',
             ])->every(fn (int $count): bool => $count > 0))->toBeTrue()
