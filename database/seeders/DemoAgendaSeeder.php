@@ -12,6 +12,7 @@ use App\Enums\PlanCode;
 use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Procedure;
+use App\Models\ProfessionalProfile;
 use App\Models\Room;
 use App\Models\User;
 use App\Repositories\Contracts\RoleRepositoryInterface;
@@ -96,6 +97,10 @@ class DemoAgendaSeeder extends Seeder
                 ]
             );
             $professional->syncRoles([ClinicRole::Professional]);
+            ProfessionalProfile::firstOrCreate(
+                ['user_id' => $professional->id],
+                ['clinic_id' => $clinic->id, 'job_title' => 'Esteticista'],
+            );
 
             return $professional;
         });

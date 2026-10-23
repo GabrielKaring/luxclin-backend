@@ -681,7 +681,7 @@ flowchart TD
     V2 -->|Sim| V3{"Atendimento já<br/>tem prontuário?"}
     V3 -->|"Sim, rascunho"| E3["409 'edite o registro existente'"]
     V3 -->|"Sim, finalizado"| E4["409 'adicione um adendo'"]
-    V3 -->|Não| C(["Prontuário status = draft"])
+    V3 -->|Não| C(["Prontuário status = draft<br/>evolução pode ficar em branco"])
 
     C --> D["PUT /records/{id}<br/>notas · observações de pele<br/>produtos aplicados"]
     C --> F["POST .../photos<br/>lote before/after"]
@@ -691,7 +691,9 @@ flowchart TD
 
     D --> G["POST /records/{id}/finalize"]
     F3 --> G
-    G --> H["Transação:<br/>status = finalized<br/>finalized_at = now()"]
+    G --> V4{"Evolução<br/>registrada?"}
+    V4 -->|Não| E5["422 'Registre a evolução<br/>da sessão antes de finalizar.'"]
+    V4 -->|Sim| H["Transação:<br/>status = finalized<br/>finalized_at = now()"]
     H --> I(["Agendamento → completed"])
     I --> J["Prontuário imutável"]
     J --> K["POST /records/{id}/addenda<br/>única forma de complementar"]
@@ -704,7 +706,7 @@ flowchart TD
     classDef bad fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
     classDef warn fill:#fef3c7,stroke:#d97706,color:#78350f
     class C,F3,I,J ok
-    class E1,E2,E3,E4,L,M bad
+    class E1,E2,E3,E4,E5,L,M bad
     class F2,H warn
 ```
 
@@ -777,6 +779,15 @@ flowchart TD
     end
 
     subgraph staff["Quem tem privacy.manage"]
+        R["POST /privacy/requests/clients/{client}<br/>pedido que chegou por fora do sistema<br/>type + channel + notes opcional"]
+        R --> R1{"Titular é cliente<br/>desta clínica?"}
+        R1 -->|Não| R2["404"]
+        R1 -->|Sim| R3{"Já anonimizado?"}
+        R3 -->|Sim| R4["409 paciente já anonimizado<br/>qualquer tipo, nada gravado"]
+        R3 -->|Não| R5{"Pendente do<br/>mesmo tipo?"}
+        R5 -->|Sim| R6["409 pendente duplicada"]
+        R5 -->|Não| R7(["status = pending<br/>origin = clinic<br/>registered_by = ator"])
+
         E["GET /privacy/requests/clients/{client}<br/>valida que o titular é cliente<br/>desta clínica antes de listar"]
         E --> F{"Tipo da solicitação"}
 
@@ -789,20 +800,21 @@ flowchart TD
         F -->|deletion| H["POST /{id}/anonymize"]
         H --> H1{"Tipo confere e<br/>ainda não executada?"}
         H1 -->|Não| G2
-        H1 -->|Sim| H2["Transação:<br/>apaga linhas das fotos<br/>+ anonimiza PII do cliente<br/>anonymized_at = now()"]
+        H1 -->|Sim| H2["Transação:<br/>apaga linhas das fotos<br/>+ anonimiza PII do cliente<br/>anonymized_at = now()<br/>+ revoga access e refresh tokens"]
         H2 --> H3["Após o commit:<br/>remove binários do storage"]
         H3 --> H4(["status = completed"])
     end
 
     C --> E
+    R7 --> E
     I["Registros clínicos são preservados<br/>retenção legal — sem hard delete"] -.- H2
     J["Binários fora da transação:<br/>storage não é transacional.<br/>O resíduo aceitável é arquivo órfão,<br/>nunca linha apontando para<br/>arquivo apagado"] -.- H3
 
     classDef ok fill:#dcfce7,stroke:#16a34a,color:#14532d
     classDef bad fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
     classDef warn fill:#fef3c7,stroke:#d97706,color:#78350f
-    class G4,H4 ok
-    class G2 bad
+    class G4,H4,R7 ok
+    class G2,R2,R4,R6 bad
     class H2,H3 warn
 ```
 
@@ -1003,7 +1015,7 @@ Reconferido item a item contra a `develop` em **2026-09-03**, quando quatro dos 
 O levantamento registrava duas modelagens de "equipamento do procedimento" que não conversavam: o pivot `procedure_equipment` (N:N), que o CRUD escreve, e a coluna `procedures.equipment_id` (1:1), que ninguém escrevia e era a que o agendamento lia. O equipamento nunca entrava na checagem sob lock e dois atendimentos no mesmo aparelho eram aceitos. **Fechado:** o pivot é a única modelagem; o agendamento, pela recepção e pelo portal, reserva todos os equipamentos do procedimento em `appointment_equipment`, com a exclusion constraint nessa tabela, e a sala compatível é a interseção das salas dos equipamentos. As colunas `procedures.equipment_id` e `appointments.equipment_id` saíram do banco sem migração de dados, porque ainda não havia produção.
 
 **2. Comissões — resolvido pela [LUX-164](https://gabhenkar.atlassian.net/browse/LUX-164).** ✅
-O levantamento de 05/08 registrava que `CommissionService::generateForAppointment()` não tinha chamador em `app/` — só nos testes —, o que deixava a tabela `commissions` sempre vazia em uso real, `financial/summary` devolvendo zeros e `commissions/close` caindo sempre na `ValidationException`. **Fechado:** o `ClinicalRecordService` hoje recebe o `CommissionService` por injeção de construtor e chama `generateForAppointment($appointment)` dentro da transação do `finalize()` (`app/Services/Clinical/ClinicalRecordService.php:155`). Continua não havendo `app/Events/`, `app/Listeners/` nem `app/Observers/` — a ligação é chamada direta, como a task decidiu.
+O levantamento de 05/08 registrava que `CommissionService::generateForAppointment()` não tinha chamador em `app/` — só nos testes —, o que deixava a tabela `commissions` sempre vazia em uso real, `financial/summary` devolvendo zeros e `commissions/close` caindo sempre na `ValidationException`. **Fechado:** o `ClinicalRecordService` hoje recebe o `CommissionService` por injeção de construtor e chama `generateForAppointment($appointment)` dentro da transação do `finalize()` (`app/Services/Clinical/ClinicalRecordService.php:168`). Continua não havendo `app/Events/`, `app/Listeners/` nem `app/Observers/` — a ligação é chamada direta, como a task decidiu.
 
 **3. `AppointmentStatus::NoShow` — resolvido pela [LUX-162](https://gabhenkar.atlassian.net/browse/LUX-162).** ✅
 O case existia no enum e era tratado nos filtros da agenda, mas nenhuma escrita atribuía o status: agendamento com falta ficava em `pending` para sempre, e a guarda `isPast()` do `assertEditable()` deixava o registro preso sem saída. **Fechado:** `PATCH /appointments/{id}/no-show` existe em `routes/api/appointments.php:28`, apontando para `AppointmentController::noShow`.

@@ -61,10 +61,7 @@ function portalProcedureWithoutProfessional(array $overrides = []): Procedure
 
 function clinicProfessional(string $clinicId, bool $active = true): User
 {
-    app(PermissionRegistrar::class)->setPermissionsTeamId($clinicId);
-
-    return tap(User::factory()->create(['clinic_id' => $clinicId, 'is_active' => $active]))
-        ->assignRole('professional');
+    return User::factory()->professional($clinicId)->create(['is_active' => $active]);
 }
 
 /** Dispara o GET da vitrine como o cliente do fixture (ou outro informado). */
@@ -180,6 +177,11 @@ it('omite da vitrine o procedimento ativo e liberado online sem profissional ati
     'sem nenhum vínculo' => [function (Procedure $procedure): void {}],
     'só com profissional inativo' => [function (Procedure $procedure): void {
         PortalFixtures::enableProfessional($procedure, clinicProfessional($this->clinic->id, active: false));
+    }],
+    'só com membro ativo da clínica sem perfil profissional' => [function (Procedure $procedure): void {
+        $semPerfil = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+        $semPerfil->assignRole('professional');
+        PortalFixtures::enableProfessional($procedure, $semPerfil);
     }],
     'só com profissional de outra clínica' => [function (Procedure $procedure): void {
         PortalFixtures::enableProfessional($procedure, clinicProfessional(Clinic::factory()->create()->id));

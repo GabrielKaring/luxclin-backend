@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace App\Repositories\Eloquent;
 
 use App\Enums\AppointmentStatus;
+use App\Enums\ClinicRole;
 use App\Models\User;
 use App\Repositories\Concerns\ChecksExistsInClinic;
+use App\Repositories\Concerns\QueriesProfessionalsInClinic;
 use App\Repositories\Concerns\QueriesUsersByRoleInClinic;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Support\Email;
+use App\Support\LikePattern;
 use Carbon\CarbonInterface;
 use Closure;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -19,9 +22,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 class UserRepository implements UserRepositoryInterface
 {
-    use ChecksExistsInClinic, QueriesUsersByRoleInClinic;
-
-    private const PROFESSIONAL_ROLES = ['professional', 'owner'];
+    use ChecksExistsInClinic, QueriesProfessionalsInClinic, QueriesUsersByRoleInClinic;
 
     private const CLIENT_ROLE = 'client';
 
@@ -32,13 +33,12 @@ class UserRepository implements UserRepositoryInterface
 
     public function paginate(string $clinicId, ?string $search = null): LengthAwarePaginator
     {
-        return User::query()
-            ->where('clinic_id', $clinicId)
+        return $this->withRoleInClinic($clinicId, array_column(ClinicRole::cases(), 'value'))
             ->when($search, fn ($q) => $q->where(function ($q) use ($search): void {
-                $q->where('name', 'ilike', "%{$search}%")
-                    ->orWhere('email', 'ilike', "%{$search}%");
+                $q->where('name', 'ilike', LikePattern::contains($search))
+                    ->orWhere('email', 'ilike', LikePattern::contains($search));
             }))
-            ->with('roles')
+            ->with(['roles', 'professionalProfile'])
             ->orderBy('name')
             ->paginate(15);
     }
@@ -69,7 +69,7 @@ class UserRepository implements UserRepositoryInterface
 
     public function professionalsForClinic(string $clinicId): Collection
     {
-        return $this->withRoleInClinic($clinicId, self::PROFESSIONAL_ROLES)
+        return $this->withProfessionalProfileInClinic($clinicId)
             ->with($this->professionalListingRelations())
             ->withCount($this->professionalListingCounts())
             ->orderBy('name')
@@ -136,6 +136,11 @@ class UserRepository implements UserRepositoryInterface
         return $user->fresh(['roles']);
     }
 
+    public function delete(User $user): void
+    {
+        $user->delete();
+    }
+
     public function find(string $id): ?User
     {
         return User::query()->find($id);
@@ -195,7 +200,7 @@ class UserRepository implements UserRepositoryInterface
 
     public function isProfessionalInClinic(string $userId, string $clinicId): bool
     {
-        return $this->hasRoleInClinic($userId, $clinicId, self::PROFESSIONAL_ROLES);
+        return $this->withProfessionalProfileInClinic($clinicId)->whereKey($userId)->exists();
     }
 
     public function hasRoleInClinic(string $userId, string $clinicId, array $roles): bool

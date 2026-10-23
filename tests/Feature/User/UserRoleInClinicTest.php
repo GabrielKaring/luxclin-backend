@@ -100,7 +100,7 @@ it('hasRoleInClinic independe do team ativo no registrar', function (): void {
         ->toBeTrue();
 });
 
-it('ignora vínculo da clínica apontando para papel de outra clínica', function (): void {
+it('hasRoleInClinic ignora vínculo da clínica apontando para papel de outra clínica', function (): void {
     $user = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
     DB::table('model_has_roles')->insert([
         'role_id' => Role::query()->where('clinic_id', $this->otherClinic->id)->where('name', 'professional')->sole()->id,
@@ -109,9 +109,7 @@ it('ignora vínculo da clínica apontando para papel de outra clínica', functio
         'clinic_id' => $this->clinic->id,
     ]);
 
-    expect($this->users->hasRoleInClinic($user->id, $this->clinic->id, ['professional']))->toBeFalse()
-        ->and($this->users->isProfessionalInClinic($user->id, $this->clinic->id))->toBeFalse()
-        ->and($this->users->professionalsForClinic($this->clinic->id)->pluck('id'))->not->toContain($user->id);
+    expect($this->users->hasRoleInClinic($user->id, $this->clinic->id, ['professional']))->toBeFalse();
 });
 
 it('hasRoleInClinic reconhece o papel global client atribuído na clínica', function (): void {

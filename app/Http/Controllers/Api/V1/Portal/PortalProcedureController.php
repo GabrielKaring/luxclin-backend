@@ -20,7 +20,7 @@ class PortalProcedureController extends Controller
         private readonly ProcedureService $procedures,
     ) {}
 
-    #[Endpoint('Procedimentos agendáveis', 'Lista os procedimentos que o cliente pode agendar pelo portal: ativos, liberados para agendamento online e com ao menos um profissional ativo da clínica vinculado. Clínica sem nenhum devolve lista vazia.')]
+    #[Endpoint('Procedimentos agendáveis', 'Lista os procedimentos que o cliente pode agendar pelo portal: ativos, liberados para agendamento online e com ao menos um profissional vinculado que esteja ativo e tenha perfil profissional na clínica. Clínica sem nenhum devolve lista vazia.')]
     #[Response(['data' => [['id' => 'uuid', 'name' => 'Limpeza de Pele', 'description' => null, 'duration_minutes' => 60, 'price' => '180.00']]], status: 200)]
     public function index(Request $request): AnonymousResourceCollection
     {

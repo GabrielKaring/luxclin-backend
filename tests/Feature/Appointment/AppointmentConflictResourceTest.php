@@ -34,11 +34,9 @@ beforeEach(function (): void {
 
     $this->client = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
 
-    $this->professional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true, 'name' => 'Carolina Mendes']);
-    $this->professional->assignRole('professional');
+    $this->professional = User::factory()->professional($this->clinic)->create(['is_active' => true, 'name' => 'Carolina Mendes']);
 
-    $this->otherProfessional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true, 'name' => 'Beatriz Lima']);
-    $this->otherProfessional->assignRole('professional');
+    $this->otherProfessional = User::factory()->professional($this->clinic)->create(['is_active' => true, 'name' => 'Beatriz Lima']);
 
     $this->room = Room::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'Sala 1']);
     $this->otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id, 'name' => 'Sala 2']);

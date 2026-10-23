@@ -6,9 +6,12 @@ use App\Enums\InvitationContext;
 use App\Enums\OnboardingStep;
 use App\Exceptions\ClinicProvisioningException;
 use App\Models\Clinic;
+use App\Models\ProfessionalProfile;
 use App\Models\UndeliverableAddress;
 use App\Models\User;
 use App\Notifications\ClinicOnboardingNotification;
+use App\Repositories\Contracts\ProfessionalProfileRepositoryInterface;
+use App\Repositories\Eloquent\ProfessionalProfileRepository;
 use App\Services\Clinic\ClinicProvisioningService;
 use App\Services\Mail\Contracts\MxResolverInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -89,6 +92,25 @@ it('recusa com mensagem própria quando o catálogo de permissões não foi seme
 
     expect(Clinic::query()->where('document', VALID_CNPJ)->exists())->toBeFalse()
         ->and(User::query()->where('email', 'ana@clinica.com')->exists())->toBeFalse();
+});
+
+it('não deixa clínica, owner nem papel gravados quando a criação do perfil profissional do owner falha', function (): void {
+    $this->app->instance(ProfessionalProfileRepositoryInterface::class, new class extends ProfessionalProfileRepository
+    {
+        public function saveForUser(User $user, ?string $jobTitle, ?string $councilRegistration): ProfessionalProfile
+        {
+            throw new RuntimeException('falha simulada na gravação do perfil');
+        }
+    });
+    $this->provisioning = app(ClinicProvisioningService::class);
+    $rolesBefore = DB::table('roles')->count();
+
+    expect(fn () => provisionClinic($this))->toThrow(RuntimeException::class, 'falha simulada na gravação do perfil');
+
+    expect(Clinic::query()->withTrashed()->where('document', VALID_CNPJ)->exists())->toBeFalse()
+        ->and(User::query()->withTrashed()->where('email', 'ana@clinica.com')->exists())->toBeFalse()
+        ->and(DB::table('roles')->count())->toBe($rolesBefore);
+    Notification::assertNothingSent();
 });
 
 it('recusa CNPJ inválido', function (): void {

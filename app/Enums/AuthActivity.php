@@ -13,4 +13,6 @@ enum AuthActivity: string
     case LoginLocked = 'login.locked';
 
     case PasswordChanged = 'password.changed';
+
+    case InviteResent = 'invite.resent';
 }

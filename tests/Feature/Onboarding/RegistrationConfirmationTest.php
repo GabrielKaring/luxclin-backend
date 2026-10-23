@@ -58,7 +58,7 @@ it('troca o link de confirmação do cadastro por uma sessão no mesmo formato d
         ->and($data['token_type'])->toBe('Bearer');
 });
 
-it('cria a clínica sem CNPJ, os papéis dela e o owner vinculado a ela com o papel owner, com nomes e e-mail da intenção', function (): void {
+it('cria a clínica sem CNPJ, os papéis dela e o owner vinculado a ela com o papel owner e perfil profissional sem função, com nomes e e-mail da intenção', function (): void {
     PassportProxyClient::configure();
     $token = confirmationTokenOfNewIntent();
 
@@ -78,7 +78,9 @@ it('cria a clínica sem CNPJ, os papéis dela e o owner vinculado a ela com o pa
     $papeisEsperados = collect(ClinicRole::cases())->map(fn (ClinicRole $papel): string => $papel->value)->sort()->values()->all();
 
     expect($papeisDaClinica)->toBe($papeisEsperados)
-        ->and(User::query()->where('email', CONFIRMATION_INTENT['email'])->sole()->clinic_id)->toBe($clinica->id);
+        ->and(User::query()->where('email', CONFIRMATION_INTENT['email'])->sole()->clinic_id)->toBe($clinica->id)
+        ->and(DB::table('professional_profiles')->where('user_id', $me['id'])->get(['clinic_id', 'job_title'])->map(fn (object $row): array => (array) $row)->all())
+        ->toBe([['clinic_id' => $clinica->id, 'job_title' => null]]);
 });
 
 it('inicia o teste gratuito de 14 dias contados da confirmação, não do cadastro', function (): void {

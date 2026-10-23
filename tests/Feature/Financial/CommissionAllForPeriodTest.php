@@ -233,7 +233,7 @@ it('entrega no período o profissional já desligado, com o nome que ele tinha',
         ->and($found->professional->trashed())->toBeTrue();
 });
 
-it('mantém a página do extrato sem o procedimento excluído do catálogo e sem o profissional desligado', function (): void {
+it('mantém a página do extrato sem o procedimento excluído do catálogo e com o profissional desligado', function (): void {
     $commission = allForPeriodCommission($this->clinic, $this->professional);
     $commission->procedure->delete();
     $this->professional->delete();
@@ -243,5 +243,5 @@ it('mantém a página do extrato sem o procedimento excluído do catálogo e sem
     $daPagina = $this->repository->paginate(null, '2026-05')->items()[0];
 
     expect($daPagina->procedure)->toBeNull()
-        ->and($daPagina->professional)->toBeNull();
+        ->and($daPagina->professional?->name)->toBe($this->professional->name);
 });

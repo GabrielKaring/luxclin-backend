@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Notifications;
 
+use App\Enums\ClinicRole;
 use App\Notifications\Concerns\LogsDeliveryFailure;
 use App\Notifications\Messages\LuxMailMessage;
 use Illuminate\Bus\Queueable;
@@ -18,6 +19,8 @@ class InviteUserNotification extends Notification implements ShouldQueue
         private readonly string $token,
         private readonly string $email,
         private readonly string $inviterName,
+        private readonly string $clinicName,
+        private readonly ClinicRole $role,
     ) {}
 
     public function via(): array
@@ -36,7 +39,7 @@ class InviteUserNotification extends Notification implements ShouldQueue
             ->eyebrow('Convite de equipe')
             ->preheader('Ative sua conta no Luxclin pelo link do convite.')
             ->greeting('Olá!')
-            ->line("{$this->inviterName} te convidou para acessar o Luxclin.")
+            ->line("{$this->inviterName} convidou você para a {$this->clinicName} no Luxclin, como {$this->role->label()}.")
             ->line('Clique no botão abaixo para definir sua senha e ativar sua conta. O link expira em 48 horas.')
             ->action('Ativar minha conta', $url)
             ->highlight('Se você não esperava este convite, ignore este e-mail.')

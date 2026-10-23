@@ -44,3 +44,4 @@ Route::post('/clients/{client}/documents', [ClientDocumentController::class, 'st
 Route::delete('/clients/{client}/documents/{id}', [ClientDocumentController::class, 'destroy'])->middleware('permission:medical-records.update')->whereUuid('id');
 Route::put('/clients/{client}', [ClientController::class, 'update'])->middleware('permission:patients.edit');
 Route::delete('/clients/{client}', [ClientController::class, 'destroy'])->middleware('permission:patients.delete');
+Route::delete('/clients/{client}/account', [ClientController::class, 'destroyAccount'])->middleware('permission:patients.delete');

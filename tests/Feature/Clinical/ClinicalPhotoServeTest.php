@@ -72,3 +72,16 @@ it('gera a URL assinada com a variante em minúsculas no caminho', function (str
     'original' => ['full', 'full'],
     'miniatura' => ['thumbnail', 'thumb'],
 ]);
+
+it('serve original e miniatura de foto gravada na chave anterior à pasta por clínica', function (): void {
+    $pastaLegada = "clinical-records/{$this->photo->clinical_record_id}";
+    $original = "{$pastaLegada}/".fake()->uuid().'.jpg';
+    $miniatura = "{$pastaLegada}/thumb_".fake()->uuid().'.jpg';
+    $this->photo->update(['path' => $original, 'thumbnail_path' => $miniatura]);
+    Storage::disk($this->disk)->put($original, 'ORIGINAL-LEGADO');
+    Storage::disk($this->disk)->put($miniatura, 'MINIATURA-LEGADA');
+    $photo = $this->photo->fresh();
+
+    expect($this->get(ClinicalPhotoUrl::full($photo))->assertOk()->streamedContent())->toBe('ORIGINAL-LEGADO')
+        ->and($this->get(ClinicalPhotoUrl::thumbnail($photo))->assertOk()->streamedContent())->toBe('MINIATURA-LEGADA');
+});

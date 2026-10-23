@@ -63,7 +63,7 @@ tags:
     description: 'Gestão de procedimentos da clínica'
   -
     name: Profissionais
-    description: 'Equipe que atende na clínica: listagem (também usada nos filtros de agenda e financeiro), cadastro com convite, edição, desativação e ausências'
+    description: 'Quem atende na clínica, decidido pelo perfil profissional e não pelo papel: listagem (também usada nos filtros de agenda e financeiro), cadastro com convite, edição, desativação e ausências'
   -
     name: Prontuário
     description: 'Registro da evolução clínica do paciente'
@@ -93,7 +93,7 @@ paths:
     get:
       summary: Disponibilidade
       operationId: disponibilidade
-      description: 'Retorna os slots livres do dia considerando profissional, sala e equipamentos. Só entram as salas compatíveis com o procedimento: a interseção das salas que abrigam os equipamentos exigidos, em que equipamento portátil (sem sala) não restringe; procedimento sem equipamento considera todas as salas ativas. O horário só é oferecido com todos os equipamentos exigidos livres. Horário que se sobrepõe a ausência do profissional, a manutenção de algum equipamento do procedimento ou a manutenção de todas as salas compatíveis não é oferecido. Profissional inativo ou equipamento do procedimento inativo devolve lista vazia. Os horários saem em UTC (ISO 8601 com Z)'
+      description: 'Retorna os slots livres do dia considerando profissional, sala e equipamentos. Só entram as salas compatíveis com o procedimento: a interseção das salas que abrigam os equipamentos exigidos, em que equipamento portátil (sem sala) não restringe; procedimento sem equipamento considera todas as salas ativas. O horário só é oferecido com todos os equipamentos exigidos livres. Horário que se sobrepõe a ausência do profissional, a manutenção de algum equipamento do procedimento ou a manutenção de todas as salas compatíveis não é oferecido. Profissional inativo ou sem perfil profissional na clínica, ou equipamento do procedimento inativo, devolve lista vazia. Os horários saem em UTC (ISO 8601 com Z)'
       parameters:
         -
           in: query
@@ -148,7 +148,7 @@ paths:
     get:
       summary: 'Profissionais por procedimento'
       operationId: profissionaisPorProcedimento
-      description: 'Lista os profissionais ativos que executam o procedimento'
+      description: 'Lista quem atende o procedimento: ativos, vinculados a ele e com perfil profissional na clínica, qualquer que seja o papel'
       parameters: []
       responses:
         200:
@@ -234,11 +234,43 @@ paths:
         required: true
         schema:
           type: string
+  /api/v1/appointments/unfinished:
+    get:
+      summary: 'Atendimentos não finalizados'
+      operationId: atendimentosNoFinalizados
+      description: 'Lista os atendimentos em andamento (in_progress) cujo término passou há mais de 60 minutos sem o prontuário finalizado; finalizar o prontuário conclui o atendimento e o tira da lista. Exige medical-records.create. Com medical-records.full-access saem os da clínica inteira; sem ela, só os do próprio profissional. Cada item traz client, professional, procedure, room e equipment_ids. Sem parâmetros. Devolve no máximo 50, por starts_at ascendente. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                  meta:
+                    total: 0
+                properties:
+                  data:
+                    type: array
+                    example: []
+                  meta:
+                    type: object
+                    properties:
+                      total:
+                        type: integer
+                        example: 0
+                        description: 'Quantos atendimentos não finalizados existem no recorte do ator, inclusive os que passam do limite de 50 da lista'
+                    required:
+                      - total
+      tags:
+        - Agendamentos
   /api/v1/appointments:
     get:
       summary: 'Listar agenda'
       operationId: listarAgenda
-      description: 'Lista os agendamentos de um dia (ou intervalo) para a grade de agenda'
+      description: 'Lista os agendamentos de um dia (ou intervalo) para a grade de agenda. Exige appointments.view-all ou appointments.view-own. Sem appointments.view-all, saem só os agendamentos do próprio profissional, em qualquer status, e o professional_id da query é ignorado sem erro. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel'
       parameters:
         -
           in: query
@@ -290,7 +322,7 @@ paths:
     post:
       summary: 'Criar agendamento'
       operationId: criarAgendamento
-      description: 'Cria um agendamento validando profissional, sala e todos os equipamentos do procedimento, que ficam reservados no horário (equipment_ids na resposta). Equipamento do procedimento inativo dá 422 em procedure_id ("O equipamento <nome> está inativo."), e sala que não abriga um equipamento fixo do procedimento dá 422 em room_id ("A sala selecionada não é compatível com o equipamento <nome>."). Profissional inativo dá 422 em professional_id, e o intervalo que se sobrepõe a uma ausência do profissional também; encostar no início ou no fim da ausência é aceito. Profissional, sala ou equipamento já ocupado dá 409 com conflict (o tipo), resource (o recurso e o intervalo do agendamento que o ocupa, o de início mais cedo) e a mensagem com o nome e o horário no fuso da clínica; resource fica de fora quando o agendamento concorrente que venceu a disputa não é mais encontrado'
+      description: 'Cria um agendamento validando profissional, sala e todos os equipamentos do procedimento, que ficam reservados no horário (equipment_ids na resposta). Equipamento do procedimento inativo dá 422 em procedure_id ("O equipamento <nome> está inativo."), e sala que não abriga um equipamento fixo do procedimento dá 422 em room_id ("A sala selecionada não é compatível com o equipamento <nome>."). Profissional inativo dá 422 em professional_id, e o intervalo que se sobrepõe a uma ausência do profissional também; encostar no início ou no fim da ausência é aceito. Profissional, sala ou equipamento já ocupado dá 409 com conflict (o tipo), resource (o recurso e o intervalo do agendamento que o ocupa, o de início mais cedo) e a mensagem com o nome e o horário no fuso da clínica; resource fica de fora quando o agendamento concorrente que venceu a disputa não é mais encontrado. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel'
       parameters: []
       responses:
         201:
@@ -466,10 +498,50 @@ paths:
                 - room_id
                 - starts_at
   '/api/v1/appointments/{id}':
+    get:
+      summary: 'Detalhar agendamento'
+      operationId: detalharAgendamento
+      description: 'Retorna um agendamento com client, professional, procedure, room e equipment_ids. Exige appointments.view-all ou appointments.view-own; sem appointments.view-all, só o agendamento do próprio profissional. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+        404:
+          description: 'Agendamento inexistente, de outra clínica, ou de outro profissional quando o ator não tem appointments.view-all.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+      tags:
+        - Agendamentos
     put:
       summary: 'Editar agendamento'
       operationId: editarAgendamento
-      description: 'Reagenda/edita um agendamento revalidando profissional, sala e todos os equipamentos do procedimento; a reserva de equipamentos acompanha o novo horário e o procedimento. Equipamento do procedimento inativo dá 422 em procedure_id ("O equipamento <nome> está inativo."), e sala que não abriga um equipamento fixo do procedimento dá 422 em room_id ("A sala selecionada não é compatível com o equipamento <nome>."). Trocar para um profissional inativo dá 422 em professional_id; manter o profissional que já está no agendamento, mesmo inativo, é aceito, para remarcar o que foi para revisão. Trocar o profissional ou o intervalo para cima de uma ausência do profissional dá 422 em professional_id; mantidos os dois, a edição passa mesmo que o agendamento já caia numa ausência. O conflito de recurso dá o mesmo 409 da criação, com conflict e resource; o próprio agendamento editado não conta como conflito'
+      description: 'Reagenda/edita um agendamento revalidando profissional, sala e todos os equipamentos do procedimento; a reserva de equipamentos acompanha o novo horário e o procedimento. Equipamento do procedimento inativo dá 422 em procedure_id ("O equipamento <nome> está inativo."), e sala que não abriga um equipamento fixo do procedimento dá 422 em room_id ("A sala selecionada não é compatível com o equipamento <nome>."). Trocar para um profissional inativo dá 422 em professional_id; manter o profissional que já está no agendamento, mesmo inativo, é aceito, para remarcar o que foi para revisão. Trocar o profissional ou o intervalo para cima de uma ausência do profissional dá 422 em professional_id; mantidos os dois, a edição passa mesmo que o agendamento já caia numa ausência. O conflito de recurso dá o mesmo 409 da criação, com conflict e resource; o próprio agendamento editado não conta como conflito. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel'
       parameters: []
       responses:
         200:
@@ -644,7 +716,7 @@ paths:
         in: path
         name: id
         description: 'The ID of the appointment.'
-        example: architecto
+        example: BcECdBDA-CdED-bFEA-CbCE-BcCdeBfbbebc
         required: true
         schema:
           type: string
@@ -652,7 +724,7 @@ paths:
     patch:
       summary: 'Confirmar agendamento'
       operationId: confirmarAgendamento
-      description: 'Move o agendamento pendente para confirmed'
+      description: 'Move o agendamento pendente para confirmed. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel'
       parameters: []
       responses:
         200:
@@ -682,7 +754,7 @@ paths:
     patch:
       summary: 'Cancelar agendamento'
       operationId: cancelarAgendamento
-      description: 'Cancela um agendamento com motivo obrigatório'
+      description: 'Cancela um agendamento com motivo obrigatório. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel'
       parameters: []
       responses:
         200:
@@ -725,7 +797,7 @@ paths:
     patch:
       summary: 'Marcar falta'
       operationId: marcarFalta
-      description: 'Move o agendamento que já começou para no_show. O intervalo deixa de bloquear a agenda, e o que dele ainda respeita a antecedência mínima volta a aceitar reserva'
+      description: 'Move o agendamento que já começou para no_show. O intervalo deixa de bloquear a agenda, e o que dele ainda respeita a antecedência mínima volta a aceitar reserva. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel'
       parameters: []
       responses:
         200:
@@ -755,7 +827,7 @@ paths:
     patch:
       summary: 'Iniciar atendimento'
       operationId: iniciarAtendimento
-      description: 'Move o agendamento para in_progress (check-in). Sem appointments.view-all, só o profissional do agendamento faz o check-in'
+      description: 'Move o agendamento para in_progress (check-in). Sem appointments.view-all, só o profissional do agendamento faz o check-in. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel'
       parameters: []
       responses:
         200:
@@ -4153,6 +4225,7 @@ paths:
                       - settings.manage-team
                       - billing.manage
                     is_active: true
+                    is_professional: false
                     pending_activation: false
                     email_verified_at: '2026-10-01T12:00:00.000000Z'
                     created_at: '2026-10-01T12:00:00.000000Z'
@@ -4338,6 +4411,9 @@ paths:
                       is_active:
                         type: boolean
                         example: true
+                      is_professional:
+                        type: boolean
+                        example: false
                       pending_activation:
                         type: boolean
                         example: false
@@ -4982,7 +5058,7 @@ paths:
     get:
       summary: 'Histórico de agendamentos'
       operationId: histricoDeAgendamentos
-      description: 'Retorna os agendamentos do cliente com paginação e filtro opcional por status'
+      description: 'Retorna os agendamentos do cliente com paginação e filtro opcional por status. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel'
       parameters:
         -
           in: query
@@ -5030,7 +5106,7 @@ paths:
     get:
       summary: 'Resumo do cliente'
       operationId: resumoDoCliente
-      description: 'Indicadores do paciente para o cabeçalho da ficha. completed_sessions, first_visit, last_visit e total_investment contam só os atendimentos concluídos: a quantidade, o início do mais antigo, o início do mais recente e a soma dos preços. first_visit é o "paciente desde": a data do primeiro atendimento concluído, não a do cadastro. total_investment é sempre number, e valor sem centavos pode chegar inteiro (720). next_appointment é o início do atendimento pendente ou confirmado mais próximo que começa depois de agora; cancelado, falta, em andamento e concluído ficam fora. Atendimento excluído não conta. Paciente sem atendimento devolve 0, null, null, null e 0. Datas em ISO 8601 UTC. Quem não tem patients.view nem medical-records.full-access só lê o paciente que atendeu; os demais recebem 404, como paciente de outra clínica'
+      description: 'Indicadores do paciente para o cabeçalho da ficha. completed_sessions, first_visit, last_visit e total_investment contam só os atendimentos concluídos: a quantidade, o início do mais antigo, o início do mais recente e a soma dos preços. first_visit é o "paciente desde": a data do primeiro atendimento concluído, não a do cadastro. total_investment é number, e valor sem centavos pode chegar inteiro (720); sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional. next_appointment é o início do atendimento pendente ou confirmado mais próximo que começa depois de agora; cancelado, falta, em andamento e concluído ficam fora. Atendimento excluído não conta. Paciente sem atendimento devolve 0, null, null, null e 0 (ou null em total_investment, pela regra do preço). Datas em ISO 8601 UTC. Quem não tem patients.view nem medical-records.full-access só lê o paciente que atendeu; os demais recebem 404, como paciente de outra clínica'
       parameters: []
       responses:
         200:
@@ -5072,7 +5148,8 @@ paths:
                       total_investment:
                         type: number
                         example: 4820.5
-                        description: 'Soma dos preços dos concluídos; sem centavos pode chegar inteiro'
+                        description: 'Soma dos preços dos concluídos; sem centavos pode chegar inteiro. null para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal'
+                        nullable: true
                     required:
                       - completed_sessions
                       - first_visit
@@ -5184,6 +5261,142 @@ paths:
                   message:
                     type: string
                     example: 'Recurso não encontrado.'
+      tags:
+        - Clientes
+    parameters:
+      -
+        in: path
+        name: client_id
+        description: 'The ID of the client.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/clients/{client_id}/account':
+    delete:
+      summary: 'Excluir paciente'
+      operationId: excluirPaciente
+      description: 'Exclusão lógica do paciente já inativado, sem agendamento pendente ou confirmado pela frente e sem solicitação LGPD pendente: ele sai de Clientes, da agenda e dos seletores, não entra mais no portal (o login responde INVALID_CREDENTIALS) e tem as sessões e os links pendentes revogados. Agendamentos, prontuário e comissões continuam com o nome dele. O e-mail e o CPF continuam ocupados: recadastrar responde 422 no e-mail e 409 no CPF. Paciente de outra clínica, inexistente ou que não é cliente responde 404'
+      parameters: []
+      responses:
+        204:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                example: []
+        403:
+          description: 'sem patients.delete'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        404:
+          description: 'paciente de outra clínica, inexistente ou alvo que não é cliente'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+        409:
+          description: ''
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  -
+                    description: 'o paciente está ativo'
+                    type: object
+                    example:
+                      error: true
+                      code: RESOURCE_CONFLICT
+                      message: 'Inative o paciente antes de excluí-lo.'
+                      suggestions: []
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: RESOURCE_CONFLICT
+                      message:
+                        type: string
+                        example: 'Inative o paciente antes de excluí-lo.'
+                      suggestions:
+                        type: array
+                        example: []
+                  -
+                    description: 'há agendamento pendente ou confirmado que ainda vai começar'
+                    type: object
+                    example:
+                      error: true
+                      code: RESOURCE_CONFLICT
+                      message: 'O paciente tem agendamento futuro; cancele antes de excluir.'
+                      suggestions: []
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: RESOURCE_CONFLICT
+                      message:
+                        type: string
+                        example: 'O paciente tem agendamento futuro; cancele antes de excluir.'
+                      suggestions:
+                        type: array
+                        example: []
+                  -
+                    description: 'há solicitação LGPD pendente, de qualquer tipo'
+                    type: object
+                    example:
+                      error: true
+                      code: RESOURCE_CONFLICT
+                      message: 'O paciente tem solicitação LGPD pendente; atenda antes de excluir.'
+                      suggestions: []
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: RESOURCE_CONFLICT
+                      message:
+                        type: string
+                        example: 'O paciente tem solicitação LGPD pendente; atenda antes de excluir.'
+                      suggestions:
+                        type: array
+                        example: []
       tags:
         - Clientes
     parameters:
@@ -8569,7 +8782,7 @@ paths:
     get:
       summary: 'Procedimentos agendáveis'
       operationId: procedimentosAgendveis
-      description: 'Lista os procedimentos que o cliente pode agendar pelo portal: ativos, liberados para agendamento online e com ao menos um profissional ativo da clínica vinculado. Clínica sem nenhum devolve lista vazia.'
+      description: 'Lista os procedimentos que o cliente pode agendar pelo portal: ativos, liberados para agendamento online e com ao menos um profissional vinculado que esteja ativo e tenha perfil profissional na clínica. Clínica sem nenhum devolve lista vazia.'
       parameters: []
       responses:
         200:
@@ -8687,7 +8900,7 @@ paths:
     get:
       summary: 'Meus agendamentos'
       operationId: meusAgendamentos
-      description: 'Lista os agendamentos do cliente autenticado. `scope` recorta por tempo e `status` por situação — os dois eixos são independentes e se combinam.'
+      description: 'Lista os agendamentos do cliente autenticado. `scope` recorta por tempo e `status` por situação — os dois eixos são independentes e se combinam. price (string decimal) sai preenchido: o paciente vê o preço dos próprios agendamentos'
       parameters:
         -
           in: query
@@ -8761,7 +8974,7 @@ paths:
     post:
       summary: 'Agendar procedimento'
       operationId: agendarProcedimento
-      description: 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id. O professional_id enviado inativo ou que não realiza o procedimento dá 422 em professional_id. Se o enviado não puder atender o horário (ausência ou agenda ocupada), outro profissional ativo habilitado assume, então o professional da resposta pode ser diferente do enviado. Quando ninguém atende o horário, inclusive pela ausência do enviado, a recusa sai em 422 em starts_at.'
+      description: 'Cria um agendamento online. Só aceita procedimentos com available_online = true; os demais são recusados com 422 em procedure_id. O professional_id enviado inativo ou que não realiza o procedimento dá 422 em professional_id. Se o enviado não puder atender o horário (ausência ou agenda ocupada), outro profissional ativo, habilitado e com perfil profissional na clínica assume, então o professional da resposta pode ser diferente do enviado. Quando ninguém atende o horário, inclusive pela ausência do enviado, a recusa sai em 422 em starts_at. price (string decimal) sai preenchido: o paciente vê o preço dos próprios agendamentos'
       parameters: []
       responses:
         201:
@@ -8874,7 +9087,7 @@ paths:
     patch:
       summary: 'Cancelar meu agendamento'
       operationId: cancelarMeuAgendamento
-      description: 'Cancela um agendamento com validação de 24h de antecedência'
+      description: 'Cancela um agendamento com validação de 24h de antecedência. price (string decimal) sai preenchido: o paciente vê o preço dos próprios agendamentos'
       parameters: []
       responses:
         200:
@@ -8939,6 +9152,30 @@ paths:
                   data:
                     type: array
                     example: []
+        409:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                  message: 'Já existe uma solicitação pendente deste tipo para este paciente.'
+                  suggestions: []
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+                  message:
+                    type: string
+                    example: 'Já existe uma solicitação pendente deste tipo para este paciente.'
+                  suggestions:
+                    type: array
+                    example: []
       tags:
         - 'Privacidade (LGPD)'
       requestBody:
@@ -8978,6 +9215,106 @@ paths:
                     example: []
       tags:
         - 'Privacidade (LGPD)'
+    post:
+      summary: 'Registrar solicitação em nome do titular'
+      operationId: registrarSolicitaoEmNomeDoTitular
+      description: 'Quem tem privacy.manage registra a solicitação de um paciente da clínica, com o canal pelo qual o pedido chegou. Paciente já anonimizado é recusado com 409, qualquer que seja o tipo'
+      parameters: []
+      responses:
+        201:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data: []
+                properties:
+                  data:
+                    type: array
+                    example: []
+        409:
+          description: ''
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  -
+                    description: 'o paciente já foi anonimizado, qualquer que seja o tipo'
+                    type: object
+                    example:
+                      error: true
+                      code: RESOURCE_CONFLICT
+                      message: 'Este paciente já foi anonimizado.'
+                      suggestions: []
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: RESOURCE_CONFLICT
+                      message:
+                        type: string
+                        example: 'Este paciente já foi anonimizado.'
+                      suggestions:
+                        type: array
+                        example: []
+                  -
+                    description: 'já há solicitação pendente do mesmo tipo'
+                    type: object
+                    example:
+                      error: true
+                      code: RESOURCE_CONFLICT
+                      message: 'Já existe uma solicitação pendente deste tipo para este paciente.'
+                      suggestions: []
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: RESOURCE_CONFLICT
+                      message:
+                        type: string
+                        example: 'Já existe uma solicitação pendente deste tipo para este paciente.'
+                      suggestions:
+                        type: array
+                        example: []
+      tags:
+        - 'Privacidade (LGPD)'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type:
+                  type: string
+                  description: 'Tipo de solicitação: export (portabilidade) ou deletion (exclusão).'
+                  example: deletion
+                  enum:
+                    - export
+                    - deletion
+                channel:
+                  type: string
+                  description: 'Canal pelo qual o paciente fez o pedido: in_person, phone, email, whatsapp ou other.'
+                  example: phone
+                  enum:
+                    - in_person
+                    - phone
+                    - email
+                    - whatsapp
+                    - other
+                notes:
+                  type: string
+                  description: 'Observação sobre o atendimento do pedido, até 500 caracteres. O campo value não pode ter mais de 500 caracteres.'
+                  example: 'Paciente ligou pedindo a exclusão dos dados.'
+                  nullable: true
+              required:
+                - type
+                - channel
     parameters:
       -
         in: path
@@ -9037,7 +9374,7 @@ paths:
     post:
       summary: 'Executar anonimização'
       operationId: executarAnonimizao
-      description: 'Executa a exclusão, com privacy.manage, anonimizando o titular e removendo as fotos, preservando os registros clínicos'
+      description: 'Executa a exclusão, com privacy.manage, anonimizando o titular e removendo as fotos e encerrando as sessões dele, preservando os registros clínicos'
       parameters: []
       responses:
         200:
@@ -9842,7 +10179,7 @@ paths:
     get:
       summary: 'Listar profissionais'
       operationId: listarProfissionais
-      description: 'Lista quem atende na clínica autenticada (papel professional ou owner), incluindo inativos, ordenados por nome'
+      description: 'Lista quem tem perfil profissional na clínica autenticada, qualquer que seja o papel, incluindo inativos, ordenados por nome'
       parameters: []
       responses:
         200:
@@ -9857,6 +10194,7 @@ paths:
                       id: uuid
                       name: 'Ana Lima'
                       email: ana@example.com
+                      role: professional
                       is_owner: false
                       is_active: true
                       pending_activation: false
@@ -9890,6 +10228,7 @@ paths:
                         id: uuid
                         name: 'Ana Lima'
                         email: ana@example.com
+                        role: professional
                         is_owner: false
                         is_active: true
                         pending_activation: false
@@ -9928,6 +10267,10 @@ paths:
                           type: string
                           example: ana@example.com
                           description: 'E-mail de acesso'
+                        role:
+                          type: string
+                          example: professional
+                          description: 'Papel na clínica (owner, admin, professional ou receptionist); decide as permissões, não quem atende'
                         is_owner:
                           type: boolean
                           example: false
@@ -9943,12 +10286,12 @@ paths:
                         job_title:
                           type: string
                           example: 'Biomédica esteta'
-                          description: 'Função; null sem perfil profissional'
+                          description: 'Função; null quando o perfil não tem função'
                           nullable: true
                         council_registration:
                           type: string
                           example: 'CRBM 12345'
-                          description: 'Registro no conselho de classe; null sem perfil ou sem registro'
+                          description: 'Registro no conselho de classe; null sem registro'
                           nullable: true
                         specialties:
                           type: array
@@ -10016,6 +10359,7 @@ paths:
                           nullable: true
                     required:
                       - email
+                      - role
                       - is_owner
                       - is_active
                       - pending_activation
@@ -10031,7 +10375,7 @@ paths:
     post:
       summary: 'Cadastrar profissional'
       operationId: cadastrarProfissional
-      description: 'Cria o usuário com papel professional, a função, o registro e os vínculos com procedimentos, e envia o convite para definir a senha. E-mail já usado, inclusive por conta removida, dá 422'
+      description: 'Cria o usuário com o papel informado em role (professional quando omitido), o perfil profissional com função e registro e os vínculos com procedimentos, e envia o convite para definir a senha. Papel diferente de professional exige users.manage e, sem ela, dá 403 sem criar nada. role owner ou desconhecido dá 422. O papel decide só as permissões: uma recepcionista que atende aparece na agenda, mas não abre prontuário nem vê a própria comissão até a clínica liberar essas permissões para o papel. E-mail já usado, inclusive por conta removida, dá 422'
       parameters: []
       responses:
         201:
@@ -10045,6 +10389,7 @@ paths:
                     id: uuid
                     name: 'Ana Lima'
                     email: ana@example.com
+                    role: professional
                     is_owner: false
                     is_active: true
                     pending_activation: true
@@ -10083,6 +10428,9 @@ paths:
                       email:
                         type: string
                         example: ana@example.com
+                      role:
+                        type: string
+                        example: professional
                       is_owner:
                         type: boolean
                         example: false
@@ -10155,6 +10503,26 @@ paths:
                           reason:
                             type: string
                             example: Férias
+        403:
+          description: 'papel diferente de professional sem users.manage'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
       tags:
         - Profissionais
       requestBody:
@@ -10188,6 +10556,15 @@ paths:
                   type: string
                   description: 'E-mail de acesso, único no sistema; recebe o convite para definir a senha. O campo value deve ser um e-mail válido. O campo value não pode ter mais de 255 caracteres.'
                   example: ana@luxclin.app.br
+                role:
+                  type: string
+                  description: 'Papel na clínica. Omitido ou nulo vale professional; papel diferente de professional exige a permissão users.manage.'
+                  example: professional
+                  enum:
+                    - admin
+                    - professional
+                    - receptionist
+                  nullable: true
               required:
                 - name
                 - job_title
@@ -10196,7 +10573,7 @@ paths:
     put:
       summary: 'Editar profissional'
       operationId: editarProfissional
-      description: 'Atualiza nome, função, registro, vínculos com procedimentos e status de quem atende na clínica, inclusive do próprio usuário. O e-mail não é editável. procedure_ids substitui os vínculos com procedimentos ativos (omitido remove todos) e preserva os vínculos com procedimentos inativos. is_active omitido mantém o status. Um corpo só com is_active muda apenas o status e preserva nome, função, registro e vínculos; com qualquer outro campo junto, a edição substitui todos os dados. Mudar o status do owner ou o próprio dá 403, e reenviar o status atual não conta como mudança. Desativar manda para revisão os agendamentos pendentes ou confirmados que ainda vão começar: voltam para pendente com o motivo em review_reason, e flagged_for_review diz quantos foram marcados. Reativar não os devolve. Usuário de outra clínica ou que não atende dá 404'
+      description: 'Atualiza nome, função, registro, vínculos com procedimentos e status de quem atende na clínica, inclusive do próprio usuário. O e-mail não é editável. procedure_ids substitui os vínculos com procedimentos ativos (omitido remove todos) e preserva os vínculos com procedimentos inativos. is_active omitido mantém o status. Um corpo só com is_active muda apenas o status e preserva nome, função, registro e vínculos; com qualquer outro campo junto, a edição substitui todos os dados. Mudar o status do owner ou o próprio dá 403, e reenviar o status atual não conta como mudança. Desativar manda para revisão os agendamentos pendentes ou confirmados que ainda vão começar: voltam para pendente com o motivo em review_reason, e flagged_for_review diz quantos foram marcados. Reativar não os devolve. Usuário de outra clínica ou sem perfil profissional dá 404'
       parameters: []
       responses:
         200:
@@ -10213,6 +10590,7 @@ paths:
                         id: uuid
                         name: 'Ana Lima'
                         email: ana@example.com
+                        role: professional
                         is_owner: false
                         is_active: true
                         pending_activation: false
@@ -10251,6 +10629,9 @@ paths:
                           email:
                             type: string
                             example: ana@example.com
+                          role:
+                            type: string
+                            example: professional
                           is_owner:
                             type: boolean
                             example: false
@@ -10331,6 +10712,7 @@ paths:
                         id: uuid
                         name: 'Ana Lima'
                         email: ana@example.com
+                        role: professional
                         is_owner: false
                         is_active: false
                         pending_activation: false
@@ -10370,6 +10752,9 @@ paths:
                           email:
                             type: string
                             example: ana@example.com
+                          role:
+                            type: string
+                            example: professional
                           is_owner:
                             type: boolean
                             example: false
@@ -10517,7 +10902,7 @@ paths:
     get:
       summary: 'Listar ausências do profissional'
       operationId: listarAusnciasDoProfissional
-      description: 'Ausências que ainda não terminaram, pela data de início. Usuário de outra clínica ou que não atende dá 404'
+      description: 'Ausências que ainda não terminaram, pela data de início. Usuário de outra clínica ou sem perfil profissional dá 404'
       parameters: []
       responses:
         200:
@@ -10858,7 +11243,7 @@ paths:
       tags:
         - Prontuário
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema:
@@ -10866,8 +11251,9 @@ paths:
               properties:
                 notes:
                   type: string
-                  description: 'Evolução clínica da sessão (texto livre). O campo value não pode ter mais de 10000 caracteres.'
+                  description: 'Evolução clínica da sessão (texto livre). Opcional no rascunho; obrigatória para finalizar. O campo value não pode ter mais de 10000 caracteres.'
                   example: 'Paciente evoluiu bem, sem intercorrências.'
+                  nullable: true
                 skin_observations:
                   type: array
                   description: 'O campo value não pode ter mais de 255 caracteres.'
@@ -10882,8 +11268,6 @@ paths:
                     - 'n'
                   items:
                     type: string
-              required:
-                - notes
     parameters:
       -
         in: path
@@ -10957,7 +11341,7 @@ paths:
     post:
       summary: 'Finalizar prontuário'
       operationId: finalizarPronturio
-      description: 'Torna o prontuário imutável e conclui o atendimento'
+      description: 'Torna o prontuário imutável e conclui o atendimento; exige a evolução da sessão'
       parameters: []
       responses:
         200:
@@ -10972,6 +11356,38 @@ paths:
                   data:
                     type: array
                     example: []
+        422:
+          description: 'prontuário sem evolução'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    notes:
+                      - 'Registre a evolução da sessão antes de finalizar.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      notes:
+                        type: array
+                        example:
+                          - 'Registre a evolução da sessão antes de finalizar.'
+                        items:
+                          type: string
       tags:
         - Prontuário
     parameters:
@@ -11048,7 +11464,7 @@ paths:
       tags:
         - Prontuário
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema:
@@ -11056,8 +11472,9 @@ paths:
               properties:
                 notes:
                   type: string
-                  description: 'Evolução clínica da sessão (texto livre). O campo value não pode ter mais de 10000 caracteres.'
+                  description: 'Evolução clínica da sessão (texto livre). Opcional no rascunho; obrigatória para finalizar. O campo value não pode ter mais de 10000 caracteres.'
                   example: 'Paciente evoluiu bem, sem intercorrências.'
+                  nullable: true
                 skin_observations:
                   type: array
                   description: 'O campo value não pode ter mais de 255 caracteres.'
@@ -11072,8 +11489,6 @@ paths:
                     - 'n'
                   items:
                     type: string
-              required:
-                - notes
     parameters:
       -
         in: path
@@ -12107,7 +12522,7 @@ paths:
     get:
       summary: 'Listar usuários'
       operationId: listarUsurios
-      description: 'Lista usuários da clínica com paginação (15/pág) e busca opcional'
+      description: 'Lista a equipe da clínica (owner, admin, profissional e recepção, ativos e inativos), com paginação (15/pág) e busca opcional por nome ou e-mail. Clientes do portal não entram'
       parameters: []
       responses:
         200:
@@ -12117,17 +12532,109 @@ paths:
               schema:
                 type: object
                 example:
-                  data: []
+                  data:
+                    -
+                      id: 01900000-0000-7000-8000-000000000002
+                      name: 'Ana Lima'
+                      email: ana@luxclin.app.br
+                      pending_email: null
+                      clinic_id: 01900000-0000-7000-8000-000000000010
+                      roles:
+                        - professional
+                      permissions:
+                        - appointments.check-in
+                        - appointments.view-own
+                        - medical-records.view
+                      is_active: true
+                      is_professional: true
+                      pending_activation: true
+                      email_verified_at: null
+                      created_at: '2026-10-21T12:00:00.000000Z'
+                      setup_tour_completed_at: null
                 properties:
                   data:
                     type: array
-                    example: []
+                    example:
+                      -
+                        id: 01900000-0000-7000-8000-000000000002
+                        name: 'Ana Lima'
+                        email: ana@luxclin.app.br
+                        pending_email: null
+                        clinic_id: 01900000-0000-7000-8000-000000000010
+                        roles:
+                          - professional
+                        permissions:
+                          - appointments.check-in
+                          - appointments.view-own
+                          - medical-records.view
+                        is_active: true
+                        is_professional: true
+                        pending_activation: true
+                        email_verified_at: null
+                        created_at: '2026-10-21T12:00:00.000000Z'
+                        setup_tour_completed_at: null
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          example: 01900000-0000-7000-8000-000000000002
+                        name:
+                          type: string
+                          example: 'Ana Lima'
+                        email:
+                          type: string
+                          example: ana@luxclin.app.br
+                        pending_email:
+                          type: string
+                          example: null
+                          nullable: true
+                        clinic_id:
+                          type: string
+                          example: 01900000-0000-7000-8000-000000000010
+                        roles:
+                          type: array
+                          example:
+                            - professional
+                          items:
+                            type: string
+                        permissions:
+                          type: array
+                          example:
+                            - appointments.check-in
+                            - appointments.view-own
+                            - medical-records.view
+                          items:
+                            type: string
+                        is_active:
+                          type: boolean
+                          example: true
+                        is_professional:
+                          type: boolean
+                          example: true
+                          description: 'Tem perfil profissional, ou seja, atende na clínica'
+                        pending_activation:
+                          type: boolean
+                          example: true
+                        email_verified_at:
+                          type: string
+                          example: null
+                          nullable: true
+                        created_at:
+                          type: string
+                          example: '2026-10-21T12:00:00.000000Z'
+                        setup_tour_completed_at:
+                          type: string
+                          example: null
+                          nullable: true
+                    required:
+                      - is_professional
       tags:
         - Usuários
     post:
       summary: 'Criar usuário'
       operationId: criarUsurio
-      description: 'Cria usuário e envia e-mail de convite para definição de senha'
+      description: 'Cria usuário e envia e-mail de convite para definição de senha. Com role professional, ou owner com is_professional verdadeiro, cria na mesma transação o perfil profissional (função e registro) e os vínculos com procedimentos, com as mesmas regras do cadastro de profissional: a pessoa passa a aparecer em Profissionais, na agenda e nos procedimentos. Com admin ou receptionist, job_title, council_registration, procedure_ids e is_professional são ignorados e nenhum perfil é criado. Convidar owner sem ser owner dá 403'
       parameters: []
       responses:
         201:
@@ -12137,11 +12644,133 @@ paths:
               schema:
                 type: object
                 example:
-                  data: []
+                  data:
+                    id: 01900000-0000-7000-8000-000000000002
+                    name: 'Ana Lima'
+                    email: ana@luxclin.app.br
+                    pending_email: null
+                    clinic_id: 01900000-0000-7000-8000-000000000010
+                    roles:
+                      - professional
+                    permissions:
+                      - appointments.check-in
+                      - appointments.view-own
+                      - medical-records.view
+                    is_active: true
+                    is_professional: true
+                    pending_activation: true
+                    email_verified_at: null
+                    created_at: '2026-10-21T12:00:00.000000Z'
+                    setup_tour_completed_at: null
                 properties:
                   data:
-                    type: array
-                    example: []
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 01900000-0000-7000-8000-000000000002
+                      name:
+                        type: string
+                        example: 'Ana Lima'
+                      email:
+                        type: string
+                        example: ana@luxclin.app.br
+                      pending_email:
+                        type: string
+                        example: null
+                        nullable: true
+                      clinic_id:
+                        type: string
+                        example: 01900000-0000-7000-8000-000000000010
+                      roles:
+                        type: array
+                        example:
+                          - professional
+                        items:
+                          type: string
+                      permissions:
+                        type: array
+                        example:
+                          - appointments.check-in
+                          - appointments.view-own
+                          - medical-records.view
+                        items:
+                          type: string
+                      is_active:
+                        type: boolean
+                        example: true
+                      is_professional:
+                        type: boolean
+                        example: true
+                        description: 'Tem perfil profissional, ou seja, atende na clínica'
+                      pending_activation:
+                        type: boolean
+                        example: true
+                      email_verified_at:
+                        type: string
+                        example: null
+                        nullable: true
+                      created_at:
+                        type: string
+                        example: '2026-10-21T12:00:00.000000Z'
+                      setup_tour_completed_at:
+                        type: string
+                        example: null
+                        nullable: true
+                    required:
+                      - is_professional
+        403:
+          description: 'convite de owner por quem não é owner'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        422:
+          description: 'role professional, ou owner com is_professional, sem job_title; nada é criado'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    job_title:
+                      - 'A função é obrigatória.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      job_title:
+                        type: array
+                        example:
+                          - 'A função é obrigatória.'
+                        items:
+                          type: string
       tags:
         - Usuários
       requestBody:
@@ -12168,6 +12797,26 @@ paths:
                     - admin
                     - professional
                     - receptionist
+                is_professional:
+                  type: boolean
+                  description: 'Só com role owner: verdadeiro cria também o perfil profissional e exige job_title. Ignorado nos outros papéis.'
+                  example: false
+                job_title:
+                  type: string
+                  description: 'Função exibida na equipe (até 80 caracteres). Obrigatória com role professional, ou owner com is_professional verdadeiro; ignorada nos outros casos.'
+                  example: 'Biomédica esteta'
+                council_registration:
+                  type: string
+                  description: 'Registro no conselho de classe (até 40 caracteres). Nulo ou omitido deixa sem registro. O campo value não pode ter mais de 40 caracteres.'
+                  example: 'CRBM 12345'
+                  nullable: true
+                procedure_ids:
+                  type: array
+                  description: 'O campo value deve ser um UUID válido.'
+                  example:
+                    - a4855dc5-0acb-33c3-b921-f4291f719ca0
+                  items:
+                    type: string
               required:
                 - name
                 - email
@@ -12176,7 +12825,7 @@ paths:
     put:
       summary: 'Editar usuário'
       operationId: editarUsurio
-      description: 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário. Desativar manda para revisão os agendamentos pendentes ou confirmados do usuário que ainda vão começar: voltam para pendente com o motivo em review_reason. Tirar o papel de profissional de um usuário ativo faz o mesmo, com o mesmo motivo. Reativar não os devolve. O papel de um owner não pode ser alterado: enviar outro papel para um owner responde 403'
+      description: 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário. Desativar manda para revisão os agendamentos pendentes ou confirmados do usuário que ainda vão começar: voltam para pendente com o motivo em review_reason. Reativar não os devolve. Com role professional, ou owner com is_professional verdadeiro, quem ainda não tem perfil profissional ganha o perfil (função e registro) e os vínculos com procedimentos na mesma transação, com as mesmas regras do cadastro de profissional; sem job_title responde 422 e nada é alterado. Quem já tem perfil não o tem alterado por aqui: job_title, council_registration e procedure_ids enviados são validados e ignorados. Com admin ou receptionist, esses campos e is_professional são ignorados sem validação. Rebaixar quem tem perfil mantém o perfil. O papel de um owner não pode ser alterado: enviar outro papel para um owner responde 403. Usuário de outra clínica ou cliente do portal responde 404'
       parameters: []
       responses:
         200:
@@ -12186,11 +12835,113 @@ paths:
               schema:
                 type: object
                 example:
-                  data: []
+                  data:
+                    id: 01900000-0000-7000-8000-000000000002
+                    name: 'Ana Lima'
+                    email: ana@luxclin.app.br
+                    pending_email: null
+                    clinic_id: 01900000-0000-7000-8000-000000000010
+                    roles:
+                      - professional
+                    permissions:
+                      - appointments.check-in
+                      - appointments.view-own
+                      - medical-records.view
+                    is_active: true
+                    is_professional: true
+                    pending_activation: true
+                    email_verified_at: null
+                    created_at: '2026-10-21T12:00:00.000000Z'
+                    setup_tour_completed_at: null
                 properties:
                   data:
-                    type: array
-                    example: []
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 01900000-0000-7000-8000-000000000002
+                      name:
+                        type: string
+                        example: 'Ana Lima'
+                      email:
+                        type: string
+                        example: ana@luxclin.app.br
+                      pending_email:
+                        type: string
+                        example: null
+                        nullable: true
+                      clinic_id:
+                        type: string
+                        example: 01900000-0000-7000-8000-000000000010
+                      roles:
+                        type: array
+                        example:
+                          - professional
+                        items:
+                          type: string
+                      permissions:
+                        type: array
+                        example:
+                          - appointments.check-in
+                          - appointments.view-own
+                          - medical-records.view
+                        items:
+                          type: string
+                      is_active:
+                        type: boolean
+                        example: true
+                      is_professional:
+                        type: boolean
+                        example: true
+                        description: 'Tem perfil profissional, ou seja, atende na clínica'
+                      pending_activation:
+                        type: boolean
+                        example: true
+                      email_verified_at:
+                        type: string
+                        example: null
+                        nullable: true
+                      created_at:
+                        type: string
+                        example: '2026-10-21T12:00:00.000000Z'
+                      setup_tour_completed_at:
+                        type: string
+                        example: null
+                        nullable: true
+                    required:
+                      - is_professional
+        422:
+          description: 'role professional, ou owner com is_professional, para quem não tem perfil profissional, sem job_title; nada é alterado'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    job_title:
+                      - 'A função é obrigatória.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      job_title:
+                        type: array
+                        example:
+                          - 'A função é obrigatória.'
+                        items:
+                          type: string
       tags:
         - Usuários
       requestBody:
@@ -12217,10 +12968,339 @@ paths:
                   type: boolean
                   description: 'Status do usuário (true = ativo, false = inativo).'
                   example: true
+                is_professional:
+                  type: boolean
+                  description: 'Só com role owner: verdadeiro cria o perfil profissional de quem ainda não tem e exige job_title. Ignorado nos outros papéis.'
+                  example: false
+                job_title:
+                  type: string
+                  description: 'Função exibida na equipe (até 80 caracteres). Obrigatória com role professional, ou owner com is_professional verdadeiro, quando o usuário ainda não tem perfil profissional; ignorada nos outros casos.'
+                  example: 'Biomédica esteta'
+                council_registration:
+                  type: string
+                  description: 'Registro no conselho de classe (até 40 caracteres). Nulo ou omitido deixa sem registro. O campo value não pode ter mais de 40 caracteres.'
+                  example: 'CRBM 12345'
+                  nullable: true
+                procedure_ids:
+                  type: array
+                  description: 'O campo value deve ser um UUID válido.'
+                  example:
+                    - 6ff8f7f6-1eb3-3525-be4a-3932c805afed
+                  items:
+                    type: string
               required:
                 - name
                 - role
                 - is_active
+    delete:
+      summary: 'Excluir usuário'
+      operationId: excluirUsurio
+      description: 'Exclusão lógica de quem já foi desativado: a pessoa sai de Usuários, Profissionais, da agenda e dos seletores, não entra mais (o login responde INVALID_CREDENTIALS) e tem as sessões e os links pendentes revogados. Agendamentos, comissões, prontuários e a trilha de auditoria continuam com o nome dela. O e-mail não volta a ficar livre para outro cadastro. Owner e o próprio usuário não são excluídos (403); usuário de outra clínica, inexistente ou cliente do portal responde 404'
+      parameters: []
+      responses:
+        204:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                example: []
+        403:
+          description: 'alvo owner ou o próprio usuário'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        404:
+          description: 'usuário de outra clínica, inexistente ou cliente do portal'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+        409:
+          description: 'o usuário está ativo'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                  message: 'Desative o usuário antes de excluí-lo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+                  message:
+                    type: string
+                    example: 'Desative o usuário antes de excluí-lo.'
+      tags:
+        - Usuários
+    parameters:
+      -
+        in: path
+        name: user_id
+        description: 'The ID of the user.'
+        example: architecto
+        required: true
+        schema:
+          type: string
+  '/api/v1/users/{user_id}/resend-invite':
+    post:
+      summary: 'Reenviar o convite'
+      operationId: reenviarOConvite
+      description: 'Gera um link novo de definição de senha para quem ainda não ativou a conta e reenvia o e-mail de convite, com quem reenviou como remetente e a clínica e o papel do convidado. O link anterior deixa de valer. Cada reenvio entra na trilha de auditoria do convidado. Usuário de outra clínica ou cliente do portal responde 404; convite de owner reenviado por quem não é owner responde 403'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    id: 01900000-0000-7000-8000-000000000002
+                    name: 'Ana Lima'
+                    email: ana@luxclin.app.br
+                    pending_email: null
+                    clinic_id: 01900000-0000-7000-8000-000000000010
+                    roles:
+                      - professional
+                    permissions:
+                      - appointments.check-in
+                      - appointments.view-own
+                      - medical-records.view
+                    is_active: true
+                    is_professional: true
+                    pending_activation: true
+                    email_verified_at: null
+                    created_at: '2026-10-21T12:00:00.000000Z'
+                    setup_tour_completed_at: null
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 01900000-0000-7000-8000-000000000002
+                      name:
+                        type: string
+                        example: 'Ana Lima'
+                      email:
+                        type: string
+                        example: ana@luxclin.app.br
+                      pending_email:
+                        type: string
+                        example: null
+                        nullable: true
+                      clinic_id:
+                        type: string
+                        example: 01900000-0000-7000-8000-000000000010
+                      roles:
+                        type: array
+                        example:
+                          - professional
+                        items:
+                          type: string
+                      permissions:
+                        type: array
+                        example:
+                          - appointments.check-in
+                          - appointments.view-own
+                          - medical-records.view
+                        items:
+                          type: string
+                      is_active:
+                        type: boolean
+                        example: true
+                      is_professional:
+                        type: boolean
+                        example: true
+                        description: 'Tem perfil profissional, ou seja, atende na clínica'
+                      pending_activation:
+                        type: boolean
+                        example: true
+                      email_verified_at:
+                        type: string
+                        example: null
+                        nullable: true
+                      created_at:
+                        type: string
+                        example: '2026-10-21T12:00:00.000000Z'
+                      setup_tour_completed_at:
+                        type: string
+                        example: null
+                        nullable: true
+                    required:
+                      - is_professional
+        403:
+          description: 'convidado owner e quem reenvia não é owner'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        404:
+          description: 'usuário de outra clínica, inexistente ou cliente do portal'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+        409:
+          description: ''
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  -
+                    description: 'o convidado já definiu a senha'
+                    type: object
+                    example:
+                      error: true
+                      code: RESOURCE_CONFLICT
+                      message: 'Este usuário já ativou a conta.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: RESOURCE_CONFLICT
+                      message:
+                        type: string
+                        example: 'Este usuário já ativou a conta.'
+                  -
+                    description: 'o convidado está inativo'
+                    type: object
+                    example:
+                      error: true
+                      code: RESOURCE_CONFLICT
+                      message: 'Reative o usuário antes de reenviar o convite.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: RESOURCE_CONFLICT
+                      message:
+                        type: string
+                        example: 'Reative o usuário antes de reenviar o convite.'
+        422:
+          description: 'o e-mail do convidado foi devolvido pelo provedor; nenhum link novo é gerado e o anterior continua valendo'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    email:
+                      - 'Este e-mail foi devolvido pelo provedor e não recebe mensagens. Confirme o endereço com a pessoa.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      email:
+                        type: array
+                        example:
+                          - 'Este e-mail foi devolvido pelo provedor e não recebe mensagens. Confirme o endereço com a pessoa.'
+                        items:
+                          type: string
+        429:
+          description: 'Teto de 3 por hora por convidado e 20 por hora por quem reenvia. O cabeçalho Retry-After diz quantos segundos esperar.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+      tags:
+        - Usuários
     parameters:
       -
         in: path

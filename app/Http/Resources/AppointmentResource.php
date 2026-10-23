@@ -16,7 +16,7 @@ class AppointmentResource extends JsonResource
             'status' => $this->status->value,
             'starts_at' => $this->starts_at?->toISOString(),
             'ends_at' => $this->ends_at?->toISOString(),
-            'price' => $this->price,
+            'price' => $request->user()?->seesAppointmentPrice() ? $this->price : null,
             'notes' => $this->notes,
             'review_reason' => $this->review_reason,
             'cancelled_at' => $this->cancelled_at?->toISOString(),

@@ -74,6 +74,8 @@ A lista completa do `.env` de produção, com a marcação do que a trava exige,
 
 As fotos clínicas são dado sensível de saúde: o disco `clinical` é declarado com `visibility: private` e o acesso é sempre por URL assinada com TTL de `CLINICAL_PHOTO_URL_TTL` minutos (padrão 60). **Nunca aponte `CLINICAL_DISK` para um disco público.**
 
+> **As chaves do bucket são organizadas por clínica e paciente.** A foto clínica vai para `clinics/{clinic_id}/clients/{client_id}/photos/{record_id}/{uuid}.{ext}`, com a miniatura na mesma pasta como `thumb_{uuid}.jpg` (ou com a extensão do original, quando o redimensionamento não é possível; se a gravação da miniatura falhar, a foto fica sem miniatura), e o documento do paciente para `clinics/{clinic_id}/clients/{client_id}/documents/{uuid}.{ext}`. Clínica e paciente vêm do servidor (do prontuário, na foto; da clínica de quem envia e do paciente da rota, no documento), o nome é um UUID e a extensão sai do conteúdo, nunca da requisição. Os arquivos gravados antes dessa estrutura continuam em `clinical-records/{record_id}/` e `client-documents/{client_id}/` e não foram migrados: leitura, URL assinada e exclusão usam o `path` gravado no banco, então as duas estruturas convivem.
+
 > **`R2_BUCKET` precisa ser preenchida, mesmo tendo default.** `config/filesystems.php` cai em `luxclin-clinical` quando ela vem vazia, e esse nome está reservado ao bucket de produção. Qualquer ambiente que aponte para o R2 sem declarar o próprio bucket grava junto com os dados reais.
 
 > **O disco `clinical` depende do pacote `league/flysystem-aws-s3-v3`**, que é quem fornece o driver `s3` ao Flysystem. Ele está declarado no `composer.json`; se for removido, o upload de foto volta a responder 500 com `Class "League\Flysystem\AwsS3V3\PortableVisibilityConverter" not found`, e apenas em runtime, porque nenhuma verificação de subida cobre isso. O teste `tests/Unit/Config/ClinicalDiskDriverTest.php` existe para transformar essa remoção em suíte vermelha.
@@ -268,7 +270,7 @@ Seis rotinas diárias estão agendadas em `routes/console.php`, todas com `witho
 
 Quem dispara é o **cron do host**, que chama `schedule:run` a cada minuto dentro do container `app`. Não há container de scheduler, por causa da memória da VPS (a decisão está em [`09-fila-e-worker.md`](arquitetura/09-fila-e-worker.md), "Decisão 7"). A linha versionada é [`docker/scheduler/luxclin.cron`](../docker/scheduler/luxclin.cron).
 
-**Sem o cron, nenhuma delas roda.** A falha é silenciosa: o `schedule:list` lista as rotinas do mesmo jeito, e nada avisa que ninguém as chama.
+**Sem o cron, nenhuma delas roda.** O `schedule:list` lista as rotinas do mesmo jeito, e o servidor não avisa que ninguém as chama. Quem avisa é o Sentry, pelo monitor de cron da `clinic:process-trials` (`sentryMonitor('clinic-process-trials')` em `routes/console.php`), a única rotina que elimina a clínica inteira, prontuário incluso. Ela manda um check-in no início e outro no fim, e o monitor marca a execução perdida quando o check-in não chega no horário e o erro quando a rotina falha; como todas rodam pelo mesmo cron, o check-in perdido dela é também o aviso de que as outras pararam. As outras cinco não têm monitor, porque o plano gratuito do Sentry tem cota de 1: a exceção não tratada delas sobe ao Sentry como erro, e a saída com código diferente de 0 sem exceção fica no `Log::error` do `onFailure`. Onde olhar: **Crons**, no painel do Sentry, projeto `luxclin-backend`. O monitor nasce no primeiro check-in, então só aparece depois da primeira execução publicada; o porquê de uma rotina só e a cota estão no [documento 15](arquitetura/15-observabilidade.md), "O que está ligado no painel".
 
 > **Os comandos desta seção e das seções 10 e 12 são da VPS.** Rode como o usuário de deploy, de dentro do `DEPLOY_PATH` (`sudo -iu deploy`, depois `cd /opt/luxclin`), e sempre com `-f docker-compose.prod.yml`: o arquivo da VPS tem esse nome, e sem o `-f` o Compose procura um `docker-compose.yml` que lá não existe. Em desenvolvimento, `docker compose -f docker-compose.prod.yml exec app php artisan` vira `sail artisan`.
 
@@ -497,7 +499,7 @@ curl -s -X POST http://localhost/api/v1/auth/login \
   -d '{"email":"admin@luxclin.app.br","password":"password"}'
 ```
 
-Deve retornar `{"data": {...}}` com `access_token` e `refresh_token`. Erro aqui, com o health check em `ok`, aponta para o client de Password Grant: confira o `PassportSeeder` e as chaves RSA. Em produção a API não é pública: a prova é entrar pelo `https://app.luxclin.app.br` com o owner provisionado (seção 14.9).
+Deve retornar `{"data": {...}}` com `access_token` e `refresh_token`. Erro aqui, com o health check em `ok`, aponta para o client de Password Grant: confira o `PassportSeeder` e as chaves RSA. Em produção a API não é pública: a prova é entrar pelo `https://web.luxclin.app.br` com o owner provisionado (seção 14.9).
 
 ### Checklist final
 
@@ -513,7 +515,7 @@ Desenvolvimento:
 Produção (cada item com o comando da seção 14.9, passo 12):
 
 - [ ] health interno e público em `200` com os três serviços em `ok`
-- [ ] login pelo `app.luxclin.app.br`
+- [ ] login pelo `web.luxclin.app.br`
 - [ ] `queue:heartbeat-check` responde que o worker está vivo
 - [ ] `/etc/cron.d/luxclin` com o scheduler, a renovação e a limpeza, e `schedule:list` mostrando as seis rotinas (seção 11)
 - [ ] `ABACATEPAY_*`, `MAIL_LEGAL_LINE` e `OPERATOR_ALERT_EMAIL` preenchidas, `BillingPriceSeeder` e `billing:catalog-sync` rodados e o webhook cadastrado (seção 10)
@@ -678,7 +680,7 @@ Qualquer saída diferente de 0 deixa o job vermelho.
 
 ### 14.5 nginx
 
-O template é [`docker/nginx/templates/default.conf.template`](../docker/nginx/templates/default.conf.template), com `${APP_DOMAIN}` e `${API_DOMAIN}` preenchidos na subida pelo `envsubst` da imagem oficial. Os nomes vêm do `.env` (`app.luxclin.app.br` e `api.luxclin.app.br`, registros A para a VPS).
+O template é [`docker/nginx/templates/default.conf.template`](../docker/nginx/templates/default.conf.template), com `${APP_DOMAIN}` e `${API_DOMAIN}` preenchidos na subida pelo `envsubst` da imagem oficial. Os nomes vêm do `.env` (`web.luxclin.app.br` e `api.luxclin.app.br`, registros A para a VPS).
 
 | Listener | Host | O que faz |
 |---|---|---|
@@ -735,7 +737,7 @@ Os webhooks (`POST /api/webhooks/resend`, `mail-webhook`, 60 por minuto, e `POST
 - **Erros e logs:** `SENTRY_LARAVEL_DSN` vem no `BACKEND_ENV`. Com `LOG_STACK=json,sentry_logs`, cada evento sai como uma linha JSON no stderr do container (que o Docker guarda na rotação de 3 × 10 MB) e, a partir de `warning` (`SENTRY_LOG_LEVEL`), vai também para o Sentry, que é o destino com retenção de 30 dias ([documento 15](arquitetura/15-observabilidade.md)). `SENTRY_ENABLE_LOGS=true` anda junto do `sentry_logs` no stack; `SENTRY_TRACES_SAMPLE_RATE=0.2`; `SENTRY_ENVIRONMENT=production`.
 - **Release:** o `deploy.sh` grava `SENTRY_RELEASE` igual ao SHA publicado, junto da `BACKEND_TAG`, e o devolve ao anterior no rollback. O secret não precisa trazê-lo.
 - **Front e ML:** o Sentry de cada um entra pelo `WEB_ENV` e pelo `ML_ENV`.
-- **Uptime:** o monitor aponta para o health público (`https://api.luxclin.app.br/api/health`, seção 12). A configuração do monitor e dos alertas, e a prova de que um evento chega, ficam com a LUX-242.
+- **Uptime e alertas:** o monitor de uptime bate no health público (`https://api.luxclin.app.br/api/health`, seção 12) a cada 5 minutos, e o alerta por e-mail cobre a queda, a taxa de erro acima de 5% e o p95 acima de 2 s. Os monitores, o alerta e o monitor de cron da `clinic:process-trials` (seção 11) estão no [documento 15](arquitetura/15-observabilidade.md), "O que está ligado no painel".
 - **Ler o log na VPS:** `docker compose -f docker-compose.prod.yml logs --since 1h app worker nginx`.
 
 ### 14.8 Segredos e rotação
@@ -789,7 +791,7 @@ Para subir a produção do zero, ou recriá-la noutra máquina, usando só os tr
 
 1. **Chaves, na sua máquina.** Um par SSH para o pipeline (`ssh-keygen -t ed25519 -f luxclin-deploy -N '' -C luxclin-deploy`): a privada vai para o secret `DEPLOY_SSH_KEY`, a pública para o `DEPLOY_PUBKEY`. A chave do operador é a sua, de uso pessoal.
 2. **A VPS.** Ubuntu 24.04 zerado. Anote o IP e a impressão digital da chave de host que o provedor mostra.
-3. **DNS** (Cloudflare): registros A de `app` e `api` para o IP, em **DNS only**, sem AAAA. Confira antes de seguir: `dig +short app.luxclin.app.br` e `dig +short api.luxclin.app.br` devolvem o IP.
+3. **DNS** (Cloudflare): registros A de `web` e `api` para o IP, em **DNS only**, sem AAAA. Confira antes de seguir: `dig +short web.luxclin.app.br` e `dig +short api.luxclin.app.br` devolvem o IP.
 4. **O `BACKEND_ENV`** a partir do [`.env.production.example`](../.env.production.example), com os segredos da seção 14.8, o token do bucket clínico do R2, as chaves do Resend, da AbacatePay e do Sentry e os tokens do ML. O `WEB_ENV` precisa de `API_URL=http://nginx:8080`; o `ML_ENV`, dos tokens que casam com os do backend.
 5. **Secrets e variáveis** nos três repositórios (seção 14.3.2). O `DEPLOY_KNOWN_HOSTS` sai de `ssh-keyscan -t ed25519 <ip>`, conferido contra a impressão digital do passo 2.
 6. **O repositório na VPS**, como root (antes do bootstrap, o root ainda entra por SSH). Na primeira VPS a `main` ainda não tem a pilha de deploy: ela entra pela `develop` e só vai para a `main` no passo 10, quando a VPS e os secrets estiverem prontos. Por isso a cópia sai da `develop`, ou do commit exato que vai ser publicado; numa VPS que substitui outra, da `main`.
@@ -819,7 +821,7 @@ Para subir a produção do zero, ou recriá-la noutra máquina, usando só os tr
 
    Instala Docker (repositório oficial, chave conferida pela impressão digital), `ufw` só com 22, 80 e 443 de entrada, swap, os usuários `deploy` (grupo `docker`, só com a chave do pipeline) e o operador (sudo sem senha), copia a pilha para o `DEPLOY_PATH`, monta o `.env` com as três tags em `nao-publicada`, cria `web.env` e `ml.env` vazios, grava a credencial de pull, emite o certificado em standalone, sobe `pgsql`, `redis` e `nginx` e instala o `/etc/cron.d/luxclin` e o logrotate. Numa VPS recém-criada ele espera até 5 minutos pelo lock do apt, que o cloud-init segura.
 
-   **Se a emissão do certificado falhar** (DNS que ainda não propagou, porta 80 fechada no provedor), não insista contra o Let's Encrypt de produção, que limita as tentativas: ponha `CERTBOT_SERVER=https://acme-staging-v02.api.letsencrypt.org/directory` e rode de novo até a emissão de teste passar. O bootstrap não troca um certificado que já existe, então, antes de voltar ao de produção, apague o de teste e pare o nginx: `docker compose -f docker-compose.prod.yml stop nginx` e `docker compose -f docker-compose.prod.yml run --rm certbot delete --non-interactive --cert-name app.luxclin.app.br`, como o usuário de deploy no `DEPLOY_PATH`; depois esvazie o `CERTBOT_SERVER` e rode o bootstrap. Esta volta não foi ensaiada.
+   **Se a emissão do certificado falhar** (DNS que ainda não propagou, porta 80 fechada no provedor), não insista contra o Let's Encrypt de produção, que limita as tentativas: ponha `CERTBOT_SERVER=https://acme-staging-v02.api.letsencrypt.org/directory` e rode de novo até a emissão de teste passar. O bootstrap não troca um certificado que já existe, então, antes de voltar ao de produção, apague o de teste e pare o nginx: `docker compose -f docker-compose.prod.yml stop nginx` e `docker compose -f docker-compose.prod.yml run --rm certbot delete --non-interactive --cert-name web.luxclin.app.br`, como o usuário de deploy no `DEPLOY_PATH`; depois esvazie o `CERTBOT_SERVER` e rode o bootstrap. Esta volta não foi ensaiada.
 
 9. **Segunda rodada, depois de entrar como operador.** O SSH só é endurecido (sem senha e sem root) depois que o operador entrou uma vez com a própria chave, para ninguém ficar trancado fora. Noutro terminal, `ssh <operador>@<ip>`; então, dessa sessão, `sudo bash /root/luxclin-backend/deploy/bootstrap.sh /root/luxclin-bootstrap.env`. Repita até sobrarem só as pendências do backup adiado.
 10. **Primeiros deploys, nesta ordem:** backend, web e ML. Na primeira VPS, o deploy de cada repositório nasce do merge `develop` → `main`: o CI verde no push da `main` dispara o `deploy.yml`. Faça o merge do backend, espere o deploy dele ficar verde, depois o do front e por último o do ML. Numa VPS que substitui outra, com a `main` já publicada, é Actions → o workflow de deploy → Re-run all jobs da última execução na `main`. A partir do primeiro deploy, a `main` é o que está publicado. O primeiro deploy do backend roda o `migrate` em banco vazio, que carrega o `database/schema/pgsql-schema.sql`.
@@ -855,7 +857,7 @@ Para subir a produção do zero, ou recriá-la noutra máquina, usando só os tr
     swapon --show && free -h
     ```
 
-    E o login do owner provisionado pelo `https://app.luxclin.app.br`, depois de definir a senha pelo e-mail de onboarding.
+    E o login do owner provisionado pelo `https://web.luxclin.app.br`, depois de definir a senha pelo e-mail de onboarding.
 13. **Recriação com dados:** se a VPS substitui outra, restaure o último backup (seção 14.11) e republique o backend, para o `migrate` levar o banco restaurado ao schema atual.
 14. **Limpeza:** apague o que tem segredo e já cumpriu o papel: `shred -u /root/luxclin-bootstrap.env /root/luxclin-backend.env` e `rm -rf /root/luxclin-backend /root/luxclin-backend.tar.gz`. Rodar o bootstrap de novo depois exige refazer os passos 6 e 7 (abaixo).
 
@@ -997,7 +999,7 @@ O ensaio local cobriu a pilha, o pipeline com rollback (passos do `deploy.yml` c
 O que depende de conta, painel ou decisão, e não de código:
 
 1. Contratar a VPS até 19/10 (Hostinger KVM 2, Ubuntu 24.04).
-2. DNS na Cloudflare: registros A de `app` e `api` para a VPS, em DNS only.
+2. DNS na Cloudflare: registros A de `web` e `api` para a VPS, em DNS only.
 3. Bucket R2 clínico privado, com o próprio token.
 4. Domínio no Resend (SPF, DKIM e `_dmarc` com `p=none`), a chave de API e o webhook para `https://api.luxclin.app.br/api/webhooks/resend`.
 5. Projeto `luxclin-backend` no Sentry e o DSN (`SENTRY_LARAVEL_DSN` no `BACKEND_ENV`), com "Prevent Storing of IP Addresses" ligado; o monitor de uptime no health público (LUX-242).

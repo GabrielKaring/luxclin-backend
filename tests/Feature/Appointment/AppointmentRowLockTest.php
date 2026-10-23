@@ -144,7 +144,7 @@ beforeEach(function (): void {
     $this->clinic = Clinic::factory()->create(['timezone' => APPOINTMENT_ROW_LOCK_TIMEZONE]);
     $this->receptionist = appointmentRowLockMember($this->clinic, 'receptionist');
     $this->client = appointmentRowLockMember($this->clinic, 'client');
-    $this->professional = appointmentRowLockMember($this->clinic, 'professional');
+    $this->professional = User::factory()->professional($this->clinic)->create(['is_active' => true]);
     $this->room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
     $this->otherRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);
     $this->targetRoom = Room::factory()->create(['clinic_id' => $this->clinic->id]);

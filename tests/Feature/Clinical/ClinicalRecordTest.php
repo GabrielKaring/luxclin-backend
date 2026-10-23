@@ -199,6 +199,79 @@ it('não acessa atendimento de outra clínica (404)', function (): void {
         ->assertNotFound();
 });
 
+describe('rascunho sem evolução', function (): void {
+    it('abre o rascunho sem evolução e aceita a foto de antes nele', function (array $payload): void {
+        Passport::actingAs($this->professional);
+
+        $created = $this->postJson("/api/v1/appointments/{$this->appointment->id}/records", $payload)
+            ->assertCreated()
+            ->assertJsonPath('data.notes', null)
+            ->assertJsonPath('data.status', ClinicalRecordStatus::Draft->value)
+            ->assertJsonPath('data.photos', []);
+
+        $recordId = $created->json('data.id');
+
+        expect(ClinicalRecord::findOrFail($recordId)->notes)->toBeNull();
+
+        $this->postJson("/api/v1/appointments/{$this->appointment->id}/records/{$recordId}/photos", [
+            'type' => 'before',
+            'photos' => [UploadedFile::fake()->image('antes.jpg')],
+        ])
+            ->assertCreated()
+            ->assertJsonCount(1, 'data.photos')
+            ->assertJsonPath('data.photos.0.type', ClinicalRecordPhotoType::Before->value);
+    })->with([
+        'sem o campo' => [[]],
+        'evolução vazia' => [['notes' => '']],
+        'evolução só com espaços' => [['notes' => '   ']],
+        'evolução nula' => [['notes' => null]],
+    ]);
+
+    it('apaga a evolução do rascunho quando a edição a manda vazia', function (): void {
+        $record = ClinicalRecord::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'appointment_id' => $this->appointment->id,
+            'client_id' => $this->client->id,
+            'professional_id' => $this->professional->id,
+            'notes' => 'Evolução que será apagada.',
+        ]);
+
+        Passport::actingAs($this->professional);
+
+        $this->putJson("/api/v1/records/{$record->id}", ['notes' => ''])
+            ->assertOk()
+            ->assertJsonPath('data.notes', null)
+            ->assertJsonPath('data.status', ClinicalRecordStatus::Draft->value);
+
+        expect($record->fresh()->notes)->toBeNull();
+    });
+
+    it('recusa evolução acima de 10.000 caracteres na criação e na edição', function (string $method): void {
+        $record = $method === 'put'
+            ? ClinicalRecord::factory()->create([
+                'clinic_id' => $this->clinic->id,
+                'appointment_id' => $this->appointment->id,
+                'client_id' => $this->client->id,
+                'professional_id' => $this->professional->id,
+            ])
+            : null;
+
+        $url = $record === null
+            ? "/api/v1/appointments/{$this->appointment->id}/records"
+            : "/api/v1/records/{$record->id}";
+
+        Passport::actingAs($this->professional);
+
+        $this->json(strtoupper($method), $url, ['notes' => str_repeat('a', 10001)])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'VALIDATION_ERROR')
+            ->assertJsonValidationErrors(['notes'], 'details');
+
+        $this->json(strtoupper($method), $url, ['notes' => str_repeat('a', 10000)])
+            ->assertSuccessful();
+    })->with(['criação' => 'post', 'edição' => 'put']);
+});
+
 // ─── Um prontuário por atendimento ───────────────────────────────────────────
 
 it('recusa o segundo prontuário do atendimento com 409 RESOURCE_CONFLICT sem gravar nada', function (): void {
@@ -344,7 +417,38 @@ it('anexa fotos before/after ao prontuário e grava no storage', function (): vo
     }
 });
 
-it('rejeita upload acima de 10 fotos', function (): void {
+it('grava foto e miniatura na pasta da clínica e do paciente do prontuário, com nome do servidor e extensão do conteúdo', function (): void {
+    $record = ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+    ]);
+    $outraClinica = Clinic::factory()->create();
+    $pacienteAlheio = User::factory()->create(['clinic_id' => $outraClinica->id]);
+    $png = UploadedFile::fake()->image('original.png', 400, 300)->getContent();
+    $arquivo = UploadedFile::fake()->createWithContent('../../malicioso.jpg', $png)->mimeType('image/png');
+
+    Passport::actingAs($this->professional);
+
+    $this->postJson("/api/v1/appointments/{$this->appointment->id}/records/{$record->id}/photos", [
+        'type' => 'before',
+        'clinic_id' => $outraClinica->id,
+        'client_id' => $pacienteAlheio->id,
+        'photos' => [$arquivo],
+    ])->assertCreated();
+
+    $photo = $record->photos()->sole();
+    $pasta = preg_quote("clinics/{$this->clinic->id}/clients/{$this->client->id}/photos/{$record->id}/", '#');
+    $uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+
+    expect($photo->path)->toMatch("#^{$pasta}{$uuid}\.png$#")
+        ->and($photo->thumbnail_path)->toMatch("#^{$pasta}thumb_{$uuid}\.(jpg|png)$#");
+
+    Storage::disk('clinical')->assertExists([$photo->path, $photo->thumbnail_path]);
+});
+
+it('rejeita upload acima de 10 fotos dizendo o máximo por vez', function (): void {
     $record = ClinicalRecord::factory()->create([
         'clinic_id' => $this->clinic->id,
         'appointment_id' => $this->appointment->id,
@@ -359,7 +463,52 @@ it('rejeita upload acima de 10 fotos', function (): void {
     $this->postJson("/api/v1/appointments/{$this->appointment->id}/records/{$record->id}/photos", [
         'type' => 'after',
         'photos' => $photos,
-    ])->assertStatus(422);
+    ])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['photos' => 'Envie no máximo 10 fotos por vez.'], 'details');
+});
+
+it('rejeita lote sem foto pedindo ao menos uma', function (): void {
+    $record = ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+    ]);
+
+    Passport::actingAs($this->professional);
+
+    $this->postJson("/api/v1/appointments/{$this->appointment->id}/records/{$record->id}/photos", [
+        'type' => 'after',
+        'photos' => [],
+    ])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['photos' => 'Escolha ao menos uma foto.'], 'details');
+});
+
+it('rejeita foto cujo upload falhou no servidor pedindo nova tentativa', function (): void {
+    $record = ClinicalRecord::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'appointment_id' => $this->appointment->id,
+        'client_id' => $this->client->id,
+        'professional_id' => $this->professional->id,
+    ]);
+    $failedUpload = new UploadedFile(
+        UploadedFile::fake()->image('a.jpg')->getPathname(),
+        'a.jpg',
+        'image/jpeg',
+        UPLOAD_ERR_INI_SIZE,
+        true,
+    );
+
+    Passport::actingAs($this->professional);
+
+    $this->postJson("/api/v1/appointments/{$this->appointment->id}/records/{$record->id}/photos", [
+        'type' => 'before',
+        'photos' => [$failedUpload],
+    ])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['photos.0' => 'Não foi possível receber a foto. Tente de novo.'], 'details');
 });
 
 it('rejeita upload com tipo de foto fora de before/after mantendo a mensagem de valor inválido', function (): void {
@@ -383,7 +532,7 @@ it('rejeita upload com tipo de foto fora de before/after mantendo a mensagem de 
     expect($record->photos()->count())->toBe(0);
 });
 
-it('rejeita upload de arquivo que não é imagem', function (): void {
+it('rejeita upload de arquivo que não é imagem dizendo que precisa ser JPEG ou PNG', function (): void {
     $record = ClinicalRecord::factory()->create([
         'clinic_id' => $this->clinic->id,
         'appointment_id' => $this->appointment->id,
@@ -396,7 +545,9 @@ it('rejeita upload de arquivo que não é imagem', function (): void {
     $this->postJson("/api/v1/appointments/{$this->appointment->id}/records/{$record->id}/photos", [
         'type' => 'before',
         'photos' => [UploadedFile::fake()->create('doc.pdf', 100, 'application/pdf')],
-    ])->assertStatus(422);
+    ])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['photos.0' => 'A foto precisa ser JPEG ou PNG.'], 'details');
 });
 
 it('aceita foto de 5 MB e rejeita a que passa disso', function (int $kilobytes, int $status): void {
@@ -415,15 +566,15 @@ it('aceita foto de 5 MB e rejeita a que passa disso', function (int $kilobytes, 
     ])->assertStatus($status);
 
     if ($status === 422) {
-        $response->assertJsonValidationErrors('photos.0', 'details');
+        $response->assertJsonValidationErrors(['photos.0' => 'A foto passa de 5 MB.'], 'details');
     }
 })->with([
     'no limite' => [5120, 201],
     'acima do limite' => [5121, 422],
 ]);
 
-it('rejeita imagem acima da dimensão máxima (anti image bomb)', function (): void {
-    config(['clinical.max_photo_dimension' => 100]);
+it('rejeita imagem acima da dimensão máxima (anti image bomb) dizendo o limite efetivo', function (int $configured, int $width, string $message): void {
+    config(['clinical.max_photo_dimension' => $configured]);
 
     $record = ClinicalRecord::factory()->create([
         'clinic_id' => $this->clinic->id,
@@ -436,9 +587,14 @@ it('rejeita imagem acima da dimensão máxima (anti image bomb)', function (): v
 
     $this->postJson("/api/v1/appointments/{$this->appointment->id}/records/{$record->id}/photos", [
         'type' => 'before',
-        'photos' => [UploadedFile::fake()->image('huge.jpg', 200, 200)],
-    ])->assertStatus(422);
-});
+        'photos' => [UploadedFile::fake()->image('huge.jpg', $width, 1)],
+    ])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['photos.0' => $message], 'details');
+})->with([
+    'limite do config' => [100, 200, 'A foto passa de 100 px de lado.'],
+    'config acima do teto rígido' => [9000, 8001, 'A foto passa de 8000 px de lado.'],
+]);
 
 // ─── Finalização e imutabilidade ─────────────────────────────────────────────
 
@@ -790,21 +946,6 @@ it('não atualiza prontuário de outra clínica (404)', function (): void {
 
     $this->putJson("/api/v1/records/{$record->id}", ['notes' => 'x'])
         ->assertNotFound();
-});
-
-it('atualização exige notes válido', function (): void {
-    $record = ClinicalRecord::factory()->create([
-        'clinic_id' => $this->clinic->id,
-        'appointment_id' => $this->appointment->id,
-        'client_id' => $this->client->id,
-        'professional_id' => $this->professional->id,
-    ]);
-
-    Passport::actingAs($this->professional);
-
-    $this->putJson("/api/v1/records/{$record->id}", ['notes' => ''])
-        ->assertStatus(422)
-        ->assertJsonPath('code', 'VALIDATION_ERROR');
 });
 
 // ─── Contrato das respostas: relações sempre presentes ───────────────────────

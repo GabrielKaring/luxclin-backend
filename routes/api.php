@@ -76,11 +76,15 @@ Route::prefix('v1')->group(function () {
         // está bloqueada. As exceções (exportações, LGPD) ficam declaradas na rota.
         Route::middleware(['onboarding.completed', 'clinic.readable', 'clinic.writable'])->group(function (): void {
 
-            // Gestão de Usuários (users.view para listar, users.manage para cadastrar e editar)
+            // Gestão de Usuários (users.view para listar, users.manage para cadastrar, editar, excluir e reenviar o convite)
             Route::get('/users', [UserController::class, 'index'])->middleware('permission:users.view');
             Route::middleware('permission:users.manage')->group(function (): void {
                 Route::post('/users', [UserController::class, 'store']);
-                Route::put('/users/{user}', [UserController::class, 'update']);
+                Route::put('/users/{user}', [UserController::class, 'update'])->whereUuid('user');
+                Route::delete('/users/{user}', [UserController::class, 'destroy'])->whereUuid('user');
+                Route::post('/users/{user}/resend-invite', [UserController::class, 'resendInvite'])
+                    ->whereUuid('user')
+                    ->middleware('throttle:invite-resend');
             });
 
             // Painel Administrativo (proteção dashboard.view e appointments.view-own aplicada dentro do arquivo)
@@ -101,7 +105,7 @@ Route::prefix('v1')->group(function () {
             // Módulo de Prontuário (permissões medical-records.*)
             require base_path('routes/api/clinical.php');
 
-            // Módulo de Agendamentos (proteção appointments.* aplicada dentro do arquivo)
+            // Módulo de Agendamentos (proteção appointments.* e, nos não finalizados, medical-records.create aplicada dentro do arquivo)
             require base_path('routes/api/appointments.php');
 
             // Módulo de Clientes/Pacientes (proteção via permissões patients.* aplicada dentro do arquivo)

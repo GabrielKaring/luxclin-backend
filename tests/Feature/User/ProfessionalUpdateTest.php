@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\ClinicRole;
 use App\Models\Clinic;
 use App\Models\Procedure;
 use App\Models\ProfessionalProfile;
@@ -98,7 +99,7 @@ describe('PUT /api/v1/professionals/{id} — edição', function (): void {
         $inactive = updateProcedure($this->clinic, active: false);
         $this->professional->proceduresAsProfessional()->attach([$kept->id, $removed->id, $inactive->id]);
 
-        $colleague = updateMember($this->clinic, 'professional');
+        $colleague = User::factory()->professional($this->clinic)->create(['is_active' => true]);
         $colleague->proceduresAsProfessional()->attach([$removed->id, $inactive->id]);
 
         Passport::actingAs($this->admin);
@@ -129,8 +130,9 @@ describe('PUT /api/v1/professionals/{id} — edição', function (): void {
         expect(linkedProcedureIds($this->professional))->toBe([$inactive->id]);
     });
 
-    it('deixa o owner sem perfil editar a si mesmo, criando o perfil', function (): void {
+    it('deixa o owner com perfil sem função editar a si mesmo, gravando a função', function (): void {
         $owner = updateMember($this->clinic, 'owner');
+        ProfessionalProfile::factory()->create(['user_id' => $owner->id, 'clinic_id' => $this->clinic->id, 'job_title' => null]);
 
         Passport::actingAs($owner);
 
@@ -143,8 +145,26 @@ describe('PUT /api/v1/professionals/{id} — edição', function (): void {
             ->toBe('Dermatologista');
     });
 
+    it('edita quem tem perfil profissional com papel de recepcionista sem trocar o papel, mesmo com role no corpo', function (): void {
+        $receptionist = User::factory()->professional($this->clinic, ClinicRole::Receptionist)->create(['is_active' => true]);
+
+        Passport::actingAs($this->admin);
+
+        $this->putJson("/api/v1/professionals/{$receptionist->id}", updatePayload(['role' => 'admin']))
+            ->assertOk()
+            ->assertJsonPath('data.name', 'Ana Souza')
+            ->assertJsonPath('data.job_title', 'Dermatologista')
+            ->assertJsonPath('data.role', 'receptionist');
+
+        expect(DB::table('model_has_roles')
+            ->join('roles', 'roles.id', '=', 'model_has_roles.role_id')
+            ->where('model_has_roles.model_uuid', $receptionist->id)
+            ->pluck('roles.name')
+            ->all())->toBe(['receptionist']);
+    });
+
     it('deixa o admin editar o owner', function (): void {
-        $owner = updateMember($this->clinic, 'owner');
+        $owner = User::factory()->professional($this->clinic, ClinicRole::Owner)->create(['is_active' => true]);
 
         Passport::actingAs($this->admin);
 
@@ -156,7 +176,7 @@ describe('PUT /api/v1/professionals/{id} — edição', function (): void {
 
 describe('PUT /api/v1/professionals/{id} — status', function (): void {
     it('responde 403 a quem muda o status do owner ou o próprio, sem alterar o alvo', function (string $actor, Closure $body): void {
-        $owner = updateMember($this->clinic, 'owner');
+        $owner = User::factory()->professional($this->clinic, ClinicRole::Owner)->create(['is_active' => true]);
 
         Passport::actingAs($actor === 'admin' ? $this->admin : $owner);
 
@@ -172,7 +192,7 @@ describe('PUT /api/v1/professionals/{id} — status', function (): void {
     ]);
 
     it('aceita o owner reenviar só o próprio status atual sem mudar nada nele', function (): void {
-        $owner = updateMember($this->clinic, 'owner', ['name' => 'Olga Dias']);
+        $owner = User::factory()->professional($this->clinic, ClinicRole::Owner)->create(['is_active' => true, 'name' => 'Olga Dias']);
 
         Passport::actingAs($owner);
 
@@ -196,7 +216,7 @@ describe('PUT /api/v1/professionals/{id} — status', function (): void {
     });
 
     it('aceita o admin reenviar o status atual do owner no corpo completo', function (): void {
-        $owner = updateMember($this->clinic, 'owner');
+        $owner = User::factory()->professional($this->clinic, ClinicRole::Owner)->create(['is_active' => true]);
 
         Passport::actingAs($this->admin);
 
@@ -234,8 +254,10 @@ describe('PUT /api/v1/professionals/{id} — alvo inexistente para quem edita', 
 
         expect(User::query()->where('name', 'Ana Souza')->exists())->toBeFalse();
     })->with([
-        'profissional de outra clínica' => [fn ($test) => updateMember(Clinic::factory()->create(), 'professional')->id],
-        'recepcionista da clínica' => [fn ($test) => updateMember($test->clinic, 'receptionist')->id],
+        'profissional de outra clínica' => [fn ($test) => User::factory()->professional(Clinic::factory()->create())->create(['is_active' => true])->id],
+        'recepcionista sem perfil' => [fn ($test) => updateMember($test->clinic, 'receptionist')->id],
+        'profissional sem perfil' => [fn ($test) => updateMember($test->clinic, 'professional')->id],
+        'owner sem perfil' => [fn ($test) => updateMember($test->clinic, 'owner')->id],
         'id que não é uuid' => [fn ($test) => '123'],
     ]);
 });

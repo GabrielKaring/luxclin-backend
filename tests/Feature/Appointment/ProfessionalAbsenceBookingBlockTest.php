@@ -123,7 +123,7 @@ beforeEach(function (): void {
     $this->clinic = Clinic::factory()->create(['timezone' => ABSENCE_BLOCK_TIMEZONE]);
     $this->receptionist = absenceBlockMember($this->clinic, 'receptionist');
     $this->client = absenceBlockMember($this->clinic, 'client');
-    $this->professional = absenceBlockMember($this->clinic, 'professional');
+    $this->professional = User::factory()->professional($this->clinic)->create(['is_active' => true]);
     $this->room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
     $this->procedure = Procedure::factory()->create([
         'clinic_id' => $this->clinic->id,
@@ -164,7 +164,7 @@ describe('criação sobre ausência do profissional', function (): void {
     ]);
 
     it('não barra o colega no horário em que outro profissional está ausente', function (): void {
-        $colleague = absenceBlockMember($this->clinic, 'professional');
+        $colleague = User::factory()->professional($this->clinic)->create(['is_active' => true]);
         $this->procedure->professionals()->attach($colleague->id);
 
         absenceBlockReceptionPost('13:30:00', $colleague)->assertCreated();
@@ -181,7 +181,7 @@ describe('edição de agendamento sobre ausência do profissional', function ():
         expect($appointment->fresh()->only(['professional_id', 'procedure_id', 'starts_at', 'ends_at']))->toEqual($before);
     })->with([
         'troca para o profissional ausente no mesmo horário' => [function ($test) {
-            $colleague = absenceBlockMember($test->clinic, 'professional');
+            $colleague = User::factory()->professional($test->clinic)->create(['is_active' => true]);
             $test->procedure->professionals()->attach($colleague->id);
 
             return [absenceBlockAppointment($colleague, '13:30:00'), ['professional_id' => $test->professional->id]];

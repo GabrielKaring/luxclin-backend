@@ -65,6 +65,8 @@ it('ainda responde 401 no quinto erro seguido da mesma conta, sem revelar quanta
 });
 
 it('recusa com 429, Retry-After de 60 segundos e sem tokens a tentativa seguinte ao quinto erro, mesmo com a senha correta', function (): void {
+    test()->freezeTime();
+
     exhaustAttempts('vitima@luxclin.app.br');
 
     $response = attemptLogin('vitima@luxclin.app.br', LOGIN_WAIT_PASSWORD)

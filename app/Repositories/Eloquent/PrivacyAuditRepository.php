@@ -38,6 +38,7 @@ class PrivacyAuditRepository implements PrivacyAuditRepositoryInterface
         ClientDocument::class => ['name'],
         ClientNote::class => ['content'],
         ClientAlert::class => ['description'],
+        DataSubjectRequest::class => ['notes'],
     ];
 
     private const PHOTO_PII_KEYS = ['original_name'];

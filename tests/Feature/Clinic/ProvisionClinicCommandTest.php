@@ -55,7 +55,9 @@ it('provisiona a clínica ponta a ponta', function (): void {
     $owner = User::query()->where('email', 'ana@clinica.com')->first();
 
     expect($clinic)->not->toBeNull()
-        ->and($owner->clinic_id)->toBe($clinic->id);
+        ->and($owner->clinic_id)->toBe($clinic->id)
+        ->and(DB::table('professional_profiles')->where('user_id', $owner->id)->get(['clinic_id', 'job_title', 'council_registration'])->map(fn (object $row): array => (array) $row)->all())
+        ->toBe([['clinic_id' => $clinic->id, 'job_title' => null, 'council_registration' => null]]);
 
     Notification::assertSentTo($owner, ClinicOnboardingNotification::class);
 });

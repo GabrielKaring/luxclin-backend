@@ -192,3 +192,35 @@ describe('GET /api/v1/clients/{client}/summary — acesso', function (): void {
         }],
     ]);
 });
+
+describe('GET /api/v1/clients/{client}/summary — investimento por permissão', function (): void {
+    beforeEach(function (): void {
+        summaryAppointment($this->patient, $this->professional, AppointmentStatus::Completed, '2029-12-01 09:00:00', 400.0);
+        summaryAppointment($this->patient, $this->professional, AppointmentStatus::Completed, '2030-01-08 09:00:00', 150.5);
+        summaryAppointment($this->patient, $this->professional, AppointmentStatus::Confirmed, '2030-01-20 09:00:00');
+    });
+
+    it('anula o investimento, mantendo a chave, para a profissional com os padrões do papel, sem mudar os demais campos', function (): void {
+        Passport::actingAs($this->admin);
+        $full = $this->getJson("/api/v1/clients/{$this->patient->id}/summary")->assertOk()->json('data');
+
+        Passport::actingAs($this->professional);
+        $data = $this->getJson("/api/v1/clients/{$this->patient->id}/summary")->assertOk()->json('data');
+
+        expect($data)->toHaveKey('total_investment')
+            ->and($data['total_investment'])->toBeNull()
+            ->and(array_diff_key($data, ['total_investment' => true]))->toBe(array_diff_key($full, ['total_investment' => true]))
+            ->and($data['completed_sessions'])->toBe(2);
+    });
+
+    it('soma o investimento para quem vê o preço do agendamento', function (Closure $actor): void {
+        Passport::actingAs($actor->call($this));
+
+        $this->getJson("/api/v1/clients/{$this->patient->id}/summary")
+            ->assertOk()
+            ->assertJsonPath('data.total_investment', 550.5);
+    })->with([
+        'recepção' => [fn (): User => summaryUserWithRole($this->clinic->id, 'receptionist')],
+        'profissional que também vê os relatórios financeiros' => [fn (): User => $this->professional->givePermissionTo('financial.view-reports')->fresh()],
+    ]);
+});

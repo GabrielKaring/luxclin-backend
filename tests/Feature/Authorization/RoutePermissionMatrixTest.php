@@ -114,7 +114,7 @@ const ROUTE_MATRIX_ACCESS_BEFORE_PERMISSIONS = [
 
 const ROUTE_MATRIX_ROUTES_OPENED_TO_OWNER = ['GET api/v1/dashboard/professional'];
 
-const ROUTE_MATRIX_ROUTES_OPENED_TO_PROFESSIONAL = ['GET api/v1/clients'];
+const ROUTE_MATRIX_ROUTES_OPENED_TO_PROFESSIONAL = ['GET api/v1/appointments', 'GET api/v1/clients'];
 
 const ROUTE_MATRIX_ROUTES_CREATED_WITH_PERMISSIONS = [
     'GET api/v1/settings/permissions' => ['owner', 'admin'],
@@ -130,6 +130,12 @@ const ROUTE_MATRIX_ROUTES_CREATED_WITH_PERMISSIONS = [
     'POST api/v1/billing/subscription/change' => ['owner'],
     'DELETE api/v1/billing/subscription/scheduled-change' => ['owner'],
     'POST api/v1/billing/subscription/cancel' => ['owner'],
+    'GET api/v1/appointments/{id}' => ['owner', 'admin', 'professional', 'receptionist'],
+    'GET api/v1/appointments/unfinished' => ['owner', 'admin', 'professional'],
+    'POST api/v1/privacy/requests/clients/{client}' => ['owner', 'admin'],
+    'POST api/v1/users/{user}/resend-invite' => ['owner', 'admin'],
+    'DELETE api/v1/users/{user}' => ['owner', 'admin'],
+    'DELETE api/v1/clients/{client}/account' => ['owner', 'admin'],
 ];
 
 /**
@@ -201,7 +207,7 @@ function routeMatrixPasses(User $member, array $gates): bool
     return true;
 }
 
-it('mantém o acesso de cada rota por papel igual ao de antes da troca por permissão, exceto o owner, que passa a abrir o painel do profissional, e o profissional, que passa a listar os pacientes que atendeu, e abre as rotas nascidas depois só aos papéis com a permissão delas', function (): void {
+it('mantém o acesso de cada rota por papel igual ao de antes da troca por permissão, exceto o owner, que passa a abrir o painel do profissional, e o profissional, que passa a listar os pacientes que atendeu e a própria agenda, e abre as rotas nascidas depois só aos papéis com a permissão delas', function (): void {
     $members = routeMatrixMembers();
 
     $expected = ROUTE_MATRIX_ROUTES_CREATED_WITH_PERMISSIONS;

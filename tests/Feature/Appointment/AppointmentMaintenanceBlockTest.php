@@ -56,8 +56,7 @@ beforeEach(function (): void {
     $this->receptionist->assignRole('receptionist');
 
     $this->client = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $this->professional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
-    $this->professional->assignRole('professional');
+    $this->professional = User::factory()->professional($this->clinic)->create(['is_active' => true]);
 
     $this->room = Room::factory()->create(['clinic_id' => $this->clinic->id]);
 

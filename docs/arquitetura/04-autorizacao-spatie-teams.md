@@ -67,6 +67,42 @@ Cinco papéis, em dois tipos:
   owner, como o `billing.manage`; a que fica fora da matriz e dos defaults dele não chega. Para os
   outros três, permissão nova nasce desligada nas clínicas existentes.
 
+## Quem atende: perfil, não papel
+
+Quem atende na clínica é quem tem registro em `professional_profiles` nela, qualquer que seja o
+papel. O papel diz só o que a pessoa pode fazer. Uma recepcionista ou um admin com perfil aparece na
+listagem de profissionais e pode ser escolhido no agendamento, e continua com as permissões do
+próprio papel. O owner nasce com perfil no provisionamento, por isso atende desde o início.
+
+O critério mora no `QueriesProfessionalsInClinic`, que consulta o perfil da clínica informada, e
+não o tenant ambiente. Ele é usado em quatro pontos:
+
+- `UserRepository::professionalsForClinic`: a listagem de `GET /professionals`, inclusive inativos;
+- `UserRepository::isProfessionalInClinic`: a `ProfessionalPolicy` (`PUT /professionals/{id}` e as
+  ausências), que responde 404 a quem não tem perfil, e a regra `IsClinicProfessional`
+  (`professional_id` do agendamento interno e do portal, e `professional_ids` do procedimento), que
+  responde 422 com "não atende nesta clínica", e a disponibilidade interna, que devolve lista vazia
+  a quem não tem perfil, como ao inativo;
+- `SetupGuideRepository::hasActiveProfessional`: o passo `team` do guia fica concluído com um
+  usuário ativo, com perfil e que não seja o owner. O convite pendente conta, porque a conta nasce
+  ativa;
+- `ProcedureRepository::activeProfessionals` e `bookableOnline`: só quem tem perfil, além de ativo e
+  vinculado ao procedimento, aparece em `GET /procedures/{id}/professionals`, gera horário na
+  disponibilidade do portal e entra como alternativa quando o profissional escolhido no portal não
+  está livre. O procedimento cujos vinculados não têm perfil sai do portal.
+
+Trocar o papel de quem atende não muda quem atende, e por isso não manda os agendamentos dela para
+revisão. Só desativar a conta faz isso.
+
+O `POST /professionals` cria a conta com o papel de `role` (`professional` quando omitido; `owner`
+não é aceito). Papel diferente de `professional` dá acesso de equipe, por isso a
+`ProfessionalPolicy::create` exige também `users.manage`, além do `professionals.manage` da rota.
+
+**Consequência das permissões.** Os padrões do `receptionist` não trazem `medical-records.*` nem
+`financial.view-own-commissions`. A recepcionista que atende aparece na agenda, mas não abre o
+prontuário nem vê a própria comissão até a clínica liberar essas permissões para o papel em
+`/settings/permissions`. É uma decisão de produto, e o código não concede nada por ter perfil.
+
 ## O catálogo de permissões
 
 O catálogo é o enum `PermissionName` (`app/Enums/`): o `value` é o nome em `permissions.name` e
@@ -105,6 +141,36 @@ outro profissional responde 404, como agendamento inexistente, sem mudar o statu
 `appointments.view-all` (recepção, admin e owner, por padrão) faz check-in em qualquer agendamento
 da clínica. A checagem roda sobre a linha já travada, antes da validação do status, para que o 422
 de status não revele que o agendamento existe.
+
+A leitura da agenda segue o mesmo recorte. `GET /appointments` e `GET /appointments/{id}` aceitam
+`appointments.view-all|appointments.view-own`, e o `professional` entra pela segunda. Sem
+`view-all`, a lista sai só com os agendamentos do próprio ator, em qualquer status, e o
+`professional_id` da query é ignorado sem erro; o detalhe de agendamento de outro profissional
+responde 404, como o inexistente e o de outra clínica. Sem nenhuma das duas, 403. A regra mora num
+ponto só do `AppointmentSchedulingService`, usado pela lista, pelo detalhe e pelo check-in. A
+disponibilidade (`/appointments/availability`) e os lookups do agendamento
+(`/procedures/{procedure}/professionals|rooms`) continuam só com `appointments.view-all`, porque
+servem a quem marca para qualquer profissional.
+
+A lista de atendimentos não finalizados (`GET /appointments/unfinished`) é o aviso de quem atende,
+não da agenda, e por isso exige `medical-records.create`: a recepção, com os padrões do papel, recebe
+403. Ela traz os agendamentos `in_progress` cujo término passou há mais de 60 minutos, tolerância
+fixada no `AppointmentSchedulingService`; finalizar o prontuário conclui o atendimento e o tira da
+lista. O alcance é o do prontuário: com `medical-records.full-access` (owner e admin, por padrão) a
+clínica inteira, e sem ela só os do próprio profissional. Saem no máximo 50, por `starts_at`
+ascendente, e `meta.total` conta todos os do recorte.
+
+O preço do agendamento segue a mesma ideia, decidido por `User::seesAppointmentPrice()`: ele sai
+para quem tem `financial.view-reports`, `appointments.view-all` ou `patients.view-own-portal`, ou
+seja, quem vê o financeiro, quem gere a agenda (a recepção inclusive, porque é ela quem informa o
+valor) e o paciente no portal, nos próprios agendamentos. Para os demais, como o `professional`
+pelos padrões do papel, o `price` do `AppointmentResource` e do `ClientAppointmentResource` sai
+`null`, com a chave presente, em todas as rotas que os devolvem (agenda, detalhe, criação, edição,
+confirmação, cancelamento, falta, check-in, `GET /clients/{client}/appointments` e portal). A mesma
+regra vale para a soma dos preços: o `total_investment` de `GET /clients/{client}/summary` sai
+`null`, anulado no `ClientService`, e a linha "Investimento total" some do PDF do prontuário,
+anulada no `MedicalRecordExportService`. O `CommissionResource` não muda: a profissional continua
+vendo o preço e o valor da própria comissão.
 
 Só dois gates continuam por papel, porque neles a pergunta é **quem é**, não **o que pode**:
 

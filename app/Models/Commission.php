@@ -64,7 +64,7 @@ class Commission extends Model
 
     public function professional(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'professional_id');
+        return $this->belongsTo(User::class, 'professional_id')->withTrashed();
     }
 
     public function procedure(): BelongsTo

@@ -374,6 +374,30 @@ it('GET /api/v1/clients/{id}/appointments sem filtro devolve todos os status', f
         ->toBe(['cancelled', 'completed', 'pending']);
 });
 
+it('GET /api/v1/clients/{id}/appointments mantém no histórico o nome do profissional desligado', function (): void {
+    $client = makeClient($this->clinic->id);
+    attendClient($this->clinic->id, $this->professional->id, $client->id);
+    $this->professional->delete();
+
+    Passport::actingAs($this->admin);
+
+    $this->getJson("/api/v1/clients/{$client->id}/appointments")
+        ->assertOk()
+        ->assertJsonPath('data.0.professional', ['id' => $this->professional->id, 'name' => $this->professional->name]);
+});
+
+it('GET /api/v1/clients/{id}/appointments responde 404 para o cliente excluído', function (): void {
+    $client = makeClient($this->clinic->id);
+    attendClient($this->clinic->id, $this->professional->id, $client->id);
+    $client->delete();
+
+    Passport::actingAs($this->admin);
+
+    $this->getJson("/api/v1/clients/{$client->id}/appointments")
+        ->assertNotFound()
+        ->assertJsonPath('code', 'NOT_FOUND');
+});
+
 it('GET /api/v1/clients/{id}/appointments filtra por status', function (): void {
     $client = makeClient($this->clinic->id, ['cpf' => '52998224725']);
     $procedure = Procedure::factory()->create(['clinic_id' => $this->clinic->id]);

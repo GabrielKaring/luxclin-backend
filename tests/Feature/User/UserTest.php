@@ -70,6 +70,58 @@ it('GET /api/v1/users filtra por nome', function (): void {
         ->and($response->json('data.0.name'))->toBe('Busca Específica');
 });
 
+it('GET /api/v1/users lista só a equipe, com os quatro papéis ativos e inativos, sem cliente do portal nem usuário sem papel', function (): void {
+    $owner = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $owner->assignRole('owner');
+    $inactiveReceptionist = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => false]);
+    $inactiveReceptionist->assignRole('receptionist');
+    $inactiveProfessional = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => false]);
+    $inactiveProfessional->assignRole('professional');
+
+    $clinicClient = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $clinicClient->assignRole('client');
+    User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+
+    $otherClinic = Clinic::factory()->create();
+    app(PermissionRegistrar::class)->setPermissionsTeamId($otherClinic->id);
+    User::factory()->create(['clinic_id' => $otherClinic->id, 'is_active' => true])->assignRole('client');
+
+    Passport::actingAs($this->admin);
+
+    $response = $this->getJson('/api/v1/users')
+        ->assertOk()
+        ->assertJsonPath('meta.total', 5);
+
+    expect(collect($response->json('data'))->pluck('id')->sort()->values()->all())->toBe(collect([
+        $this->admin->id,
+        $this->professional->id,
+        $owner->id,
+        $inactiveReceptionist->id,
+        $inactiveProfessional->id,
+    ])->sort()->values()->all());
+});
+
+it('GET /api/v1/users não encontra cliente do portal da clínica pelo nome nem pelo e-mail exatos', function (): void {
+    User::factory()->create([
+        'clinic_id' => $this->clinic->id,
+        'name' => 'Paciente Portal Buscado',
+        'email' => 'paciente.portal@luxclin.app.br',
+        'is_active' => true,
+    ])->assignRole('client');
+
+    Passport::actingAs($this->admin);
+
+    $this->getJson('/api/v1/users?search='.urlencode('Paciente Portal Buscado'))
+        ->assertOk()
+        ->assertJsonPath('data', [])
+        ->assertJsonPath('meta.total', 0);
+
+    $this->getJson('/api/v1/users?search='.urlencode('paciente.portal@luxclin.app.br'))
+        ->assertOk()
+        ->assertJsonPath('data', [])
+        ->assertJsonPath('meta.total', 0);
+});
+
 // ─── POST /api/v1/users ───────────────────────────────────────────────────────
 
 it('POST /api/v1/users cria usuário e retorna 201', function (): void {
@@ -105,6 +157,7 @@ it('POST /api/v1/users retorna 422 para e-mail duplicado', function (): void {
         'name' => 'Duplicado',
         'email' => $existente->email,
         'role' => 'professional',
+        'job_title' => 'Biomédica esteta',
     ])
         ->assertUnprocessable()
         ->assertJsonPath('details.email', ['E-mail já está em uso.']);
@@ -218,6 +271,39 @@ it('PUT /api/v1/users/{id} retorna 404 para usuário de outra clínica', functio
         ->assertJsonPath('error', true)
         ->assertJsonPath('code', 'NOT_FOUND');
 });
+
+it('PUT /api/v1/users/{id} responde 404 para cliente do portal e não altera o cadastro dele', function (bool $sameClinic): void {
+    $clientClinic = $sameClinic ? $this->clinic : Clinic::factory()->create();
+    app(PermissionRegistrar::class)->setPermissionsTeamId($clientClinic->id);
+    $client = User::factory()->create([
+        'clinic_id' => $clientClinic->id,
+        'name' => 'Paciente Original',
+        'is_active' => true,
+    ]);
+    $client->assignRole('client');
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->clinic->id);
+
+    Passport::actingAs($this->admin);
+
+    $this->putJson("/api/v1/users/{$client->id}", [
+        'name' => 'Nome Trocado',
+        'role' => 'receptionist',
+        'is_active' => false,
+    ])
+        ->assertNotFound()
+        ->assertJsonPath('error', true)
+        ->assertJsonPath('code', 'NOT_FOUND');
+
+    $client->refresh();
+    app(PermissionRegistrar::class)->setPermissionsTeamId($clientClinic->id);
+
+    expect($client->name)->toBe('Paciente Original')
+        ->and($client->is_active)->toBeTrue()
+        ->and($client->getRoleNames()->all())->toBe(['client']);
+})->with([
+    'cliente da mesma clínica' => [true],
+    'cliente de outra clínica' => [false],
+]);
 
 // ─── Proteção da role owner ───────────────────────────────────────────────────
 

@@ -26,6 +26,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
+use League\OAuth2\Server\Exception\OAuthServerException;
 use Sentry\Laravel\Integration;
 use Spatie\Permission\Exceptions\UnauthorizedException;
 use Spatie\Permission\Middleware\PermissionMiddleware;
@@ -81,6 +82,8 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         $exceptions->dontReportWhen(static fn (Throwable $e): bool => $e instanceof PaymentGatewayUnavailableException && ($e->concurrent || $e->awaitingConfirmation));
+
+        $exceptions->dontReportWhen(static fn (Throwable $e): bool => $e instanceof OAuthServerException && $e->getErrorType() === 'access_denied');
 
         $isApi = static fn (Request $r): bool => $r->is('api/*') || $r->expectsJson();
 

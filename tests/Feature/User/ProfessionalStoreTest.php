@@ -2,17 +2,20 @@
 
 declare(strict_types=1);
 
+use App\Enums\PermissionName;
 use App\Models\Clinic;
 use App\Models\Procedure;
 use App\Models\ProfessionalProfile;
 use App\Models\User;
 use App\Notifications\InviteUserNotification;
 use App\Repositories\Contracts\ProfessionalProfileRepositoryInterface;
+use App\Repositories\Eloquent\ProfessionalProfileRepository;
 use App\Services\Mail\Contracts\MxResolverInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Laravel\Passport\Passport;
+use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 
 uses(RefreshDatabase::class);
@@ -67,6 +70,7 @@ describe('POST /api/v1/professionals — cadastro', function (): void {
             ->assertCreated()
             ->assertJsonPath('data.name', 'Ana Lima')
             ->assertJsonPath('data.email', 'ana@luxclin.app.br')
+            ->assertJsonPath('data.role', 'professional')
             ->assertJsonPath('data.is_owner', false)
             ->assertJsonPath('data.is_active', true)
             ->assertJsonPath('data.pending_activation', true)
@@ -111,9 +115,9 @@ describe('POST /api/v1/professionals — cadastro', function (): void {
     });
 
     it('não grava usuário, papel nem convite quando a gravação do perfil falha', function (): void {
-        $this->app->instance(ProfessionalProfileRepositoryInterface::class, new class implements ProfessionalProfileRepositoryInterface
+        $this->app->instance(ProfessionalProfileRepositoryInterface::class, new class extends ProfessionalProfileRepository
         {
-            public function saveForUser(User $user, string $jobTitle, ?string $councilRegistration): ProfessionalProfile
+            public function saveForUser(User $user, ?string $jobTitle, ?string $councilRegistration): ProfessionalProfile
             {
                 throw new RuntimeException('falha simulada na gravação do perfil');
             }
@@ -127,6 +131,66 @@ describe('POST /api/v1/professionals — cadastro', function (): void {
 
         expect(User::withTrashed()->where('email', 'ana@luxclin.app.br')->exists())->toBeFalse();
         Notification::assertNothingSent();
+    });
+});
+
+describe('POST /api/v1/professionals — papel', function (): void {
+    it('cadastra com o papel informado e perfil profissional, e a pessoa aparece na listagem com esse papel', function (string $role): void {
+        Passport::actingAs($this->admin);
+
+        $id = $this->postJson('/api/v1/professionals', storePayload(['role' => $role]))
+            ->assertCreated()
+            ->assertJsonPath('data.role', $role)
+            ->assertJsonPath('data.job_title', 'Biomédica esteta')
+            ->json('data.id');
+
+        $created = User::query()->findOrFail($id);
+
+        expect(roleNamesInClinic($id, $this->clinic->id))->toBe([$role])
+            ->and(DB::table('professional_profiles')->where('user_id', $id)->where('clinic_id', $this->clinic->id)->count())->toBe(1);
+        Notification::assertSentToTimes($created, InviteUserNotification::class, 1);
+
+        $listed = collect($this->getJson('/api/v1/professionals')->assertOk()->json('data'))->firstWhere('id', $id);
+
+        expect($listed['role'] ?? null)->toBe($role);
+    })->with(['receptionist', 'admin']);
+
+    describe('por quem gere profissionais sem gerir usuários', function (): void {
+        beforeEach(function (): void {
+            Role::query()->where('clinic_id', $this->clinic->id)->where('name', 'admin')->sole()
+                ->revokePermissionTo(PermissionName::UsersManage->value);
+
+            $this->professionalsManager = $this->admin->fresh();
+        });
+
+        it('responde 403 ao papel diferente de profissional sem criar usuário nem convidar', function (string $role): void {
+            $facial = Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+
+            Passport::actingAs($this->professionalsManager);
+
+            $this->postJson('/api/v1/professionals', storePayload(['role' => $role, 'procedure_ids' => [$facial->id]]))
+                ->assertForbidden()
+                ->assertJsonPath('code', 'FORBIDDEN')
+                ->assertJsonPath('message', 'Acesso negado.');
+
+            expect(User::withTrashed()->where('email', 'ana@luxclin.app.br')->exists())->toBeFalse()
+                ->and(DB::table('procedure_professional')->where('procedure_id', $facial->id)->exists())->toBeFalse();
+            Notification::assertNothingSent();
+        })->with(['receptionist', 'admin']);
+
+        it('cadastra como profissional quando o papel é professional ou omitido', function (array $role): void {
+            Passport::actingAs($this->professionalsManager);
+
+            $id = $this->postJson('/api/v1/professionals', storePayload($role))
+                ->assertCreated()
+                ->assertJsonPath('data.role', 'professional')
+                ->json('data.id');
+
+            expect(roleNamesInClinic($id, $this->clinic->id))->toBe(['professional']);
+        })->with([
+            'professional' => [['role' => 'professional']],
+            'omitido' => [[]],
+        ]);
     });
 });
 
@@ -165,6 +229,8 @@ describe('POST /api/v1/professionals — validação', function (): void {
         'procedimento repetido' => [fn (array $p) => ['procedure_ids' => [$p['active'], $p['active']]], 'procedure_ids.0', null],
         'procedimento inativo' => [fn (array $p) => ['procedure_ids' => [$p['inactive']]], 'procedure_ids.0', 'Procedimento não encontrado ou inativo.'],
         'procedimento de outra clínica' => [fn (array $p) => ['procedure_ids' => [$p['otherClinic']]], 'procedure_ids.0', 'Procedimento não encontrado ou inativo.'],
+        'papel owner' => [fn () => ['role' => 'owner'], 'role', 'Selecione um papel válido.'],
+        'papel desconhecido' => [fn () => ['role' => 'gerente'], 'role', 'Selecione um papel válido.'],
     ]);
 
     it('recusa com 422 o cadastro sem nome, e-mail e função, apontando os três, sem criar nem convidar', function (): void {

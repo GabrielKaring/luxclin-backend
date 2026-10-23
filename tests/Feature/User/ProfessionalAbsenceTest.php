@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\ClinicRole;
 use App\Models\Clinic;
 use App\Models\ProfessionalAbsence;
 use App\Models\User;
@@ -54,7 +55,7 @@ beforeEach(function (): void {
 
     $this->clinic = Clinic::factory()->create(['timezone' => 'America/Sao_Paulo']);
     $this->admin = absenceMember($this->clinic, 'admin');
-    $this->professional = absenceMember($this->clinic, 'professional');
+    $this->professional = User::factory()->professional($this->clinic)->create(['is_active' => true]);
 });
 
 describe('GET /api/v1/professionals/{id}/absences', function (): void {
@@ -62,7 +63,7 @@ describe('GET /api/v1/professionals/{id}/absences', function (): void {
         $later = absenceOf($this->professional, '2026-10-20 03:00:00', '2026-10-25 03:00:00', 'Congresso');
         $current = absenceOf($this->professional, '2026-09-28 03:00:00', '2026-09-30 03:00:00');
         absenceOf($this->professional, '2026-09-20 03:00:00', '2026-09-29 12:00:00');
-        absenceOf(absenceMember($this->clinic, 'professional'), '2026-10-01 03:00:00', '2026-10-02 03:00:00');
+        absenceOf(User::factory()->professional($this->clinic)->create(['is_active' => true]), '2026-10-01 03:00:00', '2026-10-02 03:00:00');
 
         Passport::actingAs($this->admin);
 
@@ -106,7 +107,7 @@ describe('POST /api/v1/professionals/{id}/absences', function (): void {
     });
 
     it('deixa o owner marcar a própria ausência com motivo de 255 caracteres', function (): void {
-        $owner = absenceMember($this->clinic, 'owner');
+        $owner = User::factory()->professional($this->clinic, ClinicRole::Owner)->create(['is_active' => true]);
 
         Passport::actingAs($owner);
 
@@ -114,6 +115,16 @@ describe('POST /api/v1/professionals/{id}/absences', function (): void {
             ->assertCreated();
 
         expect(ProfessionalAbsence::query()->where('user_id', $owner->id)->count())->toBe(1);
+    });
+
+    it('marca a ausência de quem tem perfil profissional com papel de recepcionista', function (): void {
+        $receptionist = User::factory()->professional($this->clinic, ClinicRole::Receptionist)->create(['is_active' => true]);
+
+        Passport::actingAs($this->admin);
+
+        $this->postJson(absenceUri($receptionist), absencePayload())->assertCreated();
+
+        expect(ProfessionalAbsence::query()->where('user_id', $receptionist->id)->count())->toBe(1);
     });
 
     it('recusa com 422 o período inválido sem gravar nada', function (array $overrides, array $fields): void {
@@ -185,7 +196,7 @@ describe('POST /api/v1/professionals/{id}/absences', function (): void {
     })->with([
         'termina quando a outra começa' => [fn ($test) => absenceOf($test->professional, '2026-10-05 21:00:00', '2026-10-06 03:00:00')],
         'começa quando a outra termina' => [fn ($test) => absenceOf($test->professional, '2026-10-05 03:00:00', '2026-10-05 11:00:00')],
-        'mesmo período de outro profissional' => [fn ($test) => absenceOf(absenceMember($test->clinic, 'professional'), '2026-10-05 11:00:00', '2026-10-05 21:00:00')],
+        'mesmo período de outro profissional' => [fn ($test) => absenceOf(User::factory()->professional($test->clinic)->create(['is_active' => true]), '2026-10-05 11:00:00', '2026-10-05 21:00:00')],
     ]);
 });
 
@@ -249,9 +260,10 @@ describe('/api/v1/professionals/{id}/absences — acesso', function (): void {
 
         expect(ProfessionalAbsence::query()->withoutGlobalScopes()->count())->toBe(0);
     })->with([
-        'profissional de outra clínica, ao listar' => [fn ($test) => absenceMember(Clinic::factory()->create(), 'professional')->id, 'get'],
-        'profissional de outra clínica, ao criar' => [fn ($test) => absenceMember(Clinic::factory()->create(), 'professional')->id, 'post'],
-        'recepcionista da clínica, ao criar' => [fn ($test) => absenceMember($test->clinic, 'receptionist')->id, 'post'],
+        'profissional de outra clínica, ao listar' => [fn ($test) => User::factory()->professional(Clinic::factory()->create())->create(['is_active' => true])->id, 'get'],
+        'profissional de outra clínica, ao criar' => [fn ($test) => User::factory()->professional(Clinic::factory()->create())->create(['is_active' => true])->id, 'post'],
+        'recepcionista sem perfil, ao criar' => [fn ($test) => absenceMember($test->clinic, 'receptionist')->id, 'post'],
+        'profissional sem perfil, ao listar' => [fn ($test) => absenceMember($test->clinic, 'professional')->id, 'get'],
         'id que não é uuid, ao listar' => [fn ($test) => '123', 'get'],
     ]);
 
@@ -268,9 +280,9 @@ describe('/api/v1/professionals/{id}/absences — acesso', function (): void {
         expect(ProfessionalAbsence::query()->withoutGlobalScopes()->where('reason', 'Alterado')->exists())->toBeFalse()
             ->and($own->fresh()?->reason)->toBe('Férias');
     })->with([
-        'ausência de outro profissional da clínica, ao alterar' => [fn ($test) => absenceOf(absenceMember($test->clinic, 'professional'), '2026-10-05 11:00:00', '2026-10-05 21:00:00')->id, 'put'],
-        'ausência de outra clínica, ao alterar' => [fn ($test) => absenceOf(absenceMember(Clinic::factory()->create(), 'professional'), '2026-10-05 11:00:00', '2026-10-05 21:00:00')->id, 'put'],
-        'ausência de outra clínica, ao excluir' => [fn ($test) => absenceOf(absenceMember(Clinic::factory()->create(), 'professional'), '2026-10-05 11:00:00', '2026-10-05 21:00:00')->id, 'delete'],
+        'ausência de outro profissional da clínica, ao alterar' => [fn ($test) => absenceOf(User::factory()->professional($test->clinic)->create(['is_active' => true]), '2026-10-05 11:00:00', '2026-10-05 21:00:00')->id, 'put'],
+        'ausência de outra clínica, ao alterar' => [fn ($test) => absenceOf(User::factory()->professional(Clinic::factory()->create())->create(['is_active' => true]), '2026-10-05 11:00:00', '2026-10-05 21:00:00')->id, 'put'],
+        'ausência de outra clínica, ao excluir' => [fn ($test) => absenceOf(User::factory()->professional(Clinic::factory()->create())->create(['is_active' => true]), '2026-10-05 11:00:00', '2026-10-05 21:00:00')->id, 'delete'],
         'id que não é uuid, ao alterar' => [fn ($test) => '123', 'put'],
     ]);
 });

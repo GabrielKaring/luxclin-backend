@@ -85,3 +85,21 @@ it('GET /api/v1/privacy/requests retorna 403 para papéis não-client', function
     $this->getJson('/api/v1/privacy/requests')
         ->assertForbidden();
 })->with(['admin']);
+
+it('GET /api/v1/privacy/requests mantém o payload do portal sem as chaves da visão da clínica para solicitação registrada pela clínica', function (): void {
+    $registrar = User::factory()->create(['clinic_id' => $this->clinic->id]);
+    DataSubjectRequest::factory()->registeredByClinic($registrar)->create([
+        'clinic_id' => $this->clinic->id,
+        'client_id' => $this->client->id,
+    ]);
+
+    Passport::actingAs($this->client);
+
+    $response = $this->getJson('/api/v1/privacy/requests')
+        ->assertOk()
+        ->assertJsonCount(1, 'data');
+
+    expect(array_keys($response->json('data.0')))->toEqualCanonicalizing([
+        'id', 'client_id', 'type', 'status', 'executed_by', 'executed_by_name', 'executed_at', 'created_at', 'updated_at',
+    ]);
+});

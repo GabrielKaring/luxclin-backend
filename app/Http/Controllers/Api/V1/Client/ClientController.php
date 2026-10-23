@@ -29,6 +29,8 @@ class ClientController extends Controller
 {
     private const EXAMPLE_LAST_VISIT = '2026-09-18T14:00:00.000000Z';
 
+    private const ACCESS_DENIED = 'Acesso negado.';
+
     public function __construct(
         private readonly ClientService $clientService,
     ) {}
@@ -54,7 +56,7 @@ class ClientController extends Controller
         'last_visit' => self::EXAMPLE_LAST_VISIT,
         'is_new' => false,
     ]]], status: 200)]
-    #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403, description: 'sem patients.view nem medical-records.view; medical-records.full-access sozinho não abre a rota')]
+    #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => self::ACCESS_DENIED], status: 403, description: 'sem patients.view nem medical-records.view; medical-records.full-access sozinho não abre a rota')]
     #[ResponseField('data.completed_sessions', 'integer', 'Quantidade de atendimentos concluídos')]
     #[ResponseField('data.last_visit', 'string', 'Início do concluído mais recente; null sem concluídos', nullable: true)]
     #[ResponseField('data.is_new', 'boolean', 'Primeiro concluído nos últimos 30 dias ou, sem concluídos, cadastro nos últimos 30 dias, no fuso da clínica')]
@@ -106,7 +108,21 @@ class ClientController extends Controller
         return response()->json(null, 204);
     }
 
-    #[Endpoint('Histórico de agendamentos', 'Retorna os agendamentos do cliente com paginação e filtro opcional por status')]
+    #[Endpoint('Excluir paciente', 'Exclusão lógica do paciente já inativado, sem agendamento pendente ou confirmado pela frente e sem solicitação LGPD pendente: ele sai de Clientes, da agenda e dos seletores, não entra mais no portal (o login responde INVALID_CREDENTIALS) e tem as sessões e os links pendentes revogados. Agendamentos, prontuário e comissões continuam com o nome dele. O e-mail e o CPF continuam ocupados: recadastrar responde 422 no e-mail e 409 no CPF. Paciente de outra clínica, inexistente ou que não é cliente responde 404')]
+    #[Response([], status: 204)]
+    #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => self::ACCESS_DENIED], status: 403, description: 'sem patients.delete')]
+    #[Response(['error' => true, 'code' => 'NOT_FOUND', 'message' => 'Recurso não encontrado.'], status: 404, description: 'paciente de outra clínica, inexistente ou alvo que não é cliente')]
+    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'Inative o paciente antes de excluí-lo.', 'suggestions' => []], status: 409, description: 'o paciente está ativo')]
+    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'O paciente tem agendamento futuro; cancele antes de excluir.', 'suggestions' => []], status: 409, description: 'há agendamento pendente ou confirmado que ainda vai começar')]
+    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'O paciente tem solicitação LGPD pendente; atenda antes de excluir.', 'suggestions' => []], status: 409, description: 'há solicitação LGPD pendente, de qualquer tipo')]
+    public function destroyAccount(Request $request, User $client): JsonResponse
+    {
+        $this->clientService->deleteAccount($request->user(), $client);
+
+        return response()->json(null, 204);
+    }
+
+    #[Endpoint('Histórico de agendamentos', 'Retorna os agendamentos do cliente com paginação e filtro opcional por status. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel')]
     #[Response(['data' => []], status: 200)]
     public function appointments(ClientAppointmentsRequest $request, User $client): AnonymousResourceCollection
     {
@@ -119,7 +135,7 @@ class ClientController extends Controller
         return ClientAppointmentResource::collection($appointments);
     }
 
-    #[Endpoint('Resumo do cliente', 'Indicadores do paciente para o cabeçalho da ficha. completed_sessions, first_visit, last_visit e total_investment contam só os atendimentos concluídos: a quantidade, o início do mais antigo, o início do mais recente e a soma dos preços. first_visit é o "paciente desde": a data do primeiro atendimento concluído, não a do cadastro. total_investment é sempre number, e valor sem centavos pode chegar inteiro (720). next_appointment é o início do atendimento pendente ou confirmado mais próximo que começa depois de agora; cancelado, falta, em andamento e concluído ficam fora. Atendimento excluído não conta. Paciente sem atendimento devolve 0, null, null, null e 0. Datas em ISO 8601 UTC. Quem não tem patients.view nem medical-records.full-access só lê o paciente que atendeu; os demais recebem 404, como paciente de outra clínica')]
+    #[Endpoint('Resumo do cliente', 'Indicadores do paciente para o cabeçalho da ficha. completed_sessions, first_visit, last_visit e total_investment contam só os atendimentos concluídos: a quantidade, o início do mais antigo, o início do mais recente e a soma dos preços. first_visit é o "paciente desde": a data do primeiro atendimento concluído, não a do cadastro. total_investment é number, e valor sem centavos pode chegar inteiro (720); sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional. next_appointment é o início do atendimento pendente ou confirmado mais próximo que começa depois de agora; cancelado, falta, em andamento e concluído ficam fora. Atendimento excluído não conta. Paciente sem atendimento devolve 0, null, null, null e 0 (ou null em total_investment, pela regra do preço). Datas em ISO 8601 UTC. Quem não tem patients.view nem medical-records.full-access só lê o paciente que atendeu; os demais recebem 404, como paciente de outra clínica')]
     #[Response(['data' => [
         'completed_sessions' => 12,
         'first_visit' => '2025-03-11T12:00:00.000000Z',
@@ -131,8 +147,8 @@ class ClientController extends Controller
     #[ResponseField('data.first_visit', 'string', 'Início do concluído mais antigo (paciente desde); null sem concluídos', nullable: true)]
     #[ResponseField('data.last_visit', 'string', 'Início do concluído mais recente; null sem concluídos', nullable: true)]
     #[ResponseField('data.next_appointment', 'string', 'Início do pendente ou confirmado mais próximo depois de agora; null sem nenhum', nullable: true)]
-    #[ResponseField('data.total_investment', 'number', 'Soma dos preços dos concluídos; sem centavos pode chegar inteiro')]
-    #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403, description: 'Papel sem patients.view nem medical-records.view, como o client.')]
+    #[ResponseField('data.total_investment', 'number', 'Soma dos preços dos concluídos; sem centavos pode chegar inteiro. null para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal', nullable: true)]
+    #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => self::ACCESS_DENIED], status: 403, description: 'Papel sem patients.view nem medical-records.view, como o client.')]
     #[Response(['error' => true, 'code' => 'NOT_FOUND', 'message' => 'Recurso não encontrado.'], status: 404, description: 'Paciente de outra clínica, alvo que não é cliente, ou ator sem patients.view nem medical-records.full-access que não atendeu o paciente.')]
     public function summary(Request $request, User $client): JsonResponse
     {

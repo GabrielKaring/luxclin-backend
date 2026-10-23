@@ -10,6 +10,7 @@ use App\Repositories\Concerns\ChecksUniqueNameInClinic;
 use App\Repositories\Concerns\FindsActiveForClinic;
 use App\Repositories\Concerns\FindsInactiveWithUpcomingAppointments;
 use App\Repositories\Contracts\RoomRepositoryInterface;
+use App\Support\LikePattern;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -32,7 +33,7 @@ class RoomRepository implements RoomRepositoryInterface
     {
         return Room::query()
             ->where('clinic_id', $clinicId)
-            ->when($search, fn ($q) => $q->whereRaw('LOWER(name) LIKE ?', ['%'.mb_strtolower($search).'%']))
+            ->when($search, fn ($q) => $q->whereRaw('LOWER(name) LIKE ?', [LikePattern::contains(mb_strtolower($search))]))
             ->when($active !== null, fn ($q) => $q->where('is_active', $active))
             ->orderBy('name')
             ->paginate($perPage);

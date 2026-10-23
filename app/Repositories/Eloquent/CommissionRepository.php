@@ -12,13 +12,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Collection;
 
-/**
- * Alguns métodos usam withoutGlobalScopes() porque rodam em contextos sem
- * usuário autenticado no guard `api` (ex.: geração/fechamento de comissões
- * disparados por eventos). Nesses casos o isolamento de tenant é garantido
- * MANUALMENTE via where('clinic_id', ...) — todo método novo aqui deve
- * repetir esse filtro para não vazar dados entre clínicas.
- */
 class CommissionRepository implements CommissionRepositoryInterface
 {
     public function paginate(?string $professionalId = null, ?string $period = null): LengthAwarePaginator
@@ -27,27 +20,19 @@ class CommissionRepository implements CommissionRepositoryInterface
     }
 
     /**
-     * A exportação sobrescreve as relações para incluir o registro removido: a
-     * comissão de um procedimento já excluído do catálogo continua no período,
-     * e sem o nome a linha chegaria ao contador sem dizer do que se trata.
-     *
      * @return Collection<int, Commission>
      */
     public function allForPeriod(?string $professionalId = null, ?string $period = null): Collection
     {
         return $this->withExtractShape($this->filtered($professionalId, $period))
             ->with([
-                'professional' => fn (BelongsTo $relation) => $relation->withTrashed()->select('id', 'name', 'deleted_at'),
+                'professional:id,name,deleted_at',
                 'procedure' => fn (BelongsTo $relation) => $relation->withTrashed()->select('id', 'name', 'deleted_at'),
             ])
             ->get();
     }
 
     /**
-     * Agregados do conjunto filtrado inteiro, não da página — é o que sustenta
-     * os totais do extrato quando o resultado passa de 20 linhas. Roda sobre a
-     * mesma query da paginação, então o HasTenantScope continua valendo.
-     *
      * @return array{commissions_count: int, total_amount: float, open_count: int, last_paid_at: ?string}
      */
     public function aggregate(?string $professionalId = null, ?string $period = null): array
@@ -161,11 +146,6 @@ class CommissionRepository implements CommissionRepositoryInterface
             ->exists();
     }
 
-    /**
-     * Forma do extrato sobre a query base. A página e a exportação descrevem o
-     * mesmo extrato, então divergir aqui faria o CSV contar uma história
-     * diferente da que a tela conta.
-     */
     private function withExtractShape(Builder $query): Builder
     {
         return $query
@@ -173,11 +153,6 @@ class CommissionRepository implements CommissionRepositoryInterface
             ->orderByDesc('created_at');
     }
 
-    /**
-     * Query base do extrato: os filtros da listagem sob o HasTenantScope. A
-     * página e os agregados precisam recortar exatamente o mesmo conjunto,
-     * então os dois saem daqui.
-     */
     private function filtered(?string $professionalId, ?string $period): Builder
     {
         return Commission::query()

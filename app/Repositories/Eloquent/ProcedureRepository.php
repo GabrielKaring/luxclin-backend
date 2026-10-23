@@ -9,7 +9,9 @@ use App\Repositories\Concerns\ChecksExistsInClinic;
 use App\Repositories\Concerns\ChecksUniqueNameInClinic;
 use App\Repositories\Concerns\FindsActiveForClinic;
 use App\Repositories\Concerns\FindsInactiveWithUpcomingAppointments;
+use App\Repositories\Concerns\QueriesProfessionalsInClinic;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
+use App\Support\LikePattern;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -19,7 +21,7 @@ use Illuminate\Support\Str;
 
 class ProcedureRepository implements ProcedureRepositoryInterface
 {
-    use ChecksExistsInClinic, ChecksUniqueNameInClinic, FindsActiveForClinic, FindsInactiveWithUpcomingAppointments;
+    use ChecksExistsInClinic, ChecksUniqueNameInClinic, FindsActiveForClinic, FindsInactiveWithUpcomingAppointments, QueriesProfessionalsInClinic;
 
     public function existsInClinic(string $id, string $clinicId): bool
     {
@@ -43,7 +45,7 @@ class ProcedureRepository implements ProcedureRepositoryInterface
         return Procedure::query()
             ->where('clinic_id', $clinicId)
             ->with(self::RELATIONS)
-            ->when($search, fn ($q) => $q->whereRaw('LOWER(name) LIKE ?', ['%'.mb_strtolower($search).'%']))
+            ->when($search, fn ($q) => $q->whereRaw('LOWER(name) LIKE ?', [LikePattern::contains(mb_strtolower($search))]))
             ->when($active !== null, fn ($q) => $q->where('is_active', $active))
             ->orderBy('name')
             ->paginate($perPage);
@@ -150,8 +152,7 @@ class ProcedureRepository implements ProcedureRepositoryInterface
 
     private function activeInClinic(Builder|BelongsToMany $query, string $clinicId): Builder|BelongsToMany
     {
-        return $query
-            ->where('users.clinic_id', $clinicId)
+        return $this->whereProfessionalInClinic($query, $clinicId)
             ->where('users.is_active', true);
     }
 

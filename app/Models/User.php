@@ -235,4 +235,13 @@ class User extends Authenticatable
     {
         return $this->can(PermissionName::PatientsViewIdentity->value);
     }
+
+    public function seesAppointmentPrice(): bool
+    {
+        return $this->canAny([
+            PermissionName::FinancialViewReports->value,
+            PermissionName::AppointmentsViewAll->value,
+            PermissionName::PatientsViewOwnPortal->value,
+        ]);
+    }
 }

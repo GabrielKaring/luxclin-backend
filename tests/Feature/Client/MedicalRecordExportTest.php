@@ -279,6 +279,26 @@ describe('GET /api/v1/clients/{client}/medical-record.pdf — conteúdo', functi
         ]);
     });
 
+    it('traz na sessão e no adendo o nome do profissional já desligado', function (): void {
+        $byColleague = mrExportAppointment($this->patient, $this->colleague, AppointmentStatus::Completed, '2029-12-20 12:00:00');
+        $record = mrExportRecord($byColleague, ['status' => ClinicalRecordStatus::Finalized, 'finalized_at' => '2029-12-20 13:00:00']);
+        ClinicalRecordAddendum::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'clinical_record_id' => $record->id,
+            'author_id' => $this->colleague->id,
+        ]);
+        $this->colleague->delete();
+
+        Passport::actingAs($this->admin);
+
+        $this->get(mrExportUrl($this->patient))->assertOk();
+
+        $session = $this->renderer->lastData()['sessions'][0];
+
+        expect($session['professional'])->toBe('Carla Fisioterapeuta')
+            ->and(array_column($session['addenda'], 'author'))->toBe(['Carla Fisioterapeuta']);
+    });
+
     it('traz os alertas com a alergia primeiro e as anotações com autor, data local e texto', function (): void {
         ClientAlert::factory()->create([
             'clinic_id' => $this->clinic->id,
@@ -382,6 +402,24 @@ describe('GET /api/v1/clients/{client}/medical-record.pdf — conteúdo', functi
             ->is_vip->toBeFalse()
             ->age->toBeNull()
             ->cpf->toBeNull();
+    });
+
+    it('exporta o rascunho aberto sem evolução como sessão em aberto, sem o bloco de nota clínica', function (): void {
+        mrExportRecord($this->latest, ['status' => ClinicalRecordStatus::Draft, 'notes' => null]);
+
+        Passport::actingAs($this->admin);
+
+        $this->get(mrExportUrl($this->patient))->assertOk();
+
+        $data = $this->renderer->lastData();
+
+        expect($data['sessions'])->toHaveCount(1)
+            ->and($data['sessions'][0])->status->toBe('Em aberto')->notes->toBeNull();
+
+        expect(view('pdf.medical-record', $data)->render())
+            ->toContain('Peeling Químico')
+            ->toContain('Em aberto')
+            ->not->toContain('Nota clínica');
     });
 });
 
@@ -585,4 +623,21 @@ describe('renderização da view do prontuário', function (): void {
 
         expect($this->get(mrExportUrl($this->patient))->assertOk()->getContent())->toStartWith('%PDF');
     });
+});
+
+describe('GET /api/v1/clients/{client}/medical-record.pdf — investimento total por permissão', function (): void {
+    it('imprime a linha do investimento total só para quem vê o preço do agendamento', function (string $actor, bool $printed): void {
+        Passport::actingAs($this->{$actor});
+
+        $this->get(mrExportUrl($this->patient))->assertOk();
+
+        $html = view('pdf.medical-record', $this->renderer->lastData())->render();
+
+        expect(str_contains($html, 'Investimento total'))->toBe($printed)
+            ->and(str_contains($html, 'R$ 1.234,56'))->toBe($printed)
+            ->and($html)->toContain('Sessões concluídas');
+    })->with([
+        'profissional com os padrões do papel' => ['professional', false],
+        'admin' => ['admin', true],
+    ]);
 });

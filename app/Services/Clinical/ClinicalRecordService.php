@@ -42,7 +42,7 @@ class ClinicalRecordService
      * Cria o prontuário de um atendimento (apenas com status in_progress
      * ou completed). Cada atendimento tem no máximo um prontuário.
      *
-     * @param  array{notes: string, skin_observations?: array, applied_products?: array}  $data
+     * @param  array{notes?: string|null, skin_observations?: array, applied_products?: array}  $data
      */
     public function createForAppointment(User $actor, Appointment $appointment, array $data): ClinicalRecord
     {
@@ -62,7 +62,7 @@ class ClinicalRecordService
                 'appointment_id' => $appointment->id,
                 'client_id' => $appointment->client_id,
                 'professional_id' => $appointment->professional_id,
-                'notes' => $data['notes'],
+                'notes' => $data['notes'] ?? null,
                 'skin_observations' => $data['skin_observations'] ?? null,
                 'applied_products' => $data['applied_products'] ?? null,
                 'status' => ClinicalRecordStatus::Draft,
@@ -82,19 +82,22 @@ class ClinicalRecordService
      * Atualiza um prontuário em rascunho. Registros finalizados são imutáveis
      * e retornam conflito — a forma de complementá-los é o adendo.
      *
-     * @param  array{notes: string, skin_observations?: array, applied_products?: array}  $data
+     * @param  array{notes?: string|null, skin_observations?: array, applied_products?: array}  $data
      */
     public function update(User $actor, string $recordId, array $data): ClinicalRecord
     {
-        $record = $this->records->find($recordId);
-        $this->ensureCanWriteRecord($actor, $record);
-        $this->ensureNotFinalized($record);
+        $this->ensureCanWriteRecord($actor, $this->records->find($recordId));
 
-        return $this->records->update($record, [
-            'notes' => $data['notes'],
-            'skin_observations' => $data['skin_observations'] ?? null,
-            'applied_products' => $data['applied_products'] ?? null,
-        ])->load(['photos', 'addenda']);
+        return DB::transaction(function () use ($recordId, $data): ClinicalRecord {
+            $record = $this->records->findForUpdate($recordId);
+            $this->ensureNotFinalized($record);
+
+            return $this->records->update($record, [
+                'notes' => $data['notes'] ?? null,
+                'skin_observations' => $data['skin_observations'] ?? null,
+                'applied_products' => $data['applied_products'] ?? null,
+            ])->load(['photos', 'addenda']);
+        });
     }
 
     /**
@@ -130,15 +133,23 @@ class ClinicalRecordService
 
     /**
      * Finaliza o prontuário: torna-o imutável, conclui o atendimento e, quando a
-     * clínica remunera por comissão, gera a comissão do profissional.
+     * clínica remunera por comissão, gera a comissão do profissional. Exige a
+     * evolução da sessão, que o rascunho pode deixar em branco.
      */
     public function finalize(User $actor, string $recordId): ClinicalRecord
     {
-        $record = $this->records->find($recordId);
-        $this->ensureCanWriteRecord($actor, $record);
-        $this->ensureNotFinalized($record);
+        $this->ensureCanWriteRecord($actor, $this->records->find($recordId));
 
-        return DB::transaction(function () use ($record): ClinicalRecord {
+        return DB::transaction(function () use ($recordId): ClinicalRecord {
+            $record = $this->records->findForUpdate($recordId);
+            $this->ensureNotFinalized($record);
+
+            if (blank($record->notes)) {
+                throw ValidationException::withMessages([
+                    'notes' => ['Registre a evolução da sessão antes de finalizar.'],
+                ]);
+            }
+
             $this->records->update($record, [
                 'status' => ClinicalRecordStatus::Finalized,
                 'finalized_at' => now(),
@@ -275,6 +286,10 @@ class ClinicalRecordService
 
     private function canWriteRecord(User $actor, ClinicalRecord $record): bool
     {
+        if ($record->clinic_id !== $actor->clinic_id) {
+            return false;
+        }
+
         return $this->hasFullAccess($actor) || $record->professional_id === $actor->id;
     }
 

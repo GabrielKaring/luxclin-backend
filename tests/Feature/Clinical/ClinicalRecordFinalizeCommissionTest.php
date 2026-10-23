@@ -380,3 +380,49 @@ it('a comissão gerada pertence à clínica do atendimento e não vaza para outr
 
     expect(app(CommissionService::class)->list($this->admin, period: $period)->commissions->total())->toBe(1);
 });
+
+describe('finalização sem evolução', function (): void {
+    beforeEach(function (): void {
+        $this->procedure = Procedure::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'commission_type' => 'percentage',
+            'commission_value' => 10.00,
+        ]);
+        $this->appointment = commissionFlowAppointment($this, $this->procedure, 200.00);
+    });
+
+    it('recusa com 422 sob notes, mantém o rascunho e o atendimento em andamento e não credita comissão', function (?string $notes): void {
+        $record = commissionFlowRecord($this, $this->appointment);
+        $record->forceFill(['notes' => $notes])->save();
+
+        Passport::actingAs($this->professional);
+
+        $this->postJson("/api/v1/records/{$record->id}/finalize")
+            ->assertStatus(422)
+            ->assertJsonPath('error', true)
+            ->assertJsonPath('code', 'VALIDATION_ERROR')
+            ->assertJsonPath('details.notes', ['Registre a evolução da sessão antes de finalizar.']);
+
+        expect($record->fresh())
+            ->status->toBe(ClinicalRecordStatus::Draft)
+            ->finalized_at->toBeNull()
+            ->and($this->appointment->fresh()->status)->toBe(AppointmentStatus::InProgress);
+
+        $this->assertDatabaseCount('commissions', 0);
+    })->with([
+        'evolução nula' => [null],
+        'evolução vazia gravada antes da mudança' => [''],
+    ]);
+
+    it('responde 404 ao profissional que não redigiu o rascunho sem evolução, sem revelar a pendência', function (): void {
+        $colleague = commissionFlowMember($this->clinic->id, 'professional');
+        $record = commissionFlowRecord($this, $this->appointment);
+        $record->forceFill(['notes' => null])->save();
+
+        Passport::actingAs($colleague);
+
+        $this->postJson("/api/v1/records/{$record->id}/finalize")
+            ->assertNotFound()
+            ->assertJsonMissingPath('details.notes');
+    });
+});

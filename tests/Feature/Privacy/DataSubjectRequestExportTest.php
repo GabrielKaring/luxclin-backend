@@ -96,6 +96,19 @@ it('POST export executa solicitação pending do tipo export e conclui como comp
     expect($this->request->fresh()->executed_at)->not->toBeNull();
 });
 
+it('POST export devolve os dados do titular já excluído na solicitação aberta antes da exclusão', function (): void {
+    makeRecordFor($this->clinic, $this->client, $this->professional);
+    $this->client->delete();
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson("/api/v1/privacy/requests/{$this->request->id}/export")
+        ->assertOk()
+        ->assertJsonPath('data.client.id', $this->client->id)
+        ->assertJsonPath('data.client.full_name', $this->client->name)
+        ->assertJsonCount(1, 'data.records');
+});
+
 it('POST export retorna prontuários com adendos e fotos do titular', function (): void {
     $record = makeRecordFor($this->clinic, $this->client, $this->professional);
 
