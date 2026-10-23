@@ -22,6 +22,8 @@ enum ProductionConfigKey: string
 
     case PassportKeys = 'PASSPORT_PRIVATE_KEY/PASSPORT_PUBLIC_KEY';
 
+    case ReverbCredentials = 'REVERB_APP_KEY/REVERB_APP_SECRET';
+
     public function requirement(): string
     {
         return match ($this) {
@@ -33,6 +35,7 @@ enum ProductionConfigKey: string
             self::TrustedProxies => 'não pode conter *',
             self::TrialFingerprintKey => 'precisa estar preenchida e ser diferente da APP_KEY',
             self::PassportKeys => 'precisam estar as duas preenchidas',
+            self::ReverbCredentials => 'precisam estar as duas preenchidas com BROADCAST_CONNECTION=reverb',
         };
     }
 }

@@ -94,6 +94,20 @@ it('recusa com 422 o pedido sem socket_id válido ou sem channel_name', function
     'channel_name ausente' => [['channel_name' => null], 'channel_name'],
 ]);
 
+it('recusa com 422 o próprio canal fora do formato privado simples', function (string $prefix): void {
+    Passport::actingAs($this->owner);
+
+    $this->postJson(BROADCASTING_AUTH_URL, ['socket_id' => BROADCASTING_AUTH_SOCKET, 'channel_name' => "{$prefix}users.{$this->owner->id}"])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonValidationErrors('channel_name', 'details')
+        ->assertJsonMissingPath('auth');
+})->with([
+    'criptografado' => ['private-encrypted-'],
+    'de presença' => ['presence-'],
+    'sem prefixo' => [''],
+]);
+
 it('assina o próprio canal mesmo com a clínica bloqueada, o teste vencido ou o cadastro inicial incompleto', function (Closure $makeClinic): void {
     $owner = broadcastingAuthMember($makeClinic(), 'owner');
     Passport::actingAs($owner);

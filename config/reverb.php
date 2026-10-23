@@ -41,7 +41,8 @@ return [
     | Aplicação aceita pelo servidor
     |--------------------------------------------------------------------------
     |
-    | As mesmas credenciais da conexão reverb de config/broadcasting.php.
+    | As mesmas credenciais da conexão reverb de config/broadcasting.php. A
+    | conexão só é aceita com Origin no host do frontend (APP_FRONTEND_URL).
     |
     */
 
@@ -60,7 +61,7 @@ return [
                     'scheme' => env('REVERB_SCHEME', 'https'),
                     'useTLS' => env('REVERB_SCHEME', 'https') === 'https',
                 ],
-                'allowed_origins' => ['*'],
+                'allowed_origins' => [parse_url((string) env('APP_FRONTEND_URL', 'http://localhost:3000'), PHP_URL_HOST)],
                 'ping_interval' => 60,
                 'activity_timeout' => 30,
                 'max_message_size' => 10_000,

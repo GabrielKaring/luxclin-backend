@@ -76,6 +76,21 @@ services:
                     memory: 192M
         logging: *logging
 
+    # Servidor de WebSocket. O navegador chega pelo nginx (wss no host da API, só em /app/); app e
+    # worker publicam direto em reverb:8080 pela rede interna.
+    reverb:
+        image: 'ghcr.io/gabrielkaring/luxclin-backend:${BACKEND_TAG:?defina BACKEND_TAG}'
+        command: reverb
+        restart: unless-stopped
+        env_file: .env
+        networks:
+            - internal
+        deploy:
+            resources:
+                limits:
+                    memory: 128M
+        logging: *logging
+
     pgsql:
         image: 'postgres:17.7-trixie'
         command: ['postgres', '-c', 'config_file=/etc/postgresql/postgresql.conf']

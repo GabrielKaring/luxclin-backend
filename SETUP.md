@@ -58,10 +58,15 @@ export WWWUSER=$(id -u) WWWGROUP=$(id -g)
 sail up -d
 ```
 
-Sobem cinco serviços: `laravel.test`, `pgsql`, `redis`, `worker` e `mailpit`. Use sempre `sail`, e
-não `docker compose` cru: sem `WWWUSER` no ambiente, o `gosu` do entrypoint toma o `php` do
-`command:` como nome de usuário, e o `worker` entra em ciclo de reinício com
+Sobem seis serviços: `laravel.test`, `pgsql`, `redis`, `worker`, `reverb` e `mailpit`. Use sempre
+`sail`, e não `docker compose` cru: sem `WWWUSER` no ambiente, o `gosu` do entrypoint toma o `php` do
+`command:` como nome de usuário, e o `worker` e o `reverb` entram em ciclo de reinício com
 `unable to find user php`.
+
+O `reverb` é o servidor de WebSocket e publica no host a porta `FORWARD_REVERB_PORT` (padrão 8080).
+Um `.env` copiado antes dele precisa receber o bloco `REVERB_*` atual do `.env.example`: com
+`REVERB_HOST=localhost` a aplicação não alcança o serviço, e com a chave vazia ele recusa toda
+conexão. Ver [docs/arquitetura/20-tempo-real-websocket.md](docs/arquitetura/20-tempo-real-websocket.md).
 
 ---
 

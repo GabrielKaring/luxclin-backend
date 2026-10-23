@@ -4676,6 +4676,26 @@ paths:
                     description: 'Assinatura da conexão no canal, entregue ao servidor de WebSocket'
                 required:
                   - auth
+        401:
+          description: 'Sem token de acesso válido.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: UNAUTHENTICATED
+                  message: 'Não autenticado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: UNAUTHENTICATED
+                  message:
+                    type: string
+                    example: 'Não autenticado.'
         403:
           description: 'Canal de outro usuário ou que não existe.'
           content:
@@ -4696,6 +4716,38 @@ paths:
                   message:
                     type: string
                     example: 'Acesso negado.'
+        422:
+          description: 'socket_id fora do formato, ou canal que não é privado simples: sem o prefixo private-, ou private-encrypted-.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    channel_name:
+                      - 'O canal informado é inválido.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      channel_name:
+                        type: array
+                        example:
+                          - 'O canal informado é inválido.'
+                        items:
+                          type: string
       tags:
         - Autenticação
       requestBody:
@@ -4711,7 +4763,7 @@ paths:
                   example: '123456.7890123'
                 channel_name:
                   type: string
-                  description: 'Canal privado a assinar. Só o do próprio usuário é aceito.'
+                  description: 'Canal privado a assinar, com o prefixo private-. Só o do próprio usuário é aceito. Must match the regex /\Aprivate-(?!encrypted-)\S+\z/.'
                   example: private-users.9d2f1c7e-3b4a-4f5e-8a6b-1c2d3e4f5a6b
               required:
                 - socket_id

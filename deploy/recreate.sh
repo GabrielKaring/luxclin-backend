@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Recria um serviço de infraestrutura da VPS: recreate.sh <nginx|pgsql|redis>
 #
-# O deploy.sh só recria app, worker, web e ml. Mudança em docker/nginx, no postgresql.conf ou na
+# O deploy.sh só recria app, worker, reverb, web e ml. Mudança em docker/nginx, no postgresql.conf ou na
 # definição desses serviços no compose só vale depois de rodar isto. A configuração do nginx e a do
 # Postgres são conferidas antes, num container à parte: reprovada, o que está no ar continua.
 # O pgsql e o redis ficam fora do ar por alguns segundos, e as requisições desse intervalo falham.

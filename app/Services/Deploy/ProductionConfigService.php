@@ -40,6 +40,7 @@ class ProductionConfigService
             ProductionConfigKey::TrialFingerprintKey => $this->fingerprintKeyFallsBackToAppKey(),
             ProductionConfigKey::PassportKeys => blank($this->config->get('passport.private_key'))
                 || blank($this->config->get('passport.public_key')),
+            ProductionConfigKey::ReverbCredentials => $this->reverbCredentialsMissing(),
         };
     }
 
@@ -59,6 +60,16 @@ class ProductionConfigService
         }
 
         return false;
+    }
+
+    private function reverbCredentialsMissing(): bool
+    {
+        if ($this->config->get('broadcasting.default') !== 'reverb') {
+            return false;
+        }
+
+        return blank($this->config->get('broadcasting.connections.reverb.key'))
+            || blank($this->config->get('broadcasting.connections.reverb.secret'));
     }
 
     private function fingerprintKeyFallsBackToAppKey(): bool

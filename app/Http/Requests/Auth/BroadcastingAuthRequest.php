@@ -17,7 +17,7 @@ class BroadcastingAuthRequest extends FormRequest
     {
         return [
             'socket_id' => ['required', 'string', 'regex:/\A\d+\.\d+\z/'],
-            'channel_name' => ['required', 'string'],
+            'channel_name' => ['required', 'string', 'regex:/\Aprivate-(?!encrypted-)\S+\z/'],
         ];
     }
 
@@ -29,7 +29,7 @@ class BroadcastingAuthRequest extends FormRequest
                 'example' => '123456.7890123',
             ],
             'channel_name' => [
-                'description' => 'Canal privado a assinar. Só o do próprio usuário é aceito.',
+                'description' => 'Canal privado a assinar, com o prefixo private-. Só o do próprio usuário é aceito.',
                 'example' => 'private-users.9d2f1c7e-3b4a-4f5e-8a6b-1c2d3e4f5a6b',
             ],
         ];
@@ -41,6 +41,7 @@ class BroadcastingAuthRequest extends FormRequest
             'socket_id.required' => 'O identificador da conexão é obrigatório.',
             'socket_id.regex' => 'O identificador da conexão é inválido.',
             'channel_name.required' => 'O canal é obrigatório.',
+            'channel_name.regex' => 'O canal informado é inválido.',
         ];
     }
 }
