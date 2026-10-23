@@ -383,8 +383,14 @@ eliminação acontece na execução seguinte ([documento 19](19-assinatura-e-cob
 
 Dentro de uma transação, com a clínica relida sob lock e a condição conferida de novo:
 
-1. **Coleta os arquivos.** Caminho e disco de `clinical_record_photos` (original e miniatura) e de
-   `client_documents`, inclusive os de registro com soft delete.
+1. **Coleta os arquivos.** Caminho e disco de `clinical_record_photos` (original e miniatura), de
+   `client_documents`, inclusive os de registro com soft delete, e o CSV de todo pedido de
+   `client_exports` da clínica, pelo caminho derivado do pedido (`ClientExportPath`) e no disco
+   gravado nele, com ou sem `path`, porque o job interrompido deixa o arquivo no disco sem gravar o
+   `path`. O pedido que nunca gerou arquivo entra igual, e o arquivo ausente conta como apagado. Se
+   a eliminação levar o pedido enquanto o job ainda gera o arquivo, o job confere o pedido depois de
+   gravar e, sem ele, apaga o que acabou de gravar; na falha do job, o arquivo é apagado mesmo sem
+   o pedido.
 2. **Apaga as credenciais** dos usuários da clínica, inclusive os removidos: rotações de refresh
    token, refresh tokens, access tokens, auth codes e device codes do Passport, `sessions` e
    `password_reset_tokens` pelo e-mail.

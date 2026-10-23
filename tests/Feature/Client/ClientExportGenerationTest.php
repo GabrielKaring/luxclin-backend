@@ -14,12 +14,14 @@ use App\Models\User;
 use App\Repositories\Contracts\ClientExportAuditRepositoryInterface;
 use App\Services\Client\ClientExportService;
 use Carbon\CarbonImmutable;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Support\FailingClientExportCompletionAudit;
@@ -113,6 +115,33 @@ function clientExportRow(array $line): array
 function clientExportAudit(): Collection
 {
     return Activity::query()->where('log_name', 'client-exports')->orderBy('id')->get();
+}
+
+function clientExportDiskAfterPut(Closure $afterPut): FilesystemAdapter
+{
+    $name = config('clinical.disk');
+    $fake = Storage::disk($name);
+
+    $disk = new class($fake->getDriver(), $fake->getAdapter(), $fake->getConfig(), $afterPut) extends FilesystemAdapter
+    {
+        // Roda a eliminação no mesmo processo, logo depois do put; a real vem de outro processo e pode cair em qualquer ponto da geração.
+        public function __construct($driver, $adapter, array $config, private readonly Closure $afterPut)
+        {
+            parent::__construct($driver, $adapter, $config);
+        }
+
+        public function put($path, $contents, $options = [])
+        {
+            $written = parent::put($path, $contents, $options);
+            ($this->afterPut)();
+
+            return $written;
+        }
+    };
+
+    Storage::set($name, $disk);
+
+    return $disk;
 }
 
 beforeEach(function (): void {
@@ -331,4 +360,31 @@ it('marca o pedido como falho, apaga o arquivo já gravado, registra o erro sem 
         ->causer_id->toBe($this->owner->id)
         ->and(array_keys($failed->properties->toArray()))->each->toBeIn(['export_id', 'row_count'])
         ->and($failed->properties['export_id'])->toBe($export->id);
+});
+
+it('apaga o arquivo recém-gravado e não conclui o pedido quando a eliminação da clínica o leva durante a geração', function (): void {
+    clientExportMember($this->clinic->id, 'client', ['name' => 'Maria Souza']);
+    Queue::fake();
+    $export = $this->service->request($this->owner);
+    $job = Queue::pushed(GenerateClientExport::class)->sole();
+    $disk = clientExportDiskAfterPut(fn () => DB::table('client_exports')->where('id', $export->id)->delete());
+
+    app()->call([$job, 'handle']);
+
+    expect($disk->allFiles())->toBe([])
+        ->and(ClientExport::query()->whereKey($export->id)->exists())->toBeFalse()
+        ->and(clientExportAudit()->pluck('description')->all())->not->toContain('client_export.completed');
+});
+
+it('apaga do disco clínico o arquivo do pedido que a eliminação da clínica já levou quando o job falha, sem tocar nos vizinhos', function (): void {
+    $disk = Storage::disk(config('clinical.disk'));
+    $goneId = (string) Str::uuid();
+    $neighbourId = (string) Str::uuid();
+    $disk->put("clinics/{$this->clinic->id}/exports/clients/{$goneId}.csv", 'Nome completo');
+    $disk->put("clinics/{$this->clinic->id}/exports/clients/{$neighbourId}.csv", 'Nome completo');
+
+    (new GenerateClientExport($this->clinic->id, $goneId))->failed(new RuntimeException('interrompido'));
+
+    $disk->assertMissing("clinics/{$this->clinic->id}/exports/clients/{$goneId}.csv");
+    $disk->assertExists("clinics/{$this->clinic->id}/exports/clients/{$neighbourId}.csv");
 });

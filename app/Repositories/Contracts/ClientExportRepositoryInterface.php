@@ -6,6 +6,7 @@ namespace App\Repositories\Contracts;
 
 use App\Models\ClientExport;
 use Carbon\CarbonInterface;
+use Illuminate\Support\LazyCollection;
 
 interface ClientExportRepositoryInterface
 {
@@ -19,6 +20,13 @@ interface ClientExportRepositoryInterface
     public function findRequestedBy(string $requesterId, string $id): ?ClientExport;
 
     public function latestRequestedBy(string $requesterId, CarbonInterface $since): ?ClientExport;
+
+    /**
+     * Pedidos de todas as clínicas com o prazo vencido que ainda não foram marcados como expirados.
+     *
+     * @return LazyCollection<int, ClientExport>
+     */
+    public function dueForExpiry(CarbonInterface $now): LazyCollection;
 
     /**
      * @param  array<string, mixed>  $data

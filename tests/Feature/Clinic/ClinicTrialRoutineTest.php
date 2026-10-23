@@ -3,12 +3,14 @@
 declare(strict_types=1);
 
 use App\DTOs\Billing\ManualSubscriptionGrant;
+use App\Enums\ClientExportStatus;
 use App\Enums\ClinicAccessStatus;
 use App\Enums\OperatorAlertType;
 use App\Enums\PlanCode;
 use App\Enums\TrialRoutineOutcome;
 use App\Models\Appointment;
 use App\Models\ClientDocument;
+use App\Models\ClientExport;
 use App\Models\Clinic;
 use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordPhoto;
@@ -148,9 +150,35 @@ function populateClinicForPurge(Clinic $clinic): array
         'procedure_id' => $procedure->id,
     ]);
     ConflictBlockedEvent::factory()->create(['clinic_id' => $clinic->id, 'actor_id' => $owner->id]);
+    $readyExport = ClientExport::factory()->create([
+        'clinic_id' => $clinic->id,
+        'requested_by' => $owner->id,
+        'status' => ClientExportStatus::Ready,
+        'disk' => $disk,
+    ]);
+    $readyExport->update(['path' => "clinics/{$clinic->id}/exports/clients/{$readyExport->id}.csv"]);
+    $orphanExport = ClientExport::factory()->create([
+        'clinic_id' => $clinic->id,
+        'requested_by' => $owner->id,
+        'status' => ClientExportStatus::Processing,
+        'disk' => $disk,
+        'path' => null,
+    ]);
+    ClientExport::factory()->create([
+        'clinic_id' => $clinic->id,
+        'requested_by' => $owner->id,
+        'status' => ClientExportStatus::Pending,
+        'disk' => $disk,
+    ]);
     $record->delete();
 
-    $files = [$photo->path, $photo->thumbnail_path, $document->path];
+    $files = [
+        $photo->path,
+        $photo->thumbnail_path,
+        $document->path,
+        $readyExport->path,
+        "clinics/{$clinic->id}/exports/clients/{$orphanExport->id}.csv",
+    ];
     foreach ($files as $path) {
         Storage::disk($disk)->put($path, 'conteúdo');
     }
@@ -739,7 +767,7 @@ describe('eliminação', function (): void {
         expect(array_filter(routineFootprint($purged->id, $purgedData)))->toBe([])
             ->and(routineFootprint($kept->id, $keptData))->toBe($keptBefore)
             ->and(collect($keptBefore)->only([
-                'users', 'appointments', 'appointment_equipment', 'clinical_record_photos', 'client_documents',
+                'users', 'appointments', 'appointment_equipment', 'clinical_record_photos', 'client_documents', 'client_exports',
                 'commissions', 'conflict_blocked_events', 'roles', 'model_has_roles', 'oauth_access_tokens', 'oauth_refresh_tokens',
                 'oauth_refresh_token_rotations', 'oauth_auth_codes', 'oauth_device_codes', 'sessions',
                 'password_reset_tokens', 'activity_log',
@@ -798,15 +826,15 @@ describe('eliminação', function (): void {
 
     it('deixa pendente o arquivo que o storage recusa, conta no evento só o que saiu e o apaga na rodada em que o storage aceita', function (): void {
         $clinic = clinicDueForPurge();
-        [$photo, $thumbnail, $refused] = populateClinicForPurge($clinic)['files'];
+        [$photo, $thumbnail, $refused, $export, $orphanExport] = populateClinicForPurge($clinic)['files'];
         $disk = refusingClinicalDisk();
         $disk->refused = [$refused];
 
         runTrialRoutine();
 
-        expect(routinePurgedCounts())->toMatchArray(['files' => 2, 'files_pending' => 1])
+        expect(routinePurgedCounts())->toMatchArray(['files' => 5, 'files_pending' => 1])
             ->and(PendingFileDeletion::query()->pluck('path')->all())->toBe([$refused]);
-        $disk->assertMissing([$photo, $thumbnail]);
+        $disk->assertMissing([$photo, $thumbnail, $export, $orphanExport]);
         $disk->assertExists($refused);
         $attemptsAfterPurge = PendingFileDeletion::query()->sole()->attempts;
 

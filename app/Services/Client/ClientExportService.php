@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Client;
 
+use App\DTOs\Client\ClientExportExpiry;
 use App\DTOs\Client\ClientExportState;
 use App\DTOs\Client\ClientListEntry;
 use App\Enums\ClientExportStatus;
@@ -15,6 +16,7 @@ use App\Repositories\Contracts\ClientExportAuditRepositoryInterface;
 use App\Repositories\Contracts\ClientExportRepositoryInterface;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Services\Clinic\ClinicProfile;
+use App\Support\ClientExportPath;
 use App\Support\ClientExportUrl;
 use App\Support\Cpf;
 use App\Support\CsvDocument;
@@ -121,10 +123,17 @@ class ClientExportService
         $export = $this->exports->update($export, ['status' => ClientExportStatus::Processing]);
 
         [$contents, $rowCount] = $this->csv($export);
-        $path = $this->pathOf($export);
+        $path = ClientExportPath::of($export->clinic_id, $export->id);
 
         if (! Storage::disk($export->disk)->put($path, $contents, ['ContentType' => ClientExportUrl::CONTENT_TYPE])) {
             throw new RuntimeException('O arquivo da exportação não foi gravado no disco.');
+        }
+
+        // A eliminação da clínica pode ter levado o pedido enquanto o arquivo era gerado.
+        if ($this->exports->findInClinic($clinicId, $exportId) === null) {
+            Storage::disk($export->disk)->delete($path);
+
+            return;
         }
 
         $this->finish($export, ClientExportStatus::Ready, ['path' => $path, 'row_count' => $rowCount]);
@@ -140,13 +149,36 @@ class ClientExportService
 
         $export = $this->exports->findInClinic($clinicId, $exportId);
 
-        if ($export === null) {
-            return;
+        // Sem o pedido, que a eliminação da clínica levou, o disco é o que o pedido teria gravado.
+        Storage::disk($export->disk ?? (string) config('clinical.disk'))
+            ->delete(ClientExportPath::of($clinicId, $exportId));
+
+        if ($export !== null) {
+            $this->finish($export, ClientExportStatus::Failed, ['path' => null, 'row_count' => null]);
+        }
+    }
+
+    // Pelo caminho derivado, não pelo `path`: o job interrompido deixa arquivo com `path` nulo.
+    public function expireDue(): ClientExportExpiry
+    {
+        $expired = 0;
+        $failed = 0;
+
+        foreach ($this->exports->dueForExpiry(now()) as $export) {
+            try {
+                Storage::disk($export->disk)->delete(ClientExportPath::of($export->clinic_id, $export->id));
+            } catch (Throwable $e) {
+                report($e);
+                $failed++;
+
+                continue;
+            }
+
+            $this->exports->update($export, ['status' => ClientExportStatus::Expired, 'path' => null]);
+            $expired++;
         }
 
-        Storage::disk($export->disk)->delete($this->pathOf($export));
-
-        $this->finish($export, ClientExportStatus::Failed, ['path' => null, 'row_count' => null]);
+        return new ClientExportExpiry($expired, $failed);
     }
 
     /**
@@ -236,10 +268,5 @@ class ClientExportService
     private function date(?CarbonInterface $date): ?CsvValue
     {
         return $date !== null ? CsvValue::date($date) : null;
-    }
-
-    private function pathOf(ClientExport $export): string
-    {
-        return "clinics/{$export->clinic_id}/exports/clients/{$export->id}.csv";
     }
 }

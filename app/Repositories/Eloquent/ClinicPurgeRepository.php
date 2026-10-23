@@ -7,6 +7,7 @@ namespace App\Repositories\Eloquent;
 use App\Models\Appointment;
 use App\Models\ClientAlert;
 use App\Models\ClientDocument;
+use App\Models\ClientExport;
 use App\Models\ClientNote;
 use App\Models\Clinic;
 use App\Models\ClinicalRecord;
@@ -22,6 +23,7 @@ use App\Models\ProfessionalProfile;
 use App\Models\Room;
 use App\Models\User;
 use App\Repositories\Contracts\ClinicPurgeRepositoryInterface;
+use App\Support\ClientExportPath;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
@@ -69,7 +71,15 @@ class ClinicPurgeRepository implements ClinicPurgeRepositoryInterface
             ->get(['disk', 'path'])
             ->map(fn (object $document): array => ['disk' => $document->disk, 'path' => $document->path]);
 
-        return $photos->concat($documents)->values()->all();
+        $exports = DB::table((new ClientExport)->getTable())
+            ->where('clinic_id', $clinicId)
+            ->get(['id', 'disk'])
+            ->map(fn (object $export): array => [
+                'disk' => $export->disk,
+                'path' => ClientExportPath::of($clinicId, $export->id),
+            ]);
+
+        return $photos->concat($documents)->concat($exports)->values()->all();
     }
 
     public function purge(string $clinicId): array
