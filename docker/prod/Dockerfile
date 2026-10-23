@@ -3,8 +3,8 @@
 # A mesma imagem atende os papéis app, worker e migrate (ver entrypoint.sh).
 
 # Imagens fixadas por digest (o índice multiplataforma): a tag do Docker Hub pode ser republicada.
-ARG PHP_IMAGE=docker.io/library/php:8.4.26-fpm-trixie
-ARG PHP_IMAGE_DIGEST=sha256:1071b5609d16d60674f78eea8cf9bd7e9e79169ecb566d015c931c5ee789bb13
+ARG PHP_IMAGE=docker.io/library/php:8.4.27-fpm-trixie
+ARG PHP_IMAGE_DIGEST=sha256:e2d8e787dc775bdbd9d7e0c5e8f2f9ddb41ce5977c8bbaf99a2ba2e7d90fd8ae
 ARG COMPOSER_IMAGE=docker.io/library/composer:2.10.3@sha256:af98f42dfff7c68ba8d53c2164fd9fde1087b7d449514baa38c418b1f6bc4bac
 ARG EXTENSION_INSTALLER_IMAGE=docker.io/mlocati/php-extension-installer:2.12.0@sha256:1afade3e29cfc97362cf5885e5ac333bf2faab1146cb28ebbb59b17e68f87e88
 
