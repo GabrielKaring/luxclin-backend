@@ -136,6 +136,9 @@ const ROUTE_MATRIX_ROUTES_CREATED_WITH_PERMISSIONS = [
     'POST api/v1/users/{user}/resend-invite' => ['owner', 'admin'],
     'DELETE api/v1/users/{user}' => ['owner', 'admin'],
     'DELETE api/v1/clients/{client}/account' => ['owner', 'admin'],
+    'POST api/v1/clients/export' => ['owner', 'admin'],
+    'GET api/v1/clients/exports/latest' => ['owner', 'admin'],
+    'GET api/v1/clients/exports/{id}' => ['owner', 'admin'],
 ];
 
 /**

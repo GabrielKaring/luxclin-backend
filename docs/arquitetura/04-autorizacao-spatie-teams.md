@@ -65,7 +65,9 @@ Cinco papéis, em dois tipos:
   ressincronizado com os defaults dele (a matriz inteira e `billing.manage`). Permissão nova chega
   ao dono de toda clínica quando entra na matriz ou quando é posta de forma explícita nos defaults do
   owner, como o `billing.manage`; a que fica fora da matriz e dos defaults dele não chega. Para os
-  outros três, permissão nova nasce desligada nas clínicas existentes.
+  outros três, permissão nova nasce desligada nas clínicas existentes. Quando ela precisa chegar a
+  outro papel das clínicas existentes, a concessão é uma migração de dados, como a do
+  `patients.export`, que liga a permissão também para o `admin` de cada clínica.
 
 ## Quem atende: perfil, não papel
 

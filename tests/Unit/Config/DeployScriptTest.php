@@ -181,7 +181,7 @@ describe('deploy.sh', function (): void {
         '--registry-user sem token na entrada' => [['backend', 'new-sha', '--registry-user', 'bot'], ''],
     ]);
 
-    it('publica o backend: login de uso único, pull e migrate na tag nova com o .env ainda na anterior, depois grava tag e release e recria app e worker sem dependências', function (): void {
+    it('publica o backend: login de uso único, pull e migrate na tag nova com o .env ainda na anterior, depois grava tag e release e recria app, worker e reverb sem dependências', function (): void {
         $result = runDeploy($this->vps, $this->fake, ['backend', 'new-sha', '--registry-user', 'bot'], stdin: 'ghcr-token');
         $calls = fakeDockerCalls($this->fake);
         $commands = array_map(fn (string $call): string => strstr($call, '|', true), $calls);
@@ -189,10 +189,10 @@ describe('deploy.sh', function (): void {
         expect($result->exitCode())->toBe(0)
             ->and($commands)->toBe([
                 'login ghcr.io --username bot --password-stdin',
-                'compose pull app worker',
+                'compose pull app worker reverb',
                 'logout ghcr.io',
                 'compose run --rm --no-deps -T app migrate',
-                'compose up -d --no-deps app worker',
+                'compose up -d --no-deps app worker reverb',
                 'compose exec -T nginx curl -sS -o /dev/null -w %{http_code} --max-time 5 http://127.0.0.1:8080/api/health',
             ])
             ->and(File::get("{$this->fake}/login-stdin"))->toBe('ghcr-token')
@@ -247,7 +247,7 @@ describe('deploy.sh', function (): void {
 
         expect($result->exitCode())->toBe(0)
             ->and(array_filter($calls, fn (string $call): bool => str_starts_with($call, 'log')))->toBe([])
-            ->and($calls[0])->toStartWith('compose pull app worker|')->toContain('|docker_config=padrão|')
+            ->and($calls[0])->toStartWith('compose pull app worker reverb|')->toContain('|docker_config=padrão|')
             ->and(File::get("{$this->fake}/home/.docker/config.json"))->toBe('ghcr.io=permanente');
     });
 

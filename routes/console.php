@@ -57,3 +57,11 @@ Schedule::command('portal:discard-expired-registrations')
     ->onFailure(function (): void {
         Log::error('O descarte das intenções de autocadastro do portal vencidas falhou.');
     });
+
+Schedule::command('clients:expire-exports')
+    ->hourlyAt(20)
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->onFailure(function (): void {
+        Log::error('A expiração das exportações de pacientes falhou.');
+    });

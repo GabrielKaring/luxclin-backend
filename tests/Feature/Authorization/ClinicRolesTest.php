@@ -38,6 +38,7 @@ const CLINIC_MATRIX = [
     'patients.create',
     'patients.delete',
     'patients.edit',
+    'patients.export',
     'patients.view',
     'patients.view-identity',
     'privacy.manage',
@@ -167,6 +168,18 @@ it('ressemear entrega ao owner de clínica existente a permissão que entrou no 
 
     expect(permissionNames(clinicRole($clinic->id, 'owner')))->toBe(clinicRolesSorted(CLINIC_OWNER_PERMISSIONS))
         ->and(permissionNames(clinicRole($clinic->id, 'admin')))->not->toContain('billing.manage');
+});
+
+it('ressemear não estende a exportação de pacientes a papel que não a tem, nem a devolve ao admin que a perdeu', function (): void {
+    $clinic = Clinic::factory()->create();
+    clinicRole($clinic->id, 'admin')->revokePermissionTo('patients.export');
+
+    reseedCatalog();
+
+    expect(permissionNames(clinicRole($clinic->id, 'owner')))->toContain('patients.export')
+        ->and(permissionNames(clinicRole($clinic->id, 'admin')))->not->toContain('patients.export')
+        ->and(permissionNames(clinicRole($clinic->id, 'professional')))->not->toContain('patients.export')
+        ->and(permissionNames(clinicRole($clinic->id, 'receptionist')))->not->toContain('patients.export');
 });
 
 it('dá ao owner provisionado de uma segunda clínica o mesmo acesso administrativo, só aos dados dela', function (): void {

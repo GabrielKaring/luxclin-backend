@@ -25,7 +25,7 @@ Este documento trata só da API. O Sentry do frontend, projeto próprio, está n
 | `app/Services/Observability/OperatorAlerter.php` | Alerta ao operador de situação que exige ação manual: `error` no log e e-mail |
 | `app/Enums/OperatorAlertType.php` | Os tipos de alerta, com título e janela anti-repetição |
 | `app/Http/Controllers/Api/V1/HealthController.php` | O que o monitor de uptime bate |
-| `routes/console.php` | As seis rotinas agendadas; só a `clinic:process-trials` tem `sentryMonitor('clinic-process-trials')`, o check-in do monitor de cron |
+| `routes/console.php` | As sete rotinas agendadas; só a `clinic:process-trials` tem `sentryMonitor('clinic-process-trials')`, o check-in do monitor de cron |
 | `bootstrap/app.php` | `Integration::handles($exceptions)` — o que o Laravel considera reportável sobe ao Sentry |
 
 ## A ferramenta: Sentry
@@ -262,9 +262,9 @@ da rotina, para o `Log::error` dela rodar antes do check-in de erro.
 **Por que só essa rotina.** O plano gratuito do Sentry tem 1 monitor de cron (cada extra
 custa US$ 0,78). Decisão de 20/10/2026: o monitor fica na `clinic:process-trials`, a única rotina que
 elimina a clínica inteira, prontuário incluso
-([18-teste-gratuito-ciclo-de-vida.md](18-teste-gratuito-ciclo-de-vida.md)). As outras cinco
-(`ml:build-features`, `billing:reconcile`, `billing:process`, `clinic:discard-expired-registrations` e
-`portal:discard-expired-registrations`) não têm monitor: a falha delas sai no `Log::error` do
+([18-teste-gratuito-ciclo-de-vida.md](18-teste-gratuito-ciclo-de-vida.md)). As outras seis
+(`ml:build-features`, `billing:reconcile`, `billing:process`, `clinic:discard-expired-registrations`,
+`portal:discard-expired-registrations` e `clients:expire-exports`) não têm monitor: a falha delas sai no `Log::error` do
 `onFailure`, que chega ao Sentry pelo `sentry_logs`. Um cron do host parado aparece para elas só
 pelo monitor da `clinic:process-trials`, que roda no mesmo cron. Se um deploy anterior a esta decisão
 tiver criado os monitores das outras cinco no painel, eles são apagados à mão em Crons.

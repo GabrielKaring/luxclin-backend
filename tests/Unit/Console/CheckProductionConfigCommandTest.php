@@ -10,6 +10,10 @@ const SAFE_PASSPORT_PRIVATE_KEY = '-----BEGIN PRIVATE KEY----- privada-marcada-q
 
 const SAFE_PASSPORT_PUBLIC_KEY = '-----BEGIN PUBLIC KEY----- publica-marcada-que-nao-pode-vazar';
 
+const SAFE_REVERB_APP_KEY = 'chave-do-reverb-marcada-que-nao-pode-vazar';
+
+const SAFE_REVERB_APP_SECRET = 'segredo-do-reverb-marcado-que-nao-pode-vazar';
+
 function useSafeProductionConfig(array $overrides = []): void
 {
     config(array_merge([
@@ -23,6 +27,9 @@ function useSafeProductionConfig(array $overrides = []): void
         'trial.fingerprint_key' => 'chave-de-impressao-marcada-que-nao-pode-vazar',
         'passport.private_key' => SAFE_PASSPORT_PRIVATE_KEY,
         'passport.public_key' => SAFE_PASSPORT_PUBLIC_KEY,
+        'broadcasting.default' => 'reverb',
+        'broadcasting.connections.reverb.key' => SAFE_REVERB_APP_KEY,
+        'broadcasting.connections.reverb.secret' => SAFE_REVERB_APP_SECRET,
     ], $overrides));
 }
 
@@ -38,6 +45,8 @@ function allUnsafeProductionOverrides(): array
         'trial.fingerprint_key' => '',
         'passport.private_key' => '',
         'passport.public_key' => '',
+        'broadcasting.connections.reverb.key' => '',
+        'broadcasting.connections.reverb.secret' => '',
     ];
 }
 
@@ -65,6 +74,8 @@ it('recusa a subida em produção nomeando a chave insegura sem revelar o valor'
     'PASSPORT_PRIVATE_KEY vazia' => [['passport.private_key' => ''], 'PASSPORT_PRIVATE_KEY/PASSPORT_PUBLIC_KEY', 'publica-marcada'],
     'PASSPORT_PUBLIC_KEY vazia' => [['passport.public_key' => ''], 'PASSPORT_PRIVATE_KEY/PASSPORT_PUBLIC_KEY', 'privada-marcada'],
     'PASSPORT_PRIVATE_KEY e PASSPORT_PUBLIC_KEY vazias' => [['passport.private_key' => '', 'passport.public_key' => ''], 'PASSPORT_PRIVATE_KEY/PASSPORT_PUBLIC_KEY', 'BEGIN'],
+    'REVERB_APP_KEY vazia com BROADCAST_CONNECTION=reverb' => [['broadcasting.connections.reverb.key' => ''], 'REVERB_APP_KEY/REVERB_APP_SECRET', SAFE_REVERB_APP_SECRET],
+    'REVERB_APP_SECRET vazio com BROADCAST_CONNECTION=reverb' => [['broadcasting.connections.reverb.secret' => ''], 'REVERB_APP_KEY/REVERB_APP_SECRET', SAFE_REVERB_APP_KEY],
 ]);
 
 it('lista todas as chaves inseguras de uma vez em vez de parar na primeira', function (): void {
@@ -81,7 +92,8 @@ it('lista todas as chaves inseguras de uma vez em vez de parar na primeira', fun
         ->and($output)->toMatch('/^\s*ERROR\s+MAIL_MAILER\b/m')
         ->and($output)->toMatch('/^\s*ERROR\s+TRUSTED_PROXIES\b/m')
         ->and($output)->toMatch('/^\s*ERROR\s+TRIAL_FINGERPRINT_KEY\b/m')
-        ->and($output)->toMatch('/^\s*ERROR\s+PASSPORT_PRIVATE_KEY\/PASSPORT_PUBLIC_KEY\b/m');
+        ->and($output)->toMatch('/^\s*ERROR\s+PASSPORT_PRIVATE_KEY\/PASSPORT_PUBLIC_KEY\b/m')
+        ->and($output)->toMatch('/^\s*ERROR\s+REVERB_APP_KEY\/REVERB_APP_SECRET\b/m');
 });
 
 it('deixa subir com a configuração de produção segura e fora de produção mesmo com configuração insegura', function (array $overrides): void {
@@ -90,6 +102,8 @@ it('deixa subir com a configuração de produção segura e fora de produção m
     expect(Artisan::call('deploy:check-config'))->toBe(0);
 })->with([
     'produção segura' => [[]],
+    'produção com BROADCAST_CONNECTION=log sem credenciais do reverb' => [['broadcasting.default' => 'log', 'broadcasting.connections.reverb.key' => '', 'broadcasting.connections.reverb.secret' => '']],
+    'produção com BROADCAST_CONNECTION=null sem credenciais do reverb' => [['broadcasting.default' => 'null', 'broadcasting.connections.reverb.key' => '', 'broadcasting.connections.reverb.secret' => '']],
     'local inseguro' => [array_merge(allUnsafeProductionOverrides(), ['app.env' => 'local'])],
     'testing inseguro' => [array_merge(allUnsafeProductionOverrides(), ['app.env' => 'testing'])],
 ]);

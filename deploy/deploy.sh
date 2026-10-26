@@ -3,7 +3,7 @@
 #
 #   1. pull da imagem nova (com --registry-user, o token do registry chega pela entrada padrão);
 #   2. só no backend, migrate --force num container efêmero da imagem nova;
-#   3. grava a tag no .env e recria o serviço (o backend recria app e worker juntos);
+#   3. grava a tag no .env e recria o serviço (o backend recria app, worker e reverb juntos);
 #   4. espera o health check pela rede interna; sem 2xx ou 3xx no prazo, faz o rollback.
 #
 # Publicar é trocar a tag e a config juntas. O write-env.sh deixa a config publicada em
@@ -137,7 +137,7 @@ main() {
     PULL_CONFIG=
 
     case $SERVICE in
-        backend) SERVICES=(app worker) TAG_KEY=BACKEND_TAG ENV_FILE=.env ;;
+        backend) SERVICES=(app worker reverb) TAG_KEY=BACKEND_TAG ENV_FILE=.env ;;
         web) SERVICES=(web) TAG_KEY=FRONTEND_TAG ENV_FILE=web.env ;;
         ml) SERVICES=(ml) TAG_KEY=ML_TAG ENV_FILE=ml.env ;;
         *) usage ;;

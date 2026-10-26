@@ -18,6 +18,7 @@ C4Container
         Container(bff, "BFF Proxy", "Next.js Route Handlers", "Injeta o token server-side")
         Container(api, "API REST", "Laravel 12 · PHP 8.4", "Domínio, OAuth2 e multi-tenancy")
         Container(worker, "Worker de fila", "Laravel queue:work", "Consome jobs: e-mails e chamadas ao gateway depois do commit")
+        Container(reverb, "Servidor de WebSocket", "Laravel Reverb", "Entrega ao navegador os avisos de tempo real")
         ContainerDb(db, "Banco de dados", "PostgreSQL 17", "Dados, cache e sessões")
         ContainerDb(redis, "Broker de fila", "Redis 7", "Fila de jobs e heartbeat do worker")
     }
@@ -41,6 +42,8 @@ C4Container
     Rel(api, gateway, "Catálogo, checkout, assinaturas, change-plan, delete", "HTTPS")
     Rel(worker, gateway, "Cancela assinatura substituída ou inesperada, pede change-plan", "HTTPS")
     Rel(gateway, api, "Webhook de pagamento e assinatura", "HTTPS, segredo + HMAC")
+    Rel(worker, reverb, "Publica evento")
+    Rel(reverb, web, "Avisa em canal privado", "WebSocket")
 ```
 
 ## Containers
@@ -51,6 +54,7 @@ C4Container
 | BFF Proxy | Route handlers do próprio Next.js (`/api/proxy/[...path]`, `/api/auth/refresh-token`) | Fronteira de segurança da sessão. Os tokens ficam em cookies `httpOnly` e nunca chegam ao JavaScript do browser; o handler injeta o `Authorization` server-side e renova o token no 401 |
 | API REST | Laravel 12, PHP 8.4 | Todo o domínio: agenda, prontuário, recursos físicos, comissões, LGPD, autenticação, assinatura e cobrança (planos, módulos pagos, régua de acesso, checkout e webhook do gateway). Respostas JSON padronizadas (`{"data": ...}` no sucesso, `{"error", "code", "message", "details"}` no erro) |
 | Worker de fila | `php artisan queue:work`, supervisionado pelo `restart` do Compose | Consome os jobs enfileirados pela API e pelas rotinas: os e-mails (com o recibo em PDF da assinatura) e as chamadas ao gateway de pagamento que saem depois do commit. Sem worker rodando, nenhum e-mail sai. O `queue:heartbeat-check` (`QueueHeartbeatCheckCommand`) é quem verifica que o consumidor continua vivo |
+| Servidor de WebSocket | Laravel Reverb (`php artisan reverb:start`), supervisionado pelo `restart` do Compose | Entrega ao navegador, em canal privado do próprio usuário, os avisos de tempo real publicados pelo worker (hoje, o fim da exportação de pacientes). O navegador entra por `wss` no host da API; a entrada no canal é assinada pela API, pedida pelo BFF. Ver [`20-tempo-real-websocket.md`](./20-tempo-real-websocket.md) |
 | Broker de fila | Redis 7 (`redis:7.4.11-alpine` em produção) | Fila de jobs e heartbeat do worker. `QUEUE_CONNECTION` tem default `redis` em `config/queue.php`; foi introduzido pela [LUX-194](https://gabhenkar.atlassian.net/browse/LUX-194) |
 | Banco de dados | PostgreSQL 17 | Persistência do domínio, mais **cache e sessões** pelos drivers `database` (`CACHE_STORE` e `SESSION_DRIVER`). A fila **não** usa mais o driver `database`: migrou para Redis na LUX-194 |
 
@@ -98,6 +102,7 @@ flowchart LR
             web["web<br/>Next.js :3000"]
             app["app<br/>php-fpm :9000"]
             worker["worker<br/>queue:work"]
+            reverb["reverb<br/>WebSocket :8080"]
             ml["ml<br/>uvicorn :8001"]
             pgsql[("pgsql<br/>PostgreSQL 17")]
             redis[("redis<br/>fila")]
@@ -111,6 +116,9 @@ flowchart LR
     browser -->|"HTTPS web.luxclin.app.br"| nginx
     providers -->|"HTTPS api.luxclin.app.br<br/>POST /api/webhooks/*"| nginx
     monitor -->|"GET /api/health"| nginx
+    browser -->|"wss api.luxclin.app.br/app/"| nginx
+    nginx -->|"proxy WebSocket"| reverb
+    worker -->|"publica"| reverb
     nginx -->|"proxy"| web
     web -->|"API_URL http://nginx:8080"| nginx
     ml -->|"feature store :8080"| nginx
@@ -134,8 +142,8 @@ flowchart LR
 
 | Elemento | O que importa |
 |---|---|
-| nginx | Único serviço com `ports`. `web.luxclin.app.br` vai para o Next; `api.luxclin.app.br` só deixa passar `POST /api/webhooks/*` e `GET`/`HEAD /api/health`; o listener 8080, não publicado, serve a API inteira para o Next e para o ML |
-| app e worker | A mesma imagem do GHCR, em papéis diferentes; a publicação recria os dois juntos |
+| nginx | Único serviço com `ports`. `web.luxclin.app.br` vai para o Next; `api.luxclin.app.br` só deixa passar `POST /api/webhooks/*`, `GET`/`HEAD /api/health` e o WebSocket em `/app/`, que vai para o `reverb`; o listener 8080, não publicado, serve a API inteira para o Next e para o ML |
+| app, worker e reverb | A mesma imagem do GHCR, em papéis diferentes; a publicação recria os três juntos. O `reverb` recebe a publicação do app e do worker pela rede interna ([documento 20](./20-tempo-real-websocket.md)) |
 | pgsql e redis | Sem porta publicada; volumes `pgsql-data` e `redis-data` |
 | web e ml | Imagens dos repositórios do front e do ML, publicadas pelo pipeline de cada um |
 | cron do host | Não há container de scheduler: o cron chama `schedule:run` dentro do `app` |

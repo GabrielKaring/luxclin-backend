@@ -56,6 +56,9 @@ A lista completa do `.env` de produção, com a marcação do que a trava exige,
 | `CLINICAL_DISK` | `local` | `clinical` (Cloudflare R2) |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_ENDPOINT` | vazias | obrigatórias quando `CLINICAL_DISK=clinical` |
 | `MAIL_MAILER`, `MAIL_HOST`, `MAIL_PORT` | `smtp` para o Mailpit (`mailpit:1025`) | `resend`; `MAIL_HOST` e `MAIL_PORT` deixam de ser usados |
+| `BROADCAST_CONNECTION` | `reverb` | `reverb`: o aviso de tempo real sai pelo serviço `reverb` da pilha |
+| `REVERB_APP_KEY`, `REVERB_APP_SECRET` | valores locais fixos do `.env.example` | gerados com `openssl rand -hex 16`; a trava recusa subir com qualquer uma vazia (seção 14.2). A chave é pública e o frontend recebe a mesma; o segredo fica só no backend |
+| `REVERB_HOST`, `REVERB_PORT`, `REVERB_SCHEME` | `reverb`, `8080`, `http` (o serviço do Sail) | os mesmos: app e worker publicam no `reverb` pela rede interna. O navegador não usa estas; ele chega por `wss` no `API_DOMAIN` |
 | `MAIL_FROM_ADDRESS` | `noreply@luxclin.app.br` | o `noreply@` do domínio verificado |
 | `MAIL_SUPPORT_ADDRESS` | `luxclin.app@gmail.com` | a caixa de suporte monitorada; é o Reply-To de todo e-mail e o endereço impresso no rodapé |
 | `RESEND_API_KEY` | vazia | obrigatória quando `MAIL_MAILER=resend`, e o `MAIL_FROM_ADDRESS` precisa estar no domínio verificado |
@@ -82,7 +85,7 @@ As fotos clínicas são dado sensível de saúde: o disco `clinical` é declarad
 
 ### Variáveis que existem e não são usadas
 
-`REVERB_*` e `BROADCAST_CONNECTION=reverb` estão no `.env.example` e o `laravel/reverb` está no `composer.json`, mas **não há nenhum broadcast no código** (`grep` por `ShouldBroadcast` em `app/` não retorna nada). Não é preciso subir o servidor Reverb nem preencher essas variáveis. `SCRIBE_AUTH_KEY` só é usada ao gerar a documentação da API.
+`SCRIBE_AUTH_KEY` só é usada ao gerar a documentação da API.
 
 ---
 
@@ -223,6 +226,8 @@ sail artisan queue:heartbeat-check
 
 Em produção o worker é o serviço `worker` do `docker-compose.prod.yml`, supervisionado pelo `restart: unless-stopped` e recriado a cada publicação do backend junto do `app` (seção 14.4). O desenho está em [`docs/arquitetura/09-fila-e-worker.md`](arquitetura/09-fila-e-worker.md).
 
+O servidor de WebSocket é o serviço `reverb`, que também sobe com `sail up -d` (`reverb:start` na 8080 do container) e publica no host a porta `FORWARD_REVERB_PORT` (padrão 8080), que é onde o frontend local abre o WebSocket. Em worktree, onde a 8080 costuma estar ocupada, defina outra no `.env`. Mudança nas `REVERB_*` ou em `config/reverb.php` só vale depois de `sail restart reverb`. O desenho está em [`docs/arquitetura/20-tempo-real-websocket.md`](arquitetura/20-tempo-real-websocket.md).
+
 ---
 
 ## 10. Gateway de pagamento (AbacatePay)
@@ -257,7 +262,7 @@ O endereço do webhook fica fora da topologia Navegador → nginx → Next → A
 
 ## 11. Scheduler
 
-Seis rotinas diárias estão agendadas em `routes/console.php`, todas com `withoutOverlapping()`, `onOneServer()` e `Log::error` na falha. O horário é o do fuso da aplicação, que é UTC:
+Sete rotinas estão agendadas em `routes/console.php`, seis diárias e uma de hora em hora, todas com `withoutOverlapping()`, `onOneServer()` e `Log::error` na falha. O horário é o do fuso da aplicação, que é UTC:
 
 | Comando | UTC | Brasília | O que faz |
 |---|---|---|---|
@@ -267,10 +272,11 @@ Seis rotinas diárias estão agendadas em `routes/console.php`, todas com `witho
 | `billing:process` | 04:15 | 01:15 | Grava a régua de acesso da assinatura, manda os avisos de prazo e tenta de novo os de evento, aplica o plano menor já cobrado, tira o preço de fundadora, descarta o checkout pendente de clínica a eliminar e apaga o corpo dos eventos antigos do webhook ([documento 19](arquitetura/19-assinatura-e-cobranca.md)) |
 | `clinic:discard-expired-registrations` | 04:30 | 01:30 | Apaga as intenções de cadastro público vencidas sem confirmação ([documento 8](arquitetura/08-provisionamento-clinica.md), "Abuso e repetição") |
 | `portal:discard-expired-registrations` | 04:35 | 01:35 | Apaga as intenções de autocadastro do portal vencidas sem confirmação, com o CPF digitado ([documento 8](arquitetura/08-provisionamento-clinica.md), "Repetição, abuso e descarte") |
+| `clients:expire-exports` | toda hora, aos 20 min | toda hora, aos 20 min | Apaga do disco o CSV das exportações de pacientes com as 24 horas vencidas e marca o pedido como `expired`, inclusive o que parou em `pending` ou `processing`. O minuto 20 fica longe da virada da hora e dos minutos das rotinas diárias, e o arquivo vencido dura no disco no máximo uma hora além do prazo; a consulta já o dá como `expired` no vencimento, sem esperar a rotina |
 
 Quem dispara é o **cron do host**, que chama `schedule:run` a cada minuto dentro do container `app`. Não há container de scheduler, por causa da memória da VPS (a decisão está em [`09-fila-e-worker.md`](arquitetura/09-fila-e-worker.md), "Decisão 7"). A linha versionada é [`docker/scheduler/luxclin.cron`](../docker/scheduler/luxclin.cron).
 
-**Sem o cron, nenhuma delas roda.** O `schedule:list` lista as rotinas do mesmo jeito, e o servidor não avisa que ninguém as chama. Quem avisa é o Sentry, pelo monitor de cron da `clinic:process-trials` (`sentryMonitor('clinic-process-trials')` em `routes/console.php`), a única rotina que elimina a clínica inteira, prontuário incluso. Ela manda um check-in no início e outro no fim, e o monitor marca a execução perdida quando o check-in não chega no horário e o erro quando a rotina falha; como todas rodam pelo mesmo cron, o check-in perdido dela é também o aviso de que as outras pararam. As outras cinco não têm monitor, porque o plano gratuito do Sentry tem cota de 1: a exceção não tratada delas sobe ao Sentry como erro, e a saída com código diferente de 0 sem exceção fica no `Log::error` do `onFailure`. Onde olhar: **Crons**, no painel do Sentry, projeto `luxclin-backend`. O monitor nasce no primeiro check-in, então só aparece depois da primeira execução publicada; o porquê de uma rotina só e a cota estão no [documento 15](arquitetura/15-observabilidade.md), "O que está ligado no painel".
+**Sem o cron, nenhuma delas roda.** O `schedule:list` lista as rotinas do mesmo jeito, e o servidor não avisa que ninguém as chama. Quem avisa é o Sentry, pelo monitor de cron da `clinic:process-trials` (`sentryMonitor('clinic-process-trials')` em `routes/console.php`), a única rotina que elimina a clínica inteira, prontuário incluso. Ela manda um check-in no início e outro no fim, e o monitor marca a execução perdida quando o check-in não chega no horário e o erro quando a rotina falha; como todas rodam pelo mesmo cron, o check-in perdido dela é também o aviso de que as outras pararam. As outras seis não têm monitor, porque o plano gratuito do Sentry tem cota de 1: a exceção não tratada delas sobe ao Sentry como erro, e a saída com código diferente de 0 sem exceção fica no `Log::error` do `onFailure`. Onde olhar: **Crons**, no painel do Sentry, projeto `luxclin-backend`. O monitor nasce no primeiro check-in, então só aparece depois da primeira execução publicada; o porquê de uma rotina só e a cota estão no [documento 15](arquitetura/15-observabilidade.md), "O que está ligado no painel".
 
 > **Os comandos desta seção e das seções 10 e 12 são da VPS.** Rode como o usuário de deploy, de dentro do `DEPLOY_PATH` (`sudo -iu deploy`, depois `cd /opt/luxclin`), e sempre com `-f docker-compose.prod.yml`: o arquivo da VPS tem esse nome, e sem o `-f` o Compose procura um `docker-compose.yml` que lá não existe. Em desenvolvimento, `docker compose -f docker-compose.prod.yml exec app php artisan` vira `sail artisan`.
 
@@ -305,6 +311,7 @@ O `deploy/bootstrap.sh` instala a linha (seção 14.9): ele monta o `/etc/cron.d
      15 4 * * *  php artisan billing:process .............. Next Due: ...
      30 4 * * *  php artisan clinic:discard-expired-registrations ... Next Due: ...
      35 4 * * *  php artisan portal:discard-expired-registrations ... Next Due: ...
+     20 * * * *  php artisan clients:expire-exports ....... Next Due: ...
    ```
 
 ### As travas moram no cache `database`
@@ -517,7 +524,7 @@ Produção (cada item com o comando da seção 14.9, passo 12):
 - [ ] health interno e público em `200` com os três serviços em `ok`
 - [ ] login pelo `web.luxclin.app.br`
 - [ ] `queue:heartbeat-check` responde que o worker está vivo
-- [ ] `/etc/cron.d/luxclin` com o scheduler, a renovação e a limpeza, e `schedule:list` mostrando as seis rotinas (seção 11)
+- [ ] `/etc/cron.d/luxclin` com o scheduler, a renovação e a limpeza, e `schedule:list` mostrando as sete rotinas (seção 11)
 - [ ] `ABACATEPAY_*`, `MAIL_LEGAL_LINE` e `OPERATOR_ALERT_EMAIL` preenchidas, `BillingPriceSeeder` e `billing:catalog-sync` rodados e o webhook cadastrado (seção 10)
 
 ---
@@ -559,6 +566,7 @@ O diagrama da topologia está em [`arquitetura/11-c4-container.md`](arquitetura/
 | `nginx` | `nginx:1.28.0-alpine` | `80` e `443` publicadas; `8080` só na rede interna | 128M | único serviço com `ports` |
 | `app` | `ghcr.io/gabrielkaring/luxclin-backend:${BACKEND_TAG}` | `9000` (php-fpm) | 512M | `env_file: .env` |
 | `worker` | a mesma do `app` | — | 192M | `queue:work redis`; `stop_grace_period: 70s` |
+| `reverb` | a mesma do `app` | `8080` (WebSocket), só na rede interna | 128M | `reverb:start`; o navegador chega pelo nginx (seção 14.5) |
 | `pgsql` | `postgres:17.7-trixie` | — | 512M | `docker/postgres/postgresql.conf`; `shm_size: 128m` |
 | `redis` | `redis:7.4.11-alpine` | — | 128M | `maxmemory 96mb`, `noeviction`, AOF, `requirepass` |
 | `web` | `ghcr.io/gabrielkaring/luxclin-frontend:${FRONTEND_TAG}` | `3000` | 512M | `env_file: web.env` |
@@ -593,9 +601,9 @@ O diagrama da topologia está em [`arquitetura/11-c4-container.md`](arquitetura/
 - O AWS SDK sai da instalação só com o S3 (`removeUnusedServices` no `composer.json`). Vale também em desenvolvimento: usar outro serviço da AWS exige incluí-lo na lista e reinstalar o pacote.
 - O `tinker` precisa de `-e HOME=/tmp`, porque o HOME do `www-data` não é gravável: `docker compose -f docker-compose.prod.yml exec -e HOME=/tmp app php artisan tinker`.
 
-**Uma imagem, três papéis** ([`docker/prod/entrypoint.sh`](../docker/prod/entrypoint.sh)). Na subida, o entrypoint roda `config:cache`, `deploy:check-config`, `route:cache` e `view:cache` (o `.env` só existe em runtime) e então executa o papel: `app` (php-fpm), `worker` (`queue:work redis --tries=3 --backoff=30,120 --timeout=60 --sleep=3 --max-jobs=500 --max-time=3600 --memory=128`) ou `migrate` (`migrate --force`). Qualquer outro argumento é executado como comando, e é assim que se rodam os seeders num container efêmero.
+**Uma imagem, quatro papéis** ([`docker/prod/entrypoint.sh`](../docker/prod/entrypoint.sh)). Na subida, o entrypoint roda `config:cache`, `deploy:check-config`, `route:cache` e `view:cache` (o `.env` só existe em runtime) e então executa o papel: `app` (php-fpm), `worker` (`queue:work redis --tries=3 --backoff=30,120 --timeout=60 --sleep=3 --max-jobs=500 --max-time=3600 --memory=128`), `reverb` (`reverb:start --host=0.0.0.0 --port=8080`) ou `migrate` (`migrate --force`). Qualquer outro argumento é executado como comando, e é assim que se rodam os seeders num container efêmero.
 
-**A trava de produção** (`php artisan deploy:check-config`, `app/Services/Deploy/ProductionConfigService.php`). Com `APP_ENV=production`, o container recusa subir se: `APP_KEY` vazia; `APP_DEBUG` verdadeiro; o disco clínico não for `s3`; `QUEUE_CONNECTION` diferente de `redis`; `MAIL_MAILER` diferente de `resend`; `TRUSTED_PROXIES` com `*`; `TRIAL_FINGERPRINT_KEY` vazia ou igual à `APP_KEY`; `PASSPORT_PRIVATE_KEY` ou `PASSPORT_PUBLIC_KEY` vazia. A mensagem nomeia a chave, nunca o valor. **`APP_ENV` digitado diferente de `production` desliga a trava inteira.**
+**A trava de produção** (`php artisan deploy:check-config`, `app/Services/Deploy/ProductionConfigService.php`). Com `APP_ENV=production`, o container recusa subir se: `APP_KEY` vazia; `APP_DEBUG` verdadeiro; o disco clínico não for `s3`; `QUEUE_CONNECTION` diferente de `redis`; `MAIL_MAILER` diferente de `resend`; `TRUSTED_PROXIES` com `*`; `TRIAL_FINGERPRINT_KEY` vazia ou igual à `APP_KEY`; `PASSPORT_PRIVATE_KEY` ou `PASSPORT_PUBLIC_KEY` vazia; `REVERB_APP_KEY` ou `REVERB_APP_SECRET` vazia com `BROADCAST_CONNECTION=reverb`. A mensagem nomeia a chave, nunca o valor. **`APP_ENV` digitado diferente de `production` desliga a trava inteira.**
 
 ### 14.3 O pipeline
 
@@ -648,7 +656,7 @@ deploy/deploy.sh <backend|web|ml> <tag> [--registry-user <usuário>]
 1. Pega o lock e anota a tag anterior (a do `.env`).
 2. `pull` da imagem nova. Com `--registry-user`, o token chega pela entrada padrão e vale só para esse pull, num `DOCKER_CONFIG` descartável: a credencial de pull permanente da VPS (`~deploy/.docker`, gravada pelo bootstrap) continua lá para o rollback e para o que roda à mão.
 3. Só no backend: `migrate --force` num container efêmero da imagem nova.
-4. Grava a tag no `.env` (no backend, também o `SENTRY_RELEASE` igual ao SHA) e recria o serviço com `up -d --no-deps`. O backend recria `app` e `worker` juntos, para nenhum worker sobreviver com o código anterior. Nenhum outro container é recriado, e a aplicação não entra em `artisan down`.
+4. Grava a tag no `.env` (no backend, também o `SENTRY_RELEASE` igual ao SHA) e recria o serviço com `up -d --no-deps`. O backend recria `app`, `worker` e `reverb` juntos, para nenhum worker sobreviver com o código anterior; recriar o `reverb` derruba as conexões de WebSocket abertas, e o cliente reconecta. Nenhum outro container é recriado, e a aplicação não entra em `artisan down`.
 5. Espera o health pela rede interna, até `DEPLOY_HEALTH_TIMEOUT` (60 s), tentando a cada `DEPLOY_HEALTH_INTERVAL` (3 s), com `--max-time 5` por tentativa. Passa com `2xx` ou `3xx`. O prazo precisa passar dos 10 s do resolver do nginx (`resolver 127.0.0.11 valid=10s`), que segura o endereço antigo do container por esse tempo.
 
 | Serviço | Health |
@@ -688,13 +696,14 @@ O template é [`docker/nginx/templates/default.conf.template`](../docker/nginx/t
 | `80` | `APP_DOMAIN`, `API_DOMAIN` | serve `/.well-known/acme-challenge/` do webroot do certbot; o resto vai com `301` para `https` |
 | `443` | qualquer outro | recusa o handshake (`ssl_reject_handshake`) |
 | `443` | `APP_DOMAIN` | proxy para `web:3000`, acrescentando o IP do cliente ao `X-Forwarded-For` |
-| `443` | `API_DOMAIN` | só `POST /api/webhooks/*` e `GET`/`HEAD /api/health` chegam ao php-fpm; todo o resto é `404` |
+| `443` | `API_DOMAIN` | só `POST /api/webhooks/*` e `GET`/`HEAD /api/health` chegam ao php-fpm, e só `/app/` chega ao `reverb` (WebSocket); todo o resto é `404` |
 | `8080` | qualquer | a API inteira, sem limite de taxa, para o Next e o serviço de ML. A porta não é publicada |
 
 - **TLS:** um certificado só, com o nome do `APP_DOMAIN`, cobrindo os dois hosts. TLS 1.2 e 1.3, `ssl_session_tickets off`, HTTP/2. HSTS (`max-age=31536000`) só nos blocos com certificado.
 - **Webhooks fora do log com o segredo:** só no host da API, que é o endereço que se cadastra no provedor (`https://<API_DOMAIN>/api/webhooks/...`; um webhook cadastrado no `APP_DOMAIN` passaria pelo Next e iria ao log no formato padrão, com o segredo). As duas `location ^~ /api/webhooks/` (a do host da API e a do redirecionamento na porta 80) e o servidor padrão da porta 80 gravam o access log no formato `webhook`, com método e `$uri` no lugar de `$request`: a query, onde a AbacatePay manda o `webhookSecret`, não entra. O `error_log` não tem formato, e toda mensagem de erro de upstream traz a linha da requisição com a query; por isso essas locations só registram erro a partir de `crit` (`docker/nginx/snippets/webhook-logs.conf`). O preço é não ver no error log o motivo de um webhook que não chegou à aplicação; a falha continua visível pelo status (`502`, `504`) no access log, e o resto do nginx segue com o formato e o nível padrão.
-- **Gerais:** `server_tokens off`, `client_max_body_size 64M` (10 fotos de 5 MB por requisição, casando com o PHP), `fastcgi_read_timeout 45s`, e `app`, `web` e o php-fpm resolvidos pelo DNS do Docker a cada 10 s, o que deixa o nginx subir antes deles e acompanhar o IP novo de um container recriado.
+- **Gerais:** `server_tokens off`, `client_max_body_size 64M` (10 fotos de 5 MB por requisição, casando com o PHP), `fastcgi_read_timeout 45s`, e `app`, `web`, `reverb` e o php-fpm resolvidos pelo DNS do Docker a cada 10 s, o que deixa o nginx subir antes deles e acompanhar o IP novo de um container recriado.
 - **Health público:** `limit_req` de 2 r/s por IP, rajada 5, `429` (seção 12).
+- **WebSocket no host da API:** `location ^~ /app/` encaminha para `reverb:8080` com `proxy_http_version 1.1`, `Upgrade`/`Connection "upgrade"` e `proxy_read_timeout` de 120 s. É a única coisa do host da API que o navegador usa: a API HTTP continua só para o Next, pelo listener 8080, e a API HTTP do Reverb (`/apps/`, por onde app e worker publicam) não passa do nginx. O Reverb só aceita `Origin` no host do `APP_FRONTEND_URL`. O 8080 do `reverb` é a porta do container dele, não o listener interno do nginx. Ver [`arquitetura/20-tempo-real-websocket.md`](arquitetura/20-tempo-real-websocket.md).
 - **O php-fpm não enxerga outro `.php`:** toda requisição vai para `/var/www/public/index.php` (`docker/nginx/snippets/laravel-fastcgi.conf`).
 - **Conhecidos e aceitos:** o host da API manda o HSTS duas vezes, o do nginx e o do middleware `SecurityHeaders` da aplicação; `TRACE` responde `405`, não `404`. Uma requisição a um host que o nginx não serve, mas que caia num nome dele na porta 443, recusa o handshake e não chega a ter linha de requisição.
 - **Mudou o template ou um snippet:** depois da publicação que o copiou, `sudo -u deploy /opt/luxclin/deploy/recreate.sh nginx`.
@@ -768,6 +777,8 @@ shred -u oauth-private.key oauth-public.key   # depois de colar no BACKEND_ENV
 | Segredo | Como trocar |
 |---|---|
 | `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `ABACATEPAY_API_KEY`, `ABACATEPAY_WEBHOOK_SECRET`, `R2_ACCESS_KEY_ID`/`R2_SECRET_ACCESS_KEY`, `SENTRY_LARAVEL_DSN` | gerar o novo no provedor, trocar no secret, republicar, e só então revogar o antigo. O segredo de webhook muda junto no painel do provedor |
+| `REVERB_APP_SECRET` | trocar no secret e republicar o backend. Entre a recriação do `reverb` e a do `app`, a entrada em canal pode falhar, e o cliente tenta de novo |
+| `REVERB_APP_KEY` | é pública e o frontend recebe a mesma: trocar no `BACKEND_ENV` e na configuração do frontend e publicar os dois em seguida. Entre as duas publicações o WebSocket não conecta, e o aviso chega pela consulta da tela |
 | `ML_SERVICE_TOKEN` | o `ml.env` aceita mais de um valor: pôr o novo ao lado do antigo no `ML_ENV` e publicar o ML; trocar no `BACKEND_ENV` e publicar o backend; tirar o antigo do `ML_ENV` e publicar o ML |
 | `ML_FEATURE_STORE_TOKEN` | o mesmo valor nos dois secrets: trocar nos dois e publicar o backend e o ML em seguida. Entre as duas publicações a leitura da feature store falha |
 | `PASSPORT_PROXY_CLIENT_SECRET` | o banco guarda o hash: trocar no secret, republicar o backend e rodar `docker compose -f docker-compose.prod.yml exec app php artisan db:seed --class=PassportSeeder --force` logo depois. Entre os dois, login e renovação falham |
@@ -792,7 +803,7 @@ Para subir a produção do zero, ou recriá-la noutra máquina, usando só os tr
 1. **Chaves, na sua máquina.** Um par SSH para o pipeline (`ssh-keygen -t ed25519 -f luxclin-deploy -N '' -C luxclin-deploy`): a privada vai para o secret `DEPLOY_SSH_KEY`, a pública para o `DEPLOY_PUBKEY`. A chave do operador é a sua, de uso pessoal.
 2. **A VPS.** Ubuntu 24.04 zerado. Anote o IP e a impressão digital da chave de host que o provedor mostra.
 3. **DNS** (Cloudflare): registros A de `web` e `api` para o IP, em **DNS only**, sem AAAA. Confira antes de seguir: `dig +short web.luxclin.app.br` e `dig +short api.luxclin.app.br` devolvem o IP.
-4. **O `BACKEND_ENV`** a partir do [`.env.production.example`](../.env.production.example), com os segredos da seção 14.8, o token do bucket clínico do R2, as chaves do Resend, da AbacatePay e do Sentry e os tokens do ML. O `WEB_ENV` precisa de `API_URL=http://nginx:8080`; o `ML_ENV`, dos tokens que casam com os do backend.
+4. **O `BACKEND_ENV`** a partir do [`.env.production.example`](../.env.production.example), com os segredos da seção 14.8, o token do bucket clínico do R2, as chaves do Resend, da AbacatePay e do Sentry, os tokens do ML e a chave e o segredo do Reverb (a chave vai também para o frontend). O `WEB_ENV` precisa de `API_URL=http://nginx:8080`; o `ML_ENV`, dos tokens que casam com os do backend.
 5. **Secrets e variáveis** nos três repositórios (seção 14.3.2). O `DEPLOY_KNOWN_HOSTS` sai de `ssh-keyscan -t ed25519 <ip>`, conferido contra a impressão digital do passo 2.
 6. **O repositório na VPS**, como root (antes do bootstrap, o root ainda entra por SSH). Na primeira VPS a `main` ainda não tem a pilha de deploy: ela entra pela `develop` e só vai para a `main` no passo 10, quando a VPS e os secrets estiverem prontos. Por isso a cópia sai da `develop`, ou do commit exato que vai ser publicado; numa VPS que substitui outra, da `main`.
 
@@ -883,7 +894,7 @@ Como o usuário de deploy, no `DEPLOY_PATH`:
 ```bash
 tail -n 50 deploy.log                                                   # publicações, backup, restore, limpeza
 docker compose -f docker-compose.prod.yml ps
-docker compose -f docker-compose.prod.yml logs --since 1h app worker   # log JSON da aplicação
+docker compose -f docker-compose.prod.yml logs --since 1h app worker reverb   # log JSON da aplicação
 docker compose -f docker-compose.prod.yml exec app php artisan queue:failed
 ```
 
@@ -904,7 +915,7 @@ sudo journalctl -t luxclin-certbot -t luxclin-prune -t luxclin-backup --since to
 
 Modelo alterado no repositório chega à VPS pela publicação, mas só entra no `/etc/cron.d/luxclin` rodando o bootstrap de novo (seção 14.9, "Rodar o bootstrap de novo"), e, com o backup ligado, com todas as `BACKUP_S3_*` e a `BACKUP_AGE_RECIPIENT` no arquivo, senão a linha do backup sai do cron.
 
-**`deploy/recreate.sh <nginx|pgsql|redis>`.** O `deploy.sh` só recria `app`, `worker`, `web` e `ml`; mudança no template do nginx, no `postgresql.conf` ou na definição desses três serviços no compose só vale depois deste script. Ele confere a configuração antes, num container à parte (`nginx -t`; para o Postgres, `postgres -C` num cluster descartável), e, reprovada, não toca no que está no ar. O `pgsql` e o `redis` ficam fora por alguns segundos, e as requisições desse intervalo falham.
+**`deploy/recreate.sh <nginx|pgsql|redis>`.** O `deploy.sh` só recria `app`, `worker`, `reverb`, `web` e `ml`; mudança no template do nginx, no `postgresql.conf` ou na definição desses três serviços no compose só vale depois deste script. Ele confere a configuração antes, num container à parte (`nginx -t`; para o Postgres, `postgres -C` num cluster descartável), e, reprovada, não toca no que está no ar. O `pgsql` e o `redis` ficam fora por alguns segundos, e as requisições desse intervalo falham.
 
 ```bash
 sudo -u deploy /opt/luxclin/deploy/recreate.sh nginx
@@ -915,6 +926,8 @@ Saída: 0 recriado e de pé; 1 erro inesperado; 2 uso; 3 lock; 4 configuração 
 **`deploy/prune-images.sh`**, pelo cron semanal ou à mão. De cada imagem do compose ficam a tag em uso e a mais recente entre as outras, a do rollback à mão; as demais tags do mesmo repositório saem, e depois as camadas sem tag. Imagem fora do compose não é tocada. Roda sob o lock, porque a imagem que um deploy acabou de baixar ainda não tem container. Saída: 0 limpo; 1 erro inesperado; 2 uso; 3 lock. Voltar a uma tag que já saiu da VPS funciona do mesmo jeito: o `deploy.sh` a baixa do GHCR com a credencial permanente.
 
 **Reinício do worker sem publicar:** `docker compose -f docker-compose.prod.yml restart worker`. O `stop_grace_period` de 70 s deixa o job corrente terminar.
+
+**Reinício do Reverb sem publicar:** `docker compose -f docker-compose.prod.yml restart reverb`. As conexões abertas caem e o cliente reconecta; o que se perdeu no intervalo a tela recupera pela consulta HTTP.
 
 #### Limitações conhecidas dos scripts
 
@@ -993,6 +1006,7 @@ O ensaio local cobriu a pilha, o pipeline com rollback (passos do `deploy.yml` c
 - **Let's Encrypt de produção:** a emissão standalone, a renovação pelo webroot e uma emissão que falha por DNS.
 - **Carga real:** a aplicação sob tráfego HTTP e o Postgres com o teto de 512M e conexões de verdade ([documento 9](arquitetura/09-fila-e-worker.md), decisão 4).
 - **Integrações no ambiente publicado:** o evento chegando ao Sentry, a foto clínica no R2 e o e-mail saindo pelo Resend.
+- **WebSocket:** o handshake `wss://api.luxclin.app.br/app/<chave>` a partir do `web.luxclin.app.br`, com o certificado e o DNS reais, e o aviso de fim da exportação chegando à tela.
 
 ### 14.13 Checklist manual
 
@@ -1021,4 +1035,5 @@ O que depende de conta, painel ou decisão, e não de código:
 - Autenticação Passport: [`arquitetura/03-autenticacao-passport.md`](./arquitetura/03-autenticacao-passport.md)
 - Diagramas C4 e topologia de produção: [`arquitetura/10-c4-contexto.md`](arquitetura/10-c4-contexto.md) e [`arquitetura/11-c4-container.md`](arquitetura/11-c4-container.md)
 - Fila, worker e orçamento de memória: [`arquitetura/09-fila-e-worker.md`](arquitetura/09-fila-e-worker.md)
+- Tempo real (Reverb e WebSocket): [`arquitetura/20-tempo-real-websocket.md`](arquitetura/20-tempo-real-websocket.md)
 - Variáveis de produção: [`../.env.production.example`](../.env.production.example)

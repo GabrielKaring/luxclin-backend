@@ -258,9 +258,9 @@ return [
     | inteira compartilha o endereço e uma recepcionista derrubaria a outra.
     |
     | Escrita, leitura e upload têm teto só por minuto, porque ali o que precisa
-    | ser barrado é rajada. As exportações (financeira e prontuário) têm também
-    | teto por hora, cada uma no seu balde: o dano delas não está na rajada e
-    | sim no total extraído.
+    | ser barrado é rajada. As exportações (financeira, prontuário e lista de
+    | pacientes) têm também teto por hora, cada uma no seu balde: o dano delas
+    | não está na rajada e sim no total extraído.
     |
     | Os números são estimativa, não medição — revisados depois do go-live pelo
     | sinal que o 429 registra no canal de log `throttle`.

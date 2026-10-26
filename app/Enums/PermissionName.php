@@ -26,6 +26,7 @@ enum PermissionName: string
     case PatientsEdit = 'patients.edit';
     case PatientsDelete = 'patients.delete';
     case PatientsViewIdentity = 'patients.view-identity';
+    case PatientsExport = 'patients.export';
     case PatientsViewOwnPortal = 'patients.view-own-portal';
 
     case FinancialViewReports = 'financial.view-reports';
@@ -74,6 +75,7 @@ enum PermissionName: string
             self::PatientsEdit,
             self::PatientsDelete,
             self::PatientsViewIdentity,
+            self::PatientsExport,
             self::PatientsViewOwnPortal => PermissionModule::Patients,
             self::FinancialViewReports,
             self::FinancialViewOwnCommissions => PermissionModule::Financial,
@@ -114,6 +116,7 @@ enum PermissionName: string
             self::PatientsEdit,
             self::PatientsDelete,
             self::PatientsViewIdentity,
+            self::PatientsExport,
             self::DashboardView,
             self::PrivacyManage,
             self::ResourcesManage,
@@ -153,6 +156,7 @@ enum PermissionName: string
             self::PatientsEdit => 'Editar pacientes',
             self::PatientsDelete => 'Excluir pacientes',
             self::PatientsViewIdentity => 'Ver CPF e data de nascimento completos',
+            self::PatientsExport => 'Exportar pacientes',
             self::PatientsViewOwnPortal => 'Ver o próprio cadastro no portal',
             self::FinancialViewReports => 'Ver relatórios financeiros',
             self::FinancialViewOwnCommissions => 'Ver as próprias comissões',
@@ -194,6 +198,7 @@ enum PermissionName: string
             self::PatientsEdit,
             self::PatientsDelete,
             self::PatientsViewIdentity,
+            self::PatientsExport,
             self::FinancialViewReports,
             self::FinancialViewOwnCommissions,
             self::DashboardView,

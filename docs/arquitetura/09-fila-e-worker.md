@@ -411,10 +411,11 @@ Limites propostos por serviço, para que um worker em fuga não estrangule o Pos
 | pgsql | 512 MB | folga menor do que parece: 214 MB ocioso, parte disso cache reclamável |
 | redis (fila) | 128 MB | `maxmemory` em 96 MB, `noeviction`, persistência ligada |
 | worker | 192 MB | `--memory=128` faz o worker sair antes de o container ser morto |
+| reverb (WebSocket) | 128 MB | processo de longa duração; ocioso, cerca de 56 MB na imagem do Sail ([documento 20](./20-tempo-real-websocket.md)) |
 
-Soma dos limites: cerca de 1,3 GB. No `docker-compose.prod.yml` o nginx saiu do `app` para um serviço
-próprio, de 128 MB, e entraram o front (`web`, 512 MB) e o ML (`ml`, 384 MB): a soma da pilha inteira
-é de cerca de 2,4 GB. O `--memory=128` do worker existe justamente para o processo se
+Soma dos limites dos quatro primeiros: cerca de 1,3 GB. No `docker-compose.prod.yml` o nginx saiu do
+`app` para um serviço próprio, de 128 MB, e entraram o front (`web`, 512 MB), o ML (`ml`, 384 MB) e
+o servidor de WebSocket (`reverb`, 128 MB): a soma da pilha inteira é de cerca de 2,5 GB. O `--memory=128` do worker existe justamente para o processo se
 encerrar por decisão própria antes de o kernel matá-lo por exceder o limite do container: worker
 morto pelo OOM killer pode deixar job em estado reservado até o `retry_after`.
 

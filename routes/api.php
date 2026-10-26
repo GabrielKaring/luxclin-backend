@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\V1\Auth\BroadcastingAuthController;
 use App\Http\Controllers\Api\V1\Auth\EmailChangeController;
 use App\Http\Controllers\Api\V1\Auth\MeController;
 use App\Http\Controllers\Api\V1\Auth\SetupTourController;
 use App\Http\Controllers\Api\V1\Client\ClientDocumentFileController;
+use App\Http\Controllers\Api\V1\Client\ClientExportFileController;
 use App\Http\Controllers\Api\V1\Clinical\ClinicalPhotoController;
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\UserController;
@@ -58,6 +60,11 @@ Route::prefix('v1')->group(function () {
         ->whereUuid('document')
         ->name('clinical.documents.serve');
 
+    Route::get('/clinical/exports/{export}', ClientExportFileController::class)
+        ->middleware('signed')
+        ->whereUuid('export')
+        ->name('clinical.exports.serve');
+
     // Rotas protegidas por Passport. O teto por usuário fica no grupo, e não em
     // cada rota, para que rota nova nasça coberta.
     Route::middleware(['auth:api', 'throttle:authenticated'])->group(function () {
@@ -67,6 +74,10 @@ Route::prefix('v1')->group(function () {
             Route::post('/me/email-change', [EmailChangeController::class, 'store']);
             Route::post('/me/email-change/resend', [EmailChangeController::class, 'resend']);
         });
+
+        // Autorização do canal privado de tempo real, fora dos portões de acesso da clínica para que
+        // o aviso chegue também com ela bloqueada. Os canais ficam em routes/channels.php.
+        Route::post('/broadcasting/auth', BroadcastingAuthController::class);
 
         // Assinatura (billing.manage aplicada dentro do arquivo), fora dos portões de acesso da clínica
         require base_path('routes/api/billing.php');

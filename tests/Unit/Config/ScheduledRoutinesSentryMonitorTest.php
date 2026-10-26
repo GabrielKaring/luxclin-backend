@@ -23,6 +23,7 @@ function scheduledRoutines(): array
         'billing:process' => ['billing:process', '15 4 * * *', 'billing-process', 'A rotina da régua de acesso por assinatura falhou.'],
         'clinic:discard-expired-registrations' => ['clinic:discard-expired-registrations', '30 4 * * *', 'clinic-discard-expired-registrations', 'O descarte das intenções de cadastro vencidas falhou.'],
         'portal:discard-expired-registrations' => ['portal:discard-expired-registrations', '35 4 * * *', 'portal-discard-expired-registrations', 'O descarte das intenções de autocadastro do portal vencidas falhou.'],
+        'clients:expire-exports' => ['clients:expire-exports', '20 * * * *', 'clients-expire-exports', 'A expiração das exportações de pacientes falhou.'],
     ];
 }
 

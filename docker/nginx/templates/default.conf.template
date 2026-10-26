@@ -3,7 +3,7 @@
 # O certificado é um só, emitido com o nome do APP_DOMAIN, e cobre os dois hosts.
 
 # Nome de serviço com resolução fixa na subida para de funcionar quando o container é recriado com
-# outro IP (o deploy recria app e worker juntos). Com o DNS do Docker e os upstreams em variável, o
+# outro IP (o deploy recria app, worker e reverb juntos). Com o DNS do Docker e os upstreams em variável, o
 # nginx resolve de novo a cada 10s e sobe mesmo antes de o serviço existir.
 resolver 127.0.0.11 valid=10s ipv6=off;
 
@@ -84,8 +84,10 @@ server {
     }
 }
 
-# Host público da API: só os webhooks dos provedores e o health do monitor de uptime. O navegador
-# nunca fala com a API; quem fala é o servidor Next, pelo listener interno abaixo.
+# Host público da API: os webhooks dos provedores, o health do monitor de uptime e o WebSocket do
+# Reverb. O navegador não chama a API HTTP (quem chama é o servidor Next, pelo listener interno
+# abaixo); dele só chega o handshake do WebSocket em /app/, com a chave pública. A API HTTP do Reverb
+# (/apps/, por onde app e worker publicam) fica só na rede interna.
 server {
     listen 443 ssl;
     http2 on;
@@ -114,6 +116,21 @@ server {
         limit_req zone=api_health burst=5 nodelay;
         limit_req_status 429;
         include snippets/laravel-fastcgi.conf;
+    }
+
+    # O Reverb escuta na 8080 do container dele; a 8080 do listener interno abaixo é deste nginx.
+    location ^~ /app/ {
+        set $reverb_upstream http://reverb:8080;
+        proxy_pass $reverb_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # Acima do ping_interval de 60s do Reverb: a conexão ociosa não cai entre um ping e outro.
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
     }
 
     location / {
