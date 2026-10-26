@@ -501,7 +501,7 @@ paths:
     get:
       summary: 'Detalhar agendamento'
       operationId: detalharAgendamento
-      description: 'Retorna um agendamento com client, professional, procedure, room e equipment_ids. Exige appointments.view-all ou appointments.view-own; sem appointments.view-all, só o agendamento do próprio profissional. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel'
+      description: 'Retorna um agendamento com client, professional, procedure, room e equipment_ids. Exige appointments.view-all ou appointments.view-own; sem appointments.view-all, só o agendamento do próprio profissional. generates_commission diz se finalizar o prontuário deste atendimento vai lançar comissão; só o detalhe traz o campo. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel'
       parameters: []
       responses:
         200:
@@ -511,11 +511,138 @@ paths:
               schema:
                 type: object
                 example:
-                  data: []
+                  data:
+                    id: 01a13b6d-c3cf-71bb-b96f-3777453cf001
+                    status: confirmed
+                    starts_at: '2026-10-28T13:00:00.000000Z'
+                    ends_at: '2026-10-28T14:00:00.000000Z'
+                    price: '250.00'
+                    notes: null
+                    review_reason: null
+                    cancelled_at: null
+                    cancellation_reason: null
+                    late_cancellation: false
+                    client_id: 01a13b6d-c3cf-71bb-b96f-3777453cf002
+                    professional_id: 01a13b6d-c3cf-71bb-b96f-3777453cf003
+                    procedure_id: 01a13b6d-c3cf-71bb-b96f-3777453cf004
+                    room_id: 01a13b6d-c3cf-71bb-b96f-3777453cf005
+                    equipment_ids: []
+                    client:
+                      id: 01a13b6d-c3cf-71bb-b96f-3777453cf002
+                      name: 'Maria Souza'
+                    professional:
+                      id: 01a13b6d-c3cf-71bb-b96f-3777453cf003
+                      name: 'Ana Lima'
+                    procedure:
+                      id: 01a13b6d-c3cf-71bb-b96f-3777453cf004
+                      name: 'Limpeza de pele'
+                      duration_minutes: 60
+                    room:
+                      id: 01a13b6d-c3cf-71bb-b96f-3777453cf005
+                      name: 'Sala 1'
+                    generates_commission: true
+                    created_at: '2026-10-20T12:00:00.000000Z'
                 properties:
                   data:
-                    type: array
-                    example: []
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 01a13b6d-c3cf-71bb-b96f-3777453cf001
+                      status:
+                        type: string
+                        example: confirmed
+                      starts_at:
+                        type: string
+                        example: '2026-10-28T13:00:00.000000Z'
+                      ends_at:
+                        type: string
+                        example: '2026-10-28T14:00:00.000000Z'
+                      price:
+                        type: string
+                        example: '250.00'
+                      notes:
+                        type: string
+                        example: null
+                        nullable: true
+                      review_reason:
+                        type: string
+                        example: null
+                        nullable: true
+                      cancelled_at:
+                        type: string
+                        example: null
+                        nullable: true
+                      cancellation_reason:
+                        type: string
+                        example: null
+                        nullable: true
+                      late_cancellation:
+                        type: boolean
+                        example: false
+                      client_id:
+                        type: string
+                        example: 01a13b6d-c3cf-71bb-b96f-3777453cf002
+                      professional_id:
+                        type: string
+                        example: 01a13b6d-c3cf-71bb-b96f-3777453cf003
+                      procedure_id:
+                        type: string
+                        example: 01a13b6d-c3cf-71bb-b96f-3777453cf004
+                      room_id:
+                        type: string
+                        example: 01a13b6d-c3cf-71bb-b96f-3777453cf005
+                      equipment_ids:
+                        type: array
+                        example: []
+                      client:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: 01a13b6d-c3cf-71bb-b96f-3777453cf002
+                          name:
+                            type: string
+                            example: 'Maria Souza'
+                      professional:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: 01a13b6d-c3cf-71bb-b96f-3777453cf003
+                          name:
+                            type: string
+                            example: 'Ana Lima'
+                      procedure:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: 01a13b6d-c3cf-71bb-b96f-3777453cf004
+                          name:
+                            type: string
+                            example: 'Limpeza de pele'
+                          duration_minutes:
+                            type: integer
+                            example: 60
+                      room:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: 01a13b6d-c3cf-71bb-b96f-3777453cf005
+                          name:
+                            type: string
+                            example: 'Sala 1'
+                      generates_commission:
+                        type: boolean
+                        example: true
+                        description: 'Se finalizar o prontuário deste atendimento lança comissão: true quando a clínica trabalha com comissão (uses_commission) e o plano cobre o módulo financeiro na data do atendimento (starts_at a partir de financial_module_since). Mesmo predicado do finalizar'
+                      created_at:
+                        type: string
+                        example: '2026-10-20T12:00:00.000000Z'
+                    required:
+                      - generates_commission
         404:
           description: 'Agendamento inexistente, de outra clínica, ou de outro profissional quando o ator não tem appointments.view-all.'
           content:
@@ -11722,7 +11849,7 @@ paths:
     post:
       summary: 'Finalizar prontuário'
       operationId: finalizarPronturio
-      description: 'Torna o prontuário imutável e conclui o atendimento; exige a evolução da sessão'
+      description: 'Torna o prontuário imutável e conclui o atendimento; exige a evolução da sessão. Quando a clínica trabalha com comissão e o plano cobre o módulo financeiro na data do atendimento, lança a comissão da profissional do atendimento e a devolve em commission. commission sai null, com a chave presente, quando nenhuma comissão foi lançada. commission.amount (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports nem é a profissional da comissão com financial.view-own-commissions'
       parameters: []
       responses:
         200:
@@ -11730,13 +11857,183 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                example:
-                  data: []
-                properties:
-                  data:
-                    type: array
-                    example: []
+                oneOf:
+                  -
+                    description: ''
+                    type: object
+                    example:
+                      data:
+                        id: 01a13b6d-c3cf-71bb-b96f-3777453cf010
+                        appointment_id: 01a13b6d-c3cf-71bb-b96f-3777453cf001
+                        client_id: 01a13b6d-c3cf-71bb-b96f-3777453cf002
+                        professional_id: 01a13b6d-c3cf-71bb-b96f-3777453cf003
+                        notes: 'Pele hidratada, sem intercorrências.'
+                        skin_observations:
+                          - hidratada
+                        applied_products:
+                          - 'Ácido hialurônico'
+                        status: finalized
+                        finalized_at: '2026-10-28T14:05:00.000000Z'
+                        photos: []
+                        addenda: []
+                        created_at: '2026-10-28T13:10:00.000000Z'
+                        updated_at: '2026-10-28T14:05:00.000000Z'
+                        commission:
+                          professional:
+                            id: 01a13b6d-c3cf-71bb-b96f-3777453cf003
+                            name: 'Ana Lima'
+                          amount: '25.00'
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: 01a13b6d-c3cf-71bb-b96f-3777453cf010
+                          appointment_id:
+                            type: string
+                            example: 01a13b6d-c3cf-71bb-b96f-3777453cf001
+                          client_id:
+                            type: string
+                            example: 01a13b6d-c3cf-71bb-b96f-3777453cf002
+                          professional_id:
+                            type: string
+                            example: 01a13b6d-c3cf-71bb-b96f-3777453cf003
+                          notes:
+                            type: string
+                            example: 'Pele hidratada, sem intercorrências.'
+                          skin_observations:
+                            type: array
+                            example:
+                              - hidratada
+                            items:
+                              type: string
+                          applied_products:
+                            type: array
+                            example:
+                              - 'Ácido hialurônico'
+                            items:
+                              type: string
+                          status:
+                            type: string
+                            example: finalized
+                          finalized_at:
+                            type: string
+                            example: '2026-10-28T14:05:00.000000Z'
+                          photos:
+                            type: array
+                            example: []
+                          addenda:
+                            type: array
+                            example: []
+                          created_at:
+                            type: string
+                            example: '2026-10-28T13:10:00.000000Z'
+                          updated_at:
+                            type: string
+                            example: '2026-10-28T14:05:00.000000Z'
+                          commission:
+                            type: object
+                            properties:
+                              professional:
+                                type: object
+                                properties:
+                                  id:
+                                    type: string
+                                    example: 01a13b6d-c3cf-71bb-b96f-3777453cf003
+                                  name:
+                                    type: string
+                                    example: 'Ana Lima'
+                                description: 'Profissional do atendimento, com id e name'
+                              amount:
+                                type: string
+                                example: '25.00'
+                                description: 'Valor lançado, string decimal; null para quem não pode ver o valor'
+                                nullable: true
+                            required:
+                              - professional
+                              - amount
+                            description: 'Comissão lançada pelo atendimento; null quando nenhuma foi lançada'
+                            nullable: true
+                        required:
+                          - commission
+                  -
+                    description: 'clínica sem comissão, plano sem o módulo financeiro na data do atendimento, ou prontuário sem agendamento'
+                    type: object
+                    example:
+                      data:
+                        id: 01a13b6d-c3cf-71bb-b96f-3777453cf010
+                        appointment_id: 01a13b6d-c3cf-71bb-b96f-3777453cf001
+                        client_id: 01a13b6d-c3cf-71bb-b96f-3777453cf002
+                        professional_id: 01a13b6d-c3cf-71bb-b96f-3777453cf003
+                        notes: 'Pele hidratada, sem intercorrências.'
+                        skin_observations:
+                          - hidratada
+                        applied_products:
+                          - 'Ácido hialurônico'
+                        status: finalized
+                        finalized_at: '2026-10-28T14:05:00.000000Z'
+                        photos: []
+                        addenda: []
+                        created_at: '2026-10-28T13:10:00.000000Z'
+                        updated_at: '2026-10-28T14:05:00.000000Z'
+                        commission: null
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: 01a13b6d-c3cf-71bb-b96f-3777453cf010
+                          appointment_id:
+                            type: string
+                            example: 01a13b6d-c3cf-71bb-b96f-3777453cf001
+                          client_id:
+                            type: string
+                            example: 01a13b6d-c3cf-71bb-b96f-3777453cf002
+                          professional_id:
+                            type: string
+                            example: 01a13b6d-c3cf-71bb-b96f-3777453cf003
+                          notes:
+                            type: string
+                            example: 'Pele hidratada, sem intercorrências.'
+                          skin_observations:
+                            type: array
+                            example:
+                              - hidratada
+                            items:
+                              type: string
+                          applied_products:
+                            type: array
+                            example:
+                              - 'Ácido hialurônico'
+                            items:
+                              type: string
+                          status:
+                            type: string
+                            example: finalized
+                          finalized_at:
+                            type: string
+                            example: '2026-10-28T14:05:00.000000Z'
+                          photos:
+                            type: array
+                            example: []
+                          addenda:
+                            type: array
+                            example: []
+                          created_at:
+                            type: string
+                            example: '2026-10-28T13:10:00.000000Z'
+                          updated_at:
+                            type: string
+                            example: '2026-10-28T14:05:00.000000Z'
+                          commission:
+                            type: object
+                            example: null
+                            description: 'Comissão lançada pelo atendimento; null quando nenhuma foi lançada'
+                            nullable: true
+                        required:
+                          - commission
         422:
           description: 'prontuário sem evolução'
           content:

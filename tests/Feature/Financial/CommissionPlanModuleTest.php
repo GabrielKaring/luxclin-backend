@@ -62,10 +62,13 @@ it('gera comissão ao finalizar o prontuário só com o módulo financeiro e ate
     ]);
     Passport::actingAs($professional);
 
-    $this->postJson("/api/v1/records/{$record->id}/finalize")->assertOk();
+    $response = $this->postJson("/api/v1/records/{$record->id}/finalize")->assertOk();
 
     expect($appointment->fresh()->status)->toBe(AppointmentStatus::Completed)
-        ->and(Commission::query()->where('appointment_id', $appointment->id)->count())->toBe($commissions);
+        ->and(Commission::query()->where('appointment_id', $appointment->id)->count())->toBe($commissions)
+        ->and($response->json('data'))->toHaveKey('commission')
+        ->and($response->json('data.commission.professional.id'))->toBe($commissions === 1 ? $professional->id : null)
+        ->and($response->json('data.commission') === null)->toBe($commissions === 0);
 })->with([
     'Profissional sem marco, atendimento antigo' => [PlanCode::Profissional, null, '2020-03-10 10:00:00', true, 1],
     'Profissional, atendimento no instante do marco' => [PlanCode::Profissional, COMMISSION_MODULE_SINCE, COMMISSION_MODULE_SINCE, true, 1],

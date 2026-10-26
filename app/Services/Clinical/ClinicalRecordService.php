@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Clinical;
 
+use App\DTOs\Clinical\FinalizedRecord;
+use App\DTOs\Financial\LaunchedCommission;
 use App\Enums\AppointmentStatus;
 use App\Enums\ClinicalRecordPhotoType;
 use App\Enums\ClinicalRecordStatus;
@@ -13,11 +15,11 @@ use App\Models\Appointment;
 use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordAddendum;
 use App\Models\ClinicalRecordPhoto;
+use App\Models\Commission;
 use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use App\Services\Financial\CommissionService;
-use DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\QueryException;
@@ -136,11 +138,11 @@ class ClinicalRecordService
      * clínica remunera por comissão, gera a comissão do profissional. Exige a
      * evolução da sessão, que o rascunho pode deixar em branco.
      */
-    public function finalize(User $actor, string $recordId): ClinicalRecord
+    public function finalize(User $actor, string $recordId): FinalizedRecord
     {
         $this->ensureCanWriteRecord($actor, $this->records->find($recordId));
 
-        return DB::transaction(function () use ($recordId): ClinicalRecord {
+        return DB::transaction(function () use ($actor, $recordId): FinalizedRecord {
             $record = $this->records->findForUpdate($recordId);
             $this->ensureNotFinalized($record);
 
@@ -156,21 +158,30 @@ class ClinicalRecordService
             ]);
 
             $appointment = $record->appointment;
+            $commission = null;
 
             if ($appointment) {
                 $appointment = $this->appointments->update($appointment, ['status' => AppointmentStatus::Completed]);
 
-                $clinic = $appointment->clinic ?? throw new DomainException(
-                    "Clínica do agendamento {$appointment->id} não encontrada."
-                );
-
-                if ($this->commissions->generatesCommissionFor($clinic, $appointment)) {
-                    $this->commissions->generateForAppointment($appointment);
+                if ($this->commissions->generatesCommissionFor($appointment)) {
+                    $commission = $this->commissions->generateForAppointment($appointment);
                 }
             }
 
-            return $record->fresh(['photos', 'addenda']);
+            return new FinalizedRecord(
+                record: $record->fresh(['photos', 'addenda']),
+                commission: $commission ? $this->launchedCommission($actor, $commission) : null,
+            );
         });
+    }
+
+    private function launchedCommission(User $actor, Commission $commission): LaunchedCommission
+    {
+        return new LaunchedCommission(
+            professionalId: $commission->professional_id,
+            professionalName: $commission->professional->name,
+            amount: $this->commissions->visibleAmountFor($actor, $commission),
+        );
     }
 
     /**

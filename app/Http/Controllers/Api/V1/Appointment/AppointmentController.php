@@ -12,6 +12,7 @@ use App\Http\Requests\Appointment\StoreAppointmentRequest;
 use App\Http\Requests\Appointment\UpdateAppointmentRequest;
 use App\Http\Resources\AppointmentResource;
 use App\Services\Appointment\AppointmentSchedulingService;
+use App\Services\Financial\CommissionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -53,8 +54,33 @@ class AppointmentController extends Controller
         'suggestions' => ['2026-09-10T19:00:00.000000Z', '2026-09-10T19:30:00.000000Z', '2026-09-10T20:00:00.000000Z'],
     ];
 
+    private const SHOW_EXAMPLE = [
+        'id' => '01a13b6d-c3cf-71bb-b96f-3777453cf001',
+        'status' => 'confirmed',
+        'starts_at' => '2026-10-28T13:00:00.000000Z',
+        'ends_at' => '2026-10-28T14:00:00.000000Z',
+        'price' => '250.00',
+        'notes' => null,
+        'review_reason' => null,
+        'cancelled_at' => null,
+        'cancellation_reason' => null,
+        'late_cancellation' => false,
+        'client_id' => '01a13b6d-c3cf-71bb-b96f-3777453cf002',
+        'professional_id' => '01a13b6d-c3cf-71bb-b96f-3777453cf003',
+        'procedure_id' => '01a13b6d-c3cf-71bb-b96f-3777453cf004',
+        'room_id' => '01a13b6d-c3cf-71bb-b96f-3777453cf005',
+        'equipment_ids' => [],
+        'client' => ['id' => '01a13b6d-c3cf-71bb-b96f-3777453cf002', 'name' => 'Maria Souza'],
+        'professional' => ['id' => '01a13b6d-c3cf-71bb-b96f-3777453cf003', 'name' => 'Ana Lima'],
+        'procedure' => ['id' => '01a13b6d-c3cf-71bb-b96f-3777453cf004', 'name' => 'Limpeza de pele', 'duration_minutes' => 60],
+        'room' => ['id' => '01a13b6d-c3cf-71bb-b96f-3777453cf005', 'name' => 'Sala 1'],
+        'generates_commission' => true,
+        'created_at' => '2026-10-20T12:00:00.000000Z',
+    ];
+
     public function __construct(
         private readonly AppointmentSchedulingService $scheduling,
+        private readonly CommissionService $commissions,
     ) {}
 
     #[Endpoint('Listar agenda', 'Lista os agendamentos de um dia (ou intervalo) para a grade de agenda. Exige appointments.view-all ou appointments.view-own. Sem appointments.view-all, saem só os agendamentos do próprio profissional, em qualquer status, e o professional_id da query é ignorado sem erro. '.self::PRICE_RULE)]
@@ -82,15 +108,17 @@ class AppointmentController extends Controller
             ->additional(['meta' => ['total' => $unfinished->total]]);
     }
 
-    #[Endpoint('Detalhar agendamento', 'Retorna um agendamento com client, professional, procedure, room e equipment_ids. Exige appointments.view-all ou appointments.view-own; sem appointments.view-all, só o agendamento do próprio profissional. '.self::PRICE_RULE)]
-    #[Response(['data' => []], status: 200)]
+    #[Endpoint('Detalhar agendamento', 'Retorna um agendamento com client, professional, procedure, room e equipment_ids. Exige appointments.view-all ou appointments.view-own; sem appointments.view-all, só o agendamento do próprio profissional. generates_commission diz se finalizar o prontuário deste atendimento vai lançar comissão; só o detalhe traz o campo. '.self::PRICE_RULE)]
+    #[Response(['data' => self::SHOW_EXAMPLE], status: 200)]
+    #[ResponseField('data.generates_commission', 'boolean', 'Se finalizar o prontuário deste atendimento lança comissão: true quando a clínica trabalha com comissão (uses_commission) e o plano cobre o módulo financeiro na data do atendimento (starts_at a partir de financial_module_since). Mesmo predicado do finalizar')]
     #[Response(['error' => true, 'code' => 'NOT_FOUND', 'message' => 'Recurso não encontrado.'], status: 404, description: 'Agendamento inexistente, de outra clínica, ou de outro profissional quando o ator não tem appointments.view-all.')]
     public function show(Request $request, string $id): JsonResponse
     {
         $appointment = $this->scheduling->show($request->user(), $id);
+        $resource = new AppointmentResource($appointment->load(['client', 'professional', 'procedure', 'room', 'equipment']));
 
         return response()->json([
-            'data' => new AppointmentResource($appointment->load(['client', 'professional', 'procedure', 'room', 'equipment'])),
+            'data' => $resource->withCommissionForecast($this->commissions->generatesCommissionFor($appointment)),
         ]);
     }
 
