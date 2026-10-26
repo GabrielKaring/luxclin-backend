@@ -17,7 +17,7 @@ use Knuckles\Scribe\Attributes\ResponseField;
 class BroadcastingAuthController extends Controller
 {
     #[Endpoint('Autorizar canal de tempo real', 'Assina a entrada no canal privado do WebSocket no formato do protocolo Pusher. Só autoriza o canal do próprio usuário (private-users.{id}). Responde também com a clínica bloqueada, o teste gratuito vencido ou o primeiro acesso incompleto.')]
-    #[Response(['auth' => 'app-key:5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c'], status: 200)]
+    #[Response(['auth' => 'chave-do-app:assinatura-hmac-do-canal'], status: 200)]
     #[ResponseField('auth', 'string', 'Assinatura da conexão no canal, entregue ao servidor de WebSocket')]
     #[Response(['error' => true, 'code' => 'UNAUTHENTICATED', 'message' => 'Não autenticado.'], status: 401, description: 'Sem token de acesso válido.')]
     #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403, description: 'Canal de outro usuário ou que não existe.')]

@@ -4668,11 +4668,11 @@ paths:
               schema:
                 type: object
                 example:
-                  auth: 'app-key:5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c'
+                  auth: 'chave-do-app:assinatura-hmac-do-canal'
                 properties:
                   auth:
                     type: string
-                    example: 'app-key:5f2b0c1e9d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c'
+                    example: 'chave-do-app:assinatura-hmac-do-canal'
                     description: 'Assinatura da conexão no canal, entregue ao servidor de WebSocket'
                 required:
                   - auth

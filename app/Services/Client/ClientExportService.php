@@ -9,6 +9,7 @@ use App\DTOs\Client\ClientExportState;
 use App\DTOs\Client\ClientListEntry;
 use App\Enums\ClientExportStatus;
 use App\Events\ClientExportFinished;
+use App\Exceptions\ClientExportStorageException;
 use App\Jobs\GenerateClientExport;
 use App\Models\ClientExport;
 use App\Models\User;
@@ -27,7 +28,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use LogicException;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -126,7 +126,7 @@ class ClientExportService
         $path = ClientExportPath::of($export->clinic_id, $export->id);
 
         if (! Storage::disk($export->disk)->put($path, $contents, ['ContentType' => ClientExportUrl::CONTENT_TYPE])) {
-            throw new RuntimeException('O arquivo da exportação não foi gravado no disco.');
+            throw ClientExportStorageException::fileNotWritten();
         }
 
         // A eliminação da clínica pode ter levado o pedido enquanto o arquivo era gerado.

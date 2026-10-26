@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\AppointmentStatus;
 use App\Enums\ClientExportStatus;
 use App\Enums\PermissionName;
+use App\Exceptions\ClientExportStorageException;
 use App\Jobs\GenerateClientExport;
 use App\Models\Appointment;
 use App\Models\ClientExport;
@@ -136,6 +137,24 @@ function clientExportDiskAfterPut(Closure $afterPut): FilesystemAdapter
             ($this->afterPut)();
 
             return $written;
+        }
+    };
+
+    Storage::set($name, $disk);
+
+    return $disk;
+}
+
+function clientExportDiskRefusingPut(): FilesystemAdapter
+{
+    $name = config('clinical.disk');
+    $fake = Storage::disk($name);
+
+    $disk = new class($fake->getDriver(), $fake->getAdapter(), $fake->getConfig()) extends FilesystemAdapter
+    {
+        public function put($path, $contents, $options = [])
+        {
+            return false;
         }
     };
 
@@ -360,6 +379,21 @@ it('marca o pedido como falho, apaga o arquivo já gravado, registra o erro sem 
         ->causer_id->toBe($this->owner->id)
         ->and(array_keys($failed->properties->toArray()))->each->toBeIn(['export_id', 'row_count'])
         ->and($failed->properties['export_id'])->toBe($export->id);
+});
+
+it('lança a falha de gravação dedicada e marca o pedido como falho, sem arquivo, auditando a falha, quando o disco recusa o arquivo', function (): void {
+    clientExportMember($this->clinic->id, 'client', ['name' => 'Maria Souza']);
+    $disk = clientExportDiskRefusingPut();
+
+    expect(fn () => $this->service->request($this->owner))->toThrow(ClientExportStorageException::class);
+
+    $export = ClientExport::query()->sole();
+
+    expect($export)
+        ->status->toBe(ClientExportStatus::Failed)
+        ->path->toBeNull()
+        ->and($disk->allFiles())->toBe([])
+        ->and(clientExportAudit()->last()->description)->toBe('client_export.failed');
 });
 
 it('apaga o arquivo recém-gravado e não conclui o pedido quando a eliminação da clínica o leva durante a geração', function (): void {
