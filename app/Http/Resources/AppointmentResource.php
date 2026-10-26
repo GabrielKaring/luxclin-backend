@@ -9,6 +9,15 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 class AppointmentResource extends JsonResource
 {
+    private ?bool $generatesCommission = null;
+
+    public function withCommissionForecast(bool $generatesCommission): static
+    {
+        $this->generatesCommission = $generatesCommission;
+
+        return $this;
+    }
+
     public function toArray(Request $request): array
     {
         return [
@@ -44,6 +53,7 @@ class AppointmentResource extends JsonResource
                 'id' => $this->room->id,
                 'name' => $this->room->name,
             ]),
+            'generates_commission' => $this->when($this->generatesCommission !== null, $this->generatesCommission),
             'created_at' => $this->created_at?->toISOString(),
         ];
     }
