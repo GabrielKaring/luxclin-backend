@@ -7,6 +7,7 @@ namespace App\Repositories\Eloquent;
 use App\Enums\CommissionStatus;
 use App\Models\Commission;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -129,6 +130,19 @@ class CommissionRepository implements CommissionRepositoryInterface
             ->pluck('total_amount', 'professional_id')
             ->map(fn ($total): float => round((float) $total, 2))
             ->all();
+    }
+
+    public function sumAmountForProfessionalStartingBetween(string $clinicId, string $professionalId, CarbonInterface $from, CarbonInterface $until): float
+    {
+        $total = Commission::withoutGlobalScopes()
+            ->join('appointments', 'appointments.id', '=', 'commissions.appointment_id')
+            ->where('commissions.clinic_id', $clinicId)
+            ->where('commissions.professional_id', $professionalId)
+            ->where('appointments.starts_at', '>=', $from)
+            ->where('appointments.starts_at', '<', $until)
+            ->sum('commissions.amount');
+
+        return round((float) $total, 2);
     }
 
     public function existsForPeriod(string $clinicId, string $period): bool

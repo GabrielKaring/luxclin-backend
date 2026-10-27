@@ -13,7 +13,9 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 |
 | Indicadores operacionais da clínica. Faturamento não vem por aqui: sai do
-| módulo financeiro, que tem gate de permissão próprio.
+| módulo financeiro, que tem gate de permissão próprio. A exceção é a comissão
+| do dia no painel do profissional, que o service anula sem o módulo financeiro
+| ou sem financial.view-own-commissions.
 |
 */
 
