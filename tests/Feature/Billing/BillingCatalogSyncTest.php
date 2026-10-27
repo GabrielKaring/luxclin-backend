@@ -20,18 +20,18 @@ function catalogProductOf(string $externalId): ?string
 }
 
 it('cria no gateway os produtos que faltam, vincula o que já existe lá com o mesmo preço e ciclo, e não chama o gateway de novo na reexecução', function (): void {
-    $existing = $this->gateway->withProduct('luxclin-profissional-mensal-v1', 24700, 'MONTHLY');
+    $existing = $this->gateway->withProduct('luxclin-profissional-mensal-v2', 17700, 'MONTHLY');
 
     $this->artisan('billing:catalog-sync')->assertSuccessful();
 
     $created = array_values(array_filter(FakeAbacatePay::calls(), fn (array $call): bool => $call[1] === '/products/create'));
 
-    expect(catalogProductOf('luxclin-profissional-mensal-v1'))->toBe($existing)
+    expect(catalogProductOf('luxclin-profissional-mensal-v2'))->toBe($existing)
         ->and(BillingPrice::query()->whereNull('gateway_product_id')->count())->toBe(0)
-        ->and(array_column(array_column($created, 2), 'externalId'))->not->toContain('luxclin-profissional-mensal-v1')
-        ->and($created)->toHaveCount(7)
-        ->and(collect($created)->firstWhere(fn (array $call): bool => $call[2]['externalId'] === 'luxclin-essencial-anual-fundadora-v1')[2])
-        ->toMatchArray(['price' => 73500, 'cycle' => 'ANNUALLY', 'currency' => 'BRL']);
+        ->and(array_column(array_column($created, 2), 'externalId'))->not->toContain('luxclin-profissional-mensal-v2')
+        ->and($created)->toHaveCount(9)
+        ->and(collect($created)->firstWhere(fn (array $call): bool => $call[2]['externalId'] === 'luxclin-premium-anual-v1')[2])
+        ->toMatchArray(['price' => 496800, 'cycle' => 'ANNUALLY', 'currency' => 'BRL']);
 
     $callsBefore = count(FakeAbacatePay::calls());
 
@@ -45,10 +45,10 @@ it('deixa o preço sem produto e termina com falha quando não consegue vinculá
 
     $this->artisan('billing:catalog-sync')->assertFailed();
 
-    expect(catalogProductOf('luxclin-profissional-mensal-v1'))->toBeNull();
+    expect(catalogProductOf('luxclin-profissional-mensal-v2'))->toBeNull();
 })->with([
-    'produto com o mesmo externalId e outro preço' => [fn (FakeAbacatePay $gateway) => $gateway->withProduct('luxclin-profissional-mensal-v1', 19900, 'MONTHLY')],
-    'produto com o mesmo externalId e outro ciclo' => [fn (FakeAbacatePay $gateway) => $gateway->withProduct('luxclin-profissional-mensal-v1', 24700, 'ANNUALLY')],
+    'produto com o mesmo externalId e outro preço' => [fn (FakeAbacatePay $gateway) => $gateway->withProduct('luxclin-profissional-mensal-v2', 19900, 'MONTHLY')],
+    'produto com o mesmo externalId e outro ciclo' => [fn (FakeAbacatePay $gateway) => $gateway->withProduct('luxclin-profissional-mensal-v2', 17700, 'ANNUALLY')],
     'gateway fora do ar' => [fn (FakeAbacatePay $gateway) => $gateway->failWith(500)],
     'consulta do produto recusada por outro motivo' => [fn (FakeAbacatePay $gateway) => $gateway->failProductLookupWith('Invalid externalId')],
 ]);

@@ -84,6 +84,7 @@ beforeEach(function (): void {
         'billing.operator_alert_email' => 'operador@luxclin.test',
     ]);
     $this->seed(BillingPriceSeeder::class);
+    BillingPrice::factory()->create(['external_id' => LIFECYCLE_PROFISSIONAL_MENSAL, 'active' => false]);
 
     BillingPrice::query()->each(fn (BillingPrice $price) => $price->update([
         'gateway_product_id' => $price->external_id === LIFECYCLE_PROFISSIONAL_MENSAL ? LIFECYCLE_PRODUCT : 'prod_'.substr(md5($price->external_id), 0, 24),

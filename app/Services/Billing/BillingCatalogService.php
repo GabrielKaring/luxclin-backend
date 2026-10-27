@@ -42,7 +42,7 @@ class BillingCatalogService
             $plan,
             $plan === $recommended,
             array_values(array_filter(array_map(
-                fn (BillingInterval $interval): ?BillingPrice => $this->prices->activeFor($plan, $interval, $founder),
+                fn (BillingInterval $interval): ?BillingPrice => $this->activePrice($plan, $interval, $founder),
                 BillingInterval::cases(),
             ))),
         ), PlanCode::sellable());
@@ -50,13 +50,15 @@ class BillingCatalogService
 
     public function priceFor(Clinic $clinic, PlanCode $plan, BillingInterval $interval): BillingPrice
     {
-        $founder = $this->usesFounderPricing($clinic);
-
-        return $this->prices->activeFor($plan, $interval, $founder)
-            ?? throw PaymentGatewayUnavailableException::priceMissing($plan->value, $interval->value, $founder);
+        return $this->activePriceFor($clinic, $plan, $interval)
+            ?? throw PaymentGatewayUnavailableException::priceMissing($plan->value, $interval->value);
     }
 
-    // Busca pelo externalId antes de criar: o gateway recusa um segundo produto com o mesmo externalId.
+    public function activePriceFor(Clinic $clinic, PlanCode $plan, BillingInterval $interval): ?BillingPrice
+    {
+        return $this->activePrice($plan, $interval, $this->usesFounderPricing($clinic));
+    }
+
     public function syncWithGateway(): array
     {
         return $this->prices->activeWithoutGatewayProduct()
@@ -64,11 +66,16 @@ class BillingCatalogService
             ->all();
     }
 
-    // A flag só sai pela rotina diária: até ela rodar, quem já perdeu a tolerância ainda a carrega.
     private function usesFounderPricing(Clinic $clinic): bool
     {
         return $clinic->founder_pricing === true
             && ! $this->access->accessOf($clinic)->status->losesFounderPricing();
+    }
+
+    private function activePrice(PlanCode $plan, BillingInterval $interval, bool $founder): ?BillingPrice
+    {
+        return ($founder ? $this->prices->activeFor($plan, $interval, true) : null)
+            ?? $this->prices->activeFor($plan, $interval, false);
     }
 
     private function sync(BillingPrice $price): CatalogSyncOutcome

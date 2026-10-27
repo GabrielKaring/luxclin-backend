@@ -190,7 +190,7 @@ sail artisan db:seed --class=BillingPriceSeeder
 sail artisan billing:catalog-sync
 ```
 
-O seeder cria os oito preços do catálogo (Essencial e Profissional, mensal e anual, com e sem o preço de fundadora), sem duplicar o que já existe pelo `external_id`. O `billing:catalog-sync` cria na AbacatePay o produto de cada preço ativo que ainda não tem um e vincula o que já existe lá com o mesmo `externalId`. Ele precisa da `ABACATEPAY_API_KEY` e roda **depois** do seeder: checkout de preço sem produto no gateway responde 503. A saída tem uma linha por preço sem produto. `produto do gateway com o mesmo externalId tem outro preço ou ciclo, nada vinculado` e `gateway indisponível, ver log` fazem o comando terminar com código 1; rodar de novo é seguro.
+O seeder cria os dez preços do catálogo atual (Essencial, Profissional e Premium, mensal e anual; Essencial e Profissional também com o preço de fundadora), sem duplicar o que já existe pelo `external_id`. A tabela está no [documento 19](arquitetura/19-assinatura-e-cobranca.md), seção "Catálogo e preços". O `billing:catalog-sync` cria na AbacatePay o produto de cada preço ativo que ainda não tem um e vincula o que já existe lá com o mesmo `externalId`. Ele precisa da `ABACATEPAY_API_KEY` e roda **depois** do seeder: checkout de preço sem produto no gateway responde 503. A saída tem uma linha por preço sem produto. `produto do gateway com o mesmo externalId tem outro preço ou ciclo, nada vinculado` e `gateway indisponível, ver log` fazem o comando terminar com código 1; rodar de novo é seguro.
 
 **Ambiente que já existia antes da assinatura:** rode as migrations, o `RolesAndPermissionsSeeder` **de novo** (sem o `billing.manage` no catálogo, o `clinic:provision` falha com "O catálogo de permissões não existe neste ambiente" e o owner das clínicas existentes não recebe a permissão), o `BillingPriceSeeder` e o `billing:catalog-sync`, nesta ordem. A migration `2026_10_10_000004_grant_legacy_subscriptions_to_active_clinics` dá às clínicas `active` existentes uma assinatura Premium sem data de fim (`legacy`), então nenhuma perde módulo.
 
@@ -525,7 +525,7 @@ Produção (cada item com o comando da seção 14.9, passo 12):
 - [ ] login pelo `web.luxclin.app.br`
 - [ ] `queue:heartbeat-check` responde que o worker está vivo
 - [ ] `/etc/cron.d/luxclin` com o scheduler, a renovação e a limpeza, e `schedule:list` mostrando as sete rotinas (seção 11)
-- [ ] `ABACATEPAY_*`, `MAIL_LEGAL_LINE` e `OPERATOR_ALERT_EMAIL` preenchidas, `BillingPriceSeeder` e `billing:catalog-sync` rodados e o webhook cadastrado (seção 10)
+- [ ] `ABACATEPAY_*`, `MAIL_LEGAL_LINE` e `OPERATOR_ALERT_EMAIL` preenchidas, `BillingPriceSeeder` e `billing:catalog-sync` rodados, os dez preços ativos com produto no gateway (consulta da seção 14.4) e o webhook cadastrado (seção 10)
 
 ---
 
@@ -684,6 +684,14 @@ Qualquer saída diferente de 0 deixa o job vermelho.
 - **O `deploy.sh` não recria `nginx`, `pgsql` nem `redis`.** Mudança no template do nginx, no `postgresql.conf` ou na definição desses serviços no compose só vale depois do `deploy/recreate.sh` (seção 14.10).
 - **Janela do `.env` não publicado.** Entre o `write-env.sh .env` do backend e o fim do `deploy.sh backend`, o `.env` já é o do secret novo. Um deploy do front ou do ML nessa janela interpola o Compose com ele; se o secret novo quebrar a interpolação, o deploy do outro serviço sai 4, e a culpa aparece no serviço errado. O `deploy.log` mostra o `write-env` do backend logo antes, e o próximo deploy do backend resolve.
 - **Republicar o mesmo commit:** Actions → `Deploy — Backend` → Re-run all jobs. É também o caminho para aplicar um secret alterado (seção 14.8).
+- **Publicação que troca o catálogo de preços** (a do Premium à venda, migration `2026_10_26_000001_publish_premium_and_anchor_prices`): o `migrate` do passo 3 desativa os preços anteriores e cria os novos sem produto no gateway. Do `migrate` até o `billing:catalog-sync`, o checkout e a troca de plano respondem 503 `SERVICE_UNAVAILABLE`, com `preço <external_id> sem produto no gateway` no log. Rode os dois comandos abaixo assim que o job do deploy terminar, **qualquer que seja a saída**, inclusive a 6: o rollback devolve a tag e a config, mas não desfaz a migration, e o catálogo novo continua ativo e sem produto, com o 503 por tempo indeterminado. O `billing:catalog-sync` da imagem anterior sincroniza do mesmo jeito, e a consulta diz se o catálogo já foi trocado (na saída 1, 5 ou 7, é ela que tira a dúvida). Com a imagem anterior no ar, a única diferença é que o Premium não aparece à venda. Como o usuário de deploy no `DEPLOY_PATH`:
+
+    ```bash
+    docker compose -f docker-compose.prod.yml exec app php artisan billing:catalog-sync
+    docker compose -f docker-compose.prod.yml exec -e HOME=/tmp app php artisan tinker --execute 'foreach (DB::table("billing_prices")->where("active", true)->orderBy("external_id")->get() as $p) echo $p->external_id, " ", $p->amount_cents, " ", $p->gateway_product_id ?? "SEM PRODUTO", PHP_EOL;'
+    ```
+
+    A consulta lista os preços ativos: são dez linhas, cada uma com o `prod_` do gateway e nenhuma com `SEM PRODUTO`. Linha sem produto é o conflito ou a indisponibilidade que o `billing:catalog-sync` imprimiu (seção 8); rode de novo depois de resolver. As assinaturas existentes seguem no preço que já tinham. Um checkout pendente aberto antes do deploy, num preço `-v1`, continua pagável no valor antigo pela URL do `pending_checkout`: ele só é trocado quando a clínica pede outro checkout, e isso é o esperado da troca de preço.
 - **Voltar a uma versão mais velha:** o caminho normal é reverter o commit na `main`, que publica pelo pipeline. Em emergência, na VPS, como o usuário de deploy: `/opt/luxclin/deploy/deploy.sh backend <sha>` com um dos SHAs mantidos no GHCR, que usa a credencial de pull permanente. A imagem velha roda sobre o schema atual, e a `main` continua apontando para o commit novo: o próximo merge publica de novo o código da ponta.
 
 ### 14.5 nginx

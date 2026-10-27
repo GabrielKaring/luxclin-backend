@@ -57,11 +57,9 @@ class PaymentGatewayUnavailableException extends RuntimeException
         return new self("preço {$externalId} sem produto no gateway (rodar billing:catalog-sync)", 'catalog');
     }
 
-    public static function priceMissing(string $plan, string $interval, bool $founder): self
+    public static function priceMissing(string $plan, string $interval): self
     {
-        $kind = $founder ? 'de fundadora' : 'regular';
-
-        return new self("nenhum preço ativo {$kind} para {$plan} {$interval}", 'catalog');
+        return new self("nenhum preço ativo para {$plan} {$interval}", 'catalog');
     }
 
     public static function checkoutInProgress(string $clinicId): self
