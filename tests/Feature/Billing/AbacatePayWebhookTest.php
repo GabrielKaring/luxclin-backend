@@ -71,6 +71,7 @@ beforeEach(function (): void {
         'billing.operator_alert_email' => 'operador@luxclin.test',
     ]);
     $this->seed(BillingPriceSeeder::class);
+    BillingPrice::factory()->create(['external_id' => WEBHOOK_PROFISSIONAL_MENSAL, 'active' => false]);
 
     BillingPrice::query()->each(fn (BillingPrice $price) => $price->update([
         'gateway_product_id' => $price->external_id === WEBHOOK_PROFISSIONAL_MENSAL ? WEBHOOK_PRODUCT : 'prod_'.substr(md5($price->external_id), 0, 24),
@@ -409,7 +410,7 @@ describe('ativação pelo pagamento confirmado no gateway', function (): void {
         'cancelamento agendado do Essencial com 20 dias pagos restantes, convertidos pelo preço do Profissional' => [
             function (): Clinic {
                 $clinic = Clinic::factory()->create(['financial_module_since' => now()->subYear()]);
-                $essencial = BillingPrice::query()->where('external_id', 'luxclin-essencial-mensal-v1')->firstOrFail();
+                $essencial = BillingPrice::query()->where('external_id', 'luxclin-essencial-mensal-v2')->firstOrFail();
                 ClinicSubscription::factory()->gateway()->create([
                     'clinic_id' => $clinic->id,
                     'plan' => PlanCode::Essencial,
@@ -422,7 +423,7 @@ describe('ativação pelo pagamento confirmado no gateway', function (): void {
 
                 return $clinic;
             },
-            '2026-11-25T09:58:29Z',
+            '2026-11-27T20:43:17Z',
             'agora',
             CheckoutPurpose::Reactivation,
         ],

@@ -86,7 +86,7 @@ function checkoutGatewayBodies(string $path): array
 }
 
 describe('planos à venda', function (): void {
-    it('lista só os planos vendáveis com os preços em centavos que a clínica pagaria', function (Closure $clinic, array $essencial, array $profissional, ?string $recommended): void {
+    it('lista os três planos com os preços em centavos que a clínica pagaria, sem nunca recomendar o premium', function (Closure $clinic, array $essencial, array $profissional, ?string $recommended): void {
         checkoutActingAsOwnerOf($clinic());
 
         $this->getJson('/api/v1/billing/plans')
@@ -112,25 +112,35 @@ describe('planos à venda', function (): void {
                         ['interval' => 'annual', 'amount_cents' => $profissional[1]],
                     ],
                 ],
+                [
+                    'code' => 'premium',
+                    'name' => 'Premium',
+                    'modules' => ['financial', 'client_portal', 'predictive_analytics'],
+                    'recommended' => false,
+                    'prices' => [
+                        ['interval' => 'monthly', 'amount_cents' => 49700],
+                        ['interval' => 'annual', 'amount_cents' => 496800],
+                    ],
+                ],
             ]]);
     })->with([
-        'clínica em teste sem uso do financeiro' => [fn () => Clinic::factory()->trial()->create(), [14700, 147000], [24700, 247000], 'essencial'],
-        'fundadora em teste' => [fn () => Clinic::factory()->trial()->founder()->create(), [7350, 73500], [12350, 123500], 'essencial'],
+        'clínica em teste sem uso do financeiro' => [fn () => Clinic::factory()->trial()->create(), [12700, 127200], [17700, 177600], 'essencial'],
+        'fundadora em teste, que paga o premium cheio' => [fn () => Clinic::factory()->trial()->founder()->create(), [6350, 63600], [8850, 88800], 'essencial'],
         'fundadora suspensa por falta de pagamento' => [function (): Clinic {
             $clinic = Clinic::factory()->founder()->create();
             checkoutGatewaySubscription($clinic, ['current_period_end' => now()->subDays(10)]);
 
             return $clinic;
-        }, [14700, 147000], [24700, 247000], null],
+        }, [12700, 127200], [17700, 177600], null],
     ]);
 });
 
 describe('abertura do checkout', function (): void {
-    it('devolve a URL do gateway e pede a assinatura no cartão em uma parcela, com retentativas, a clínica no metadata e o retorno para o frontend', function (bool $founder, string $externalId): void {
+    it('devolve a URL do gateway e pede a assinatura no cartão em uma parcela, com retentativas, a clínica no metadata e o retorno para o frontend', function (bool $founder, string $plan, string $externalId): void {
         $clinic = Clinic::factory()->trial()->create(['founder_pricing' => $founder]);
         $owner = checkoutActingAsOwnerOf($clinic);
 
-        $response = $this->postJson('/api/v1/billing/checkout', ['plan' => 'profissional', 'interval' => 'monthly'])
+        $response = $this->postJson('/api/v1/billing/checkout', ['plan' => $plan, 'interval' => 'monthly'])
             ->assertCreated();
 
         $customer = checkoutGatewayBodies('/customers/create');
@@ -150,8 +160,9 @@ describe('abertura do checkout', function (): void {
             ])
             ->and($response->json('data'))->toBe(['checkout_url' => 'https://app.abacatepay.com/pay/bill_teste0000000000000000001']);
     })->with([
-        'preço regular' => [false, 'luxclin-profissional-mensal-v1'],
-        'preço de fundadora' => [true, 'luxclin-profissional-mensal-fundadora-v1'],
+        'preço regular' => [false, 'profissional', 'luxclin-profissional-mensal-v2'],
+        'preço de fundadora' => [true, 'profissional', 'luxclin-profissional-mensal-fundadora-v2'],
+        'premium da fundadora, pelo preço cheio' => [true, 'premium', 'luxclin-premium-mensal-v1'],
     ]);
 
     it('devolve o mesmo checkout pendente ao pedir de novo o mesmo plano e ciclo, sem chamar o gateway', function (): void {
@@ -191,7 +202,7 @@ describe('abertura do checkout', function (): void {
 
     it('decide pela situação nova do pendente que o webhook concluiu entre a leitura e o descarte, sem apagá-lo no gateway', function (array $settledAs, int $status, int $created): void {
         $clinic = Clinic::factory()->trial()->create();
-        $pending = checkoutPendingFor($clinic, 'luxclin-profissional-anual-v1');
+        $pending = checkoutPendingFor($clinic, 'luxclin-profissional-anual-v2');
         checkoutActingAsOwnerOf($clinic);
         CheckoutSettledAfterRead::bind($settledAs);
 
@@ -208,7 +219,7 @@ describe('abertura do checkout', function (): void {
 
     it('responde indisponível e mantém o pendente aberto, sem criar outro, quando o gateway falha ao apagá-lo na troca de ciclo', function (): void {
         $clinic = Clinic::factory()->trial()->create();
-        $pending = checkoutPendingFor($clinic, 'luxclin-profissional-anual-v1');
+        $pending = checkoutPendingFor($clinic, 'luxclin-profissional-anual-v2');
         checkoutActingAsOwnerOf($clinic);
         $this->gateway->failWith(500);
 
@@ -273,7 +284,6 @@ describe('abertura do checkout', function (): void {
 
         expect(FakeAbacatePay::calls())->toBe([]);
     })->with([
-        'premium, que ainda não está à venda' => [[], ['plan' => 'premium', 'interval' => 'monthly'], 'plan', 'Este plano ainda não está à venda.'],
         'ciclo inexistente' => [[], ['plan' => 'essencial', 'interval' => 'weekly'], 'interval', null],
         'clínica sem CNPJ' => [['document' => null], ['plan' => 'essencial', 'interval' => 'monthly'], 'document', null],
     ]);
@@ -290,7 +300,7 @@ describe('abertura do checkout', function (): void {
     })->with([
         'gateway fora do ar' => [fn (FakeAbacatePay $gateway) => $gateway->failWith(500)],
         'resposta do outro ambiente do gateway' => [fn (FakeAbacatePay $gateway) => $gateway->answerFromOtherEnvironment()],
-        'preço ainda sem produto no gateway' => [fn () => BillingPrice::query()->where('external_id', 'luxclin-profissional-mensal-v1')->update(['gateway_product_id' => null])],
+        'preço ainda sem produto no gateway' => [fn () => BillingPrice::query()->where('external_id', 'luxclin-profissional-mensal-v2')->update(['gateway_product_id' => null])],
     ]);
 
     it('não expõe a chave da API na resposta nem no log quando o gateway falha', function (): void {
@@ -335,7 +345,7 @@ describe('situação da assinatura', function (): void {
     })->with([
         'teste gratuito com checkout pendente' => [function (): Clinic {
             $clinic = Clinic::factory()->trial()->create();
-            checkoutPendingFor($clinic, 'luxclin-profissional-anual-v1');
+            checkoutPendingFor($clinic, 'luxclin-profissional-anual-v2');
 
             return $clinic;
         }, [
@@ -395,7 +405,7 @@ describe('situação da assinatura', function (): void {
     it('mostra a assinatura paga com cancelamento agendado ainda ativa e com o checkout de reativação pendente', function (): void {
         $clinic = Clinic::factory()->create();
         checkoutGatewaySubscription($clinic, ['plan' => PlanCode::Essencial, 'canceled_at' => now()->subDay(), 'current_period_end' => now()->addDays(20)]);
-        checkoutPendingFor($clinic, 'luxclin-profissional-mensal-v1');
+        checkoutPendingFor($clinic, 'luxclin-profissional-mensal-v2');
         checkoutActingAsOwnerOf($clinic);
 
         $this->getJson('/api/v1/billing/subscription')
@@ -421,10 +431,10 @@ describe('situação da assinatura', function (): void {
 describe('verificação do pagamento', function (): void {
     it('confere no gateway o checkout pendente e devolve o mesmo corpo da situação da assinatura', function (array $gatewayCheckout, string $status, bool $pending, int $payments): void {
         $clinic = Clinic::factory()->trial()->create();
-        $checkout = checkoutPendingFor($clinic, 'luxclin-profissional-mensal-v1');
+        $checkout = checkoutPendingFor($clinic, 'luxclin-profissional-mensal-v2');
         $this->gateway->withSubscriptionCheckout($checkout->gateway_checkout_id, [
             'customerId' => $checkout->gateway_customer_id,
-            'items' => [['id' => $this->products['luxclin-profissional-mensal-v1'], 'quantity' => 1]],
+            'items' => [['id' => $this->products['luxclin-profissional-mensal-v2'], 'quantity' => 1]],
             'amount' => $checkout->amount_cents,
             'paidAmount' => $checkout->amount_cents,
             ...$gatewayCheckout,
@@ -445,7 +455,7 @@ describe('verificação do pagamento', function (): void {
 
     it('responde 503 com o gateway fora e mantém o checkout pendente', function (): void {
         $clinic = Clinic::factory()->trial()->create();
-        $checkout = checkoutPendingFor($clinic, 'luxclin-profissional-mensal-v1');
+        $checkout = checkoutPendingFor($clinic, 'luxclin-profissional-mensal-v2');
         $this->gateway->failWith(500);
         checkoutActingAsOwnerOf($clinic);
 
@@ -458,7 +468,7 @@ describe('verificação do pagamento', function (): void {
 
     it('devolve data null sem consultar o gateway quando a clínica não tem checkout pendente nem assinatura, ignorando o corpo', function (): void {
         $other = Clinic::factory()->trial()->create();
-        checkoutPendingFor($other, 'luxclin-profissional-mensal-v1');
+        checkoutPendingFor($other, 'luxclin-profissional-mensal-v2');
         checkoutActingAsOwnerOf(Clinic::factory()->trial()->create());
 
         $this->postJson('/api/v1/billing/checkout/verify', ['checkout_id' => 'bill_pendente0000000000000001'])
@@ -480,6 +490,33 @@ describe('verificação do pagamento', function (): void {
             ->assertJsonPath('code', 'TOO_MANY_REQUESTS')
             ->assertHeader('Retry-After');
     });
+});
+
+it('ativa o premium da clínica em teste que paga o checkout e abre a ela os três módulos pagos', function (): void {
+    config(['billing.enforce_modules' => true]);
+    $clinic = Clinic::factory()->trial()->create();
+    $owner = checkoutActingAsOwnerOf($clinic);
+
+    $this->postJson('/api/v1/billing/checkout', ['plan' => 'premium', 'interval' => 'monthly'])->assertCreated();
+
+    $checkout = BillingCheckout::query()->withoutGlobalScopes()->where('clinic_id', $clinic->id)->sole();
+    expect($checkout->amount_cents)->toBe(49700);
+    $this->gateway->withSubscriptionCheckout($checkout->gateway_checkout_id, [
+        'customerId' => $checkout->gateway_customer_id,
+        'items' => [['id' => $this->products['luxclin-premium-mensal-v1'], 'quantity' => 1]],
+        'amount' => 49700,
+        'paidAmount' => 49700,
+    ]);
+    $this->gateway->withSubscription($checkout->gateway_checkout_id, 'subs_premium00000000000000000', ['customerId' => $checkout->gateway_customer_id, 'amount' => 49700]);
+
+    $this->postJson('/api/v1/billing/checkout/verify')
+        ->assertOk()
+        ->assertJsonPath('data.plan', 'premium')
+        ->assertJsonPath('data.status', 'active');
+
+    Passport::actingAs($owner->fresh());
+
+    $this->getJson('/api/v1/analytics/age-bands')->assertOk();
 });
 
 describe('CNPJ da clínica com assinatura', function (): void {
@@ -508,5 +545,5 @@ it('não reporta o checkout que espera o de outra aba e reporta as demais indisp
     'checkout em andamento' => [fn () => PaymentGatewayUnavailableException::checkoutInProgress('clinica'), false],
     'gateway sem resposta' => [fn () => PaymentGatewayUnavailableException::unreachable('/subscriptions/create'), true],
     'gateway respondeu erro' => [fn () => PaymentGatewayUnavailableException::respondedWith(500, '/subscriptions/create', 'Internal server error'), true],
-    'preço sem produto no gateway' => [fn () => PaymentGatewayUnavailableException::productNotSynced('luxclin-profissional-mensal-v1'), true],
+    'preço sem produto no gateway' => [fn () => PaymentGatewayUnavailableException::productNotSynced('luxclin-profissional-mensal-v2'), true],
 ]);
