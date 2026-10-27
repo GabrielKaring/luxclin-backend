@@ -62,7 +62,7 @@ class SubscriptionCreditCalculator
             [(int) $changeAt->diffInSeconds($end), $current->scheduled_plan, $current->amount_cents],
         ];
     }
-    
+
     private function valuedInPlan(Clinic $clinic, int $seconds, ClinicSubscription $current, ?int $paidCents, PlanCode $target): int
     {
         $targetCents = $this->sameCycleCents($clinic, $target, $current);
