@@ -20,9 +20,9 @@ use Carbon\CarbonImmutable;
  * autenticado, dentro da clínica dele. Aceitar profissional por parâmetro
  * transformaria o painel em consulta à agenda alheia.
  *
- * O único valor em dinheiro é a comissão do dia de quem chama, decidida pelo
- * CommissionService: nula quando a clínica não usa comissão, quando o plano não
- * tem o módulo financeiro ou quando quem chama não tem
+ * Os únicos valores em dinheiro são a comissão do dia e a do mês de quem chama,
+ * decididas pelo CommissionService: nulas quando a clínica não usa comissão,
+ * quando o plano não tem o módulo financeiro ou quando quem chama não tem
  * financial.view-own-commissions.
  */
 class ProfessionalDashboardService
@@ -61,6 +61,7 @@ class ProfessionalDashboardService
             ),
             period: $month->value,
             proceduresCompleted: $thisMonth[AppointmentStatus::Completed->value] ?? 0,
+            monthCommissionAmount: $this->commissions->ownAmountForPeriod($actor, $month),
         );
     }
 }

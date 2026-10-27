@@ -39,6 +39,7 @@ class ProfessionalDashboardResource extends JsonResource
             'month' => [
                 'period' => $data->period,
                 'procedures_completed' => $data->proceduresCompleted,
+                'commission_amount' => $data->monthCommissionAmount,
             ],
         ];
     }

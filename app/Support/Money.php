@@ -10,4 +10,9 @@ class Money
     {
         return 'R$ '.number_format($amount, 2, ',', '.');
     }
+
+    public static function decimal(float $amount): string
+    {
+        return number_format($amount, 2, '.', '');
+    }
 }
