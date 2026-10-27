@@ -228,8 +228,8 @@ migration não faz nada e o seeder cria o catálogo atual. O `down` apaga as lin
 assinatura, checkout ou pagamento referencia, desativa as que ficam e reativa as anteriores.
 
 As linhas novas nascem sem `gateway_product_id`: até o `billing:catalog-sync` rodar, o checkout e a
-troca de plano respondem 503. Por isso o sync roda logo depois da migration ([deploy](../deploy.md),
-seção 14.4).
+troca de plano respondem 503. Por isso o `deploy.sh` do backend roda o sync logo depois da migration
+([deploy](../deploy.md), seção 14.4).
 
 `billing:catalog-sync` cria no gateway o produto de cada preço ativo que ainda não tem
 `gateway_product_id`. Antes de criar, busca pelo `external_id` (`products/get?externalId=`), porque o

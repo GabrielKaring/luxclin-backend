@@ -7,7 +7,7 @@ use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 
-const DEPLOY_SERVER_ENV = "APP_ENV=production\nBACKEND_TAG=old-sha\nFRONTEND_TAG=web-old\nML_TAG=ml-old\nSENTRY_RELEASE=old-sha\nAPP_KEY=base64:server\n";
+const DEPLOY_SERVER_ENV = "APP_ENV=production\nAPP_DOMAIN=app.luxclin.app.br\nAPI_DOMAIN=api.luxclin.app.br\nBACKEND_TAG=old-sha\nFRONTEND_TAG=web-old\nML_TAG=ml-old\nSENTRY_RELEASE=old-sha\nAPP_KEY=base64:server\n";
 
 const DEPLOY_SERVER_WEB_ENV = "PORT=3000\nAPI_URL=http://nginx:8080\n";
 
@@ -20,6 +20,8 @@ const FAKE_DOCKER = <<<'BASH'
 # config no ar não contiver a linha FAKE_BROKEN_CONFIG. O login grava a credencial no DOCKER_CONFIG em
 # vigor (o padrão é ~/.docker), o logout a apaga, e o pull só passa com credencial no DOCKER_CONFIG dele.
 # Com FAKE_HOLD_PULL, o pull grava o pid de quem o chamou e só termina quando o arquivo release aparece.
+# O run só conhece o migrate, o billing:catalog-sync e o nginx -t, que não lê o template: só passa ou
+# reprova pelo FAKE_FAIL. O up do nginx não muda a tag nem a config no ar.
 env_tag() { awk -v key="$FAKE_TAG_KEY" 'index($0, key "=") == 1 { v = substr($0, length(key) + 2) } END { print v }' .env; }
 effective=${!FAKE_TAG_KEY:-$(env_tag)}
 credentials=${DOCKER_CONFIG:-$HOME/.docker}/config.json
@@ -38,7 +40,10 @@ case "$*" in
             for _ in $(seq 200); do [[ -e $FAKE_DIR/release ]] && break; sleep 0.1; done
         fi
         [[ ${FAKE_FAIL:-} == pull || ! -s $credentials ]] && exit 1; exit 0 ;;
-    'compose run'*) [[ ${FAKE_FAIL:-} == migrate ]] && exit 1; exit 0 ;;
+    'compose run '*' app migrate') [[ ${FAKE_FAIL:-} != migrate ]]; exit ;;
+    'compose run '*' app php artisan billing:catalog-sync') [[ ${FAKE_FAIL:-} != catalog-sync ]]; exit ;;
+    'compose run '*' nginx nginx -t') [[ ${FAKE_FAIL:-} != nginx-t ]]; exit ;;
+    'compose up '*' --force-recreate '*' nginx') [[ ${FAKE_FAIL:-} != nginx-up ]]; exit ;;
     'compose up'*) printf '%s' "$effective" > "$FAKE_DIR/running"; cp "$FAKE_CONFIG_FILE" "$FAKE_DIR/running-config"; exit 0 ;;
     'compose exec'*)
         if [[ -n ${FAKE_BROKEN_CONFIG:-} ]] && grep -qxF "$FAKE_BROKEN_CONFIG" "$FAKE_DIR/running-config"; then
@@ -60,6 +65,7 @@ beforeEach(function (): void {
     $this->fake = "{$this->sandbox}/fake";
 
     File::copyDirectory(base_path('deploy'), "{$this->vps}/deploy");
+    File::copyDirectory(base_path('docker/nginx'), "{$this->vps}/docker/nginx");
     File::put("{$this->vps}/.env", DEPLOY_SERVER_ENV);
     chmod("{$this->vps}/.env", 0600);
     File::put("{$this->vps}/web.env", DEPLOY_SERVER_WEB_ENV);
@@ -103,6 +109,21 @@ function deployProcess(string $vps, string $fake, array $args, array $scenario =
 function fakeDockerCalls(string $fake): array
 {
     return file_exists("{$fake}/calls.log") ? file("{$fake}/calls.log", FILE_IGNORE_NEW_LINES) : [];
+}
+
+function fakeDockerCommands(string $fake): array
+{
+    return array_map(fn (string $call): string => strstr($call, '|', true), fakeDockerCalls($fake));
+}
+
+function nginxRecreationCommands(string $fake): array
+{
+    return array_values(array_filter(fakeDockerCommands($fake), fn (string $command): bool => str_ends_with($command, ' nginx nginx -t') || preg_match('/^compose up .*--force-recreate.* nginx$/', $command) === 1));
+}
+
+function catalogSyncCalls(string $fake): array
+{
+    return array_values(array_filter(fakeDockerCalls($fake), fn (string $call): bool => str_contains($call, 'billing:catalog-sync')));
 }
 
 function runWriteEnv(string $vps, string $file, string $stdin): ProcessResult
@@ -181,7 +202,7 @@ describe('deploy.sh', function (): void {
         '--registry-user sem token na entrada' => [['backend', 'new-sha', '--registry-user', 'bot'], ''],
     ]);
 
-    it('publica o backend: login de uso único, pull e migrate na tag nova com o .env ainda na anterior, depois grava tag e release e recria app, worker e reverb sem dependências', function (): void {
+    it('publica o backend: login de uso único, pull, migrate e catalog-sync na tag nova com o .env ainda na anterior, depois grava tag e release, recria app, worker e reverb sem dependências e, sem carimbo, confere e recria o nginx e grava o carimbo', function (): void {
         $result = runDeploy($this->vps, $this->fake, ['backend', 'new-sha', '--registry-user', 'bot'], stdin: 'ghcr-token');
         $calls = fakeDockerCalls($this->fake);
         $commands = array_map(fn (string $call): string => strstr($call, '|', true), $calls);
@@ -192,13 +213,18 @@ describe('deploy.sh', function (): void {
                 'compose pull app worker reverb',
                 'logout ghcr.io',
                 'compose run --rm --no-deps -T app migrate',
+                'compose run --rm --no-deps -T app php artisan billing:catalog-sync',
                 'compose up -d --no-deps app worker reverb',
                 'compose exec -T nginx curl -sS -o /dev/null -w %{http_code} --max-time 5 http://127.0.0.1:8080/api/health',
+                'compose run --rm --no-deps -T nginx nginx -t',
+                'compose up -d --no-deps --force-recreate --wait nginx',
             ])
             ->and(File::get("{$this->fake}/login-stdin"))->toBe('ghcr-token')
             ->and($calls[1])->toContain('|effective=new-sha|env_file=old-sha|')
             ->and($calls[3])->toContain('|effective=new-sha|env_file=old-sha|')
-            ->and($calls[4])->toContain('|effective=new-sha|env_file=new-sha|')
+            ->and($calls[4])->toContain('|effective=new-sha|env_file=old-sha|')
+            ->and($calls[5])->toContain('|effective=new-sha|env_file=new-sha|')
+            ->and(trim(File::get("{$this->vps}/.nginx-config.sha256")))->not->toBe('')
             ->and(array_filter($calls, fn (string $call): bool => ! str_starts_with($call, 'log')))
             ->each->toEndWith('|compose_file=docker-compose.prod.yml')
             ->and(deployEnvValue($this->vps, 'BACKEND_TAG'))->toBe('new-sha')
@@ -268,7 +294,9 @@ describe('deploy.sh', function (): void {
 
         expect($result->exitCode())->toBe($exitCode)
             ->and(File::get("{$this->vps}/.env"))->toBe(DEPLOY_SERVER_ENV)
-            ->and(implode("\n", fakeDockerCalls($this->fake)))->not->toContain('compose up');
+            ->and(implode("\n", fakeDockerCalls($this->fake)))->not->toContain('compose up')
+            ->and(catalogSyncCalls($this->fake))->toBe([])
+            ->and(nginxRecreationCommands($this->fake))->toBe([]);
     })->with([
         'login recusado' => ['login', 4],
         'pull recusado' => ['pull', 4],
@@ -283,7 +311,11 @@ describe('deploy.sh', function (): void {
             ->and($ups)->toHaveCount(2)
             ->and($ups[1])->toContain('|effective=old-sha|')
             ->and(deployEnvValue($this->vps, 'BACKEND_TAG'))->toBe('old-sha')
-            ->and(deployEnvValue($this->vps, 'SENTRY_RELEASE'))->toBe('old-sha');
+            ->and(deployEnvValue($this->vps, 'SENTRY_RELEASE'))->toBe('old-sha')
+            ->and(catalogSyncCalls($this->fake))->toHaveCount(1)
+            ->and(catalogSyncCalls($this->fake)[0])->toContain('|effective=bad-sha|')
+            ->and(nginxRecreationCommands($this->fake))->toBe([])
+            ->and(file_exists("{$this->vps}/.nginx-config.sha256"))->toBeFalse();
     })->with([
         'a anterior responde' => ['old-sha', 6],
         'a anterior também reprova' => ['nenhuma', 7],
@@ -377,6 +409,81 @@ describe('deploy.sh', function (): void {
         expect($result->exitCode())->toBe(7)
             ->and($ups)->toHaveCount(1)
             ->and(deployEnvValue($this->vps, 'BACKEND_TAG'))->toBe('bad-sha');
+    });
+
+    it('com o catalog-sync falhando, avisa no stdout e no log e publica a tag nova com saída 0', function (): void {
+        $result = runDeploy($this->vps, $this->fake, ['backend', 'new-sha'], ['FAKE_FAIL' => 'catalog-sync']);
+
+        expect($result->exitCode())->toBe(0)
+            ->and($result->output())->toContain('::warning title=Catálogo de preços::')
+            ->and(File::get("{$this->vps}/deploy.log"))->toContain('AVISO')->toContain('billing:catalog-sync')
+            ->and(deployEnvValue($this->vps, 'BACKEND_TAG'))->toBe('new-sha')
+            ->and(File::get("{$this->fake}/running"))->toBe('new-sha')
+            ->and(glob("{$this->vps}/.env.*"))->toBe([]);
+    });
+
+    it('na publicação seguinte, recria o nginx e troca o carimbo só quando a config do nginx mudou: :dataset', function (Closure $change, bool $recreated): void {
+        runDeploy($this->vps, $this->fake, ['backend', 'new-sha']);
+        $stamp = File::get("{$this->vps}/.nginx-config.sha256");
+        File::delete("{$this->fake}/calls.log");
+        $change($this->vps);
+
+        $result = runDeploy($this->vps, $this->fake, ['backend', 'newer-sha'], ['FAKE_HEALTHY_TAGS' => 'newer-sha']);
+
+        expect($result->exitCode())->toBe(0)
+            ->and(deployEnvValue($this->vps, 'BACKEND_TAG'))->toBe('newer-sha')
+            ->and(nginxRecreationCommands($this->fake))->toBe($recreated ? ['compose run --rm --no-deps -T nginx nginx -t', 'compose up -d --no-deps --force-recreate --wait nginx'] : [])
+            ->and(File::get("{$this->vps}/.nginx-config.sha256") !== $stamp)->toBe($recreated);
+    })->with([
+        'só a tag e o release mudaram' => [fn (string $vps) => null, false],
+        'template alterado' => [fn (string $vps) => File::append("{$vps}/docker/nginx/templates/default.conf.template", "\n# outra linha\n"), true],
+        'snippet novo' => [fn (string $vps) => File::put("{$vps}/docker/nginx/snippets/novo.conf", "add_header X-Novo 1;\n"), true],
+        'snippet existente alterado' => [fn (string $vps) => File::append("{$vps}/docker/nginx/snippets/webhook-logs.conf", "\n# outra linha\n"), true],
+        'APP_DOMAIN alterado no .env' => [fn (string $vps) => File::append("{$vps}/.env", "APP_DOMAIN=web.luxclin.app.br\n"), true],
+        'API_DOMAIN alterado no .env' => [fn (string $vps) => File::append("{$vps}/.env", "API_DOMAIN=api2.luxclin.app.br\n"), true],
+    ]);
+
+    it('quando o nginx não é recriado, mantém a tag nova publicada sem rollback e sem carimbo, aponta o erro no stdout e sai 8: :dataset', function (string $failing, array $nginxCommands): void {
+        $result = runDeploy($this->vps, $this->fake, ['backend', 'new-sha'], ['FAKE_FAIL' => $failing]);
+        $appUps = array_filter(fakeDockerCommands($this->fake), fn (string $command): bool => $command === 'compose up -d --no-deps app worker reverb');
+
+        expect($result->exitCode())->toBe(8)
+            ->and($result->output())->toContain('::error title=nginx::')
+            ->and(nginxRecreationCommands($this->fake))->toBe($nginxCommands)
+            ->and($appUps)->toHaveCount(1)
+            ->and(File::get("{$this->fake}/running"))->toBe('new-sha')
+            ->and(deployEnvValue($this->vps, 'BACKEND_TAG'))->toBe('new-sha')
+            ->and(deployEnvValue($this->vps, 'SENTRY_RELEASE'))->toBe('new-sha')
+            ->and(file_exists("{$this->vps}/.nginx-config.sha256"))->toBeFalse();
+    })->with([
+        'nginx -t reprovado' => ['nginx-t', ['compose run --rm --no-deps -T nginx nginx -t']],
+        'nginx que não sobe' => ['nginx-up', ['compose run --rm --no-deps -T nginx nginx -t', 'compose up -d --no-deps --force-recreate --wait nginx']],
+    ]);
+
+    it('o deploy do web e o do ml não rodam o catalog-sync nem tocam no nginx: :dataset', function (string $service, string $tag): void {
+        $result = runDeploy($this->vps, $this->fake, [$service, $tag], ['FAKE_HEALTHY_TAGS' => $tag]);
+
+        expect($result->exitCode())->toBe(0)
+            ->and(catalogSyncCalls($this->fake))->toBe([])
+            ->and(nginxRecreationCommands($this->fake))->toBe([])
+            ->and(file_exists("{$this->vps}/.nginx-config.sha256"))->toBeFalse();
+    })->with([
+        'web' => ['web', 'web-new'],
+        'ml' => ['ml', 'ml-new'],
+    ]);
+
+    it('o carimbo gravado pelo recreate.sh nginx é o que o deploy confere: a publicação seguinte não toca no nginx', function (): void {
+        $recreate = Process::env(['PATH' => "{$this->fake}/bin:".getenv('PATH'), 'FAKE_DIR' => $this->fake, 'FAKE_TAG_KEY' => 'BACKEND_TAG', 'FAKE_CONFIG_FILE' => '.env'])
+            ->timeout(60)->run(['bash', "{$this->vps}/deploy/recreate.sh", 'nginx']);
+        $stamp = File::get("{$this->vps}/.nginx-config.sha256");
+        File::delete("{$this->fake}/calls.log");
+
+        $result = runDeploy($this->vps, $this->fake, ['backend', 'new-sha']);
+
+        expect($recreate->exitCode())->toBe(0)
+            ->and($result->exitCode())->toBe(0)
+            ->and(nginxRecreationCommands($this->fake))->toBe([])
+            ->and(File::get("{$this->vps}/.nginx-config.sha256"))->toBe($stamp);
     });
 
     it('desiste com exit 3 sem falar com o docker quando outra publicação segura o lock além do prazo', function (): void {

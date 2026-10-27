@@ -5,6 +5,8 @@ DEPLOY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly DEPLOY_DIR
 readonly DEPLOY_LOG="$DEPLOY_DIR/deploy.log"
 readonly DEPLOY_LOCK="$DEPLOY_DIR/.deploy.lock"
+# Hash da config com que o nginx no ar foi criado; gravado só quando ele fica de pé.
+readonly NGINX_STAMP="$DEPLOY_DIR/.nginx-config.sha256"
 
 # Chaves que só a publicação escreve: o secret do .env não as conhece. O write-env.sh as mantém, o
 # use_stack as tira da sessão e o bootstrap.sh semeia as *_TAG.
@@ -122,4 +124,62 @@ restore_published_env() {
     mv -f "$tmp" "$file"
     rm -f "$file.prev"
     log "$(basename "$file") de volta à config publicada"
+}
+
+# O que o container do nginx lê na criação: o template, os snippets montados pela pasta e os domínios
+# que o Compose interpola do .env. Roda do DEPLOY_DIR (use_stack).
+nginx_config_hash() {
+    local LC_ALL=C file
+
+    {
+        for file in docker/nginx/templates/default.conf.template docker/nginx/snippets/*; do
+            [[ -f $file ]] || continue
+            sha256sum "$file"
+        done
+        printf 'APP_DOMAIN=%s\nAPI_DOMAIN=%s\n' "$(env_get .env APP_DOMAIN)" "$(env_get .env API_DOMAIN)"
+    } | sha256sum | cut -d ' ' -f 1
+}
+
+nginx_config_changed() {
+    [[ ! -f $NGINX_STAMP || $(< "$NGINX_STAMP") != "$(nginx_config_hash)" ]]
+}
+
+# recreate_service <nginx|pgsql|redis>, sem pegar o lock: quem chama já o tem. Devolve o código em vez
+# de sair, porque o deploy.sh traduz a falha para a saída dele: 4 configuração reprovada (o que está no
+# ar não é tocado), 5 o serviço não ficou de pé, 1 o resto. Chamada em condição, o set -e não vale aqui
+# dentro: cada passo confere o próprio retorno.
+recreate_service() {
+    local service=$1 hash=
+
+    case $service in
+        nginx)
+            hash=$(nginx_config_hash) || return 1
+            if ! docker compose run --rm --no-deps -T nginx nginx -t; then
+                log "ERRO: nginx -t reprovou; o nginx no ar não foi tocado"
+                return 4
+            fi
+            ;;
+        pgsql)
+            # O postgres -C lê o arquivo inteiro e para no primeiro valor inválido; o cluster é descartável.
+            # shellcheck disable=SC2016 # roda no container
+            if ! docker compose run --rm --no-deps -T --entrypoint gosu pgsql postgres sh -c \
+                'initdb -D /tmp/check > /dev/null 2>&1 && postgres -D /tmp/check -c config_file="$1" -C max_connections > /dev/null' \
+                sh /etc/postgresql/postgresql.conf; then
+                log "ERRO: o postgresql.conf foi reprovado; o pgsql no ar não foi tocado"
+                return 4
+            fi
+            ;;
+        redis) ;;
+        *) return 1 ;;
+    esac
+
+    log "recriando $service"
+    if ! docker compose up -d --no-deps --force-recreate --wait "$service"; then
+        log "ERRO: $service não ficou de pé"
+        return 5
+    fi
+    if [[ $service == nginx ]]; then
+        printf '%s\n' "$hash" > "$NGINX_STAMP" || return 1
+    fi
+    log "$service de pé"
 }

@@ -2,9 +2,11 @@
 # Publica um serviço na VPS: deploy.sh <backend|web|ml> <tag> [--registry-user <usuário>]
 #
 #   1. pull da imagem nova (com --registry-user, o token do registry chega pela entrada padrão);
-#   2. só no backend, migrate --force num container efêmero da imagem nova;
+#   2. só no backend, migrate --force e billing:catalog-sync em containers efêmeros da imagem nova; o
+#      sync que falha só avisa (::warning:: no stdout, que o job do Actions mostra);
 #   3. grava a tag no .env e recria o serviço (o backend recria app, worker e reverb juntos);
-#   4. espera o health check pela rede interna; sem 2xx ou 3xx no prazo, faz o rollback.
+#   4. espera o health check pela rede interna; sem 2xx ou 3xx no prazo, faz o rollback;
+#   5. publicado o backend, recria o nginx se a config dele mudou desde o carimbo da última recriação.
 #
 # Publicar é trocar a tag e a config juntas. O write-env.sh deixa a config publicada em
 # <arquivo>.prev (.env no backend, web.env e ml.env nos outros); a nova já está no lugar porque o
@@ -17,7 +19,7 @@
 #
 # Saída: 0 publicado; 1 erro inesperado (o set -e, por exemplo ao gravar o .env: o estado pode ter
 # ficado no meio); 2 uso; 3 lock; 4 login ou pull; 5 migration; 6 health falhou e o rollback respondeu;
-# 7 health falhou e não houve rollback que respondesse.
+# 7 health falhou e não houve rollback que respondesse; 8 publicado, mas o nginx não foi recriado.
 #
 # Variáveis: DEPLOY_HEALTH_TIMEOUT (60), DEPLOY_HEALTH_INTERVAL (3), DEPLOY_LOCK_TIMEOUT (900) e,
 # só para ensaio fora da VPS, DEPLOY_REGISTRY (ghcr.io), COMPOSE_FILE e COMPOSE_PROJECT_NAME.
@@ -95,6 +97,31 @@ registry_logout() {
         DOCKER_CONFIG=$PULL_CONFIG docker logout "$REGISTRY" > /dev/null || true
         rm -rf "$PULL_CONFIG"
         PULL_CONFIG=
+    fi
+}
+
+# O rollback não desfaz a migration: rodando antes do up, o sync deixa o catálogo com produto no gateway
+# mesmo que esta imagem reprove no health. Rodar de novo é seguro, e a falha não impede a publicação.
+sync_catalog() {
+    log "billing:catalog-sync"
+    if ! env "$TAG_KEY=$TAG" docker compose run --rm --no-deps -T app php artisan billing:catalog-sync; then
+        log "AVISO: billing:catalog-sync falhou; checkout de preço sem produto no gateway responde 503 até um sync passar"
+        printf '::warning title=Catálogo de preços::%s\n' \
+            "billing:catalog-sync falhou no deploy de $TAG; rode-o na VPS e confira os preços ativos (docs/deploy.md, seção 14.4)"
+    fi
+}
+
+# Sem rollback: a aplicação já está publicada. O carimbo não é gravado, e a próxima publicação tenta de novo.
+refresh_nginx() {
+    if ! nginx_config_changed; then
+        log "config do nginx igual à do carimbo; nginx não recriado"
+        return 0
+    fi
+    log "config do nginx mudou; recriando o nginx"
+    if ! recreate_service nginx; then
+        printf '::error title=nginx::%s\n' \
+            "$TAG publicada, mas o nginx não foi recriado com a config nova; veja o deploy.log (docs/deploy.md, seção 14.4)"
+        die 8 "$TAG publicada, mas o nginx não foi recriado; o carimbo não foi gravado"
     fi
 }
 
@@ -176,6 +203,7 @@ main() {
         log "migrate --force"
         env "$TAG_KEY=$TAG" docker compose run --rm --no-deps -T app migrate \
             || abort 5 "migration falhou; containers, tag e config continuam os publicados"
+        sync_catalog
     fi
 
     env_set .env "$TAG_KEY=$TAG" "${extra[@]}"
@@ -183,6 +211,9 @@ main() {
     if docker compose up -d --no-deps "${SERVICES[@]}" && wait_health; then
         rm -f "$ENV_FILE.prev"
         log "publicado"
+        if [[ $SERVICE == backend ]]; then
+            refresh_nginx
+        fi
         return 0
     fi
     rollback
