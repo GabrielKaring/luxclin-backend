@@ -52,7 +52,7 @@ class BillingController extends Controller
         'current_period_end' => self::PERIOD_END_EXAMPLE,
         'cancel_at_period_end' => true,
         'scheduled_change' => ['plan' => 'essencial', 'interval' => 'monthly', 'effective_at' => self::PERIOD_END_EXAMPLE],
-        'payments' => [['paid_at' => self::FIRST_PAYMENT_EXAMPLE, 'amount_cents' => 24700, 'method' => 'card', 'receipt_url' => 'https://app.abacatepay.com/receipt/bill_3nd6qP0D6W1XT4S3pMWC2MeG', 'reversal' => null]],
+        'payments' => [['paid_at' => self::FIRST_PAYMENT_EXAMPLE, 'amount_cents' => 17700, 'method' => 'card', 'receipt_url' => 'https://app.abacatepay.com/receipt/bill_3nd6qP0D6W1XT4S3pMWC2MeG', 'reversal' => null]],
         'pending_checkout' => ['checkout_url' => 'https://app.abacatepay.com/pay/bill_YtbD6MYD2SxbRFqkDGWEwwbZ', 'plan' => 'profissional', 'interval' => 'annual', 'created_at' => '2026-10-13T12:17:17.000000Z'],
     ]];
 
@@ -63,7 +63,7 @@ class BillingController extends Controller
         'current_period_end' => self::PERIOD_END_EXAMPLE,
         'cancel_at_period_end' => false,
         'scheduled_change' => null,
-        'payments' => [['paid_at' => self::FIRST_PAYMENT_EXAMPLE, 'amount_cents' => 24700, 'method' => 'card', 'receipt_url' => null, 'reversal' => null]],
+        'payments' => [['paid_at' => self::FIRST_PAYMENT_EXAMPLE, 'amount_cents' => 17700, 'method' => 'card', 'receipt_url' => null, 'reversal' => null]],
         'pending_checkout' => ['checkout_url' => 'https://app.abacatepay.com/pay/bill_YtbD6MYD2SxbRFqkDGWEwwbZ', 'plan' => 'profissional', 'interval' => 'annual', 'created_at' => '2026-10-20T12:17:17.000000Z'],
     ]];
 
@@ -75,8 +75,8 @@ class BillingController extends Controller
         'cancel_at_period_end' => true,
         'scheduled_change' => ['plan' => 'essencial', 'interval' => 'monthly', 'effective_at' => '2026-11-27T12:00:00.000000Z'],
         'payments' => [
-            ['paid_at' => '2026-11-13T12:00:04.000000Z', 'amount_cents' => 14700, 'method' => 'card', 'receipt_url' => null, 'reversal' => null],
-            ['paid_at' => self::FIRST_PAYMENT_EXAMPLE, 'amount_cents' => 24700, 'method' => 'card', 'receipt_url' => null, 'reversal' => null],
+            ['paid_at' => '2026-11-13T12:00:04.000000Z', 'amount_cents' => 12700, 'method' => 'card', 'receipt_url' => null, 'reversal' => null],
+            ['paid_at' => self::FIRST_PAYMENT_EXAMPLE, 'amount_cents' => 17700, 'method' => 'card', 'receipt_url' => null, 'reversal' => null],
         ],
         'pending_checkout' => null,
     ]];
@@ -111,15 +111,19 @@ class BillingController extends Controller
         private readonly SubscriptionCancellationService $cancellations,
     ) {}
 
-    #[Endpoint('Listar planos à venda', 'Planos que a clínica pode assinar, com os módulos pagos de cada um e os preços por ciclo em centavos. O premium ainda não está à venda e não aparece. Com o preço de fundadora concedido à clínica, os preços já vêm com ele, salvo quando a clínica está suspensa, cancelada ou bloqueada. recommended marca o plano destacado no fim do teste gratuito, pelo mesmo critério do /me; fora do teste, todos vêm false')]
+    #[Endpoint('Listar planos à venda', 'Planos que a clínica pode assinar, com os módulos pagos de cada um e os preços por ciclo em centavos. Com o preço de fundadora concedido à clínica, os preços do essencial e do profissional já vêm com ele, salvo quando a clínica está suspensa, cancelada ou bloqueada. recommended marca o plano destacado no fim do teste gratuito, pelo mesmo critério do /me; fora do teste, todos vêm false')]
     #[Response(['data' => [
         ['code' => 'essencial', 'name' => 'Essencial', 'modules' => [], 'recommended' => false, 'prices' => [
-            ['interval' => 'monthly', 'amount_cents' => 14700],
-            ['interval' => 'annual', 'amount_cents' => 147000],
+            ['interval' => 'monthly', 'amount_cents' => 12700],
+            ['interval' => 'annual', 'amount_cents' => 127200],
         ]],
         ['code' => 'profissional', 'name' => 'Profissional', 'modules' => ['financial', 'client_portal'], 'recommended' => true, 'prices' => [
-            ['interval' => 'monthly', 'amount_cents' => 24700],
-            ['interval' => 'annual', 'amount_cents' => 247000],
+            ['interval' => 'monthly', 'amount_cents' => 17700],
+            ['interval' => 'annual', 'amount_cents' => 177600],
+        ]],
+        ['code' => 'premium', 'name' => 'Premium', 'modules' => ['financial', 'client_portal', 'predictive_analytics'], 'recommended' => false, 'prices' => [
+            ['interval' => 'monthly', 'amount_cents' => 49700],
+            ['interval' => 'annual', 'amount_cents' => 496800],
         ]],
     ]], status: 200)]
     #[Response(self::FORBIDDEN, status: 403, description: self::WITHOUT_PERMISSION)]
@@ -134,7 +138,7 @@ class BillingController extends Controller
     #[Response(['data' => ['checkout_url' => 'https://app.abacatepay.com/pay/bill_3nd6qP0D6W1XT4S3pMWC2MeG']], status: 201)]
     #[Response(self::FORBIDDEN, status: 403, description: self::WITHOUT_PERMISSION)]
     #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'A clínica já tem uma assinatura ativa. Para mudar de plano ou de ciclo, use a troca de plano.', 'suggestions' => []], status: 409, description: 'assinatura paga em dia e sem cancelamento agendado, ou o checkout aberto acabou de ser concluído no gateway')]
-    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => self::VALIDATION_MESSAGE, 'details' => ['plan' => ['Este plano ainda não está à venda.']]], status: 422, description: 'plano fora de venda (premium), plano ou ciclo inválido')]
+    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => self::VALIDATION_MESSAGE, 'details' => ['plan' => ['O valor do campo plano é inválido.']]], status: 422, description: 'plano ou ciclo inválido')]
     #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => self::VALIDATION_MESSAGE, 'details' => ['document' => ['Informe o CNPJ da clínica antes de assinar.']]], status: 422, description: 'clínica sem CNPJ')]
     #[Response(self::TOO_MANY_REQUESTS, status: 429, description: 'Teto de 5 por minuto e 30 por hora por usuário. O cabeçalho Retry-After diz quantos segundos esperar.')]
     #[Response(self::UNAVAILABLE, status: 503, description: 'gateway fora do ar, catálogo sem o produto no gateway ou outro checkout da clínica em andamento')]
@@ -183,7 +187,7 @@ class BillingController extends Controller
     #[Response(['data' => ['scheduled_change' => ['plan' => 'essencial', 'interval' => 'monthly', 'effective_at' => self::PERIOD_END_EXAMPLE], 'lost_modules' => ['financial', 'client_portal']]], status: 200, description: 'downgrade ou upgrade com diferença abaixo de R$ 5, agendados (lost_modules vazio no upgrade); scheduled_change null e lost_modules vazio quando a troca agendada foi desfeita')]
     #[Response(self::FORBIDDEN, status: 403, description: self::WITHOUT_PERMISSION)]
     #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'A clínica não tem assinatura paga para trocar de plano. Para assinar, use o checkout.', 'suggestions' => []], status: 409, description: 'sem assinatura paga pelo gateway, assinatura cancelada ou em atraso, outra troca já agendada, troca agendada já registrada no gateway (véspera da cobrança) ou já cobrada, upgrade pago que ainda não passou por uma renovação, troca pedida com a cobrança da renovação vencida e ainda não confirmada pelo gateway, ou o checkout aberto acabou de ser concluído no gateway')]
-    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => self::VALIDATION_MESSAGE, 'details' => ['interval' => ['O plano anual não troca para o mensal. Cancele a assinatura, que segue valendo até o fim do período pago, e assine o mensal depois.']]], status: 422, description: 'anual para mensal ou plano menor com outro ciclo (details.interval), o plano e o ciclo atuais sem troca agendada (details.plan), plano fora de venda (premium), plano ou ciclo inválido')]
+    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => self::VALIDATION_MESSAGE, 'details' => ['interval' => ['O plano anual não troca para o mensal. Cancele a assinatura, que segue valendo até o fim do período pago, e assine o mensal depois.']]], status: 422, description: 'anual para mensal ou plano menor com outro ciclo (details.interval), o plano e o ciclo atuais sem troca agendada (details.plan), plano ou ciclo inválido')]
     #[Response(self::TOO_MANY_REQUESTS, status: 429, description: self::CHECKOUT_RATE_LIMIT)]
     #[Response(self::UNAVAILABLE, status: 503, description: 'gateway fora do ar, catálogo sem o produto no gateway ou outro checkout da clínica em andamento')]
     #[ResponseField('data.checkout_url', 'string', 'Só no 201: página de pagamento do gateway, para onde o frontend redireciona o owner')]

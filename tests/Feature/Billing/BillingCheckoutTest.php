@@ -284,6 +284,7 @@ describe('abertura do checkout', function (): void {
 
         expect(FakeAbacatePay::calls())->toBe([]);
     })->with([
+        'plano inexistente' => [[], ['plan' => 'enterprise', 'interval' => 'monthly'], 'plan', 'O valor do campo plano é inválido.'],
         'ciclo inexistente' => [[], ['plan' => 'essencial', 'interval' => 'weekly'], 'interval', null],
         'clínica sem CNPJ' => [['document' => null], ['plan' => 'essencial', 'interval' => 'monthly'], 'document', null],
     ]);

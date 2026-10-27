@@ -2189,7 +2189,7 @@ paths:
     get:
       summary: 'Listar planos à venda'
       operationId: listarPlanosVenda
-      description: 'Planos que a clínica pode assinar, com os módulos pagos de cada um e os preços por ciclo em centavos. O premium ainda não está à venda e não aparece. Com o preço de fundadora concedido à clínica, os preços já vêm com ele, salvo quando a clínica está suspensa, cancelada ou bloqueada. recommended marca o plano destacado no fim do teste gratuito, pelo mesmo critério do /me; fora do teste, todos vêm false'
+      description: 'Planos que a clínica pode assinar, com os módulos pagos de cada um e os preços por ciclo em centavos. Com o preço de fundadora concedido à clínica, os preços do essencial e do profissional já vêm com ele, salvo quando a clínica está suspensa, cancelada ou bloqueada. recommended marca o plano destacado no fim do teste gratuito, pelo mesmo critério do /me; fora do teste, todos vêm false'
       parameters: []
       responses:
         200:
@@ -2208,10 +2208,10 @@ paths:
                       prices:
                         -
                           interval: monthly
-                          amount_cents: 14700
+                          amount_cents: 12700
                         -
                           interval: annual
-                          amount_cents: 147000
+                          amount_cents: 127200
                     -
                       code: profissional
                       name: Profissional
@@ -2222,10 +2222,25 @@ paths:
                       prices:
                         -
                           interval: monthly
-                          amount_cents: 24700
+                          amount_cents: 17700
                         -
                           interval: annual
-                          amount_cents: 247000
+                          amount_cents: 177600
+                    -
+                      code: premium
+                      name: Premium
+                      modules:
+                        - financial
+                        - client_portal
+                        - predictive_analytics
+                      recommended: false
+                      prices:
+                        -
+                          interval: monthly
+                          amount_cents: 49700
+                        -
+                          interval: annual
+                          amount_cents: 496800
                 properties:
                   data:
                     type: array
@@ -2238,10 +2253,10 @@ paths:
                         prices:
                           -
                             interval: monthly
-                            amount_cents: 14700
+                            amount_cents: 12700
                           -
                             interval: annual
-                            amount_cents: 147000
+                            amount_cents: 127200
                       -
                         code: profissional
                         name: Profissional
@@ -2252,10 +2267,25 @@ paths:
                         prices:
                           -
                             interval: monthly
-                            amount_cents: 24700
+                            amount_cents: 17700
                           -
                             interval: annual
-                            amount_cents: 247000
+                            amount_cents: 177600
+                      -
+                        code: premium
+                        name: Premium
+                        modules:
+                          - financial
+                          - client_portal
+                          - predictive_analytics
+                        recommended: false
+                        prices:
+                          -
+                            interval: monthly
+                            amount_cents: 49700
+                          -
+                            interval: annual
+                            amount_cents: 496800
                     items:
                       type: object
                       properties:
@@ -2276,10 +2306,10 @@ paths:
                           example:
                             -
                               interval: monthly
-                              amount_cents: 14700
+                              amount_cents: 12700
                             -
                               interval: annual
-                              amount_cents: 147000
+                              amount_cents: 127200
                           items:
                             type: object
                             properties:
@@ -2288,7 +2318,7 @@ paths:
                                 example: monthly
                               amount_cents:
                                 type: integer
-                                example: 14700
+                                example: 12700
         403:
           description: 'sem billing.manage'
           content:
@@ -2338,7 +2368,7 @@ paths:
                     payments:
                       -
                         paid_at: '2026-10-13T12:16:09.000000Z'
-                        amount_cents: 24700
+                        amount_cents: 17700
                         method: card
                         receipt_url: 'https://app.abacatepay.com/receipt/bill_3nd6qP0D6W1XT4S3pMWC2MeG'
                         reversal: null
@@ -2400,7 +2430,7 @@ paths:
                         example:
                           -
                             paid_at: '2026-10-13T12:16:09.000000Z'
-                            amount_cents: 24700
+                            amount_cents: 17700
                             method: card
                             receipt_url: 'https://app.abacatepay.com/receipt/bill_3nd6qP0D6W1XT4S3pMWC2MeG'
                             reversal: null
@@ -2413,7 +2443,7 @@ paths:
                               example: '2026-10-13T12:16:09.000000Z'
                             amount_cents:
                               type: integer
-                              example: 24700
+                              example: 17700
                             method:
                               type: string
                               example: card
@@ -2550,7 +2580,7 @@ paths:
               schema:
                 oneOf:
                   -
-                    description: 'plano fora de venda (premium), plano ou ciclo inválido'
+                    description: 'plano ou ciclo inválido'
                     type: object
                     example:
                       error: true
@@ -2558,7 +2588,7 @@ paths:
                       message: 'Os dados fornecidos são inválidos.'
                       details:
                         plan:
-                          - 'Este plano ainda não está à venda.'
+                          - 'O valor do campo plano é inválido.'
                     properties:
                       error:
                         type: boolean
@@ -2575,7 +2605,7 @@ paths:
                           plan:
                             type: array
                             example:
-                              - 'Este plano ainda não está à venda.'
+                              - 'O valor do campo plano é inválido.'
                             items:
                               type: string
                   -
@@ -2658,7 +2688,7 @@ paths:
               properties:
                 plan:
                   type: string
-                  description: 'Plano a assinar: essencial ou profissional. O premium ainda não está à venda e responde 422.'
+                  description: 'Plano a assinar: essencial, profissional ou premium.'
                   example: profissional
                   enum:
                     - essencial
@@ -2701,7 +2731,7 @@ paths:
                     payments:
                       -
                         paid_at: '2026-10-13T12:16:09.000000Z'
-                        amount_cents: 24700
+                        amount_cents: 17700
                         method: card
                         receipt_url: 'https://app.abacatepay.com/receipt/bill_3nd6qP0D6W1XT4S3pMWC2MeG'
                         reversal: null
@@ -2746,7 +2776,7 @@ paths:
                         example:
                           -
                             paid_at: '2026-10-13T12:16:09.000000Z'
-                            amount_cents: 24700
+                            amount_cents: 17700
                             method: card
                             receipt_url: 'https://app.abacatepay.com/receipt/bill_3nd6qP0D6W1XT4S3pMWC2MeG'
                             reversal: null
@@ -2758,7 +2788,7 @@ paths:
                               example: '2026-10-13T12:16:09.000000Z'
                             amount_cents:
                               type: integer
-                              example: 24700
+                              example: 17700
                             method:
                               type: string
                               example: card
@@ -2979,7 +3009,7 @@ paths:
                     type: array
                     example: []
         422:
-          description: 'anual para mensal ou plano menor com outro ciclo (details.interval), o plano e o ciclo atuais sem troca agendada (details.plan), plano fora de venda (premium), plano ou ciclo inválido'
+          description: 'anual para mensal ou plano menor com outro ciclo (details.interval), o plano e o ciclo atuais sem troca agendada (details.plan), plano ou ciclo inválido'
           content:
             application/json:
               schema:
@@ -3061,7 +3091,7 @@ paths:
               properties:
                 plan:
                   type: string
-                  description: 'Plano desejado: essencial ou profissional. O premium ainda não está à venda e responde 422.'
+                  description: 'Plano desejado: essencial, profissional ou premium.'
                   example: profissional
                   enum:
                     - essencial
@@ -3101,7 +3131,7 @@ paths:
                     payments:
                       -
                         paid_at: '2026-10-13T12:16:09.000000Z'
-                        amount_cents: 24700
+                        amount_cents: 17700
                         method: card
                         receipt_url: null
                         reversal: null
@@ -3146,7 +3176,7 @@ paths:
                         example:
                           -
                             paid_at: '2026-10-13T12:16:09.000000Z'
-                            amount_cents: 24700
+                            amount_cents: 17700
                             method: card
                             receipt_url: null
                             reversal: null
@@ -3159,7 +3189,7 @@ paths:
                               example: '2026-10-13T12:16:09.000000Z'
                             amount_cents:
                               type: integer
-                              example: 24700
+                              example: 17700
                             method:
                               type: string
                               example: card
@@ -3313,13 +3343,13 @@ paths:
                     payments:
                       -
                         paid_at: '2026-11-13T12:00:04.000000Z'
-                        amount_cents: 14700
+                        amount_cents: 12700
                         method: card
                         receipt_url: null
                         reversal: null
                       -
                         paid_at: '2026-10-13T12:16:09.000000Z'
-                        amount_cents: 24700
+                        amount_cents: 17700
                         method: card
                         receipt_url: null
                         reversal: null
@@ -3377,13 +3407,13 @@ paths:
                         example:
                           -
                             paid_at: '2026-11-13T12:00:04.000000Z'
-                            amount_cents: 14700
+                            amount_cents: 12700
                             method: card
                             receipt_url: null
                             reversal: null
                           -
                             paid_at: '2026-10-13T12:16:09.000000Z'
-                            amount_cents: 24700
+                            amount_cents: 17700
                             method: card
                             receipt_url: null
                             reversal: null
@@ -3396,7 +3426,7 @@ paths:
                               example: '2026-11-13T12:00:04.000000Z'
                             amount_cents:
                               type: integer
-                              example: 14700
+                              example: 12700
                             method:
                               type: string
                               example: card

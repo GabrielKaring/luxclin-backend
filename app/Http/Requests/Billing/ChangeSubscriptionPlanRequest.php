@@ -10,7 +10,7 @@ class ChangeSubscriptionPlanRequest extends StartCheckoutRequest
     {
         return [
             'plan' => [
-                'description' => 'Plano desejado: essencial ou profissional. O premium ainda não está à venda e responde 422.',
+                'description' => 'Plano desejado: essencial, profissional ou premium.',
                 'example' => 'profissional',
             ],
             'interval' => [

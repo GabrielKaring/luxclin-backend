@@ -47,7 +47,7 @@ class StartCheckoutRequest extends FormRequest
     {
         return [
             'plan' => [
-                'description' => 'Plano a assinar: essencial ou profissional. O premium ainda não está à venda e responde 422.',
+                'description' => 'Plano a assinar: essencial, profissional ou premium.',
                 'example' => 'profissional',
             ],
             'interval' => [
