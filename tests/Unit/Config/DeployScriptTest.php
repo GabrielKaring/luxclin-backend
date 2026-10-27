@@ -448,7 +448,7 @@ describe('deploy.sh', function (): void {
         $appUps = array_filter(fakeDockerCommands($this->fake), fn (string $command): bool => $command === 'compose up -d --no-deps app worker reverb');
 
         expect($result->exitCode())->toBe(8)
-            ->and($result->output())->toContain('::error title=nginx::')
+            ->and($result->output())->toContain('::error title=nginx::')->toContain('o nginx não foi recriado com a config nova')
             ->and(nginxRecreationCommands($this->fake))->toBe($nginxCommands)
             ->and($appUps)->toHaveCount(1)
             ->and(File::get("{$this->fake}/running"))->toBe('new-sha')
@@ -459,6 +459,19 @@ describe('deploy.sh', function (): void {
         'nginx -t reprovado' => ['nginx-t', ['compose run --rm --no-deps -T nginx nginx -t']],
         'nginx que não sobe' => ['nginx-up', ['compose run --rm --no-deps -T nginx nginx -t', 'compose up -d --no-deps --force-recreate --wait nginx']],
     ]);
+
+    it('quando o nginx é recriado mas o carimbo não pode ser gravado, mantém a tag nova publicada, diz que o nginx foi recriado e sai 8', function (): void {
+        File::ensureDirectoryExists("{$this->vps}/.nginx-config.sha256");
+
+        $result = runDeploy($this->vps, $this->fake, ['backend', 'new-sha']);
+
+        expect($result->exitCode())->toBe(8)
+            ->and($result->output())->toContain('::error title=nginx::')->toContain('nginx recriado, mas o carimbo não foi gravado')
+            ->and(nginxRecreationCommands($this->fake))->toBe(['compose run --rm --no-deps -T nginx nginx -t', 'compose up -d --no-deps --force-recreate --wait nginx'])
+            ->and(File::get("{$this->fake}/running"))->toBe('new-sha')
+            ->and(deployEnvValue($this->vps, 'BACKEND_TAG'))->toBe('new-sha')
+            ->and(File::get("{$this->vps}/deploy.log"))->toContain('nginx recriado e de pé, mas o carimbo');
+    });
 
     it('o deploy do web e o do ml não rodam o catalog-sync nem tocam no nginx: :dataset', function (string $service, string $tag): void {
         $result = runDeploy($this->vps, $this->fake, [$service, $tag], ['FAKE_HEALTHY_TAGS' => $tag]);

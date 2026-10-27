@@ -9,7 +9,7 @@
 # requisições desse intervalo falham.
 #
 # Saída: 0 recriado e de pé; 1 erro inesperado; 2 uso; 3 lock; 4 configuração reprovada;
-# 5 o serviço não ficou de pé.
+# 5 o serviço não ficou de pé; 6 nginx recriado e de pé, mas o carimbo da config não foi gravado.
 set -euo pipefail
 
 # shellcheck source-path=SCRIPTDIR

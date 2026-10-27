@@ -19,7 +19,8 @@
 #
 # Saída: 0 publicado; 1 erro inesperado (o set -e, por exemplo ao gravar o .env: o estado pode ter
 # ficado no meio); 2 uso; 3 lock; 4 login ou pull; 5 migration; 6 health falhou e o rollback respondeu;
-# 7 health falhou e não houve rollback que respondesse; 8 publicado, mas o nginx não foi recriado.
+# 7 health falhou e não houve rollback que respondesse; 8 publicado, mas o nginx não foi recriado ou o
+# carimbo da config dele não foi gravado.
 #
 # Variáveis: DEPLOY_HEALTH_TIMEOUT (60), DEPLOY_HEALTH_INTERVAL (3), DEPLOY_LOCK_TIMEOUT (900) e,
 # só para ensaio fora da VPS, DEPLOY_REGISTRY (ghcr.io), COMPOSE_FILE e COMPOSE_PROJECT_NAME.
@@ -111,18 +112,23 @@ sync_catalog() {
     fi
 }
 
-# Sem rollback: a aplicação já está publicada. O carimbo não é gravado, e a próxima publicação tenta de novo.
+# Sem rollback: a aplicação já está publicada. Sem carimbo gravado, a próxima publicação recria de novo.
 refresh_nginx() {
+    local code=0 message
+
     if ! nginx_config_changed; then
         log "config do nginx igual à do carimbo; nginx não recriado"
         return 0
     fi
     log "config do nginx mudou; recriando o nginx"
-    if ! recreate_service nginx; then
-        printf '::error title=nginx::%s\n' \
-            "$TAG publicada, mas o nginx não foi recriado com a config nova; veja o deploy.log (docs/deploy.md, seção 14.4)"
-        die 8 "$TAG publicada, mas o nginx não foi recriado; o carimbo não foi gravado"
-    fi
+    recreate_service nginx || code=$?
+    case $code in
+        0) return 0 ;;
+        6) message="$TAG publicada e nginx recriado, mas o carimbo não foi gravado; a próxima publicação recria o nginx de novo" ;;
+        *) message="$TAG publicada, mas o nginx não foi recriado com a config nova; o carimbo não foi gravado" ;;
+    esac
+    printf '::error title=nginx::%s\n' "$message; veja o deploy.log (docs/deploy.md, seção 14.4)"
+    die 8 "$message"
 }
 
 # Desiste sem ter publicado: a config volta à publicada; a tag no .env ainda é a anterior.

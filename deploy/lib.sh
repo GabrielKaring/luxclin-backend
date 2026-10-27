@@ -146,14 +146,17 @@ nginx_config_changed() {
 
 # recreate_service <nginx|pgsql|redis>, sem pegar o lock: quem chama já o tem. Devolve o código em vez
 # de sair, porque o deploy.sh traduz a falha para a saída dele: 4 configuração reprovada (o que está no
-# ar não é tocado), 5 o serviço não ficou de pé, 1 o resto. Chamada em condição, o set -e não vale aqui
-# dentro: cada passo confere o próprio retorno.
+# ar não é tocado), 5 o serviço não ficou de pé, 6 o nginx recriado e de pé sem o carimbo gravado, 1 o
+# resto. Chamada em condição, o set -e não vale aqui dentro: cada passo confere o próprio retorno.
 recreate_service() {
     local service=$1 hash=
 
     case $service in
         nginx)
-            hash=$(nginx_config_hash) || return 1
+            if ! hash=$(nginx_config_hash); then
+                log "ERRO: não foi possível calcular o hash da config do nginx; o nginx no ar não foi tocado"
+                return 1
+            fi
             if ! docker compose run --rm --no-deps -T nginx nginx -t; then
                 log "ERRO: nginx -t reprovou; o nginx no ar não foi tocado"
                 return 4
@@ -179,7 +182,10 @@ recreate_service() {
         return 5
     fi
     if [[ $service == nginx ]]; then
-        printf '%s\n' "$hash" > "$NGINX_STAMP" || return 1
+        if ! printf '%s\n' "$hash" > "$NGINX_STAMP"; then
+            log "ERRO: nginx recriado e de pé, mas o carimbo $NGINX_STAMP não foi gravado"
+            return 6
+        fi
     fi
     log "$service de pé"
 }

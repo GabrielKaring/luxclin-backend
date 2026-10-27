@@ -504,6 +504,17 @@ it('recreate.sh só recria o serviço com --force-recreate quando a configuraç�
     'serviço fora de nginx, pgsql e redis' => ['app', null, 2, false],
 ]);
 
+it('recreate.sh nginx sai 6 e registra no log quando recria o nginx mas não consegue gravar o carimbo', function (): void {
+    File::ensureDirectoryExists("{$this->vps}/.nginx-config.sha256");
+
+    $result = runMaintenance($this->vps, $this->fake, 'recreate.sh', ['nginx']);
+    $ups = array_filter(maintenanceCalls($this->fake), fn (string $call): bool => str_starts_with($call, 'docker compose up '));
+
+    expect($result->exitCode())->toBe(6)
+        ->and($ups)->toHaveCount(1)
+        ->and(File::get("{$this->vps}/deploy.log"))->toContain('nginx recriado e de pé, mas o carimbo');
+});
+
 describe('bootstrap.sh', function (): void {
     beforeEach(function (): void {
         $script = File::get("{$this->vps}/deploy/bootstrap.sh");
