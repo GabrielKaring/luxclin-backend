@@ -15,14 +15,18 @@ ambiente, registro do webhook, scheduler e o runbook dos comandos do operador es
 
 Três planos (`App\Enums\PlanCode`) e três módulos pagos (`App\Enums\PlanModule`):
 
-| Plano | Módulos | À venda |
-|---|---|---|
-| `essencial` | nenhum | sim |
-| `profissional` | `financial`, `client_portal` | sim |
-| `premium` | `financial`, `client_portal`, `predictive_analytics` | não (`PlanCode::isSellable`) |
+| Plano | Módulos |
+|---|---|
+| `essencial` | nenhum |
+| `profissional` | `financial`, `client_portal` |
+| `premium` | `financial`, `client_portal`, `predictive_analytics` |
+
+Os três estão à venda. O `PlanCode::isSellable` e a regra `PlanOnSale` continuam como a guarda de um plano
+que saia de venda: o checkout e a troca recusam esse plano com `422` em `details.plan`.
 
 - **`financial`**: comissões, relatórios financeiros, exportações financeiras, o extrato de comissões do
-  profissional e o faturamento do painel.
+  profissional, o faturamento do painel e a comissão do dia no painel do profissional
+  (`today.commission_amount`, nula sem o módulo).
 - **`client_portal`**: o autocadastro público do portal e as rotas autenticadas do paciente (perfil,
   agenda, histórico). A LGPD do titular fica fora do módulo: os pedidos de privacidade não dependem de
   plano.
@@ -197,18 +201,35 @@ bloqueada leva o prontuário em PDF, não os anexos.
 
 `billing_prices` guarda um preço por linha: plano, intervalo (`BillingInterval`: `monthly` ou `annual`),
 `amount_cents`, `founder`, `external_id` versionado, `gateway_product_id` e `active`. Dinheiro do
-billing é inteiro em centavos. O `BillingPriceSeeder` cria os oito preços iniciais:
+billing é inteiro em centavos. O catálogo atual tem dez preços, todos ativos, e é o que o
+`BillingPriceSeeder` cria:
 
-| `external_id` | Centavos |
+| `external_id` | Centavos (mensal / anual) |
 |---|---|
-| `luxclin-essencial-mensal-v1` / `-anual-v1` | 14700 / 147000 |
-| `luxclin-profissional-mensal-v1` / `-anual-v1` | 24700 / 247000 |
-| `luxclin-essencial-mensal-fundadora-v1` / `-anual-fundadora-v1` | 7350 / 73500 |
-| `luxclin-profissional-mensal-fundadora-v1` / `-anual-fundadora-v1` | 12350 / 123500 |
+| `luxclin-essencial-mensal-v2` / `-anual-v2` | 12700 / 127200 |
+| `luxclin-profissional-mensal-v2` / `-anual-v2` | 17700 / 177600 |
+| `luxclin-premium-mensal-v1` / `-anual-v1` | 49700 / 496800 |
+| `luxclin-essencial-mensal-fundadora-v2` / `-anual-fundadora-v2` | 6350 / 63600 |
+| `luxclin-profissional-mensal-fundadora-v2` / `-anual-fundadora-v2` | 8850 / 88800 |
+
+O Premium não tem preço de fundadora; o desconto dele virá por cupom.
 
 O preço fica travado na assinatura (`billing_price_id` e `amount_cents`): a renovação confere o valor
 contra o preço da assinatura, não contra o que o catálogo vende hoje. Mudar preço é criar outra linha
-com outro `external_id` e desativar a anterior; quem já assinou segue no preço antigo.
+com o sufixo `-vN` seguinte no `external_id` e desativar a anterior; quem já assinou segue no preço
+antigo. A versão anterior não é apagada, porque assinaturas, checkouts e pagamentos apontam para ela.
+
+A troca de versão é uma migration condicional, como a
+`2026_10_26_000001_publish_premium_and_anchor_prices`, que trocou as oito `-v1` do Essencial e do
+Profissional (14700 / 147000, 24700 / 247000 e as de fundadora, 7350 / 73500 e 12350 / 123500) pelo
+catálogo acima. Ela só age no banco que tem a versão anterior: cria as linhas novas, idempotente pelo
+`external_id`, e marca as anteriores como `active = false`. Banco novo não tem a versão anterior, a
+migration não faz nada e o seeder cria o catálogo atual. O `down` apaga as linhas novas que nenhuma
+assinatura, checkout ou pagamento referencia, desativa as que ficam e reativa as anteriores.
+
+As linhas novas nascem sem `gateway_product_id`: até o `billing:catalog-sync` rodar, o checkout e a
+troca de plano respondem 503. Por isso o `deploy.sh` do backend roda o sync logo depois da migration
+([deploy](../deploy.md), seção 14.4).
 
 `billing:catalog-sync` cria no gateway o produto de cada preço ativo que ainda não tem
 `gateway_product_id`. Antes de criar, busca pelo `external_id` (`products/get?externalId=`), porque o
@@ -218,12 +239,15 @@ sincronizado responde 503.
 
 ### Preço de fundadora
 
-A flag `clinics.founder_pricing` é dada e tirada pelo operador (`billing:founder --enable|--disable`). Com
-ela, o checkout e a troca de plano usam o produto de fundadora equivalente, e `GET /billing/plans` já
-mostra esses preços. Não há cupom público. A clínica perde a flag ao entrar em `suspended`, `canceled` ou
-`blocked`: a rotina diária a tira, e até ela rodar o checkout já ignora a flag de quem passou da
-tolerância (`ClinicAccessStatus::losesFounderPricing`). Quem regulariza ainda em `past_due` mantém o
-preço. A contestação tira a flag na hora.
+A flag `clinics.founder_pricing` é dada e tirada pelo operador (`billing:founder --enable|--disable`).
+Com ela, o checkout e a troca de plano usam o produto de fundadora equivalente, e `GET /billing/plans`
+já mostra esses preços. Sem preço de fundadora ativo para o plano e o ciclo, vale o preço cheio: a
+clínica fundadora paga o Premium cheio. A mesma resolução (`BillingCatalogService::activePriceFor`) vale
+para o catálogo, o checkout, a troca e o crédito proporcional da troca de ciclo e da reativação, que usa
+a condição de fundadora da clínica nos dois planos. Não há cupom público hoje. A clínica perde a flag ao
+entrar em `suspended`, `canceled` ou `blocked`: a rotina diária a tira, e até ela rodar o checkout já
+ignora a flag de quem passou da tolerância (`ClinicAccessStatus::losesFounderPricing`). Quem regulariza
+ainda em `past_due` mantém o preço. A contestação tira a flag na hora.
 
 ## Checkout
 
@@ -234,7 +258,7 @@ Todas as rotas de `/api/v1/billing/*` (`routes/api/billing.php`) exigem `auth:ap
 
 | Rota | O que faz |
 |---|---|
-| `GET /billing/plans` | Planos à venda (o Premium não vem), módulos, preços por ciclo e o recomendado |
+| `GET /billing/plans` | Planos à venda (Essencial, Profissional e Premium), módulos, preços por ciclo e o recomendado |
 | `GET /billing/subscription` | Plano, intervalo, status, `current_period_end`, `cancel_at_period_end`, `scheduled_change`, pagamentos e checkout pendente. `data: null` sem assinatura e sem checkout pendente |
 | `POST /billing/checkout` | Abre o checkout e devolve `201 {"data": {"checkout_url": ...}}` |
 | `POST /billing/checkout/verify` | Confere no gateway o checkout pendente, pelo mesmo caminho do webhook |
@@ -251,8 +275,8 @@ cada chamada consulta o gateway.
 O `CheckoutService::start` roda sob um lock de cache por clínica (`billing-checkout:<clinic_id>`, 120 s,
 espera de até 15 s; outro checkout ou troca em andamento responde 503). Ele:
 
-1. exige CNPJ (`422` em `details.document` sem ele) e plano à venda (`422` em `details.plan` para o
-   Premium);
+1. exige CNPJ (`422` em `details.document` sem ele) e plano à venda (`422` em `details.plan` para plano
+   que o `PlanCode::isSellable` recuse; hoje os três estão à venda);
 2. decide a **finalidade** (`CheckoutPurpose`): `new` sem assinatura de gateway; `reactivation` com a
    assinatura de gateway cancelada; `regularization` com ela em `past_due`, `suspended` ou `blocked`;
    e `409 RESOURCE_CONFLICT` com a assinatura paga em dia e sem cancelamento (aí o caminho é a troca de
@@ -730,7 +754,7 @@ cancelamento.
   só local: apagá-la no gateway não foi validado. Paga depois, ela não aplica nada e o operador é
   alertado para reembolsar.
 - **Upgrade no anual.** Com um upgrade pago, outra troca é recusada até a renovação seguinte, o que no
-  anual pode levar até 12 meses. Importa quando o Premium entrar à venda.
+  anual pode levar até 12 meses, inclusive para quem quiser subir ao Premium.
 - **Regularização sem desconto dos dias de atraso.** Até 7 dias de `past_due` usados ficam de graça.
 - **Preço do atendimento visível.** O Essencial ainda vê o preço na agenda e no resumo do cliente: o
   Profissional vende agregação, comissão e exportação, não o dado.

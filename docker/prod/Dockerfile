@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Imagem de produção do backend, construída só no CI (a VPS nunca faz build).
-# A mesma imagem atende os papéis app, worker e migrate (ver entrypoint.sh).
+# A mesma imagem atende os papéis app, worker, reverb e migrate (ver entrypoint.sh).
 
 # Imagens fixadas por digest (o índice multiplataforma): a tag do Docker Hub pode ser republicada.
 ARG PHP_IMAGE=docker.io/library/php:8.4.27-fpm-trixie

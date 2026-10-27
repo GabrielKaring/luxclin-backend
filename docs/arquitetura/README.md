@@ -26,6 +26,7 @@ ela funciona por dentro, sempre apontando para os arquivos reais do código.
 | 17 | [CI do backend: lint, fatias de teste e pisos de cobertura](17-ci-testes.md) | Por que o CI roda cada teste uma vez, em fatias paralelas, com os três pisos medidos no clover juntado e a spec dentro do lint, os tempos de cada desenho e o que pesa em cada teste |
 | 18 | [Teste gratuito: ciclo de vida da clínica em teste](18-teste-gratuito-ciclo-de-vida.md) | Estados de acesso, o bloqueio de escrita `TRIAL_EXPIRED`, a rotina que lembra, vence, avisa e elimina, e o que a eliminação apaga e deixa para trás |
 | 19 | [Assinatura e cobrança: planos, régua de acesso e o gateway](19-assinatura-e-cobranca.md) | Planos e módulos pagos, a régua `past_due` → `suspended` → `blocked`, checkout e webhook da AbacatePay, renovação, troca de plano, cancelamento, e-mails da cobrança e os riscos aceitos |
+| 20 | [Tempo real: Reverb e o WebSocket](20-tempo-real-websocket.md) | O servidor de WebSocket, por onde o navegador entra no host da API, quem assina qual canal e o que limita essa exposição |
 
 Os requisitos funcionais, as user stories, os requisitos não funcionais e a matriz de rastreabilidade
 estão em [`docs/requisitos/`](../requisitos/README.md).

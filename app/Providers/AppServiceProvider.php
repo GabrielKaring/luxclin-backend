@@ -18,6 +18,8 @@ use App\Repositories\Contracts\BillingRefusedRenewalRepositoryInterface;
 use App\Repositories\Contracts\BillingWebhookEventRepositoryInterface;
 use App\Repositories\Contracts\ClientAlertRepositoryInterface;
 use App\Repositories\Contracts\ClientDocumentRepositoryInterface;
+use App\Repositories\Contracts\ClientExportAuditRepositoryInterface;
+use App\Repositories\Contracts\ClientExportRepositoryInterface;
 use App\Repositories\Contracts\ClientNoteRepositoryInterface;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
@@ -28,6 +30,7 @@ use App\Repositories\Contracts\ClinicRegistrationIntentRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\ClinicSubscriptionRepositoryInterface;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
+use App\Repositories\Contracts\ConflictBlockedEventRepositoryInterface;
 use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
 use App\Repositories\Contracts\EquipmentRepositoryInterface;
 use App\Repositories\Contracts\FeatureSnapshotRepositoryInterface;
@@ -63,6 +66,8 @@ use App\Repositories\Eloquent\BillingRefusedRenewalRepository;
 use App\Repositories\Eloquent\BillingWebhookEventRepository;
 use App\Repositories\Eloquent\ClientAlertRepository;
 use App\Repositories\Eloquent\ClientDocumentRepository;
+use App\Repositories\Eloquent\ClientExportAuditRepository;
+use App\Repositories\Eloquent\ClientExportRepository;
 use App\Repositories\Eloquent\ClientNoteRepository;
 use App\Repositories\Eloquent\ClientRepository;
 use App\Repositories\Eloquent\ClinicalRecordRepository;
@@ -73,6 +78,7 @@ use App\Repositories\Eloquent\ClinicRegistrationIntentRepository;
 use App\Repositories\Eloquent\ClinicRepository;
 use App\Repositories\Eloquent\ClinicSubscriptionRepository;
 use App\Repositories\Eloquent\CommissionRepository;
+use App\Repositories\Eloquent\ConflictBlockedEventRepository;
 use App\Repositories\Eloquent\DataSubjectRequestRepository;
 use App\Repositories\Eloquent\EquipmentRepository;
 use App\Repositories\Eloquent\FeatureSnapshotRepository;
@@ -132,6 +138,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(ClientAlertRepositoryInterface::class, ClientAlertRepository::class);
         $this->app->bind(ClientNoteRepositoryInterface::class, ClientNoteRepository::class);
         $this->app->bind(ClientDocumentRepositoryInterface::class, ClientDocumentRepository::class);
+        $this->app->bind(ClientExportRepositoryInterface::class, ClientExportRepository::class);
         $this->app->bind(MaintenanceWindowRepositoryInterface::class, MaintenanceWindowRepository::class);
         $this->app->bind(RoomRepositoryInterface::class, RoomRepository::class);
         $this->app->bind(EquipmentRepositoryInterface::class, EquipmentRepository::class);
@@ -139,6 +146,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(ProcedureRepositoryInterface::class, ProcedureRepository::class);
         $this->app->bind(AppointmentRepositoryInterface::class, AppointmentRepository::class);
         $this->app->bind(AppointmentActivityRepositoryInterface::class, AppointmentActivityRepository::class);
+        $this->app->bind(ConflictBlockedEventRepositoryInterface::class, ConflictBlockedEventRepository::class);
         $this->app->bind(UserRepositoryInterface::class, UserRepository::class);
         $this->app->bind(RoleRepositoryInterface::class, RoleRepository::class);
         $this->app->bind(ProfessionalProfileRepositoryInterface::class, ProfessionalProfileRepository::class);
@@ -159,6 +167,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(LoginAuditLogRepositoryInterface::class, LoginAuditLogRepository::class);
         $this->app->bind(MedicalRecordAuditRepositoryInterface::class, MedicalRecordAuditRepository::class);
         $this->app->bind(PrivacyAuditRepositoryInterface::class, PrivacyAuditRepository::class);
+        $this->app->bind(ClientExportAuditRepositoryInterface::class, ClientExportAuditRepository::class);
         $this->app->bind(PermissionAuditRepositoryInterface::class, PermissionAuditRepository::class);
         $this->app->bind(TrialAuditRepositoryInterface::class, TrialAuditRepository::class);
         $this->app->bind(BillingAuditRepositoryInterface::class, BillingAuditRepository::class);
@@ -207,6 +216,7 @@ class AppServiceProvider extends ServiceProvider
         $this->limitClinicalUpload();
         $this->limitFinancialExport();
         $this->limitMedicalRecordExport();
+        $this->limitClientsExport();
         $this->limitTokenRefresh();
         $this->limitCredentialExchange();
         $this->limitInternalFeatureStore();
@@ -377,6 +387,16 @@ class AppServiceProvider extends ServiceProvider
                 ->by(self::userKey($request, 'medical-record-export:minute')),
             Limit::perHour((int) config('auth.route_throttle.export_per_hour'))
                 ->by(self::userKey($request, 'medical-record-export:hour')),
+        ]);
+    }
+
+    private function limitClientsExport(): void
+    {
+        RateLimiter::for('clients-export', fn (Request $request): array => [
+            Limit::perMinute((int) config('auth.route_throttle.export_per_minute'))
+                ->by(self::userKey($request, 'clients-export:minute')),
+            Limit::perHour((int) config('auth.route_throttle.export_per_hour'))
+                ->by(self::userKey($request, 'clients-export:hour')),
         ]);
     }
 

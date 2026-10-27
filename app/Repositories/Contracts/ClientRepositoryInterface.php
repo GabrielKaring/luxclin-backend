@@ -10,11 +10,19 @@ use App\Enums\AppointmentStatus;
 use App\Models\User;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\LazyCollection;
 
 interface ClientRepositoryInterface
 {
     /** @return LengthAwarePaginator<int, ClientListEntry> */
     public function paginate(string $clinicId, int $perPage, ?string $search = null, ?bool $active = null, ?string $attendedBy = null): LengthAwarePaginator;
+
+    /**
+     * Todos os pacientes da clínica, ativos e inativos, em ordem alfabética, sem os anonimizados.
+     *
+     * @return LazyCollection<int, ClientListEntry>
+     */
+    public function exportEntries(string $clinicId): LazyCollection;
 
     public function create(array $data): User;
 

@@ -120,6 +120,12 @@ rollback, já fora da transação, no mesmo ponto em que anexa as `suggestions`;
 também caiu e nada ocupa o recurso, `resource` fica de fora do corpo e a mensagem segue a genérica
 do tipo.
 
+Cada um desses 409 grava uma linha em `conflict_blocked_events` (quem pediu, `create` ou `update`, o
+tipo, o recurso e o horário pedido), que o painel conta como `month.conflicts_blocked`; sem recurso
+identificado, a linha fica com `resource_id` nulo. A gravação vem depois das `suggestions`, fora da
+transação desfeita, e não muda a resposta: se falhar, o 409 sai igual e a falha vai para o log de
+erro. Recusa por validação (ausência, manutenção, fora do horário) não grava, nem o conflito do portal.
+
 O portal não muda: a mesma reserva roda lá, mas o `AppointmentService` converte o conflito em 422 em
 `starts_at` com a mensagem genérica, sem nome nem horário de outra cliente.
 

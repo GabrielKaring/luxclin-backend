@@ -69,12 +69,14 @@ beforeEach(function (): void {
 });
 
 describe('Agendamento em recurso parado para manutenção', function (): void {
-    it('recusa agendar na sala durante a janela de manutenção', function (): void {
+    it('recusa agendar na sala durante a janela de manutenção, sem contar como conflito de recurso', function (): void {
         blockPark(Room::class, $this->room->id, $this->clinic->id, '2026-06-16 08:00:00', '2026-06-16 18:00:00');
 
         blockPost('2026-06-16 09:00:00')
             ->assertStatus(422)
             ->assertJsonPath('details.room_id.0', 'Sala em manutenção no período escolhido.');
+
+        $this->assertDatabaseCount('conflict_blocked_events', 0);
     });
 
     it('recusa quando o atendimento apenas encosta no início da parada', function (): void {

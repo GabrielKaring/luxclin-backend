@@ -7,6 +7,7 @@ namespace App\Services\Appointment;
 use App\DTOs\Appointment\ConflictingReservation;
 use App\DTOs\Appointment\UnfinishedAppointmentsData;
 use App\Enums\AppointmentStatus;
+use App\Enums\ConflictBlockedOperation;
 use App\Enums\PermissionName;
 use App\Enums\ResourceConflictKind;
 use App\Exceptions\ResourceConflictException;
@@ -20,6 +21,7 @@ use App\Models\Room;
 use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
+use App\Repositories\Contracts\ConflictBlockedEventRepositoryInterface;
 use App\Repositories\Contracts\MaintenanceWindowRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\ProfessionalAbsenceRepositoryInterface;
@@ -29,8 +31,10 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use LogicException;
+use Throwable;
 
 /**
  * Agendamento pela recepção/administração com validação simultânea de
@@ -65,6 +69,7 @@ class AppointmentSchedulingService
         private readonly ProfessionalAssignmentRules $assignment,
         private readonly ProfessionalAbsenceRepositoryInterface $absences,
         private readonly AppointmentResourceReservation $reservation,
+        private readonly ConflictBlockedEventRepositoryInterface $conflictsBlocked,
     ) {}
 
     /**
@@ -84,7 +89,7 @@ class AppointmentSchedulingService
     {
         $clinicId = $actor->clinic_id;
 
-        return $this->reserve($clinicId, $data, null, fn (AppointmentPlan $plan): Appointment => $this->appointments->create([
+        return $this->reserve($actor, $data, null, fn (AppointmentPlan $plan): Appointment => $this->appointments->create([
             'clinic_id' => $clinicId,
             'client_id' => $data['client_id'],
             'professional_id' => $data['professional_id'],
@@ -113,7 +118,7 @@ class AppointmentSchedulingService
      */
     public function update(User $actor, string $id, array $data): Appointment
     {
-        return $this->reserve($actor->clinic_id, $data, $id, function (AppointmentPlan $plan, Appointment $appointment) use ($data): Appointment {
+        return $this->reserve($actor, $data, $id, function (AppointmentPlan $plan, Appointment $appointment) use ($data): Appointment {
             $rescheduled = $appointment->starts_at->ne($plan->startsAt);
 
             return $this->appointments->update($appointment, [
@@ -197,8 +202,9 @@ class AppointmentSchedulingService
      * @throws ValidationException
      * @throws ResourceConflictException
      */
-    private function reserve(string $clinicId, array $data, ?string $editingId, callable $persist): Appointment
+    private function reserve(User $actor, array $data, ?string $editingId, callable $persist): Appointment
     {
+        $clinicId = $actor->clinic_id;
         $plan = null;
 
         try {
@@ -216,9 +222,42 @@ class AppointmentSchedulingService
                 );
             });
         } catch (ResourceConflictException $e) {
-            throw $this->identified($e, $plan, $data, $editingId)->withSuggestions(
+            $conflict = $this->identified($e, $plan, $data, $editingId)->withSuggestions(
                 $this->nextFreeSlots($plan, $data['professional_id'], $data['room_id'], $editingId)
             );
+
+            $this->recordBlocked(
+                $actor,
+                $conflict,
+                $plan,
+                $editingId === null ? ConflictBlockedOperation::Create : ConflictBlockedOperation::Update,
+            );
+
+            throw $conflict;
+        }
+    }
+
+    // O registro alimenta só o painel: se falhar, quem pediu continua recebendo o conflito com as sugestões.
+    private function recordBlocked(User $actor, ResourceConflictException $conflict, AppointmentPlan $plan, ConflictBlockedOperation $operation): void
+    {
+        $kind = $conflict->conflict ?? throw new LogicException('Conflito sem tipo não vem da reserva da agenda.');
+
+        try {
+            $this->conflictsBlocked->record(
+                $plan->clinic->id,
+                $actor->id,
+                $operation,
+                $kind,
+                $conflict->resource?->id,
+                $plan->startsAt,
+            );
+        } catch (Throwable $e) {
+            Log::error('A recusa da agenda por conflito de recurso não foi registrada.', [
+                'clinic_id' => $plan->clinic->id,
+                'operation' => $operation->value,
+                'kind' => $kind->value,
+                'exception' => $e,
+            ]);
         }
     }
 

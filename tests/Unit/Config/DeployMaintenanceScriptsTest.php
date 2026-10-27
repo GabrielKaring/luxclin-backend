@@ -17,7 +17,8 @@ const MAINTENANCE_FAKE_DOCKER = <<<'BASH'
 # modela conexões abertas; um SELECT de várias linhas é avaliado na última. RENAME de nome que não
 # existe ou para nome que existe falha como no Postgres, e FAKE_FAIL_RENAME=<de>><para> derruba um
 # rename específico. O image ls lista as tags do repositório da mais nova para a mais antiga, como o
-# docker. O "lock" de cada chamada diz se o lock das publicações estava preso naquele instante.
+# docker. O "lock" de cada chamada diz se o lock das publicações estava preso naquele instante. O up só
+# reprova com FAKE_FAIL=up, sem subir nada.
 calls=$FAKE_DIR/calls.log
 dbs=$FAKE_DIR/databases
 if flock -n "$FAKE_LOCK" true; then lock=livre; else lock=preso; fi
@@ -98,7 +99,7 @@ case "$*" in
     'image rm '* | 'image prune -f') ;;
     'compose run '*' nginx nginx -t') [[ ${FAKE_FAIL:-} != nginx-t ]] || exit 1 ;;
     'compose run '*'--entrypoint gosu pgsql postgres '*) [[ ${FAKE_FAIL:-} != postgres-conf ]] || exit 1 ;;
-    'compose up '*) ;;
+    'compose up '*) [[ ${FAKE_FAIL:-} != up ]] || exit 1 ;;
     *) exit 99 ;;
 esac
 BASH;
@@ -479,13 +480,14 @@ it('prune-images.sh mantém de cada imagem do compose a tag em uso e a mais nova
         ->and(firstCallIndex(maintenanceCalls($this->fake), 'docker image prune -f'))->not->toBeFalse();
 });
 
-it('recreate.sh só recria o serviço com --force-recreate quando a configuração dele passa: :dataset', function (string $service, ?string $failing, int $exitCode, bool $recreated): void {
+it('recreate.sh só recria o serviço com --force-recreate quando a configuração dele passa, e só grava o carimbo do nginx quando ele fica de pé: :dataset', function (string $service, ?string $failing, int $exitCode, bool $recreated): void {
     $result = runMaintenance($this->vps, $this->fake, 'recreate.sh', [$service], $failing === null ? [] : ['FAKE_FAIL' => $failing]);
     $calls = maintenanceCalls($this->fake);
     $ups = array_values(array_filter($calls, fn (string $call): bool => str_starts_with($call, 'docker compose up ')));
 
     expect($result->exitCode())->toBe($exitCode)
-        ->and($ups)->toHaveCount($recreated ? 1 : 0);
+        ->and($ups)->toHaveCount($recreated ? 1 : 0)
+        ->and(file_exists("{$this->vps}/.nginx-config.sha256"))->toBe($service === 'nginx' && $exitCode === 0);
     if ($recreated) {
         expect(strstr($ups[0], '|', true))->toContain(' --force-recreate ')->toEndWith(" {$service}");
     }
@@ -496,10 +498,22 @@ it('recreate.sh só recria o serviço com --force-recreate quando a configuraç�
     'nginx com nginx -t reprovando' => ['nginx', 'nginx-t', 4, false],
     'pgsql com postgresql.conf reprovado' => ['pgsql', 'postgres-conf', 4, false],
     'nginx com configuração válida' => ['nginx', null, 0, true],
+    'nginx que não fica de pé' => ['nginx', 'up', 5, true],
     'pgsql com configuração válida' => ['pgsql', null, 0, true],
     'redis' => ['redis', null, 0, true],
     'serviço fora de nginx, pgsql e redis' => ['app', null, 2, false],
 ]);
+
+it('recreate.sh nginx sai 6 e registra no log quando recria o nginx mas não consegue gravar o carimbo', function (): void {
+    File::ensureDirectoryExists("{$this->vps}/.nginx-config.sha256");
+
+    $result = runMaintenance($this->vps, $this->fake, 'recreate.sh', ['nginx']);
+    $ups = array_filter(maintenanceCalls($this->fake), fn (string $call): bool => str_starts_with($call, 'docker compose up '));
+
+    expect($result->exitCode())->toBe(6)
+        ->and($ups)->toHaveCount(1)
+        ->and(File::get("{$this->vps}/deploy.log"))->toContain('nginx recriado e de pé, mas o carimbo');
+});
 
 describe('bootstrap.sh', function (): void {
     beforeEach(function (): void {

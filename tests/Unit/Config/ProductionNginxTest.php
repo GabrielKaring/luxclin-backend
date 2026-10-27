@@ -160,15 +160,34 @@ function nginxMapResult(string $variable, array $values): string
     return $default;
 }
 
-it('no host público da API só encaminha POST em /api/webhooks/ e o health filtrado pela URI crua, e devolve 404 para o resto', function (): void {
+it('no host público da API só encaminha POST em /api/webhooks/, o health filtrado pela URI crua e o WebSocket em /app/, e devolve 404 para o resto', function (): void {
     $locations = nginxApiPublicLocations();
 
-    expect(array_keys($locations))->toEqualCanonicalizing(['^~ /api/webhooks/', '= /api/health', '/'])
+    expect(array_keys($locations))->toEqualCanonicalizing(['^~ /api/webhooks/', '= /api/health', '^~ /app/', '/'])
         ->and($locations['/'])->toBe('return 404;')
         ->and($locations['^~ /api/webhooks/'])
         ->toBe('include snippets/webhook-logs.conf; if ($request_method != POST) { return 404; } include snippets/laravel-fastcgi.conf;')
         ->and($locations['= /api/health'])->toStartWith('if ($api_health_allowed = 0) { return 404; } ')
         ->toEndWith(' include snippets/laravel-fastcgi.conf;');
+});
+
+it('encaminha ao reverb só o caminho /app/ do host da API, como WebSocket e com timeout acima do ping do servidor', function (): void {
+    $apiServers = array_values(array_filter(
+        nginxBlocks(nginxTemplate(), 'server'),
+        fn (array $server): bool => nginxDirective($server['body'], 'server_name') === '${API_DOMAIN}',
+    ));
+    $websocket = nginxLocationServing($apiServers[0]['body'], '/app/app-key');
+    $upstream = nginxDirective($websocket, 'proxy_pass');
+    preg_match('/^\s*set\s+'.preg_quote((string) $upstream, '/').'\s+([^;]+);/m', $websocket, $target);
+    preg_match_all('/^\s*proxy_set_header\s+(\S+)\s+([^;]+);/m', $websocket, $headers);
+    $pingInterval = config('reverb.apps.apps.0.ping_interval');
+
+    expect($target[1] ?? null)->toBe('http://reverb:8080')
+        ->and(nginxDirective($websocket, 'proxy_http_version'))->toBe('1.1')
+        ->and(array_combine($headers[1], $headers[2]))->toMatchArray(['Upgrade' => '$http_upgrade', 'Connection' => '"upgrade"'])
+        ->and(nginxDurationInSeconds((string) nginxDirective($websocket, 'proxy_read_timeout')))->toBeGreaterThan($pingInterval)
+        ->and(trim((string) nginxLocationServing($apiServers[0]['body'], '/apps/luxclin/events')))->toBe('return 404;')
+        ->and(trim((string) nginxLocationServing($apiServers[0]['body'], '/app')))->toBe('return 404;');
 });
 
 it('libera o health público só para GET e HEAD na URI exata como chegou: :dataset', function (string $method, string $requestUri, bool $allowed): void {

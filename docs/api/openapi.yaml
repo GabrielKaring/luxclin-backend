@@ -501,7 +501,7 @@ paths:
     get:
       summary: 'Detalhar agendamento'
       operationId: detalharAgendamento
-      description: 'Retorna um agendamento com client, professional, procedure, room e equipment_ids. Exige appointments.view-all ou appointments.view-own; sem appointments.view-all, só o agendamento do próprio profissional. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel'
+      description: 'Retorna um agendamento com client, professional, procedure, room e equipment_ids. Exige appointments.view-all ou appointments.view-own; sem appointments.view-all, só o agendamento do próprio profissional. generates_commission diz se finalizar o prontuário deste atendimento vai lançar comissão; só o detalhe traz o campo. price (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports, appointments.view-all nem patients.view-own-portal, como o professional pelos padrões do papel'
       parameters: []
       responses:
         200:
@@ -511,11 +511,138 @@ paths:
               schema:
                 type: object
                 example:
-                  data: []
+                  data:
+                    id: 01a13b6d-c3cf-71bb-b96f-3777453cf001
+                    status: confirmed
+                    starts_at: '2026-10-28T13:00:00.000000Z'
+                    ends_at: '2026-10-28T14:00:00.000000Z'
+                    price: '250.00'
+                    notes: null
+                    review_reason: null
+                    cancelled_at: null
+                    cancellation_reason: null
+                    late_cancellation: false
+                    client_id: 01a13b6d-c3cf-71bb-b96f-3777453cf002
+                    professional_id: 01a13b6d-c3cf-71bb-b96f-3777453cf003
+                    procedure_id: 01a13b6d-c3cf-71bb-b96f-3777453cf004
+                    room_id: 01a13b6d-c3cf-71bb-b96f-3777453cf005
+                    equipment_ids: []
+                    client:
+                      id: 01a13b6d-c3cf-71bb-b96f-3777453cf002
+                      name: 'Maria Souza'
+                    professional:
+                      id: 01a13b6d-c3cf-71bb-b96f-3777453cf003
+                      name: 'Ana Lima'
+                    procedure:
+                      id: 01a13b6d-c3cf-71bb-b96f-3777453cf004
+                      name: 'Limpeza de pele'
+                      duration_minutes: 60
+                    room:
+                      id: 01a13b6d-c3cf-71bb-b96f-3777453cf005
+                      name: 'Sala 1'
+                    generates_commission: true
+                    created_at: '2026-10-20T12:00:00.000000Z'
                 properties:
                   data:
-                    type: array
-                    example: []
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 01a13b6d-c3cf-71bb-b96f-3777453cf001
+                      status:
+                        type: string
+                        example: confirmed
+                      starts_at:
+                        type: string
+                        example: '2026-10-28T13:00:00.000000Z'
+                      ends_at:
+                        type: string
+                        example: '2026-10-28T14:00:00.000000Z'
+                      price:
+                        type: string
+                        example: '250.00'
+                      notes:
+                        type: string
+                        example: null
+                        nullable: true
+                      review_reason:
+                        type: string
+                        example: null
+                        nullable: true
+                      cancelled_at:
+                        type: string
+                        example: null
+                        nullable: true
+                      cancellation_reason:
+                        type: string
+                        example: null
+                        nullable: true
+                      late_cancellation:
+                        type: boolean
+                        example: false
+                      client_id:
+                        type: string
+                        example: 01a13b6d-c3cf-71bb-b96f-3777453cf002
+                      professional_id:
+                        type: string
+                        example: 01a13b6d-c3cf-71bb-b96f-3777453cf003
+                      procedure_id:
+                        type: string
+                        example: 01a13b6d-c3cf-71bb-b96f-3777453cf004
+                      room_id:
+                        type: string
+                        example: 01a13b6d-c3cf-71bb-b96f-3777453cf005
+                      equipment_ids:
+                        type: array
+                        example: []
+                      client:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: 01a13b6d-c3cf-71bb-b96f-3777453cf002
+                          name:
+                            type: string
+                            example: 'Maria Souza'
+                      professional:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: 01a13b6d-c3cf-71bb-b96f-3777453cf003
+                          name:
+                            type: string
+                            example: 'Ana Lima'
+                      procedure:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: 01a13b6d-c3cf-71bb-b96f-3777453cf004
+                          name:
+                            type: string
+                            example: 'Limpeza de pele'
+                          duration_minutes:
+                            type: integer
+                            example: 60
+                      room:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: 01a13b6d-c3cf-71bb-b96f-3777453cf005
+                          name:
+                            type: string
+                            example: 'Sala 1'
+                      generates_commission:
+                        type: boolean
+                        example: true
+                        description: 'Se finalizar o prontuário deste atendimento lança comissão: true quando a clínica trabalha com comissão (uses_commission) e o plano cobre o módulo financeiro na data do atendimento (starts_at a partir de financial_module_since). Mesmo predicado do finalizar'
+                      created_at:
+                        type: string
+                        example: '2026-10-20T12:00:00.000000Z'
+                    required:
+                      - generates_commission
         404:
           description: 'Agendamento inexistente, de outra clínica, ou de outro profissional quando o ator não tem appointments.view-all.'
           content:
@@ -2062,7 +2189,7 @@ paths:
     get:
       summary: 'Listar planos à venda'
       operationId: listarPlanosVenda
-      description: 'Planos que a clínica pode assinar, com os módulos pagos de cada um e os preços por ciclo em centavos. O premium ainda não está à venda e não aparece. Com o preço de fundadora concedido à clínica, os preços já vêm com ele, salvo quando a clínica está suspensa, cancelada ou bloqueada. recommended marca o plano destacado no fim do teste gratuito, pelo mesmo critério do /me; fora do teste, todos vêm false'
+      description: 'Planos que a clínica pode assinar, com os módulos pagos de cada um e os preços por ciclo em centavos. Com o preço de fundadora concedido à clínica, os preços do essencial e do profissional já vêm com ele, salvo quando a clínica está suspensa, cancelada ou bloqueada. recommended marca o plano destacado no fim do teste gratuito, pelo mesmo critério do /me; fora do teste, todos vêm false'
       parameters: []
       responses:
         200:
@@ -2081,10 +2208,10 @@ paths:
                       prices:
                         -
                           interval: monthly
-                          amount_cents: 14700
+                          amount_cents: 12700
                         -
                           interval: annual
-                          amount_cents: 147000
+                          amount_cents: 127200
                     -
                       code: profissional
                       name: Profissional
@@ -2095,10 +2222,25 @@ paths:
                       prices:
                         -
                           interval: monthly
-                          amount_cents: 24700
+                          amount_cents: 17700
                         -
                           interval: annual
-                          amount_cents: 247000
+                          amount_cents: 177600
+                    -
+                      code: premium
+                      name: Premium
+                      modules:
+                        - financial
+                        - client_portal
+                        - predictive_analytics
+                      recommended: false
+                      prices:
+                        -
+                          interval: monthly
+                          amount_cents: 49700
+                        -
+                          interval: annual
+                          amount_cents: 496800
                 properties:
                   data:
                     type: array
@@ -2111,10 +2253,10 @@ paths:
                         prices:
                           -
                             interval: monthly
-                            amount_cents: 14700
+                            amount_cents: 12700
                           -
                             interval: annual
-                            amount_cents: 147000
+                            amount_cents: 127200
                       -
                         code: profissional
                         name: Profissional
@@ -2125,10 +2267,25 @@ paths:
                         prices:
                           -
                             interval: monthly
-                            amount_cents: 24700
+                            amount_cents: 17700
                           -
                             interval: annual
-                            amount_cents: 247000
+                            amount_cents: 177600
+                      -
+                        code: premium
+                        name: Premium
+                        modules:
+                          - financial
+                          - client_portal
+                          - predictive_analytics
+                        recommended: false
+                        prices:
+                          -
+                            interval: monthly
+                            amount_cents: 49700
+                          -
+                            interval: annual
+                            amount_cents: 496800
                     items:
                       type: object
                       properties:
@@ -2149,10 +2306,10 @@ paths:
                           example:
                             -
                               interval: monthly
-                              amount_cents: 14700
+                              amount_cents: 12700
                             -
                               interval: annual
-                              amount_cents: 147000
+                              amount_cents: 127200
                           items:
                             type: object
                             properties:
@@ -2161,7 +2318,7 @@ paths:
                                 example: monthly
                               amount_cents:
                                 type: integer
-                                example: 14700
+                                example: 12700
         403:
           description: 'sem billing.manage'
           content:
@@ -2211,7 +2368,7 @@ paths:
                     payments:
                       -
                         paid_at: '2026-10-13T12:16:09.000000Z'
-                        amount_cents: 24700
+                        amount_cents: 17700
                         method: card
                         receipt_url: 'https://app.abacatepay.com/receipt/bill_3nd6qP0D6W1XT4S3pMWC2MeG'
                         reversal: null
@@ -2273,7 +2430,7 @@ paths:
                         example:
                           -
                             paid_at: '2026-10-13T12:16:09.000000Z'
-                            amount_cents: 24700
+                            amount_cents: 17700
                             method: card
                             receipt_url: 'https://app.abacatepay.com/receipt/bill_3nd6qP0D6W1XT4S3pMWC2MeG'
                             reversal: null
@@ -2286,7 +2443,7 @@ paths:
                               example: '2026-10-13T12:16:09.000000Z'
                             amount_cents:
                               type: integer
-                              example: 24700
+                              example: 17700
                             method:
                               type: string
                               example: card
@@ -2423,7 +2580,7 @@ paths:
               schema:
                 oneOf:
                   -
-                    description: 'plano fora de venda (premium), plano ou ciclo inválido'
+                    description: 'plano ou ciclo inválido'
                     type: object
                     example:
                       error: true
@@ -2431,7 +2588,7 @@ paths:
                       message: 'Os dados fornecidos são inválidos.'
                       details:
                         plan:
-                          - 'Este plano ainda não está à venda.'
+                          - 'O valor do campo plano é inválido.'
                     properties:
                       error:
                         type: boolean
@@ -2448,7 +2605,7 @@ paths:
                           plan:
                             type: array
                             example:
-                              - 'Este plano ainda não está à venda.'
+                              - 'O valor do campo plano é inválido.'
                             items:
                               type: string
                   -
@@ -2531,7 +2688,7 @@ paths:
               properties:
                 plan:
                   type: string
-                  description: 'Plano a assinar: essencial ou profissional. O premium ainda não está à venda e responde 422.'
+                  description: 'Plano a assinar: essencial, profissional ou premium.'
                   example: profissional
                   enum:
                     - essencial
@@ -2574,7 +2731,7 @@ paths:
                     payments:
                       -
                         paid_at: '2026-10-13T12:16:09.000000Z'
-                        amount_cents: 24700
+                        amount_cents: 17700
                         method: card
                         receipt_url: 'https://app.abacatepay.com/receipt/bill_3nd6qP0D6W1XT4S3pMWC2MeG'
                         reversal: null
@@ -2619,7 +2776,7 @@ paths:
                         example:
                           -
                             paid_at: '2026-10-13T12:16:09.000000Z'
-                            amount_cents: 24700
+                            amount_cents: 17700
                             method: card
                             receipt_url: 'https://app.abacatepay.com/receipt/bill_3nd6qP0D6W1XT4S3pMWC2MeG'
                             reversal: null
@@ -2631,7 +2788,7 @@ paths:
                               example: '2026-10-13T12:16:09.000000Z'
                             amount_cents:
                               type: integer
-                              example: 24700
+                              example: 17700
                             method:
                               type: string
                               example: card
@@ -2852,7 +3009,7 @@ paths:
                     type: array
                     example: []
         422:
-          description: 'anual para mensal ou plano menor com outro ciclo (details.interval), o plano e o ciclo atuais sem troca agendada (details.plan), plano fora de venda (premium), plano ou ciclo inválido'
+          description: 'anual para mensal ou plano menor com outro ciclo (details.interval), o plano e o ciclo atuais sem troca agendada (details.plan), plano ou ciclo inválido'
           content:
             application/json:
               schema:
@@ -2934,7 +3091,7 @@ paths:
               properties:
                 plan:
                   type: string
-                  description: 'Plano desejado: essencial ou profissional. O premium ainda não está à venda e responde 422.'
+                  description: 'Plano desejado: essencial, profissional ou premium.'
                   example: profissional
                   enum:
                     - essencial
@@ -2974,7 +3131,7 @@ paths:
                     payments:
                       -
                         paid_at: '2026-10-13T12:16:09.000000Z'
-                        amount_cents: 24700
+                        amount_cents: 17700
                         method: card
                         receipt_url: null
                         reversal: null
@@ -3019,7 +3176,7 @@ paths:
                         example:
                           -
                             paid_at: '2026-10-13T12:16:09.000000Z'
-                            amount_cents: 24700
+                            amount_cents: 17700
                             method: card
                             receipt_url: null
                             reversal: null
@@ -3032,7 +3189,7 @@ paths:
                               example: '2026-10-13T12:16:09.000000Z'
                             amount_cents:
                               type: integer
-                              example: 24700
+                              example: 17700
                             method:
                               type: string
                               example: card
@@ -3186,13 +3343,13 @@ paths:
                     payments:
                       -
                         paid_at: '2026-11-13T12:00:04.000000Z'
-                        amount_cents: 14700
+                        amount_cents: 12700
                         method: card
                         receipt_url: null
                         reversal: null
                       -
                         paid_at: '2026-10-13T12:16:09.000000Z'
-                        amount_cents: 24700
+                        amount_cents: 17700
                         method: card
                         receipt_url: null
                         reversal: null
@@ -3250,13 +3407,13 @@ paths:
                         example:
                           -
                             paid_at: '2026-11-13T12:00:04.000000Z'
-                            amount_cents: 14700
+                            amount_cents: 12700
                             method: card
                             receipt_url: null
                             reversal: null
                           -
                             paid_at: '2026-10-13T12:16:09.000000Z'
-                            amount_cents: 24700
+                            amount_cents: 17700
                             method: card
                             receipt_url: null
                             reversal: null
@@ -3269,7 +3426,7 @@ paths:
                               example: '2026-11-13T12:00:04.000000Z'
                             amount_cents:
                               type: integer
-                              example: 14700
+                              example: 12700
                             method:
                               type: string
                               example: card
@@ -4654,6 +4811,139 @@ paths:
                     example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
       tags:
         - Autenticação
+  /api/v1/broadcasting/auth:
+    post:
+      summary: 'Autorizar canal de tempo real'
+      operationId: autorizarCanalDeTempoReal
+      description: 'Assina a entrada no canal privado do WebSocket no formato do protocolo Pusher. Só autoriza o canal do próprio usuário (private-users.{id}). Responde também com a clínica bloqueada, o teste gratuito vencido ou o primeiro acesso incompleto.'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  auth: 'chave-do-app:assinatura-hmac-do-canal'
+                properties:
+                  auth:
+                    type: string
+                    example: 'chave-do-app:assinatura-hmac-do-canal'
+                    description: 'Assinatura da conexão no canal, entregue ao servidor de WebSocket'
+                required:
+                  - auth
+        401:
+          description: 'Sem token de acesso válido.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: UNAUTHENTICATED
+                  message: 'Não autenticado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: UNAUTHENTICATED
+                  message:
+                    type: string
+                    example: 'Não autenticado.'
+        403:
+          description: 'Canal de outro usuário ou que não existe.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        422:
+          description: 'socket_id fora do formato, ou canal que não é privado simples: sem o prefixo private-, ou private-encrypted-.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    channel_name:
+                      - 'O canal informado é inválido.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      channel_name:
+                        type: array
+                        example:
+                          - 'O canal informado é inválido.'
+                        items:
+                          type: string
+      tags:
+        - Autenticação
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                socket_id:
+                  type: string
+                  description: 'Identificador da conexão de WebSocket, entregue pelo servidor no handshake. Must match the regex /\A\d+\.\d+\z/.'
+                  example: '123456.7890123'
+                channel_name:
+                  type: string
+                  description: 'Canal privado a assinar, com o prefixo private-. Só o do próprio usuário é aceito. Must match the regex /\Aprivate-(?!encrypted-)\S+\z/.'
+                  example: private-users.9d2f1c7e-3b4a-4f5e-8a6b-1c2d3e4f5a6b
+              required:
+                - socket_id
+                - channel_name
+  '/api/v1/clinical/exports/{export_id}':
+    get:
+      summary: 'Baixar exportação da lista de pacientes'
+      operationId: baixarExportaoDaListaDePacientes
+      description: 'Entrega o CSV da exportação como anexo pacientes-AAAA-MM-DD.csv. Autorizado apenas pela assinatura da URL, com validade de 15 minutos; não aceita Bearer. Usada quando o disco não é S3, como em desenvolvimento'
+      parameters: []
+      responses: {  }
+      tags:
+        - Clientes
+      security: []
+    parameters:
+      -
+        in: path
+        name: export_id
+        description: 'The ID of the export.'
+        example: architecto
+        required: true
+        schema:
+          type: string
   /api/v1/clients:
     get:
       summary: 'Listar clientes'
@@ -4926,6 +5216,250 @@ paths:
                 - birth_date
                 - phone
                 - gender
+  /api/v1/clients/export:
+    post:
+      summary: 'Pedir exportação da lista de pacientes'
+      operationId: pedirExportaoDaListaDePacientes
+      description: 'Agenda a geração do CSV com todos os pacientes da clínica, ativos e inativos; anonimizados e excluídos ficam de fora. O arquivo é gerado na fila e o pedido vale 24 horas. Funciona também com a clínica bloqueada, suspensa ou com o teste vencido. Teto de 5 pedidos por minuto e 30 por hora por usuário'
+      parameters: []
+      responses:
+        202:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    id: 9d3c1f52-6a1e-4c4b-9a43-2f0b8f1d7e10
+                    status: pending
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 9d3c1f52-6a1e-4c4b-9a43-2f0b8f1d7e10
+                      status:
+                        type: string
+                        example: pending
+        403:
+          description: 'Sem patients.export.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        429:
+          description: 'Teto de pedidos estourado; o cabeçalho Retry-After diz em quantos segundos tentar de novo.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas exportações seguidas. Tente de novo em alguns minutos.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas exportações seguidas. Tente de novo em alguns minutos.'
+      tags:
+        - Clientes
+  /api/v1/clients/exports/latest:
+    get:
+      summary: 'Última exportação da lista de pacientes'
+      operationId: ltimaExportaoDaListaDePacientes
+      description: 'O pedido mais recente de quem chama nas últimas 24 horas, no mesmo formato da consulta por id. Sem pedido nesse prazo, 204 sem corpo'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    id: 9d3c1f52-6a1e-4c4b-9a43-2f0b8f1d7e10
+                    status: ready
+                    row_count: 128
+                    created_at: '2026-10-23T18:00:00.000000Z'
+                    expires_at: '2026-10-24T18:00:00.000000Z'
+                    download_url: 'https://arquivos.exemplo/clinics/uuid/exports/clients/uuid.csv?assinatura'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 9d3c1f52-6a1e-4c4b-9a43-2f0b8f1d7e10
+                      status:
+                        type: string
+                        example: ready
+                      row_count:
+                        type: integer
+                        example: 128
+                      created_at:
+                        type: string
+                        example: '2026-10-23T18:00:00.000000Z'
+                      expires_at:
+                        type: string
+                        example: '2026-10-24T18:00:00.000000Z'
+                      download_url:
+                        type: string
+                        example: 'https://arquivos.exemplo/clinics/uuid/exports/clients/uuid.csv?assinatura'
+        204:
+          description: 'Nenhum pedido de quem chama nas últimas 24 horas.'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                example: []
+        403:
+          description: 'Sem patients.export.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+      tags:
+        - Clientes
+  '/api/v1/clients/exports/{id}':
+    get:
+      summary: 'Consultar exportação da lista de pacientes'
+      operationId: consultarExportaoDaListaDePacientes
+      description: 'Situação de um pedido feito por quem chama. status é pending, processing, ready, failed ou expired; o pedido com mais de 24 horas conta como expired. download_url só vem com ready, é gerada a cada consulta e vale 15 minutos; o arquivo chega como text/csv; charset=utf-8, anexo pacientes-AAAA-MM-DD.csv, com a data do pedido no fuso da clínica. Datas em ISO 8601 UTC'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    id: 9d3c1f52-6a1e-4c4b-9a43-2f0b8f1d7e10
+                    status: ready
+                    row_count: 128
+                    created_at: '2026-10-23T18:00:00.000000Z'
+                    expires_at: '2026-10-24T18:00:00.000000Z'
+                    download_url: 'https://arquivos.exemplo/clinics/uuid/exports/clients/uuid.csv?assinatura'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 9d3c1f52-6a1e-4c4b-9a43-2f0b8f1d7e10
+                      status:
+                        type: string
+                        example: ready
+                      row_count:
+                        type: integer
+                        example: 128
+                        description: 'Quantidade de pacientes no arquivo; null antes de ficar pronto'
+                        nullable: true
+                      created_at:
+                        type: string
+                        example: '2026-10-23T18:00:00.000000Z'
+                      expires_at:
+                        type: string
+                        example: '2026-10-24T18:00:00.000000Z'
+                      download_url:
+                        type: string
+                        example: 'https://arquivos.exemplo/clinics/uuid/exports/clients/uuid.csv?assinatura'
+                        description: 'Link de 15 minutos para baixar o CSV; null fora de ready'
+                        nullable: true
+                    required:
+                      - row_count
+                      - download_url
+        403:
+          description: 'Sem patients.export.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        404:
+          description: 'Pedido que não existe ou que foi feito por outra pessoa, da mesma clínica ou de outra.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+      tags:
+        - Clientes
+    parameters:
+      -
+        in: path
+        name: id
+        description: 'Id do pedido de exportação'
+        example: 9d3c1f52-6a1e-4c4b-9a43-2f0b8f1d7e10
+        required: true
+        schema:
+          type: string
   '/api/v1/clients/{client_id}':
     get:
       summary: 'Detalhar cliente'
@@ -7625,7 +8159,7 @@ paths:
     get:
       summary: 'Painel administrativo'
       operationId: painelAdministrativo
-      description: 'Indicadores operacionais da clínica autenticada, com dia e mês no fuso da própria clínica. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. comparison repete a contagem do dia anterior, com o delta absoluto e o percentual — nulo quando ontem não teve atendimento, porque sair de zero não tem variação definida. inactive_resources lista sala, equipamento ou procedimento desativado que ainda tem atendimento marcado. occupancy traz a taxa do dia e a de cada sala ativa, nula em dia fechado; occupancy.comparison traz a taxa de ontem e a diferença em pontos, nula quando um dos dois dias está fechado. month.procedures_completed conta os procedimentos concluídos do mês inteiro; month.comparison traz os concluídos do mês anterior do dia 1º até o mesmo dia de hoje — limitado ao último dia dele —, e o delta_percent compara esse número com o mesmo trecho do mês corrente, do dia 1º até hoje, nulo quando o mês anterior não teve nenhum. revenue traz a receita realizada do dia e só chega a quem tem financial.view-reports; para os demais vem nula, sem mudar a forma da resposta. O relatório financeiro continua sendo o lugar do faturamento detalhado'
+      description: 'Indicadores operacionais da clínica autenticada, com dia e mês no fuso da própria clínica. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. comparison repete a contagem do dia anterior, com o delta absoluto e o percentual — nulo quando ontem não teve atendimento, porque sair de zero não tem variação definida. inactive_resources lista sala, equipamento ou procedimento desativado que ainda tem atendimento marcado. occupancy traz a taxa do dia e a de cada sala ativa, nula em dia fechado; occupancy.comparison traz a taxa de ontem e a diferença em pontos, nula quando um dos dois dias está fechado. month.procedures_completed conta os procedimentos concluídos do mês inteiro; month.comparison traz os concluídos do mês anterior do dia 1º até o mesmo dia de hoje — limitado ao último dia dele —, e o delta_percent compara esse número com o mesmo trecho do mês corrente, do dia 1º até hoje, nulo quando o mês anterior não teve nenhum. month.conflicts_blocked conta os agendamentos que a agenda recusou neste mês, na criação ou na edição pela equipe, por profissional, sala ou equipamento já ocupado; repetir a mesma tentativa (mesma pessoa, recurso e horário pedido) conta uma vez. revenue traz a receita realizada do dia e só chega a quem tem financial.view-reports; para os demais vem nula, sem mudar a forma da resposta. O relatório financeiro continua sendo o lugar do faturamento detalhado'
       parameters: []
       responses:
         200:
@@ -7683,6 +8217,7 @@ paths:
                         period: 2026-07
                         procedures_completed: 25
                         delta_percent: 36
+                      conflicts_blocked: 4
                     inactive_resources:
                       -
                         type: room
@@ -7838,6 +8373,9 @@ paths:
                               delta_percent:
                                 type: integer
                                 example: 36
+                          conflicts_blocked:
+                            type: integer
+                            example: 4
                       inactive_resources:
                         type: array
                         example:
@@ -7955,7 +8493,7 @@ paths:
     get:
       summary: 'Painel do profissional'
       operationId: painelDoProfissional
-      description: 'Indicadores do próprio profissional autenticado, com dia e mês no fuso da clínica. Não recebe parâmetro: os números são sempre de quem chama, nunca de um colega. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. upcoming lista os próximos cinco atendimentos ainda em aberto a partir de agora, sem se limitar ao dia de hoje, e cliente ou procedimento removido depois do agendamento vem nulo. Faturamento não vem por aqui: sai dos endpoints do módulo financeiro, que têm gate de permissão próprio'
+      description: 'Indicadores do próprio profissional autenticado, com dia e mês no fuso da clínica. Não recebe parâmetro: os números são sempre de quem chama, nunca de um colega. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. upcoming lista os próximos cinco atendimentos ainda em aberto a partir de agora, sem se limitar ao dia de hoje, e cliente ou procedimento removido depois do agendamento vem nulo. O único valor em dinheiro é today.commission_amount, a comissão de quem chama no dia; o resto do faturamento sai dos endpoints do módulo financeiro'
       parameters: []
       responses:
         200:
@@ -7976,6 +8514,7 @@ paths:
                         completed: 1
                         cancelled: 0
                         no_show: 0
+                      commission_amount: '150.00'
                     upcoming:
                       -
                         id: 01900000-0000-7000-8000-000000000010
@@ -8025,6 +8564,13 @@ paths:
                               no_show:
                                 type: integer
                                 example: 0
+                          commission_amount:
+                            type: string
+                            example: '150.00'
+                            description: 'Soma das comissões, abertas e pagas, de quem chama cujo atendimento começa hoje no fuso da clínica, com duas casas decimais ("0.00" sem comissão no dia). Nulo quando a clínica não usa comissão (uses_commission), quando o plano não tem o módulo financeiro ou quando quem chama não tem financial.view-own-commissions'
+                            nullable: true
+                        required:
+                          - commission_amount
                       upcoming:
                         type: array
                         example:
@@ -11341,7 +11887,7 @@ paths:
     post:
       summary: 'Finalizar prontuário'
       operationId: finalizarPronturio
-      description: 'Torna o prontuário imutável e conclui o atendimento; exige a evolução da sessão'
+      description: 'Torna o prontuário imutável e conclui o atendimento; exige a evolução da sessão. Quando a clínica trabalha com comissão e o plano cobre o módulo financeiro na data do atendimento, lança a comissão da profissional do atendimento e a devolve em commission. commission sai null, com a chave presente, quando nenhuma comissão foi lançada. commission.amount (string decimal) sai null, com a chave presente, para quem não tem financial.view-reports nem é a profissional da comissão com financial.view-own-commissions'
       parameters: []
       responses:
         200:
@@ -11349,13 +11895,183 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                example:
-                  data: []
-                properties:
-                  data:
-                    type: array
-                    example: []
+                oneOf:
+                  -
+                    description: ''
+                    type: object
+                    example:
+                      data:
+                        id: 01a13b6d-c3cf-71bb-b96f-3777453cf010
+                        appointment_id: 01a13b6d-c3cf-71bb-b96f-3777453cf001
+                        client_id: 01a13b6d-c3cf-71bb-b96f-3777453cf002
+                        professional_id: 01a13b6d-c3cf-71bb-b96f-3777453cf003
+                        notes: 'Pele hidratada, sem intercorrências.'
+                        skin_observations:
+                          - hidratada
+                        applied_products:
+                          - 'Ácido hialurônico'
+                        status: finalized
+                        finalized_at: '2026-10-28T14:05:00.000000Z'
+                        photos: []
+                        addenda: []
+                        created_at: '2026-10-28T13:10:00.000000Z'
+                        updated_at: '2026-10-28T14:05:00.000000Z'
+                        commission:
+                          professional:
+                            id: 01a13b6d-c3cf-71bb-b96f-3777453cf003
+                            name: 'Ana Lima'
+                          amount: '25.00'
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: 01a13b6d-c3cf-71bb-b96f-3777453cf010
+                          appointment_id:
+                            type: string
+                            example: 01a13b6d-c3cf-71bb-b96f-3777453cf001
+                          client_id:
+                            type: string
+                            example: 01a13b6d-c3cf-71bb-b96f-3777453cf002
+                          professional_id:
+                            type: string
+                            example: 01a13b6d-c3cf-71bb-b96f-3777453cf003
+                          notes:
+                            type: string
+                            example: 'Pele hidratada, sem intercorrências.'
+                          skin_observations:
+                            type: array
+                            example:
+                              - hidratada
+                            items:
+                              type: string
+                          applied_products:
+                            type: array
+                            example:
+                              - 'Ácido hialurônico'
+                            items:
+                              type: string
+                          status:
+                            type: string
+                            example: finalized
+                          finalized_at:
+                            type: string
+                            example: '2026-10-28T14:05:00.000000Z'
+                          photos:
+                            type: array
+                            example: []
+                          addenda:
+                            type: array
+                            example: []
+                          created_at:
+                            type: string
+                            example: '2026-10-28T13:10:00.000000Z'
+                          updated_at:
+                            type: string
+                            example: '2026-10-28T14:05:00.000000Z'
+                          commission:
+                            type: object
+                            properties:
+                              professional:
+                                type: object
+                                properties:
+                                  id:
+                                    type: string
+                                    example: 01a13b6d-c3cf-71bb-b96f-3777453cf003
+                                  name:
+                                    type: string
+                                    example: 'Ana Lima'
+                                description: 'Profissional do atendimento, com id e name'
+                              amount:
+                                type: string
+                                example: '25.00'
+                                description: 'Valor lançado, string decimal; null para quem não pode ver o valor'
+                                nullable: true
+                            required:
+                              - professional
+                              - amount
+                            description: 'Comissão lançada pelo atendimento; null quando nenhuma foi lançada'
+                            nullable: true
+                        required:
+                          - commission
+                  -
+                    description: 'clínica sem comissão, plano sem o módulo financeiro na data do atendimento, ou prontuário sem agendamento'
+                    type: object
+                    example:
+                      data:
+                        id: 01a13b6d-c3cf-71bb-b96f-3777453cf010
+                        appointment_id: 01a13b6d-c3cf-71bb-b96f-3777453cf001
+                        client_id: 01a13b6d-c3cf-71bb-b96f-3777453cf002
+                        professional_id: 01a13b6d-c3cf-71bb-b96f-3777453cf003
+                        notes: 'Pele hidratada, sem intercorrências.'
+                        skin_observations:
+                          - hidratada
+                        applied_products:
+                          - 'Ácido hialurônico'
+                        status: finalized
+                        finalized_at: '2026-10-28T14:05:00.000000Z'
+                        photos: []
+                        addenda: []
+                        created_at: '2026-10-28T13:10:00.000000Z'
+                        updated_at: '2026-10-28T14:05:00.000000Z'
+                        commission: null
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: 01a13b6d-c3cf-71bb-b96f-3777453cf010
+                          appointment_id:
+                            type: string
+                            example: 01a13b6d-c3cf-71bb-b96f-3777453cf001
+                          client_id:
+                            type: string
+                            example: 01a13b6d-c3cf-71bb-b96f-3777453cf002
+                          professional_id:
+                            type: string
+                            example: 01a13b6d-c3cf-71bb-b96f-3777453cf003
+                          notes:
+                            type: string
+                            example: 'Pele hidratada, sem intercorrências.'
+                          skin_observations:
+                            type: array
+                            example:
+                              - hidratada
+                            items:
+                              type: string
+                          applied_products:
+                            type: array
+                            example:
+                              - 'Ácido hialurônico'
+                            items:
+                              type: string
+                          status:
+                            type: string
+                            example: finalized
+                          finalized_at:
+                            type: string
+                            example: '2026-10-28T14:05:00.000000Z'
+                          photos:
+                            type: array
+                            example: []
+                          addenda:
+                            type: array
+                            example: []
+                          created_at:
+                            type: string
+                            example: '2026-10-28T13:10:00.000000Z'
+                          updated_at:
+                            type: string
+                            example: '2026-10-28T14:05:00.000000Z'
+                          commission:
+                            type: object
+                            example: null
+                            description: 'Comissão lançada pelo atendimento; null quando nenhuma foi lançada'
+                            nullable: true
+                        required:
+                          - commission
         422:
           description: 'prontuário sem evolução'
           content:

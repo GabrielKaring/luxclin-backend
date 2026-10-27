@@ -29,8 +29,7 @@ enum PlanCode: string
     public function isSellable(): bool
     {
         return match ($this) {
-            self::Essencial, self::Profissional => true,
-            self::Premium => false,
+            self::Essencial, self::Profissional, self::Premium => true,
         };
     }
 

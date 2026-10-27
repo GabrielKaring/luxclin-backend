@@ -8,15 +8,16 @@ use App\DTOs\Financial\CommissionListData;
 use App\DTOs\Financial\FinancialScope;
 use App\Enums\CommissionStatus;
 use App\Enums\CommissionType;
+use App\Enums\PermissionName;
 use App\Enums\PlanModule;
 use App\Models\Appointment;
-use App\Models\Clinic;
 use App\Models\Commission;
 use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\CommissionRepositoryInterface;
 use App\Services\Billing\EntitlementService;
 use App\Services\Clinic\ClinicProfile;
+use App\Support\DayPeriod;
 use Carbon\CarbonInterface;
 use DomainException;
 use Illuminate\Support\Carbon;
@@ -95,8 +96,12 @@ class CommissionService
 
     // Atendimento de antes do módulo financeiro não gera comissão: um rascunho antigo
     // finalizado depois de um upgrade não vira repasse de um período que não foi pago.
-    public function generatesCommissionFor(Clinic $clinic, Appointment $appointment): bool
+    public function generatesCommissionFor(Appointment $appointment): bool
     {
+        $clinic = $appointment->clinic ?? throw new DomainException(
+            "Clínica do agendamento {$appointment->id} não encontrada."
+        );
+
         return $clinic->uses_commission
             && $this->entitlements->financialModuleCovers($clinic, $appointment->starts_at);
     }
@@ -132,6 +137,28 @@ class CommissionService
             'period' => $this->monthOf($appointment)->format('Y-m'),
             'status' => CommissionStatus::Open,
         ]);
+    }
+
+    public function visibleAmountFor(User $actor, Commission $commission): ?string
+    {
+        $seesAmount = $this->hasFullAccess($actor)
+            || ($commission->professional_id === $actor->id && $actor->can(PermissionName::FinancialViewOwnCommissions->value));
+
+        return $seesAmount ? $commission->amount : null;
+    }
+
+    // Comissões, abertas e pagas, dos atendimentos de quem pergunta que começam no dia. Nulo quando a
+    // clínica não trabalha com comissão ou quem pergunta não vê a própria.
+    public function ownAmountOn(User $actor, DayPeriod $day): ?string
+    {
+        if (! $this->worksWithCommission($actor->clinic_id)
+            || ! $actor->can(PermissionName::FinancialViewOwnCommissions->value)) {
+            return null;
+        }
+
+        $total = $this->commissions->sumAmountForProfessionalStartingBetween($actor->clinic_id, $actor->id, $day->start, $day->end());
+
+        return number_format($total, 2, '.', '');
     }
 
     public function calculate(CommissionType $type, float $commissionValue, float $price): float

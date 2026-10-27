@@ -9,6 +9,7 @@ use App\Enums\AppointmentStatus;
 use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Services\Clinic\ClinicProfile;
+use App\Services\Financial\CommissionService;
 use App\Support\DayPeriod;
 use Carbon\CarbonImmutable;
 
@@ -19,9 +20,10 @@ use Carbon\CarbonImmutable;
  * autenticado, dentro da clínica dele. Aceitar profissional por parâmetro
  * transformaria o painel em consulta à agenda alheia.
  *
- * Sem faturamento, pelo mesmo motivo do painel administrativo: dinheiro sai dos
- * endpoints do módulo financeiro, que têm gate de permissão próprio, e assim
- * esta resposta tem uma forma só, igual para todo profissional que a alcança.
+ * O único valor em dinheiro é a comissão do dia de quem chama, decidida pelo
+ * CommissionService: nula quando a clínica não usa comissão, quando o plano não
+ * tem o módulo financeiro ou quando quem chama não tem
+ * financial.view-own-commissions.
  */
 class ProfessionalDashboardService
 {
@@ -30,6 +32,7 @@ class ProfessionalDashboardService
     public function __construct(
         private readonly AppointmentRepositoryInterface $appointments,
         private readonly ClinicProfile $clinic,
+        private readonly CommissionService $commissions,
     ) {}
 
     public function overview(User $actor): ProfessionalDashboardData
@@ -49,6 +52,7 @@ class ProfessionalDashboardService
             date: $day->value,
             todayTotal: array_sum($today),
             countsByStatus: $today,
+            commissionAmount: $this->commissions->ownAmountOn($actor, $day),
             upcoming: $this->appointments->upcomingOpenForProfessional(
                 $clinicId,
                 $actor->id,

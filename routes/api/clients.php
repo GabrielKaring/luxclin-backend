@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Controllers\Api\V1\Client\ClientAlertController;
 use App\Http\Controllers\Api\V1\Client\ClientController;
 use App\Http\Controllers\Api\V1\Client\ClientDocumentController;
+use App\Http\Controllers\Api\V1\Client\ClientExportController;
 use App\Http\Controllers\Api\V1\Client\ClientNoteController;
 use App\Http\Controllers\Api\V1\Client\MedicalRecordExportController;
 use Illuminate\Support\Facades\Route;
@@ -21,12 +22,19 @@ use Illuminate\Support\Facades\Route;
 | ClientService só entrega quem ele atendeu.
 | Clientes são usuários com o papel 'client'.
 | Com a clínica bloqueada, a listagem e o PDF do prontuário continuam
-| abertos: são o caminho para levar os prontuários embora.
+| abertos: são o caminho para levar os prontuários embora. A exportação da
+| lista de pacientes fica fora do clinic.readable e do clinic.writable pelo
+| mesmo motivo, e só mostra a cada um os pedidos que ele mesmo fez.
 |
 */
 
 Route::get('/clients', [ClientController::class, 'index'])->middleware('permission:patients.view|medical-records.view')->withoutMiddleware('clinic.readable');
 Route::post('/clients', [ClientController::class, 'store'])->middleware('permission:patients.create');
+Route::withoutMiddleware(['clinic.readable', 'clinic.writable'])->middleware('permission:patients.export')->group(function (): void {
+    Route::post('/clients/export', [ClientExportController::class, 'store'])->middleware('throttle:clients-export');
+    Route::get('/clients/exports/latest', [ClientExportController::class, 'latest']);
+    Route::get('/clients/exports/{id}', [ClientExportController::class, 'show'])->whereUuid('id');
+});
 Route::get('/clients/{client}', [ClientController::class, 'show'])->middleware('permission:patients.view|medical-records.view');
 Route::get('/clients/{client}/appointments', [ClientController::class, 'appointments'])->middleware('permission:patients.view|medical-records.view');
 Route::get('/clients/{client}/summary', [ClientController::class, 'summary'])->middleware('permission:patients.view|medical-records.view');

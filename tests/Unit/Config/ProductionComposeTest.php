@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Dotenv\Dotenv;
 use Symfony\Component\Yaml\Yaml;
 
 function productionCompose(): array
@@ -23,15 +24,28 @@ it('publica portas só no nginx, e só a 80 e a 443', function (): void {
         ->and($services['nginx']['ports'])->toEqualCanonicalizing(['80:80', '443:443']);
 });
 
-it('limita a memória de app, worker, pgsql e redis aos tetos do orçamento da VPS', function (): void {
+it('limita a memória de app, worker, reverb, pgsql e redis aos tetos do orçamento da VPS', function (): void {
     $services = productionCompose()['services'];
 
     $limits = array_map(
         fn (string $name): ?string => $services[$name]['deploy']['resources']['limits']['memory'] ?? null,
-        ['app' => 'app', 'worker' => 'worker', 'pgsql' => 'pgsql', 'redis' => 'redis'],
+        ['app' => 'app', 'worker' => 'worker', 'reverb' => 'reverb', 'pgsql' => 'pgsql', 'redis' => 'redis'],
     );
 
-    expect($limits)->toBe(['app' => '512M', 'worker' => '192M', 'pgsql' => '512M', 'redis' => '128M']);
+    expect($limits)->toBe(['app' => '512M', 'worker' => '192M', 'reverb' => '128M', 'pgsql' => '512M', 'redis' => '128M']);
+});
+
+it('roda o reverb no papel reverb da imagem do app, na rede interna, escutando onde a aplicação publica', function (): void {
+    $services = productionCompose()['services'];
+    $env = Dotenv::parse(file_get_contents(base_path('.env.production.example')));
+
+    preg_match('/reverb\)\s*\n\s*exec php artisan reverb:start --host=(\S+) --port=(\d+)\s*\n/', file_get_contents(base_path('docker/prod/entrypoint.sh')), $match);
+
+    expect($services['reverb']['command'])->toBe('reverb')
+        ->and($services['reverb']['image'])->toBe($services['app']['image'])
+        ->and($services['reverb']['networks'])->toBe(['internal'])
+        ->and($match[1] ?? null)->toBe('0.0.0.0')
+        ->and([$env['REVERB_HOST'] ?? null, $env['REVERB_PORT'] ?? null, $env['REVERB_SCHEME'] ?? null])->toBe(['reverb', $match[2] ?? null, 'http']);
 });
 
 it('sobe o redis da fila com AOF, teto de 96mb sem descarte de chave e senha obrigatória', function (): void {

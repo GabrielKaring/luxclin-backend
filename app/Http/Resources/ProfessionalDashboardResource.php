@@ -23,6 +23,7 @@ class ProfessionalDashboardResource extends JsonResource
                 'date' => $data->date,
                 'total' => $data->todayTotal,
                 'by_status' => $data->countsByStatus,
+                'commission_amount' => $data->commissionAmount,
             ],
             'upcoming' => $data->upcoming
                 ->map(fn (Appointment $appointment): array => [

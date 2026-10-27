@@ -8,6 +8,7 @@ use App\Enums\AppointmentStatus;
 use App\Enums\ClinicResourceType;
 use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
+use App\Repositories\Contracts\ConflictBlockedEventRepositoryInterface;
 use App\Repositories\Contracts\EquipmentRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
 use App\Repositories\Contracts\RoomRepositoryInterface;
@@ -34,6 +35,7 @@ class DashboardService
         private readonly ProcedureRepositoryInterface $procedures,
         private readonly ClinicProfile $clinic,
         private readonly OccupancyService $occupancy,
+        private readonly ConflictBlockedEventRepositoryInterface $conflictsBlocked,
     ) {}
 
     /**
@@ -46,7 +48,7 @@ class DashboardService
      *         occupancy: array{rate: int|null, busy_minutes: int, available_minutes: int, rooms: list<array{id: string, name: string, rate: int|null, busy_minutes: int}>, comparison: array{date: string, rate: int|null, delta_points: int|null}},
      *         revenue: array{today: float, previous: float, delta_percent: int|null}|null
      *     },
-     *     month: array{period: string, procedures_completed: int, comparison: array{period: string, procedures_completed: int, delta_percent: int|null}},
+     *     month: array{period: string, procedures_completed: int, comparison: array{period: string, procedures_completed: int, delta_percent: int|null}, conflicts_blocked: int},
      *     inactive_resources: list<array{type: value-of<ClinicResourceType>, id: string, name: string}>
      * }
      */
@@ -78,6 +80,7 @@ class DashboardService
                 'period' => $month->value,
                 'procedures_completed' => $thisMonth[AppointmentStatus::Completed->value] ?? 0,
                 'comparison' => $this->monthComparison($clinicId, $month, $day),
+                'conflicts_blocked' => $this->conflictsBlocked->countDistinctBetween($clinicId, $month->start, $month->end()),
             ],
             'inactive_resources' => $this->inactiveResources($clinicId, $day),
         ];

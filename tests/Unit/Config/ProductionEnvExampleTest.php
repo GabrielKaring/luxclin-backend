@@ -26,6 +26,8 @@ const PRODUCTION_SECRET_KEYS = [
     'SENTRY_LARAVEL_DSN',
     'ML_FEATURE_STORE_TOKEN',
     'ML_SERVICE_TOKEN',
+    'REVERB_APP_KEY',
+    'REVERB_APP_SECRET',
 ];
 
 function productionEnvExample(): array

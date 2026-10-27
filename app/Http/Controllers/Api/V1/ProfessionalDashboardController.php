@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
 use Knuckles\Scribe\Attributes\Response;
+use Knuckles\Scribe\Attributes\ResponseField;
 
 #[Group('Painel', 'Indicadores consolidados da operação da clínica')]
 class ProfessionalDashboardController extends Controller
@@ -19,7 +20,8 @@ class ProfessionalDashboardController extends Controller
         private readonly ProfessionalDashboardService $dashboard,
     ) {}
 
-    #[Endpoint('Painel do profissional', 'Indicadores do próprio profissional autenticado, com dia e mês no fuso da clínica. Não recebe parâmetro: os números são sempre de quem chama, nunca de um colega. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. upcoming lista os próximos cinco atendimentos ainda em aberto a partir de agora, sem se limitar ao dia de hoje, e cliente ou procedimento removido depois do agendamento vem nulo. Faturamento não vem por aqui: sai dos endpoints do módulo financeiro, que têm gate de permissão próprio')]
+    #[Endpoint('Painel do profissional', 'Indicadores do próprio profissional autenticado, com dia e mês no fuso da clínica. Não recebe parâmetro: os números são sempre de quem chama, nunca de um colega. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. upcoming lista os próximos cinco atendimentos ainda em aberto a partir de agora, sem se limitar ao dia de hoje, e cliente ou procedimento removido depois do agendamento vem nulo. O único valor em dinheiro é today.commission_amount, a comissão de quem chama no dia; o resto do faturamento sai dos endpoints do módulo financeiro')]
+    #[ResponseField('data.today.commission_amount', 'string', 'Soma das comissões, abertas e pagas, de quem chama cujo atendimento começa hoje no fuso da clínica, com duas casas decimais ("0.00" sem comissão no dia). Nulo quando a clínica não usa comissão (uses_commission), quando o plano não tem o módulo financeiro ou quando quem chama não tem financial.view-own-commissions', nullable: true)]
     #[Response(['data' => [
         'today' => [
             'date' => '2026-08-31',
@@ -32,6 +34,7 @@ class ProfessionalDashboardController extends Controller
                 'cancelled' => 0,
                 'no_show' => 0,
             ],
+            'commission_amount' => '150.00',
         ],
         'upcoming' => [
             [

@@ -17,6 +17,7 @@ use App\Services\Financial\CommissionService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Passport\Passport;
+use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 
 /*
@@ -179,6 +180,56 @@ it('finaliza o atendimento cujo procedimento foi excluído e credita a comissão
         ->and((float) $commission->amount)->toBe(60.00);
 });
 
+describe('comissão devolvida na resposta da finalização', function (): void {
+    beforeEach(function (): void {
+        $procedure = Procedure::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'commission_type' => 'fixed',
+            'commission_value' => 45.50,
+        ]);
+
+        $appointment = commissionFlowAppointment($this, $procedure, 300.00);
+        $this->record = commissionFlowRecord($this, $appointment);
+    });
+
+    it('devolve a profissional do atendimento e o valor lançado a quem pode ver o valor', function (string $actor): void {
+        Passport::actingAs($this->{$actor});
+
+        $response = $this->postJson("/api/v1/records/{$this->record->id}/finalize")
+            ->assertOk()
+            ->assertJsonPath('data.id', $this->record->id)
+            ->assertJsonPath('data.status', ClinicalRecordStatus::Finalized->value);
+
+        expect($response->json('data.commission'))->toEqual([
+            'professional' => ['id' => $this->professional->id, 'name' => $this->professional->name],
+            'amount' => '45.50',
+        ])->and(Commission::sole()->amount)->toBe('45.50');
+    })->with([
+        'quem vê os relatórios financeiros' => ['admin'],
+        'a profissional da comissão que vê as próprias comissões' => ['professional'],
+    ]);
+
+    it('devolve a profissional sem o valor, com a chave presente, a quem não pode ver o valor', function (string $actor, string $role, string $revoked): void {
+        Role::query()
+            ->where('clinic_id', $this->clinic->id)
+            ->where('name', $role)
+            ->sole()
+            ->revokePermissionTo($revoked);
+
+        Passport::actingAs($this->{$actor}->fresh());
+
+        $response = $this->postJson("/api/v1/records/{$this->record->id}/finalize")->assertOk();
+
+        expect($response->json('data.commission'))->toEqual([
+            'professional' => ['id' => $this->professional->id, 'name' => $this->professional->name],
+            'amount' => null,
+        ])->and(Commission::count())->toBe(1);
+    })->with([
+        'profissional da comissão sem ver as próprias comissões' => ['professional', 'professional', 'financial.view-own-commissions'],
+        'quem vê as próprias comissões finalizando a comissão de outra profissional' => ['admin', 'admin', 'financial.view-reports'],
+    ]);
+});
+
 // ─── A segunda finalização não duplica a comissão ───────────────────────────
 
 it('segunda finalização do mesmo prontuário devolve 409 e não duplica a comissão', function (): void {
@@ -277,10 +328,12 @@ it('finaliza sem gerar comissão quando o prontuário não tem atendimento vincu
 
     Passport::actingAs($this->professional);
 
-    $this->postJson("/api/v1/records/{$record->id}/finalize")
+    $response = $this->postJson("/api/v1/records/{$record->id}/finalize")
         ->assertOk()
         ->assertJsonPath('data.status', ClinicalRecordStatus::Finalized->value);
 
+    expect($response->json('data'))->toHaveKey('commission')
+        ->and($response->json('data.commission'))->toBeNull();
     expect($record->fresh()->isFinalized())->toBeTrue();
     expect(Commission::count())->toBe(0);
 });
@@ -301,10 +354,12 @@ it('clínica sem remuneração por comissão conclui o atendimento sem creditar 
 
     Passport::actingAs($this->professional);
 
-    $this->postJson("/api/v1/records/{$record->id}/finalize")
+    $response = $this->postJson("/api/v1/records/{$record->id}/finalize")
         ->assertOk()
         ->assertJsonPath('data.status', ClinicalRecordStatus::Finalized->value);
 
+    expect($response->json('data'))->toHaveKey('commission')
+        ->and($response->json('data.commission'))->toBeNull();
     expect($record->fresh()->isFinalized())->toBeTrue()
         ->and($record->fresh()->finalized_at)->not->toBeNull()
         ->and($appointment->fresh()->status)->toBe(AppointmentStatus::Completed);
