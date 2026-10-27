@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
 use Knuckles\Scribe\Attributes\Response;
+use Knuckles\Scribe\Attributes\ResponseField;
 
 #[Group('Painel', 'Indicadores consolidados da operação da clínica')]
 class DashboardController extends Controller
@@ -19,7 +20,9 @@ class DashboardController extends Controller
         private readonly DashboardService $dashboard,
     ) {}
 
-    #[Endpoint('Painel administrativo', 'Indicadores operacionais da clínica autenticada, com dia e mês no fuso da própria clínica. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. comparison repete a contagem do dia anterior, com o delta absoluto e o percentual — nulo quando ontem não teve atendimento, porque sair de zero não tem variação definida. inactive_resources lista sala, equipamento ou procedimento desativado que ainda tem atendimento marcado. occupancy traz a taxa do dia e a de cada sala ativa, nula em dia fechado; occupancy.comparison traz a taxa de ontem e a diferença em pontos, nula quando um dos dois dias está fechado. month.procedures_completed conta os procedimentos concluídos do mês inteiro; month.comparison traz os concluídos do mês anterior do dia 1º até o mesmo dia de hoje — limitado ao último dia dele —, e o delta_percent compara esse número com o mesmo trecho do mês corrente, do dia 1º até hoje, nulo quando o mês anterior não teve nenhum. month.conflicts_blocked conta os agendamentos que a agenda recusou neste mês, na criação ou na edição pela equipe, por profissional, sala ou equipamento já ocupado; repetir a mesma tentativa (mesma pessoa, recurso e horário pedido) conta uma vez. revenue traz a receita realizada do dia e só chega a quem tem financial.view-reports; para os demais vem nula, sem mudar a forma da resposta. O relatório financeiro continua sendo o lugar do faturamento detalhado')]
+    #[Endpoint('Painel administrativo', 'Indicadores operacionais da clínica autenticada, com dia e mês no fuso da própria clínica. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. comparison repete a contagem do dia anterior, com o delta absoluto e o percentual — nulo quando ontem não teve atendimento, porque sair de zero não tem variação definida. inactive_resources lista sala, equipamento ou procedimento desativado que ainda tem atendimento marcado. occupancy traz a taxa do dia e a de cada sala ativa, nula em dia fechado; occupancy.comparison traz a taxa de ontem e a diferença em pontos, nula quando um dos dois dias está fechado. month.procedures_completed conta os procedimentos concluídos do mês inteiro; month.comparison traz os concluídos do mês anterior do dia 1º até o mesmo dia de hoje — limitado ao último dia dele —, e o delta_percent compara esse número com o mesmo trecho do mês corrente, do dia 1º até hoje, nulo quando o mês anterior não teve nenhum. month.conflicts_blocked conta os agendamentos que a agenda recusou neste mês, na criação ou na edição pela equipe, por profissional, sala ou equipamento já ocupado; repetir a mesma tentativa (mesma pessoa, recurso e horário pedido) conta uma vez. month.no_show conta as faltas do mês até hoje e soma em amount o preço gravado em cada atendimento com falta, em string com duas casas decimais ("0.00" sem falta); month.no_show.comparison traz o mesmo do mês anterior do dia 1º até o mesmo dia de hoje, e o delta_percent compara as contagens, nulo quando o mês anterior não teve falta. Os dois amount só chegam a quem tem financial.view-reports; para os demais vêm nulos, e as contagens continuam. revenue traz a receita realizada do dia e só chega a quem tem financial.view-reports; para os demais vem nula, sem mudar a forma da resposta. O relatório financeiro continua sendo o lugar do faturamento detalhado')]
+    #[ResponseField('data.month.no_show.amount', 'string', 'Soma do preço gravado nos atendimentos com falta do mês até hoje, com duas casas decimais ("0.00" sem falta). Nulo para quem não tem financial.view-reports', nullable: true)]
+    #[ResponseField('data.month.no_show.comparison.amount', 'string', 'Soma do preço gravado nos atendimentos com falta do mês anterior, do dia 1º até o mesmo dia de hoje, com duas casas decimais. Nulo para quem não tem financial.view-reports', nullable: true)]
     #[Response(['data' => [
         'today' => [
             'date' => '2026-08-28',
@@ -67,6 +70,11 @@ class DashboardController extends Controller
             'procedures_completed' => 34,
             'comparison' => ['period' => '2026-07', 'procedures_completed' => 25, 'delta_percent' => 36],
             'conflicts_blocked' => 4,
+            'no_show' => [
+                'count' => 4,
+                'amount' => '640.00',
+                'comparison' => ['period' => '2026-07', 'count' => 6, 'amount' => '900.00', 'delta_percent' => -33],
+            ],
         ],
         'inactive_resources' => [
             ['type' => 'room', 'id' => '01900000-0000-7000-8000-000000000003', 'name' => 'Sala 2'],

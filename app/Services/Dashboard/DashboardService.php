@@ -6,6 +6,7 @@ namespace App\Services\Dashboard;
 
 use App\Enums\AppointmentStatus;
 use App\Enums\ClinicResourceType;
+use App\Enums\PermissionName;
 use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ConflictBlockedEventRepositoryInterface;
@@ -16,6 +17,7 @@ use App\Services\Clinic\ClinicProfile;
 use App\Services\Resource\OccupancyService;
 use App\Support\DayPeriod;
 use App\Support\Delta;
+use App\Support\Money;
 use App\Support\MonthPeriod;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
@@ -48,7 +50,7 @@ class DashboardService
      *         occupancy: array{rate: int|null, busy_minutes: int, available_minutes: int, rooms: list<array{id: string, name: string, rate: int|null, busy_minutes: int}>, comparison: array{date: string, rate: int|null, delta_points: int|null}},
      *         revenue: array{today: float, previous: float, delta_percent: int|null}|null
      *     },
-     *     month: array{period: string, procedures_completed: int, comparison: array{period: string, procedures_completed: int, delta_percent: int|null}, conflicts_blocked: int},
+     *     month: array{period: string, procedures_completed: int, comparison: array{period: string, procedures_completed: int, delta_percent: int|null}, conflicts_blocked: int, no_show: array{count: int, amount: string|null, comparison: array{period: string, count: int, amount: string|null, delta_percent: int|null}}},
      *     inactive_resources: list<array{type: value-of<ClinicResourceType>, id: string, name: string}>
      * }
      */
@@ -81,6 +83,7 @@ class DashboardService
                 'procedures_completed' => $thisMonth[AppointmentStatus::Completed->value] ?? 0,
                 'comparison' => $this->monthComparison($clinicId, $month, $day),
                 'conflicts_blocked' => $this->conflictsBlocked->countDistinctBetween($clinicId, $month->start, $month->end()),
+                'no_show' => $this->noShow($actor, $month, $day),
             ],
             'inactive_resources' => $this->inactiveResources($clinicId, $day),
         ];
@@ -142,6 +145,34 @@ class DashboardService
             'period' => $previousMonth->value,
             'procedures_completed' => $previous,
             'delta_percent' => Delta::percent($current, $previous),
+        ];
+    }
+
+    /**
+     * @return array{count: int, amount: string|null, comparison: array{period: string, count: int, amount: string|null, delta_percent: int|null}}
+     */
+    private function noShow(User $actor, MonthPeriod $month, DayPeriod $day): array
+    {
+        $previousMonth = $month->previous();
+        $seesAmount = $actor->can(PermissionName::FinancialViewReports->value);
+
+        $current = $this->appointments->countAndSumPriceWithStatusBetween($actor->clinic_id, AppointmentStatus::NoShow, $month->start, $day->end());
+        $previous = $this->appointments->countAndSumPriceWithStatusBetween(
+            $actor->clinic_id,
+            AppointmentStatus::NoShow,
+            $previousMonth->start,
+            $previousMonth->endOfDay($day->dayOfMonth()),
+        );
+
+        return [
+            'count' => $current['count'],
+            'amount' => $seesAmount ? Money::decimal($current['amount']) : null,
+            'comparison' => [
+                'period' => $previousMonth->value,
+                'count' => $previous['count'],
+                'amount' => $seesAmount ? Money::decimal($previous['amount']) : null,
+                'delta_percent' => Delta::percent($current['count'], $previous['count']),
+            ],
         ];
     }
 

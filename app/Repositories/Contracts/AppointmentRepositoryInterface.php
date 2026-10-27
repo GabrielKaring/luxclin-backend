@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repositories\Contracts;
 
 use App\DTOs\Portal\ClientAppointmentFilters;
+use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -72,6 +73,11 @@ interface AppointmentRepositoryInterface
     public function sumCompletedPriceByDayBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, string $timezone, ?string $professionalId = null): array;
 
     public function countByStatusBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): array;
+
+    /**
+     * @return array{count: int, amount: float}
+     */
+    public function countAndSumPriceWithStatusBetween(string $clinicId, AppointmentStatus $status, CarbonInterface $from, CarbonInterface $until): array;
 
     public function sumCompletedPriceByProcedureBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): array;
 

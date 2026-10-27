@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
 use App\Enums\ConflictBlockedOperation;
+use App\Enums\PlanCode;
 use App\Enums\ResourceConflictKind;
 use App\Enums\Weekday;
 use App\Models\Appointment;
@@ -95,13 +96,23 @@ function dashboardEmptyOccupancy(): array
     ];
 }
 
-function dashboardMonth(int $completed, int $previousCompleted = 0, ?int $deltaPercent = null): array
+function dashboardNoShow(int $count = 0, ?string $amount = '0.00', int $previousCount = 0, ?string $previousAmount = '0.00', ?int $deltaPercent = null, string $previousPeriod = '2026-05'): array
+{
+    return [
+        'count' => $count,
+        'amount' => $amount,
+        'comparison' => ['period' => $previousPeriod, 'count' => $previousCount, 'amount' => $previousAmount, 'delta_percent' => $deltaPercent],
+    ];
+}
+
+function dashboardMonth(int $completed, int $previousCompleted = 0, ?int $deltaPercent = null, ?array $noShow = null): array
 {
     return [
         'period' => '2026-06',
         'procedures_completed' => $completed,
         'comparison' => ['period' => '2026-05', 'procedures_completed' => $previousCompleted, 'delta_percent' => $deltaPercent],
         'conflicts_blocked' => 0,
+        'no_show' => $noShow ?? dashboardNoShow(),
     ];
 }
 
@@ -175,7 +186,7 @@ describe('GET /api/v1/dashboard', function (): void {
                     'occupancy' => dashboardEmptyOccupancy(),
                     'revenue' => dashboardRevenue(200.0),
                 ],
-                'month' => dashboardMonth(2),
+                'month' => dashboardMonth(2, noShow: dashboardNoShow(1, '100.00')),
                 'inactive_resources' => [],
             ]]);
     });
@@ -291,14 +302,14 @@ describe('GET /api/v1/dashboard — bloco do mês', function (): void {
         dashboardAppointment($this->clinic, '2026-06-02 09:00:00', AppointmentStatus::Completed);
         dashboardAppointment($this->clinic, '2026-06-10 09:00:00', AppointmentStatus::Completed);
         dashboardAppointment($this->clinic, '2026-06-11 09:00:00', AppointmentStatus::Cancelled);
-        dashboardAppointment($this->clinic, '2026-06-12 09:00:00', AppointmentStatus::NoShow);
+        dashboardAppointment($this->clinic, '2026-06-12 09:00:00', AppointmentStatus::NoShow, ['price' => 80.0]);
         dashboardAppointment($this->clinic, '2026-06-20 09:00:00', AppointmentStatus::Confirmed);
 
         Passport::actingAs($this->admin);
 
         $this->getJson(DASHBOARD_URL)
             ->assertOk()
-            ->assertJsonPath('data.month', dashboardMonth(2));
+            ->assertJsonPath('data.month', dashboardMonth(2, noShow: dashboardNoShow(1, '80.00')));
     });
 
     it('atribui o atendimento concluído ao mês do fuso da clínica', function (string $localMoment, int $esperado): void {
@@ -315,6 +326,73 @@ describe('GET /api/v1/dashboard — bloco do mês', function (): void {
         'noite do último dia de maio local, já junho em UTC' => ['2026-05-31 23:30:00', 0],
         'primeiro instante do mês local seguinte' => ['2026-07-01 00:30:00', 0],
     ]);
+});
+
+describe('GET /api/v1/dashboard — faltas do mês', function (): void {
+    it('conta e soma pelo preço gravado no atendimento as faltas do mês até hoje e as do mês anterior até o mesmo dia, no fuso da clínica', function (): void {
+        $procedimentoReajustado = ['procedure_id' => Procedure::factory()->create(['clinic_id' => $this->clinic->id, 'price' => 999.0])->id];
+
+        dashboardAppointment($this->clinic, '2026-04-30 23:30:00', AppointmentStatus::NoShow, ['price' => 1.0]);
+        dashboardAppointment($this->clinic, '2026-05-01 00:00:00', AppointmentStatus::NoShow, ['price' => 100.0]);
+        dashboardAppointment($this->clinic, '2026-05-10 09:00:00', AppointmentStatus::NoShow, ['price' => 50.0]);
+        dashboardAppointment($this->clinic, '2026-05-12 09:00:00', AppointmentStatus::Completed, ['price' => 1.0]);
+        dashboardAppointment($this->clinic, '2026-05-15 23:30:00', AppointmentStatus::NoShow, ['price' => 200.25]);
+        dashboardAppointment($this->clinic, '2026-05-16 00:00:00', AppointmentStatus::NoShow, ['price' => 1.0]);
+
+        dashboardAppointment($this->clinic, '2026-06-01 00:00:00', AppointmentStatus::NoShow, ['price' => 150.0, ...$procedimentoReajustado]);
+        dashboardAppointment($this->clinic, '2026-06-11 09:00:00', AppointmentStatus::Cancelled, ['price' => 1.0]);
+        dashboardAppointment($this->clinic, '2026-06-15 08:00:00', AppointmentStatus::NoShow, ['price' => 90.5]);
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson(DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonPath('data.month.no_show', dashboardNoShow(2, '240.50', 3, '350.25', -33));
+    });
+
+    it('devolve as faltas zeradas, com valor "0.00" e sem variação, quando nenhum dos dois meses teve falta', function (): void {
+        dashboardAppointment($this->clinic, '2026-06-10 09:00:00', AppointmentStatus::Completed, ['price' => 300.0]);
+        dashboardAppointment($this->clinic, '2026-05-10 09:00:00', AppointmentStatus::Cancelled, ['price' => 300.0]);
+
+        Passport::actingAs($this->admin);
+
+        $this->getJson(DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonPath('data.month.no_show', dashboardNoShow());
+    });
+
+    it('mostra o valor das faltas só quando o plano tem o módulo financeiro, com a limitação de módulos ligada', function (PlanCode $plan, ?string $valor, ?string $valorAnterior): void {
+        config(['billing.enforce_modules' => true]);
+        $clinic = Clinic::factory()->subscribed($plan)->create(['timezone' => DASHBOARD_TIMEZONE]);
+        $admin = dashboardMember($clinic, 'admin');
+        dashboardAppointment($clinic, '2026-06-10 09:00:00', AppointmentStatus::NoShow, ['price' => 80.0]);
+        dashboardAppointment($clinic, '2026-05-10 09:00:00', AppointmentStatus::NoShow, ['price' => 40.0]);
+
+        Passport::actingAs($admin);
+
+        $this->getJson(DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonPath('data.month.no_show', dashboardNoShow(1, $valor, 1, $valorAnterior, 0));
+    })->with([
+        'Essencial, sem o módulo' => [PlanCode::Essencial, null, null],
+        'Profissional, com o módulo' => [PlanCode::Profissional, '80.00', '40.00'],
+    ]);
+
+    it('não conta nem soma as faltas de outra clínica', function (): void {
+        $outraClinica = Clinic::factory()->create(['timezone' => DASHBOARD_TIMEZONE]);
+        $gerenteDaOutra = dashboardMember($outraClinica, 'admin');
+
+        dashboardAppointment($this->clinic, '2026-06-10 09:00:00', AppointmentStatus::NoShow, ['price' => 10.0]);
+        dashboardAppointment($outraClinica, '2026-06-10 09:00:00', AppointmentStatus::NoShow, ['price' => 700.0]);
+        dashboardAppointment($outraClinica, '2026-06-11 09:00:00', AppointmentStatus::NoShow, ['price' => 700.0]);
+        dashboardAppointment($outraClinica, '2026-05-10 09:00:00', AppointmentStatus::NoShow, ['price' => 500.0]);
+
+        Passport::actingAs($this->admin);
+        $this->getJson(DASHBOARD_URL)->assertOk()->assertJsonPath('data.month.no_show', dashboardNoShow(1, '10.00'));
+
+        Passport::actingAs($gerenteDaOutra);
+        $this->getJson(DASHBOARD_URL)->assertOk()->assertJsonPath('data.month.no_show', dashboardNoShow(2, '1400.00', 1, '500.00', 100));
+    });
 });
 
 describe('GET /api/v1/dashboard — agendamentos recusados por conflito no mês', function (): void {
@@ -420,7 +498,7 @@ describe('GET /api/v1/dashboard — comparação com o período anterior', funct
         dashboardAppointment($this->clinic, '2026-04-30 23:30:00', AppointmentStatus::Completed);
         dashboardAppointment($this->clinic, '2026-05-01 00:00:00', AppointmentStatus::Completed);
         dashboardAppointment($this->clinic, '2026-05-10 09:00:00', AppointmentStatus::Cancelled);
-        dashboardAppointment($this->clinic, '2026-05-12 09:00:00', AppointmentStatus::NoShow);
+        dashboardAppointment($this->clinic, '2026-05-12 09:00:00', AppointmentStatus::NoShow, ['price' => 120.0]);
         dashboardAppointment($this->clinic, '2026-05-15 23:30:00', AppointmentStatus::Completed);
         dashboardAppointment($this->clinic, '2026-05-16 00:00:00', AppointmentStatus::Completed);
 
@@ -433,7 +511,7 @@ describe('GET /api/v1/dashboard — comparação com o período anterior', funct
 
         $this->getJson(DASHBOARD_URL)
             ->assertOk()
-            ->assertJsonPath('data.month', dashboardMonth(4, 2, 50));
+            ->assertJsonPath('data.month', dashboardMonth(4, 2, 50, dashboardNoShow(0, '0.00', 1, '120.00', -100)));
     });
 
     it('corta o mês anterior no dia local de hoje quando em UTC já é o dia seguinte', function (): void {
@@ -614,8 +692,10 @@ describe('GET /api/v1/dashboard — recursos desativados com agenda pela frente'
 });
 
 describe('GET /api/v1/dashboard — forma do payload', function (): void {
-    it('muda só a receita entre o papel que alcança o financeiro e o que não alcança', function (): void {
+    it('muda só os valores em dinheiro entre o papel que alcança o financeiro e o que não alcança', function (): void {
         dashboardAppointment($this->clinic, '2026-06-15 09:00:00', AppointmentStatus::Completed, ['price' => 300.0]);
+        dashboardAppointment($this->clinic, '2026-06-10 09:00:00', AppointmentStatus::NoShow, ['price' => 150.0]);
+        dashboardAppointment($this->clinic, '2026-05-10 09:00:00', AppointmentStatus::NoShow, ['price' => 90.0]);
 
         $payloads = array_map(function (string $role): array {
             Passport::actingAs(dashboardMember($this->clinic, $role));
@@ -625,8 +705,11 @@ describe('GET /api/v1/dashboard — forma do payload', function (): void {
 
         $semReceita = $payloads[0];
         $semReceita['today']['revenue'] = null;
+        $semReceita['month']['no_show']['amount'] = null;
+        $semReceita['month']['no_show']['comparison']['amount'] = null;
 
         expect($payloads[0]['today']['revenue'])->toBe(['today' => 300, 'previous' => 0, 'delta_percent' => null])
+            ->and($payloads[0]['month']['no_show'])->toBe(dashboardNoShow(1, '150.00', 1, '90.00', 0))
             ->and($payloads[1]['today']['revenue'])->toBeNull()
             ->and($payloads[1])->toBe($semReceita);
     });
@@ -641,6 +724,11 @@ describe('GET /api/v1/dashboard — custo no banco', function (): void {
 
         foreach (range(1, 12) as $hora) {
             dashboardAppointment($movimentada, sprintf('2026-06-15 %02d:00:00', $hora), AppointmentStatus::Completed);
+        }
+
+        foreach (range(1, 6) as $dia) {
+            dashboardAppointment($movimentada, sprintf('2026-06-%02d 09:00:00', $dia), AppointmentStatus::NoShow);
+            dashboardAppointment($movimentada, sprintf('2026-05-%02d 09:00:00', $dia), AppointmentStatus::NoShow);
         }
 
         foreach (range(1, 3) as $ignorado) {
@@ -660,6 +748,8 @@ describe('GET /api/v1/dashboard — custo no banco', function (): void {
 
         expect($painel->json('data.today.total'))->toBe(12)
             ->and($painel->json('data.inactive_resources'))->toHaveCount(9)
+            ->and($painel->json('data.month.no_show.count'))->toBe(6)
+            ->and($painel->json('data.month.no_show.comparison.count'))->toBe(6)
             ->and($comVolume)->toBe($enxuta);
     });
 });

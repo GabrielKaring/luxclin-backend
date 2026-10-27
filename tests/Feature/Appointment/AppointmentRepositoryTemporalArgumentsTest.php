@@ -154,6 +154,7 @@ it('responde igual para o mesmo instante em Carbon mutável e em CarbonImmutable
             'sumCompletedPriceBetween' => $this->repository->sumCompletedPriceBetween($this->clinic->id, $from, $until),
             'sumCompletedPriceByDayBetween' => $this->repository->sumCompletedPriceByDayBetween($this->clinic->id, $from, $until, 'UTC'),
             'sumCompletedPriceByProcedureBetween' => $this->repository->sumCompletedPriceByProcedureBetween($this->clinic->id, $from, $until),
+            'countAndSumPriceWithStatusBetween' => $this->repository->countAndSumPriceWithStatusBetween($this->clinic->id, AppointmentStatus::Completed, $from, $until),
         };
     };
 
@@ -179,6 +180,7 @@ it('responde igual para o mesmo instante em Carbon mutável e em CarbonImmutable
     'sumCompletedPriceBetween',
     'sumCompletedPriceByDayBetween',
     'sumCompletedPriceByProcedureBetween',
+    'countAndSumPriceWithStatusBetween',
 ]);
 
 it('não altera o Carbon mutável recebido como limite do período', function (): void {
@@ -192,6 +194,7 @@ it('não altera o Carbon mutável recebido como limite do período', function ()
     $this->repository->openStartingAfter($this->clinic->id, $from);
     $this->repository->upcomingOpenForProfessional($this->clinic->id, $this->professional->id, $from, 10);
     $this->repository->countByStatusBetween($this->clinic->id, $from, $until, $this->professional->id);
+    $this->repository->countAndSumPriceWithStatusBetween($this->clinic->id, AppointmentStatus::Completed, $from, $until);
     $this->repository->firstOverlap($this->clinic->id, 'professional_id', $this->professional->id, $from, $until);
 
     expect($from->toDateTimeString())->toBe('2026-05-01 00:00:00')

@@ -8159,7 +8159,7 @@ paths:
     get:
       summary: 'Painel administrativo'
       operationId: painelAdministrativo
-      description: 'Indicadores operacionais da clínica autenticada, com dia e mês no fuso da própria clínica. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. comparison repete a contagem do dia anterior, com o delta absoluto e o percentual — nulo quando ontem não teve atendimento, porque sair de zero não tem variação definida. inactive_resources lista sala, equipamento ou procedimento desativado que ainda tem atendimento marcado. occupancy traz a taxa do dia e a de cada sala ativa, nula em dia fechado; occupancy.comparison traz a taxa de ontem e a diferença em pontos, nula quando um dos dois dias está fechado. month.procedures_completed conta os procedimentos concluídos do mês inteiro; month.comparison traz os concluídos do mês anterior do dia 1º até o mesmo dia de hoje — limitado ao último dia dele —, e o delta_percent compara esse número com o mesmo trecho do mês corrente, do dia 1º até hoje, nulo quando o mês anterior não teve nenhum. month.conflicts_blocked conta os agendamentos que a agenda recusou neste mês, na criação ou na edição pela equipe, por profissional, sala ou equipamento já ocupado; repetir a mesma tentativa (mesma pessoa, recurso e horário pedido) conta uma vez. revenue traz a receita realizada do dia e só chega a quem tem financial.view-reports; para os demais vem nula, sem mudar a forma da resposta. O relatório financeiro continua sendo o lugar do faturamento detalhado'
+      description: 'Indicadores operacionais da clínica autenticada, com dia e mês no fuso da própria clínica. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. comparison repete a contagem do dia anterior, com o delta absoluto e o percentual — nulo quando ontem não teve atendimento, porque sair de zero não tem variação definida. inactive_resources lista sala, equipamento ou procedimento desativado que ainda tem atendimento marcado. occupancy traz a taxa do dia e a de cada sala ativa, nula em dia fechado; occupancy.comparison traz a taxa de ontem e a diferença em pontos, nula quando um dos dois dias está fechado. month.procedures_completed conta os procedimentos concluídos do mês inteiro; month.comparison traz os concluídos do mês anterior do dia 1º até o mesmo dia de hoje — limitado ao último dia dele —, e o delta_percent compara esse número com o mesmo trecho do mês corrente, do dia 1º até hoje, nulo quando o mês anterior não teve nenhum. month.conflicts_blocked conta os agendamentos que a agenda recusou neste mês, na criação ou na edição pela equipe, por profissional, sala ou equipamento já ocupado; repetir a mesma tentativa (mesma pessoa, recurso e horário pedido) conta uma vez. month.no_show conta as faltas do mês até hoje e soma em amount o preço gravado em cada atendimento com falta, em string com duas casas decimais ("0.00" sem falta); month.no_show.comparison traz o mesmo do mês anterior do dia 1º até o mesmo dia de hoje, e o delta_percent compara as contagens, nulo quando o mês anterior não teve falta. Os dois amount só chegam a quem tem financial.view-reports; para os demais vêm nulos, e as contagens continuam. revenue traz a receita realizada do dia e só chega a quem tem financial.view-reports; para os demais vem nula, sem mudar a forma da resposta. O relatório financeiro continua sendo o lugar do faturamento detalhado'
       parameters: []
       responses:
         200:
@@ -8218,6 +8218,14 @@ paths:
                         procedures_completed: 25
                         delta_percent: 36
                       conflicts_blocked: 4
+                      no_show:
+                        count: 4
+                        amount: '640.00'
+                        comparison:
+                          period: 2026-07
+                          count: 6
+                          amount: '900.00'
+                          delta_percent: -33
                     inactive_resources:
                       -
                         type: room
@@ -8376,6 +8384,38 @@ paths:
                           conflicts_blocked:
                             type: integer
                             example: 4
+                          no_show:
+                            type: object
+                            properties:
+                              count:
+                                type: integer
+                                example: 4
+                              amount:
+                                type: string
+                                example: '640.00'
+                                description: 'Soma do preço gravado nos atendimentos com falta do mês até hoje, com duas casas decimais ("0.00" sem falta). Nulo para quem não tem financial.view-reports'
+                                nullable: true
+                              comparison:
+                                type: object
+                                properties:
+                                  period:
+                                    type: string
+                                    example: 2026-07
+                                  count:
+                                    type: integer
+                                    example: 6
+                                  amount:
+                                    type: string
+                                    example: '900.00'
+                                    description: 'Soma do preço gravado nos atendimentos com falta do mês anterior, do dia 1º até o mesmo dia de hoje, com duas casas decimais. Nulo para quem não tem financial.view-reports'
+                                    nullable: true
+                                  delta_percent:
+                                    type: integer
+                                    example: -33
+                                required:
+                                  - amount
+                            required:
+                              - amount
                       inactive_resources:
                         type: array
                         example:
@@ -8493,7 +8533,7 @@ paths:
     get:
       summary: 'Painel do profissional'
       operationId: painelDoProfissional
-      description: 'Indicadores do próprio profissional autenticado, com dia e mês no fuso da clínica. Não recebe parâmetro: os números são sempre de quem chama, nunca de um colega. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. upcoming lista os próximos cinco atendimentos ainda em aberto a partir de agora, sem se limitar ao dia de hoje, e cliente ou procedimento removido depois do agendamento vem nulo. O único valor em dinheiro é today.commission_amount, a comissão de quem chama no dia; o resto do faturamento sai dos endpoints do módulo financeiro'
+      description: 'Indicadores do próprio profissional autenticado, com dia e mês no fuso da clínica. Não recebe parâmetro: os números são sempre de quem chama, nunca de um colega. O total do dia soma todos os status, inclusive cancelados e faltas, e by_status traz todos os casos, zerados quando não houve ocorrência. upcoming lista os próximos cinco atendimentos ainda em aberto a partir de agora, sem se limitar ao dia de hoje, e cliente ou procedimento removido depois do agendamento vem nulo. Os únicos valores em dinheiro são today.commission_amount e month.commission_amount, a comissão de quem chama no dia e no mês; o resto do faturamento sai dos endpoints do módulo financeiro'
       parameters: []
       responses:
         200:
@@ -8530,6 +8570,7 @@ paths:
                     month:
                       period: 2026-08
                       procedures_completed: 42
+                      commission_amount: '3250.00'
                 properties:
                   data:
                     type: object
@@ -8627,6 +8668,13 @@ paths:
                           procedures_completed:
                             type: integer
                             example: 42
+                          commission_amount:
+                            type: string
+                            example: '3250.00'
+                            description: 'Soma das comissões, abertas e pagas, de quem chama no período month.period, o mesmo recorte do extrato de comissões, com duas casas decimais ("0.00" sem comissão no mês). Nulo quando a clínica não usa comissão (uses_commission), quando o plano não tem o módulo financeiro ou quando quem chama não tem financial.view-own-commissions'
+                            nullable: true
+                        required:
+                          - commission_amount
       tags:
         - Painel
   /api/v1/settings/permissions:
