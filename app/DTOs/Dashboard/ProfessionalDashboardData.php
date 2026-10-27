@@ -8,8 +8,8 @@ use App\Models\Appointment;
 use Illuminate\Support\Collection;
 
 /**
- * Indicadores da primeira tela de quem atende: o dia dele, o que vem a seguir e
- * o que ele fechou no mês.
+ * Indicadores da primeira tela de quem atende: o dia dele, com a comissão do
+ * dia quando ele pode vê-la, o que vem a seguir e o que ele fechou no mês.
  *
  * Os três blocos viajam juntos porque descrevem o mesmo profissional na mesma
  * clínica. Separá-los faria a borda decidir de novo de quem são os números, que
@@ -25,6 +25,7 @@ readonly class ProfessionalDashboardData
         public string $date,
         public int $todayTotal,
         public array $countsByStatus,
+        public ?string $commissionAmount,
         public Collection $upcoming,
         public string $period,
         public int $proceduresCompleted,

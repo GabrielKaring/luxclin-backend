@@ -25,7 +25,8 @@ Os três estão à venda. O `PlanCode::isSellable` e a regra `PlanOnSale` contin
 que saia de venda: o checkout e a troca recusam esse plano com `422` em `details.plan`.
 
 - **`financial`**: comissões, relatórios financeiros, exportações financeiras, o extrato de comissões do
-  profissional e o faturamento do painel.
+  profissional, o faturamento do painel e a comissão do dia no painel do profissional
+  (`today.commission_amount`, nula sem o módulo).
 - **`client_portal`**: o autocadastro público do portal e as rotas autenticadas do paciente (perfil,
   agenda, histórico). A LGPD do titular fica fora do módulo: os pedidos de privacidade não dependem de
   plano.

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repositories\Contracts;
 
 use App\Models\Commission;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 
@@ -42,6 +43,8 @@ interface CommissionRepositoryInterface
      * @return array<string, float> professional_id => soma das comissões do período
      */
     public function sumAmountsByProfessionalForPeriod(string $clinicId, string $period): array;
+
+    public function sumAmountForProfessionalStartingBetween(string $clinicId, string $professionalId, CarbonInterface $from, CarbonInterface $until): float;
 
     public function existsForPeriod(string $clinicId, string $period): bool;
 

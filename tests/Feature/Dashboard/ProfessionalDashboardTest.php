@@ -3,13 +3,17 @@
 declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
+use App\Enums\CommissionStatus;
+use App\Enums\PlanCode;
 use App\Models\Appointment;
 use App\Models\Clinic;
+use App\Models\Commission;
 use App\Models\Procedure;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Passport\Passport;
+use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 
 uses(RefreshDatabase::class);
@@ -55,6 +59,27 @@ function proDashboardAppointment(
     ]);
 }
 
+function proDashboardCommission(
+    Clinic $clinic,
+    User $professional,
+    string $localMoment,
+    string $amount,
+    CommissionStatus $status = CommissionStatus::Open,
+): Commission {
+    $appointment = proDashboardAppointment($clinic, $professional, $localMoment, AppointmentStatus::Completed);
+
+    return Commission::factory()->create([
+        'clinic_id' => $clinic->id,
+        'appointment_id' => $appointment->id,
+        'professional_id' => $professional->id,
+        'procedure_id' => $appointment->procedure_id,
+        'amount' => $amount,
+        'period' => proDashboardLocal($clinic, $localMoment)->setTimezone($clinic->timezone)->format('Y-m'),
+        'status' => $status,
+        'paid_at' => $status === CommissionStatus::Paid ? now() : null,
+    ]);
+}
+
 function proDashboardCounts(array $overrides = []): array
 {
     return [...array_fill_keys(AppointmentStatus::values(), 0), ...$overrides];
@@ -80,6 +105,7 @@ describe('GET /api/v1/dashboard/professional', function (): void {
                 'date' => '2026-06-15',
                 'total' => 1,
                 'by_status' => proDashboardCounts(['confirmed' => 1]),
+                'commission_amount' => '0.00',
             ])
             ->and($data['month'])->toBe(['period' => '2026-06', 'procedures_completed' => 0])
             ->and($data['upcoming'])->toHaveCount(1);
@@ -130,7 +156,7 @@ describe('GET /api/v1/dashboard/professional', function (): void {
         $this->getJson(PRO_DASHBOARD_URL)
             ->assertOk()
             ->assertExactJson(['data' => [
-                'today' => ['date' => '2026-06-15', 'total' => 0, 'by_status' => proDashboardCounts()],
+                'today' => ['date' => '2026-06-15', 'total' => 0, 'by_status' => proDashboardCounts(), 'commission_amount' => '0.00'],
                 'upcoming' => [],
                 'month' => ['period' => '2026-06', 'procedures_completed' => 0],
             ]]);
@@ -242,5 +268,108 @@ describe('GET /api/v1/dashboard/professional — acesso', function (): void {
 
         expect($data['today']['total'])->toBe(1)
             ->and(array_column($data['upcoming'], 'id'))->toBe([$doOwner->id]);
+    });
+});
+
+describe('GET /api/v1/dashboard/professional — comissão do dia', function (): void {
+    it('soma as comissões abertas e pagas da profissional no dia, em string com duas casas', function (): void {
+        proDashboardCommission($this->clinic, $this->professional, '2026-06-15 09:00:00', '99.90', CommissionStatus::Open);
+        proDashboardCommission($this->clinic, $this->professional, '2026-06-15 10:00:00', '50.10', CommissionStatus::Paid);
+
+        Passport::actingAs($this->professional);
+
+        $this->getJson(PRO_DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonPath('data.today.commission_amount', '150.00');
+    });
+
+    it('conta a comissão pelo dia de início do atendimento no fuso da clínica', function (string $localMoment, string $esperado): void {
+        proDashboardCommission($this->clinic, $this->professional, $localMoment, '10.00');
+
+        Passport::actingAs($this->professional);
+
+        $this->getJson(PRO_DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonPath('data.today.commission_amount', $esperado);
+    })->with([
+        'último segundo de ontem, já hoje em UTC' => ['2026-06-14 23:59:59', '0.00'],
+        'meia-noite de hoje' => ['2026-06-15 00:00:00', '10.00'],
+        'último segundo de hoje, já amanhã em UTC' => ['2026-06-15 23:59:59', '10.00'],
+        'meia-noite de amanhã' => ['2026-06-16 00:00:00', '0.00'],
+    ]);
+
+    it('não soma a comissão de colega da mesma clínica', function (): void {
+        $colega = proDashboardMember($this->clinic, 'professional');
+
+        proDashboardCommission($this->clinic, $this->professional, '2026-06-15 09:00:00', '10.00');
+        proDashboardCommission($this->clinic, $colega, '2026-06-15 09:00:00', '70.00');
+
+        Passport::actingAs($this->professional);
+
+        $this->getJson(PRO_DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonPath('data.today.commission_amount', '10.00');
+    });
+
+    it('não soma a comissão de outra clínica gravada com o mesmo professional_id', function (): void {
+        $outraClinica = Clinic::factory()->create(['timezone' => PRO_DASHBOARD_TIMEZONE]);
+
+        proDashboardCommission($this->clinic, $this->professional, '2026-06-15 09:00:00', '10.00');
+        proDashboardCommission($outraClinica, $this->professional, '2026-06-15 10:00:00', '70.00');
+
+        Passport::actingAs($this->professional);
+
+        $this->getJson(PRO_DASHBOARD_URL)
+            ->assertOk()
+            ->assertJsonPath('data.today.commission_amount', '10.00');
+    });
+
+    it('devolve a comissão nula, com a chave presente, quando a clínica não usa comissão', function (): void {
+        $this->clinic->update(['uses_commission' => false]);
+        proDashboardCommission($this->clinic, $this->professional, '2026-06-15 09:00:00', '10.00');
+
+        Passport::actingAs($this->professional);
+
+        $today = $this->getJson(PRO_DASHBOARD_URL)->assertOk()->json('data.today');
+
+        expect($today)->toHaveKey('commission_amount')
+            ->and($today['commission_amount'])->toBeNull();
+    });
+
+    it('mostra a comissão só quando o plano tem o módulo financeiro, com a limitação de módulos ligada', function (PlanCode $plan, ?string $esperado): void {
+        config(['billing.enforce_modules' => true]);
+        $clinic = Clinic::factory()->subscribed($plan)->create(['timezone' => PRO_DASHBOARD_TIMEZONE, 'uses_commission' => true]);
+        $professional = proDashboardMember($clinic, 'professional');
+        proDashboardCommission($clinic, $professional, '2026-06-15 09:00:00', '10.00');
+
+        Passport::actingAs($professional);
+
+        $today = $this->getJson(PRO_DASHBOARD_URL)->assertOk()->json('data.today');
+
+        expect($today)->toHaveKey('commission_amount')
+            ->and($today['commission_amount'])->toBe($esperado);
+    })->with([
+        'Essencial, sem o módulo' => [PlanCode::Essencial, null],
+        'Profissional, com o módulo' => [PlanCode::Profissional, '10.00'],
+    ]);
+
+    it('devolve a comissão nula sem a permissão de ver a própria comissão, mantendo o resto do painel', function (): void {
+        proDashboardCommission($this->clinic, $this->professional, '2026-06-15 09:00:00', '10.00');
+        proDashboardAppointment($this->clinic, $this->professional, '2026-06-15 15:00:00', AppointmentStatus::Confirmed);
+        Role::query()->where('clinic_id', $this->clinic->id)->where('name', 'professional')->sole()
+            ->revokePermissionTo('financial.view-own-commissions');
+
+        Passport::actingAs($this->professional->fresh());
+
+        $data = $this->getJson(PRO_DASHBOARD_URL)->assertOk()->json('data');
+
+        expect($data['today'])->toBe([
+            'date' => '2026-06-15',
+            'total' => 2,
+            'by_status' => proDashboardCounts(['completed' => 1, 'confirmed' => 1]),
+            'commission_amount' => null,
+        ])
+            ->and($data['month'])->toBe(['period' => '2026-06', 'procedures_completed' => 1])
+            ->and($data['upcoming'])->toHaveCount(1);
     });
 });
