@@ -48,7 +48,7 @@ class DashboardService
      *         by_status: array<string, int>,
      *         comparison: array{date: string, total: int, by_status: array<string, int>, delta: int, delta_percent: int|null},
      *         occupancy: array{rate: int|null, busy_minutes: int, available_minutes: int, rooms: list<array{id: string, name: string, rate: int|null, busy_minutes: int}>, comparison: array{date: string, rate: int|null, delta_points: int|null}},
-     *         revenue: array{today: float, previous: float, delta_percent: int|null}|null
+     *         revenue: array{today: string, previous: string, delta_percent: int|null}|null
      *     },
      *     month: array{period: string, procedures_completed: int, comparison: array{period: string, procedures_completed: int, delta_percent: int|null}, conflicts_blocked: int, no_show: array{count: int, amount: string|null, comparison: array{period: string, count: int, amount: string|null, delta_percent: int|null}}},
      *     inactive_resources: list<array{type: value-of<ClinicResourceType>, id: string, name: string}>
@@ -90,7 +90,7 @@ class DashboardService
     }
 
     /**
-     * @return array{today: float, previous: float, delta_percent: int|null}|null
+     * @return array{today: string, previous: string, delta_percent: int|null}|null
      */
     private function revenue(User $actor, DayPeriod $day, DayPeriod $yesterday): ?array
     {
@@ -102,8 +102,8 @@ class DashboardService
         $previous = $this->appointments->sumCompletedPriceBetween($actor->clinic_id, $yesterday->start, $yesterday->end());
 
         return [
-            'today' => $today,
-            'previous' => $previous,
+            'today' => Money::decimal($today),
+            'previous' => Money::decimal($previous),
             'delta_percent' => Delta::percent($today, $previous),
         ];
     }

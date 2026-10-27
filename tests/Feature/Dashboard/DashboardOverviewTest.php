@@ -135,7 +135,7 @@ function dashboardCloseOn(Clinic $clinic, Weekday $weekday): void
         ->update(['is_open' => false, 'opening_time' => null, 'closing_time' => null]);
 }
 
-function dashboardRevenue(float $today = 0.0, float $previous = 0.0, ?int $deltaPercent = null): array
+function dashboardRevenue(string $today = '0.00', string $previous = '0.00', ?int $deltaPercent = null): array
 {
     return ['today' => $today, 'previous' => $previous, 'delta_percent' => $deltaPercent];
 }
@@ -184,7 +184,7 @@ describe('GET /api/v1/dashboard', function (): void {
                         'delta_percent' => null,
                     ],
                     'occupancy' => dashboardEmptyOccupancy(),
-                    'revenue' => dashboardRevenue(200.0),
+                    'revenue' => dashboardRevenue('200.00'),
                 ],
                 'month' => dashboardMonth(2, noShow: dashboardNoShow(1, '100.00')),
                 'inactive_resources' => [],
@@ -215,18 +215,18 @@ describe('GET /api/v1/dashboard', function (): void {
             ->assertJsonPath('data.today.comparison.delta_percent', 25);
     });
 
-    it('soma a receita realizada do dia e compara com a do dia anterior', function (): void {
+    it('soma a receita realizada do dia com centavos e compara com a do dia anterior', function (): void {
         dashboardAppointment($this->clinic, '2026-06-14 09:00:00', AppointmentStatus::Completed, ['price' => 400.0]);
         dashboardAppointment($this->clinic, '2026-06-15 09:00:00', AppointmentStatus::Completed, ['price' => 300.0]);
-        dashboardAppointment($this->clinic, '2026-06-15 10:00:00', AppointmentStatus::Completed, ['price' => 200.0]);
+        dashboardAppointment($this->clinic, '2026-06-15 10:00:00', AppointmentStatus::Completed, ['price' => 200.5]);
         dashboardAppointment($this->clinic, '2026-06-15 11:00:00', AppointmentStatus::Pending, ['price' => 900.0]);
 
         Passport::actingAs($this->admin);
 
         $this->getJson(DASHBOARD_URL)
             ->assertOk()
-            ->assertJsonPath('data.today.revenue.today', 500)
-            ->assertJsonPath('data.today.revenue.previous', 400)
+            ->assertJsonPath('data.today.revenue.today', '500.50')
+            ->assertJsonPath('data.today.revenue.previous', '400.00')
             ->assertJsonPath('data.today.revenue.delta_percent', 25);
     });
 
@@ -283,7 +283,8 @@ describe('GET /api/v1/dashboard', function (): void {
         $this->getJson(DASHBOARD_URL)
             ->assertOk()
             ->assertJsonPath('data.today.total', 1)
-            ->assertJsonPath('data.today.by_status', dashboardCounts(['pending' => 1]));
+            ->assertJsonPath('data.today.by_status', dashboardCounts(['pending' => 1]))
+            ->assertJsonPath('data.today.revenue', dashboardRevenue());
     });
 
     it('não conta agendamento excluído', function (): void {
@@ -708,7 +709,7 @@ describe('GET /api/v1/dashboard — forma do payload', function (): void {
         $semReceita['month']['no_show']['amount'] = null;
         $semReceita['month']['no_show']['comparison']['amount'] = null;
 
-        expect($payloads[0]['today']['revenue'])->toBe(['today' => 300, 'previous' => 0, 'delta_percent' => null])
+        expect($payloads[0]['today']['revenue'])->toBe(dashboardRevenue('300.00'))
             ->and($payloads[0]['month']['no_show'])->toBe(dashboardNoShow(1, '150.00', 1, '90.00', 0))
             ->and($payloads[1]['today']['revenue'])->toBeNull()
             ->and($payloads[1])->toBe($semReceita);
