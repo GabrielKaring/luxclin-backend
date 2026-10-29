@@ -89,7 +89,7 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->where('clinic_id', $clinicId)
             ->overlapping($from, $to)
             ->when($professionalId, fn ($q) => $q->where('professional_id', $professionalId))
-            ->with(['client', 'professional', 'procedure', 'room', 'equipment'])
+            ->with(['client', 'professional', 'procedure', 'room', 'equipment', 'reminder'])
             ->orderBy('starts_at')
             ->get();
     }
@@ -412,7 +412,7 @@ class AppointmentRepository implements AppointmentRepositoryInterface
     public function inProgressEndedBefore(string $clinicId, CarbonInterface $endedBefore, ?string $professionalId, int $limit): Collection
     {
         return $this->inProgressEndedBeforeQuery($clinicId, $endedBefore, $professionalId)
-            ->with(['client', 'professional', 'procedure', 'room', 'equipment'])
+            ->with(['client', 'professional', 'procedure', 'room', 'equipment', 'reminder'])
             ->orderBy('starts_at')
             ->orderBy('id')
             ->limit($limit)

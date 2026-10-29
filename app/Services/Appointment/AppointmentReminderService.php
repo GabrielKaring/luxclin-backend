@@ -194,7 +194,7 @@ class AppointmentReminderService
         $token = $clinic->notify_appointment_confirmation ? Str::random(self::TOKEN_LENGTH) : null;
         $this->reminders->storeToken($reminder, $token);
 
-        $notification = new AppointmentReminderNotification($clinic->name, $clinic->timezone, $appointment->starts_at, $token);
+        $notification = new AppointmentReminderNotification($clinic->name, $clinic->timezone, $appointment->starts_at, $token, $this->replyToOf($clinic));
 
         try {
             Notifier::route('mail', $email)->notifyNow($notification);
@@ -220,6 +220,14 @@ class AppointmentReminderService
         return $appointment->starts_at->greaterThanOrEqualTo($tomorrow->start)
             && $appointment->starts_at->lessThan($tomorrow->end())
             && $this->access->allowsWrites($clinic);
+    }
+
+    // Sem e-mail válido da clínica, vale o Reply-To global.
+    private function replyToOf(Clinic $clinic): ?string
+    {
+        $email = trim((string) $clinic->email);
+
+        return filter_var($email, FILTER_VALIDATE_EMAIL) === false ? null : $email;
     }
 
     private function recipientOf(Appointment $appointment): ?string

@@ -27,6 +27,7 @@ ela funciona por dentro, sempre apontando para os arquivos reais do código.
 | 18 | [Teste gratuito: ciclo de vida da clínica em teste](18-teste-gratuito-ciclo-de-vida.md) | Estados de acesso, o bloqueio de escrita `TRIAL_EXPIRED`, a rotina que lembra, vence, avisa e elimina, e o que a eliminação apaga e deixa para trás |
 | 19 | [Assinatura e cobrança: planos, régua de acesso e o gateway](19-assinatura-e-cobranca.md) | Planos e módulos pagos, a régua `past_due` → `suspended` → `blocked`, checkout e webhook da AbacatePay, renovação, troca de plano, cancelamento, e-mails da cobrança e os riscos aceitos |
 | 20 | [Tempo real: Reverb e o WebSocket](20-tempo-real-websocket.md) | O servidor de WebSocket, por onde o navegador entra no host da API, quem assina qual canal e o que limita essa exposição |
+| 21 | [Lembrete e confirmação de presença por e-mail](21-lembrete-e-confirmacao-por-email.md) | A rotina da véspera, quem recebe, a marca `reminder` na agenda e os motivos, o orçamento sobre o contador de e-mails enviados, o link de confirmação pública com os seus códigos e o rodapé da clínica |
 
 Os requisitos funcionais, as user stories, os requisitos não funcionais e a matriz de rastreabilidade
 estão em [`docs/requisitos/`](../requisitos/README.md).

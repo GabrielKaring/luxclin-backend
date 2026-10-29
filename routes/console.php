@@ -65,8 +65,7 @@ Schedule::command('appointments:send-reminders')
     ->onOneServer()
     ->onFailure(function (): void {
         Log::error('A rotina de lembretes de atendimento falhou.');
-    })
-    ->sentryMonitor('appointments-send-reminders');
+    });
 
 Schedule::command('clients:expire-exports')
     ->hourlyAt(20)

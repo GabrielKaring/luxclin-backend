@@ -635,7 +635,7 @@ class AppointmentSchedulingService
                 'cancellation_reason' => $reason,
                 'late_cancellation' => now()->diffInHours($appointment->starts_at, false) < self::LATE_CANCELLATION_HOURS,
                 'review_reason' => null,
-            ]);
+            ])->load('reminder');
         });
     }
 
@@ -651,7 +651,7 @@ class AppointmentSchedulingService
             $actor,
             $id,
             fn (Appointment $appointment): Appointment => $this->applyConfirmation($appointment)
-                ->load(['client', 'professional', 'procedure', 'room']),
+                ->load(['client', 'professional', 'procedure', 'room', 'reminder']),
         );
     }
 
@@ -692,7 +692,7 @@ class AppointmentSchedulingService
             return $this->appointments->update($appointment, [
                 'status' => AppointmentStatus::NoShow,
                 'review_reason' => null,
-            ])->load(['client', 'professional', 'procedure', 'room']);
+            ])->load(['client', 'professional', 'procedure', 'room', 'reminder']);
         });
     }
 
@@ -718,7 +718,7 @@ class AppointmentSchedulingService
             return $this->appointments->update($appointment, [
                 'status' => AppointmentStatus::InProgress,
                 'review_reason' => null,
-            ])->load(['client', 'professional', 'procedure', 'room']);
+            ])->load(['client', 'professional', 'procedure', 'room', 'reminder']);
         });
     }
 

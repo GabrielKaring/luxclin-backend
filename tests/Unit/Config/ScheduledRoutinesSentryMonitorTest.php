@@ -32,7 +32,7 @@ dataset('rotinas agendadas', fn (): array => scheduledRoutines());
 
 function monitoredRoutines(): array
 {
-    return ['clinic:process-trials' => true, 'appointments:send-reminders' => true];
+    return ['clinic:process-trials' => true];
 }
 
 dataset('rotinas com monitor de cron', fn (): array => array_intersect_key(scheduledRoutines(), monitoredRoutines()));

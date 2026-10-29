@@ -10,15 +10,19 @@
 {!! $slot !!}
 
 {{-- Subcopy --}}
+@if (isset($subcopy) || ! $clinicFooter)
 <x-slot:subcopy>
 <x-mail::subcopy>
 @isset($subcopy)
 {!! $subcopy !!}
 
 @endisset
+@unless ($clinicFooter)
 Precisa de ajuda? Responda este e-mail ou escreva para [{{ config('mail.brand.support_address') }}](mailto:{{ config('mail.brand.support_address') }}).
+@endunless
 </x-mail::subcopy>
 </x-slot:subcopy>
+@endif
 
 {{-- Footer --}}
 <x-slot:footer>

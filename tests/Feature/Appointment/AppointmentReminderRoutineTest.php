@@ -377,7 +377,7 @@ it('relança a falha do transporte para a fila tentar de novo e, esgotadas as te
         ->and(reminderOf($appointment)->reason)->toBe(AppointmentReminderReason::DeliveryFailed);
 });
 
-it('troca no lembrete o rodapé de conta associada pelo da clínica, em HTML e texto, e mantém o rodapé de conta nos outros e-mails', function (): void {
+it('troca no lembrete o rodapé de conta associada e a linha de suporte da Luxclin pelo rodapé da clínica, em HTML e texto, e mantém os dois nos outros e-mails', function (): void {
     $appointment = reminderAppointment(reminderClinic(['name' => 'Clínica Aurora']), '2026-11-04 14:00');
     $user = User::factory()->create();
 
@@ -387,15 +387,23 @@ it('troca no lembrete o rodapé de conta associada pelo da clínica, em HTML e t
     $reminder = remindersMailedTo($appointment->client->email)->first();
     $other = remindersMailedTo($user->email)->first();
 
+    $support = (string) config('mail.brand.support_address');
+
     foreach ([$reminder->getHtmlBody(), $reminder->getTextBody()] as $body) {
         expect($body)->toContain('Não quer receber? Fale com a clínica.')
-            ->not->toContain('conta associada');
+            ->not->toContain('conta associada')
+            ->not->toContain('Precisa de ajuda?')
+            ->not->toContain($support);
     }
 
     foreach ([$other->getHtmlBody(), $other->getTextBody()] as $body) {
         expect($body)->toContain('conta associada')
+            ->toContain('Precisa de ajuda?')
+            ->toContain($support)
             ->not->toContain('Não quer receber');
     }
+
+    expect($reminder->getHtmlBody())->toMatch('#class="break-all"[^>]*>https://app\.luxclin\.example/confirm-appointment\?token=#');
 });
 
 it('mostra no rodapé o nome da clínica com sublinhado e asterisco literal, sem barra invertida no texto nem ênfase no HTML', function (): void {
@@ -410,3 +418,33 @@ it('mostra no rodapé o nome da clínica com sublinhado e asterisco literal, sem
         ->not->toContain('<em>')
         ->not->toContain('<strong>');
 });
+
+function replyToOf(Email $email): array
+{
+    return array_map(fn ($address) => $address->getAddress(), $email->getReplyTo());
+}
+
+it('responde o lembrete só para o e-mail da clínica e mantém o Reply-To global nos outros e-mails', function (): void {
+    $appointment = reminderAppointment(reminderClinic(['email' => 'recepcao@aurora.example']), '2026-11-04 14:00');
+    $user = User::factory()->create();
+
+    $this->artisan('appointments:send-reminders')->assertSuccessful();
+    $user->notify(new PasswordChangedNotification($user->email));
+
+    expect(replyToOf(remindersMailedTo($appointment->client->email)->first()))->toBe(['recepcao@aurora.example'])
+        ->and(replyToOf(remindersMailedTo($user->email)->first()))->toBe([(string) config('mail.reply_to.address')]);
+});
+
+it('responde o lembrete para o Reply-To global quando o e-mail da clínica não é um endereço válido', function (?string $clinicEmail): void {
+    $appointment = reminderAppointment(reminderClinic(['email' => $clinicEmail]), '2026-11-04 14:00');
+
+    $this->artisan('appointments:send-reminders')->assertSuccessful();
+
+    expect(replyToOf(remindersMailedTo($appointment->client->email)->first()))->toBe([(string) config('mail.reply_to.address')]);
+})->with([
+    'sem e-mail' => [null],
+    'texto que não é e-mail' => ['recepcao da clinica'],
+    'só espaços' => ['   '],
+    'quebra de linha com cabeçalho injetado' => ["recepcao@aurora.example\r\nBcc: ataque@evil.example"],
+    'quebra de linha simples' => ["recepcao@aurora.example\nataque@evil.example"],
+]);

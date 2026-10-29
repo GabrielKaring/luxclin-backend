@@ -53,6 +53,11 @@ class AppointmentResource extends JsonResource
                 'id' => $this->room->id,
                 'name' => $this->room->name,
             ]),
+            'reminder' => $this->reminder === null ? null : [
+                'status' => $this->reminder->status->value,
+                'reason' => $this->reminder->reason?->value,
+                'sent_at' => $this->reminder->sent_at?->toISOString(),
+            ],
             'generates_commission' => $this->when($this->generatesCommission !== null, $this->generatesCommission),
             'created_at' => $this->created_at?->toISOString(),
         ];

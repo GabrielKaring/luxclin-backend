@@ -9,6 +9,7 @@ use App\Notifications\Messages\LuxMailMessage;
 use App\Support\MailMarkdown;
 use Carbon\CarbonInterface;
 use Illuminate\Notifications\Notification;
+use Symfony\Component\Mime\Email;
 
 class AppointmentReminderNotification extends Notification
 {
@@ -19,6 +20,7 @@ class AppointmentReminderNotification extends Notification
         private readonly string $timezone,
         private readonly CarbonInterface $startsAt,
         private readonly ?string $confirmationToken,
+        private readonly ?string $clinicReplyTo,
     ) {}
 
     public static function confirmationUrlFor(string $token): string
@@ -45,6 +47,10 @@ class AppointmentReminderNotification extends Notification
             ->line("Seu horário é amanhã, {$local->format('d/m/Y')}, às {$time}, na {$clinic}.")
             ->clinicFooter($this->clinicName)
             ->salutation("Equipe {$clinic}");
+
+        if ($this->clinicReplyTo !== null) {
+            $message->withSymfonyMessage(fn (Email $email) => $email->replyTo($this->clinicReplyTo));
+        }
 
         if ($this->confirmationToken === null) {
             return $message->line('Se não puder comparecer, avise a clínica.');

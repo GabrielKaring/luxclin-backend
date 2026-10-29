@@ -126,6 +126,11 @@ class Appointment extends Model
         return $this->hasOne(Commission::class);
     }
 
+    public function reminder(): HasOne
+    {
+        return $this->hasOne(AppointmentReminder::class);
+    }
+
     public function records(): HasMany
     {
         return $this->hasMany(ClinicalRecord::class);
