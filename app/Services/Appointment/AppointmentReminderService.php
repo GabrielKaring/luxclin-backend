@@ -161,14 +161,31 @@ class AppointmentReminderService
             return;
         }
 
-        $appointment = $this->appointments->findForClinic($reminder->clinic_id, $reminder->appointment_id);
+        $appointment = $this->dueAppointmentOrDiscard($reminder);
 
-        if ($appointment === null || ! $this->stillDue($appointment, CarbonImmutable::now())) {
-            $this->reminders->delete($reminder->id);
-
+        if ($appointment === null) {
             return;
         }
 
+        $this->sendOrMarkNotSent($reminder, $appointment);
+    }
+
+    // Atendimento que já não vale o lembrete leva a marca embora.
+    private function dueAppointmentOrDiscard(AppointmentReminder $reminder): ?Appointment
+    {
+        $appointment = $this->appointments->findForClinic($reminder->clinic_id, $reminder->appointment_id);
+
+        if ($appointment !== null && $this->stillDue($appointment, CarbonImmutable::now())) {
+            return $appointment;
+        }
+
+        $this->reminders->delete($reminder->id);
+
+        return null;
+    }
+
+    private function sendOrMarkNotSent(AppointmentReminder $reminder, Appointment $appointment): void
+    {
         $clinic = $appointment->clinic;
         $email = $this->recipientOf($appointment);
         $reason = $this->undeliverableReason($email);

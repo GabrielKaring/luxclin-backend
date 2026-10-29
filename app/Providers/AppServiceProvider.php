@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Listeners\CountSentMail;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
 use App\OAuth\Grants\ClinicOnboardingGrant;
@@ -126,6 +127,8 @@ use App\Support\Email;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
+use Illuminate\Mail\Events\MessageSent;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
@@ -232,6 +235,7 @@ class AppServiceProvider extends ServiceProvider
         $this->definePasswordPolicy();
         $this->defineAbilities();
         $this->recordWorkerHeartbeat();
+        $this->countSentMail();
         $this->forgetPlanModulesOnWrite();
     }
 
@@ -247,6 +251,11 @@ class AppServiceProvider extends ServiceProvider
     {
         TrustProxies::at((array) config('app.trusted_proxies'));
         TrustProxies::withHeaders(Request::HEADER_X_FORWARDED_FOR);
+    }
+
+    private function countSentMail(): void
+    {
+        Event::listen(MessageSent::class, CountSentMail::class);
     }
 
     private function recordWorkerHeartbeat(): void
