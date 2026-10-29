@@ -106,9 +106,11 @@ return [
     | Global "From" and "Reply-To" Addresses
     |--------------------------------------------------------------------------
     |
-    | Todo e-mail sai do noreply do domínio verificado e responde para a caixa
-    | de suporte do subcopy: o corpo convida a responder, e responder precisa
-    | chegar em alguém.
+    | Todo e-mail sai do noreply do domínio verificado e, por padrão, responde
+    | para a caixa de suporte do subcopy: o corpo convida a responder, e
+    | responder precisa chegar em alguém. O lembrete de atendimento responde
+    | para o e-mail da clínica, quando ela tem um válido
+    | (docs/arquitetura/21-lembrete-e-confirmacao-por-email.md, "O Reply-To").
     |
     */
 

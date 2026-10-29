@@ -58,6 +58,9 @@ class Clinic extends Model
         return [
             'is_active' => 'boolean',
             'uses_commission' => 'boolean',
+            'notify_appointment_reminder' => 'boolean',
+            'notify_appointment_confirmation' => 'boolean',
+            'notify_schedule_review' => 'boolean',
             'onboarding_step' => OnboardingStep::class,
             'onboarding_completed_at' => 'datetime',
             'access_status' => ClinicAccessStatus::class,

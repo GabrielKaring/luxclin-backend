@@ -267,8 +267,9 @@ elimina a clínica inteira, prontuário incluso
 `portal:discard-expired-registrations`, `appointments:send-reminders` e `clients:expire-exports`)
 não têm monitor: a falha delas sai no `Log::error` do `onFailure`, que chega ao Sentry pelo
 `sentry_logs`. Um cron do host parado aparece para elas só pelo monitor da `clinic:process-trials`,
-que roda no mesmo cron. Se um deploy anterior a esta decisão
-tiver criado os monitores das outras cinco no painel, eles são apagados à mão em Crons.
+que roda no mesmo cron. Antes da decisão de 20/10, as cinco primeiras dessa lista também mandavam
+check-in; se um deploy daquela época tiver criado os monitores delas no painel, eles são apagados à mão
+em Crons.
 
 Sem DSN (dev, CI e teste) a integração fica inativa e o agendamento roda igual, sem check-in. O
 monitor só aparece em Crons, no painel, depois da primeira execução publicada.

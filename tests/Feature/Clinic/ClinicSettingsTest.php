@@ -261,3 +261,105 @@ describe('Isolamento entre clínicas', function (): void {
         ]);
     });
 });
+
+describe('Avisos de agendamento ao paciente', function (): void {
+    it('devolve os avisos da clínica nova como booleanos, com lembrete e confirmação desligados e a revisão de agenda ligada', function (): void {
+        Passport::actingAs($this->admin);
+
+        $this->getJson('/api/v1/clinic/settings')
+            ->assertOk()
+            ->assertJsonPath('data.notifications.appointment_reminder', false)
+            ->assertJsonPath('data.notifications.appointment_confirmation', false)
+            ->assertJsonPath('data.notifications.schedule_review', true);
+    });
+
+    it('quem gerencia a clínica liga lembrete e confirmação pelo PUT, e a resposta, o banco e o GET devolvem o salvo como booleano', function (): void {
+        Passport::actingAs($this->admin);
+
+        $this->putJson('/api/v1/clinic/settings', [
+            'opening_time' => '08:00',
+            'closing_time' => '18:00',
+            'notifications' => [
+                'appointment_reminder' => 1,
+                'appointment_confirmation' => '1',
+                'schedule_review' => 0,
+            ],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.notifications.appointment_reminder', true)
+            ->assertJsonPath('data.notifications.appointment_confirmation', true)
+            ->assertJsonPath('data.notifications.schedule_review', false);
+
+        $this->assertDatabaseHas('clinics', [
+            'id' => $this->clinic->id,
+            'notify_appointment_reminder' => true,
+            'notify_appointment_confirmation' => true,
+            'notify_schedule_review' => false,
+        ]);
+
+        $this->getJson('/api/v1/clinic/settings')
+            ->assertOk()
+            ->assertJsonPath('data.notifications.appointment_reminder', true)
+            ->assertJsonPath('data.notifications.appointment_confirmation', true)
+            ->assertJsonPath('data.notifications.schedule_review', false);
+    });
+
+    it('recusa com 403 FORBIDDEN o PUT dos avisos de quem não tem settings.manage-clinic e mantém os avisos gravados', function (?string $role): void {
+        $member = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+
+        if ($role !== null) {
+            $member->assignRole($role);
+        }
+
+        Passport::actingAs($member);
+
+        $this->putJson('/api/v1/clinic/settings', [
+            'opening_time' => '08:00',
+            'closing_time' => '18:00',
+            'notifications' => [
+                'appointment_reminder' => true,
+                'appointment_confirmation' => true,
+                'schedule_review' => true,
+            ],
+        ])
+            ->assertForbidden()
+            ->assertJsonPath('code', 'FORBIDDEN');
+
+        $this->assertDatabaseHas('clinics', [
+            'id' => $this->clinic->id,
+            'notify_appointment_reminder' => false,
+            'notify_appointment_confirmation' => false,
+        ]);
+    })->with([
+        'só com settings.view-clinic' => ['receptionist'],
+        'sem papel' => [null],
+    ]);
+
+    it('recusa com 422 o aviso que não é booleano ou que falta no grupo, sem gravar nenhum deles', function (array $notifications, string $field): void {
+        Passport::actingAs($this->admin);
+
+        $this->putJson('/api/v1/clinic/settings', [
+            'opening_time' => '08:00',
+            'closing_time' => '18:00',
+            'notifications' => $notifications,
+        ])
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'VALIDATION_ERROR')
+            ->assertJsonStructure(['details' => [$field]]);
+
+        $this->assertDatabaseHas('clinics', [
+            'id' => $this->clinic->id,
+            'notify_appointment_reminder' => false,
+            'notify_appointment_confirmation' => false,
+        ]);
+    })->with([
+        'texto no lugar de booleano' => [
+            ['appointment_reminder' => 'sim', 'appointment_confirmation' => true, 'schedule_review' => true],
+            'notifications.appointment_reminder',
+        ],
+        'confirmação ausente do grupo' => [
+            ['appointment_reminder' => true, 'schedule_review' => true],
+            'notifications.appointment_confirmation',
+        ],
+    ]);
+});

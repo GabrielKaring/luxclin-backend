@@ -17,11 +17,14 @@ use App\Models\User;
 use App\Notifications\PasswordChangedNotification;
 use App\Services\Appointment\AppointmentReminderService;
 use Carbon\CarbonImmutable;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\Transport\TransportInterface;
@@ -83,6 +86,24 @@ function allMailedReminders(): int
 function reminderOf(Appointment $appointment): ?AppointmentReminder
 {
     return AppointmentReminder::query()->withoutGlobalScope('tenant')->where('appointment_id', $appointment->id)->first();
+}
+
+function refuseReminderDelivery(): void
+{
+    app('mail.manager')->extend('recusa', fn (array $config): TransportInterface => new FailingMailTransport('domínio não verificado'));
+    config(['mail.default' => 'recusa', 'mail.mailers.recusa' => ['transport' => 'recusa']]);
+    app('mail.manager')->forgetMailers();
+}
+
+function restoreReminderDelivery(): void
+{
+    config(['mail.default' => 'array']);
+    app('mail.manager')->forgetMailers();
+}
+
+function mailUsageTotal(): int
+{
+    return (int) DB::table('mail_daily_usage')->sum('sent');
 }
 
 function fillMailUsage(int $sentToday, int $sentEarlierThisMonth): void
@@ -362,9 +383,7 @@ it('relança a falha do transporte para a fila tentar de novo e, esgotadas as te
 
     $this->artisan('appointments:send-reminders')->assertSuccessful();
 
-    app('mail.manager')->extend('recusa', fn (array $config): TransportInterface => new FailingMailTransport('domínio não verificado'));
-    config(['mail.default' => 'recusa', 'mail.mailers.recusa' => ['transport' => 'recusa']]);
-    app('mail.manager')->forgetMailers();
+    refuseReminderDelivery();
 
     $job = Queue::pushed(SendAppointmentReminder::class)->first();
 
@@ -375,6 +394,57 @@ it('relança a falha do transporte para a fila tentar de novo e, esgotadas as te
 
     expect(reminderOf($appointment)->status)->toBe(AppointmentReminderStatus::NotSent)
         ->and(reminderOf($appointment)->reason)->toBe(AppointmentReminderReason::DeliveryFailed);
+});
+
+it('o worker que tenta de novo o lembrete recusado pelo transporte envia uma vez só, conta um envio e marca enviado', function (): void {
+    config(['queue.default' => 'database']);
+    $appointment = reminderAppointment(reminderClinic(), '2026-11-04 14:00');
+
+    $this->artisan('appointments:send-reminders')->assertSuccessful();
+
+    refuseReminderDelivery();
+    $this->artisan('queue:work', ['--once' => true, '--tries' => 3, '--backoff' => 0]);
+
+    expect(reminderOf($appointment)->status)->toBe(AppointmentReminderStatus::Queued)
+        ->and(DB::table('jobs')->count())->toBe(1)
+        ->and(DB::table('failed_jobs')->count())->toBe(0)
+        ->and(mailUsageTotal())->toBe(0);
+
+    restoreReminderDelivery();
+    $this->artisan('queue:work', ['--once' => true, '--tries' => 3, '--backoff' => 0]);
+
+    expect(reminderOf($appointment)->status)->toBe(AppointmentReminderStatus::Sent)
+        ->and(remindersMailedTo($appointment->client->email))->toHaveCount(1)
+        ->and(DB::table('jobs')->count())->toBe(0)
+        ->and(DB::table('failed_jobs')->count())->toBe(0)
+        ->and(mailUsageTotal())->toBe(1);
+});
+
+it('com a trava do orçamento presa por outro worker, espera e devolve o lembrete à fila sem enviar, sem contar e sem mexer na marca', function (): void {
+    Queue::fake([SendAppointmentReminder::class]);
+    $appointment = reminderAppointment(reminderClinic(), '2026-11-04 14:00');
+
+    $this->artisan('appointments:send-reminders')->assertSuccessful();
+
+    $otherWorker = Cache::lock('appointment-reminder-budget', 45);
+    expect($otherWorker->get())->toBeTrue();
+
+    Sleep::fake(syncWithCarbon: true);
+    $start = CarbonImmutable::now();
+    $job = Queue::pushed(SendAppointmentReminder::class)->first();
+
+    expect(fn () => $job->handle(app(AppointmentReminderService::class)))->toThrow(LockTimeoutException::class)
+        ->and($start->diffInSeconds(CarbonImmutable::now()))->toBeGreaterThanOrEqual(29.0)->toBeLessThanOrEqual(31.0)
+        ->and(reminderOf($appointment)->status)->toBe(AppointmentReminderStatus::Queued)
+        ->and(allMailedReminders())->toBe(0)
+        ->and(mailUsageTotal())->toBe(0);
+
+    $otherWorker->release();
+    $job->handle(app(AppointmentReminderService::class));
+
+    expect(reminderOf($appointment)->status)->toBe(AppointmentReminderStatus::Sent)
+        ->and(allMailedReminders())->toBe(1)
+        ->and(mailUsageTotal())->toBe(1);
 });
 
 it('troca no lembrete o rodapé de conta associada e a linha de suporte da Luxclin pelo rodapé da clínica, em HTML e texto, e mantém os dois nos outros e-mails', function (): void {
