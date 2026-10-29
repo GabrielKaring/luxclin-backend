@@ -8,10 +8,13 @@ use App\Notifications\InviteUserNotification;
 use App\Notifications\LoginLockedNotification;
 use App\Notifications\PasswordChangedNotification;
 use App\Notifications\PasswordResetNotification;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Mail\Mailable;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification as NotificationFacade;
+
+uses(RefreshDatabase::class);
 
 function renderTransactionalMail(Notification|Mailable $mail): array
 {

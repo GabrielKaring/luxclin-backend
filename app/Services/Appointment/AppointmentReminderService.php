@@ -207,13 +207,11 @@ class AppointmentReminderService
         $this->reminders->markSent($reminder, now());
     }
 
-    // Entre a rotina e o envio o atendimento pode ter mudado de status ou de dia, e a clínica pode ter
-    // desligado o lembrete ou perdido a escrita: o que deixaria de ser selecionado não recebe.
     private function stillDue(Appointment $appointment, CarbonImmutable $now): bool
     {
         $clinic = $appointment->clinic;
 
-        if ($clinic === null || $appointment->status !== AppointmentStatus::Pending || ! $clinic->notify_appointment_reminder) {
+        if ($clinic === null || $appointment->status !== AppointmentStatus::Pending || $appointment->isUnderReview() || ! $clinic->notify_appointment_reminder) {
             return false;
         }
 
@@ -224,7 +222,6 @@ class AppointmentReminderService
             && $this->access->allowsWrites($clinic);
     }
 
-    // O titular anonimizado fica com um endereço .invalid no lugar do e-mail: para o lembrete, é ninguém.
     private function recipientOf(Appointment $appointment): ?string
     {
         $client = $appointment->client;

@@ -37,6 +37,11 @@ class AppointmentReminderRepository implements AppointmentReminderRepositoryInte
         return $this->unscoped()->find($id);
     }
 
+    public function findByToken(string $token): ?AppointmentReminder
+    {
+        return $this->unscoped()->where('token_hash', hash('sha256', $token))->first();
+    }
+
     public function storeToken(AppointmentReminder $reminder, ?string $token): void
     {
         $reminder->update(['token_hash' => $token === null ? null : hash('sha256', $token)]);

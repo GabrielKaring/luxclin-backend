@@ -102,6 +102,15 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->find($id);
     }
 
+    public function findForClinicIgnoringViewer(string $clinicId, string $id, bool $lock = false): ?Appointment
+    {
+        return Appointment::query()
+            ->withoutGlobalScope('tenant')
+            ->where('clinic_id', $clinicId)
+            ->when($lock, fn ($q) => $q->lockForUpdate())
+            ->find($id);
+    }
+
     public function findForClientForUpdate(string $clientId, string $id): ?Appointment
     {
         return Appointment::query()
@@ -353,6 +362,7 @@ class AppointmentRepository implements AppointmentRepositoryInterface
         return Appointment::query()
             ->where('clinic_id', $clinicId)
             ->where('status', AppointmentStatus::Pending)
+            ->whereNull('review_reason')
             ->where('starts_at', '>=', $from)
             ->where('starts_at', '<', $to)
             ->with('client')

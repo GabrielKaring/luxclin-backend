@@ -18,6 +18,8 @@ interface AppointmentReminderRepositoryInterface
 
     public function find(string $id): ?AppointmentReminder;
 
+    public function findByToken(string $token): ?AppointmentReminder;
+
     public function storeToken(AppointmentReminder $reminder, ?string $token): void;
 
     public function markSent(AppointmentReminder $reminder, CarbonInterface $at): void;

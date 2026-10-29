@@ -32,6 +32,9 @@ tags:
     name: 'Configurações da Clínica'
     description: 'Grade semanal de funcionamento, janela padrão, fuso e uso de comissão da própria clínica (leitura com settings.view-clinic, escrita com settings.manage-clinic)'
   -
+    name: 'Confirmação de presença'
+    description: 'Confirmação pública do atendimento pelo link do lembrete por e-mail, sem login'
+  -
     name: 'Documentos do paciente'
     description: 'Termos, exames e receitas anexados à ficha do paciente'
   -
@@ -6496,6 +6499,362 @@ paths:
                     example: 'Acesso negado.'
       tags:
         - 'Configurações da Clínica'
+  /api/v1/appointment-confirmation:
+    get:
+      summary: 'Consultar a confirmação de presença'
+      operationId: consultarAConfirmaoDePresena
+      description: 'Resumo do atendimento antes do clique: status pending (mostra o botão) ou confirmed (já confirmado). starts_at vem com o offset do fuso da clínica. Não altera nada. Ordem de avaliação: token, cancelado, já confirmado, expirado (agora a partir do início ou atendimento iniciado, concluído ou com falta), em revisão (pendente marcado para a clínica rever), pendente.'
+      parameters:
+        -
+          in: query
+          name: token
+          description: 'Token do link de confirmação enviado no lembrete por e-mail. O campo value não pode ter mais de 128 caracteres.'
+          example: Hn3kQ8vZ...
+          required: true
+          schema:
+            type: string
+            description: 'Token do link de confirmação enviado no lembrete por e-mail. O campo value não pode ter mais de 128 caracteres.'
+            example: Hn3kQ8vZ...
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    status: pending
+                    starts_at: '2026-11-04T14:00:00-03:00'
+                    timezone: America/Sao_Paulo
+                    clinic:
+                      name: 'Clínica Exemplo'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      status:
+                        type: string
+                        example: pending
+                      starts_at:
+                        type: string
+                        example: '2026-11-04T14:00:00-03:00'
+                      timezone:
+                        type: string
+                        example: America/Sao_Paulo
+                      clinic:
+                        type: object
+                        properties:
+                          name:
+                            type: string
+                            example: 'Clínica Exemplo'
+        422:
+          description: ''
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  -
+                    description: 'Token desconhecido ou adulterado.'
+                    type: object
+                    example:
+                      error: true
+                      code: CONFIRMATION_LINK_INVALID
+                      message: 'Este link não é válido. Confira se abriu o endereço completo do e-mail ou fale com a clínica.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: CONFIRMATION_LINK_INVALID
+                      message:
+                        type: string
+                        example: 'Este link não é válido. Confira se abriu o endereço completo do e-mail ou fale com a clínica.'
+                  -
+                    description: 'Atendimento cancelado.'
+                    type: object
+                    example:
+                      error: true
+                      code: CONFIRMATION_APPOINTMENT_CANCELLED
+                      message: 'Este atendimento foi cancelado. Para remarcar, fale com a clínica.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: CONFIRMATION_APPOINTMENT_CANCELLED
+                      message:
+                        type: string
+                        example: 'Este atendimento foi cancelado. Para remarcar, fale com a clínica.'
+                  -
+                    description: 'O atendimento já começou, ou está em andamento, concluído ou com falta.'
+                    type: object
+                    example:
+                      error: true
+                      code: CONFIRMATION_LINK_EXPIRED
+                      message: 'Este link expirou.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: CONFIRMATION_LINK_EXPIRED
+                      message:
+                        type: string
+                        example: 'Este link expirou.'
+                  -
+                    description: 'Atendimento pendente marcado para revisão pela clínica.'
+                    type: object
+                    example:
+                      error: true
+                      code: CONFIRMATION_UNDER_REVIEW
+                      message: 'Este horário precisa ser revisto pela clínica. Aguarde o contato dela.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: CONFIRMATION_UNDER_REVIEW
+                      message:
+                        type: string
+                        example: 'Este horário precisa ser revisto pela clínica. Aguarde o contato dela.'
+                  -
+                    description: 'Token ausente ou com mais de 128 caracteres.'
+                    type: object
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        token:
+                          - 'O link de confirmação é obrigatório.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          token:
+                            type: array
+                            example:
+                              - 'O link de confirmação é obrigatório.'
+                            items:
+                              type: string
+        429:
+          description: 'Teto de 20 por hora por token e de 30 por minuto e 200 por hora por IP, compartilhado entre consulta e confirmação. O cabeçalho Retry-After diz quantos segundos esperar.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+      tags:
+        - 'Confirmação de presença'
+      security: []
+    post:
+      summary: 'Confirmar presença'
+      operationId: confirmarPresena
+      description: 'Confirma o atendimento pendente pelo token do link, com a paciente como autora na trilha de atividade. Repetir não é erro: devolve already_confirmed true. Erros e ordem de avaliação iguais aos da consulta.'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    status: confirmed
+                    starts_at: '2026-11-04T14:00:00-03:00'
+                    timezone: America/Sao_Paulo
+                    clinic:
+                      name: 'Clínica Exemplo'
+                    already_confirmed: false
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      status:
+                        type: string
+                        example: confirmed
+                      starts_at:
+                        type: string
+                        example: '2026-11-04T14:00:00-03:00'
+                      timezone:
+                        type: string
+                        example: America/Sao_Paulo
+                      clinic:
+                        type: object
+                        properties:
+                          name:
+                            type: string
+                            example: 'Clínica Exemplo'
+                      already_confirmed:
+                        type: boolean
+                        example: false
+        422:
+          description: ''
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  -
+                    description: 'Token desconhecido ou adulterado.'
+                    type: object
+                    example:
+                      error: true
+                      code: CONFIRMATION_LINK_INVALID
+                      message: 'Este link não é válido. Confira se abriu o endereço completo do e-mail ou fale com a clínica.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: CONFIRMATION_LINK_INVALID
+                      message:
+                        type: string
+                        example: 'Este link não é válido. Confira se abriu o endereço completo do e-mail ou fale com a clínica.'
+                  -
+                    description: 'Atendimento cancelado.'
+                    type: object
+                    example:
+                      error: true
+                      code: CONFIRMATION_APPOINTMENT_CANCELLED
+                      message: 'Este atendimento foi cancelado. Para remarcar, fale com a clínica.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: CONFIRMATION_APPOINTMENT_CANCELLED
+                      message:
+                        type: string
+                        example: 'Este atendimento foi cancelado. Para remarcar, fale com a clínica.'
+                  -
+                    description: 'O atendimento já começou, ou está em andamento, concluído ou com falta.'
+                    type: object
+                    example:
+                      error: true
+                      code: CONFIRMATION_LINK_EXPIRED
+                      message: 'Este link expirou.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: CONFIRMATION_LINK_EXPIRED
+                      message:
+                        type: string
+                        example: 'Este link expirou.'
+                  -
+                    description: 'Atendimento pendente marcado para revisão pela clínica.'
+                    type: object
+                    example:
+                      error: true
+                      code: CONFIRMATION_UNDER_REVIEW
+                      message: 'Este horário precisa ser revisto pela clínica. Aguarde o contato dela.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: CONFIRMATION_UNDER_REVIEW
+                      message:
+                        type: string
+                        example: 'Este horário precisa ser revisto pela clínica. Aguarde o contato dela.'
+                  -
+                    description: 'Token ausente ou com mais de 128 caracteres.'
+                    type: object
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        token:
+                          - 'O link de confirmação é obrigatório.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          token:
+                            type: array
+                            example:
+                              - 'O link de confirmação é obrigatório.'
+                            items:
+                              type: string
+        429:
+          description: 'Teto de 20 por hora por token e de 30 por minuto e 200 por hora por IP, compartilhado entre consulta e confirmação. O cabeçalho Retry-After diz quantos segundos esperar.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+      tags:
+        - 'Confirmação de presença'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+                  description: 'Token do link de confirmação enviado no lembrete por e-mail. O campo value não pode ter mais de 128 caracteres.'
+                  example: Hn3kQ8vZ...
+              required:
+                - token
+      security: []
   '/api/v1/clinical/documents/{document_id}':
     get:
       summary: 'Servir documento do paciente'

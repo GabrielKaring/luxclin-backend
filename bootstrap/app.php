@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Exceptions\AppointmentConfirmationException;
 use App\Exceptions\EmailChangeException;
 use App\Exceptions\MailConfigurationException;
 use App\Exceptions\MlServiceUnavailableException;
@@ -81,6 +82,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->dontReport([
             ResourceConflictException::class,
             EmailChangeException::class,
+            AppointmentConfirmationException::class,
             PlanModuleUnavailableException::class,
         ]);
 
@@ -122,6 +124,16 @@ return Application::configure(basePath: dirname(__DIR__))
         });
 
         $exceptions->render(function (EmailChangeException $e, Request $request) use ($isApi) {
+            if ($isApi($request)) {
+                return response()->json([
+                    'error' => true,
+                    'code' => $e->failure->value,
+                    'message' => $e->getMessage(),
+                ], 422);
+            }
+        });
+
+        $exceptions->render(function (AppointmentConfirmationException $e, Request $request) use ($isApi) {
             if ($isApi($request)) {
                 return response()->json([
                     'error' => true,

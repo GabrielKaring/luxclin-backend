@@ -38,6 +38,8 @@ interface AppointmentRepositoryInterface
 
     public function findForClinic(string $clinicId, string $id, bool $lock = false): ?Appointment;
 
+    public function findForClinicIgnoringViewer(string $clinicId, string $id, bool $lock = false): ?Appointment;
+
     public function findForClientForUpdate(string $clientId, string $id): ?Appointment;
 
     public function listForClient(string $clientId, ClientAppointmentFilters $filters): LengthAwarePaginator;

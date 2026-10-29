@@ -148,6 +148,19 @@ it('não envia nem marca o atendimento fora da regra de pendente amanhã no fuso
     'hoje em Manaus, embora já seja amanhã em São Paulo' => ['America/Manaus', '2026-11-03 23:30', AppointmentStatus::Pending],
 ]);
 
+it('a rotina não marca nem enfileira o atendimento pendente de amanhã que está em revisão pela clínica, e enfileira o vizinho fora de revisão', function (): void {
+    Queue::fake([SendAppointmentReminder::class]);
+    $clinic = reminderClinic();
+    $underReview = reminderAppointment($clinic, '2026-11-04 14:00', ['review_reason' => 'Sala em manutenção']);
+    $regular = reminderAppointment($clinic, '2026-11-04 16:00');
+
+    $this->artisan('appointments:send-reminders')->assertSuccessful();
+
+    expect(reminderOf($underReview))->toBeNull()
+        ->and(reminderOf($regular)->status)->toBe(AppointmentReminderStatus::Queued)
+        ->and(Queue::pushed(SendAppointmentReminder::class))->toHaveCount(1);
+});
+
 it('marca como não enviado, com o motivo, a paciente sem e-mail ou com endereço devolvido', function (?string $email, bool $bounced, AppointmentReminderReason $reason): void {
     $clinic = reminderClinic();
     $client = User::factory()->create(['email' => $email]);
@@ -263,7 +276,7 @@ it('com folga para um só lembrete, envia o atendimento que começa mais cedo en
         ->and(reminderOf($laterInstant)->reason)->toBe(AppointmentReminderReason::QuotaExhausted);
 });
 
-it('na hora de enviar, descarta a marca sem enviar se o atendimento deixou de ser pendente amanhã ou a clínica deixou de receber lembrete', function (Closure $change): void {
+it('na hora de enviar, descarta a marca sem enviar se o atendimento deixou de ser pendente amanhã, entrou em revisão ou a clínica deixou de receber lembrete', function (Closure $change): void {
     Queue::fake([SendAppointmentReminder::class]);
     $clinic = reminderClinic();
     $appointment = reminderAppointment($clinic, '2026-11-04 14:00');
@@ -278,6 +291,8 @@ it('na hora de enviar, descarta a marca sem enviar se o atendimento deixou de se
 })->with([
     'atendimento confirmado' => fn (Appointment $appointment) => DB::table('appointments')
         ->where('id', $appointment->id)->update(['status' => AppointmentStatus::Confirmed->value]),
+    'atendimento entrou em revisão' => fn (Appointment $appointment) => DB::table('appointments')
+        ->where('id', $appointment->id)->update(['review_reason' => 'Profissional desativado']),
     'lembrete desligado na clínica' => fn (Appointment $appointment, Clinic $clinic) => DB::table('clinics')
         ->where('id', $clinic->id)->update(['notify_appointment_reminder' => false]),
     'remarcado para depois de amanhã' => fn (Appointment $appointment) => DB::table('appointments')

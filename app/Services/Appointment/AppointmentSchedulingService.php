@@ -647,18 +647,31 @@ class AppointmentSchedulingService
      */
     public function confirm(User $actor, string $id): Appointment
     {
-        return $this->changeStatus($actor, $id, function (Appointment $appointment): Appointment {
-            if (! $appointment->isConfirmable()) {
-                throw ValidationException::withMessages([
-                    'status' => ['Apenas agendamentos pendentes podem ser confirmados.'],
-                ]);
-            }
+        return $this->changeStatus(
+            $actor,
+            $id,
+            fn (Appointment $appointment): Appointment => $this->applyConfirmation($appointment)
+                ->load(['client', 'professional', 'procedure', 'room']),
+        );
+    }
 
-            return $this->appointments->update($appointment, [
-                'status' => AppointmentStatus::Confirmed,
-                'review_reason' => null,
-            ])->load(['client', 'professional', 'procedure', 'room']);
-        });
+    /**
+     * Confirma o agendamento já travado pelo chamador, pela equipe ou pelo link da paciente.
+     *
+     * @throws ValidationException
+     */
+    public function applyConfirmation(Appointment $appointment): Appointment
+    {
+        if (! $appointment->isConfirmable()) {
+            throw ValidationException::withMessages([
+                'status' => ['Apenas agendamentos pendentes podem ser confirmados.'],
+            ]);
+        }
+
+        return $this->appointments->update($appointment, [
+            'status' => AppointmentStatus::Confirmed,
+            'review_reason' => null,
+        ]);
     }
 
     /**

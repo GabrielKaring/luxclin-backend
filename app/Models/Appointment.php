@@ -136,13 +136,14 @@ class Appointment extends Model
         return $this->status === AppointmentStatus::Completed;
     }
 
-    /**
-     * O prontuário só pode ser aberto quando o atendimento está em andamento ou
-     * concluído.
-     */
     public function allowsClinicalRecord(): bool
     {
         return $this->status->allowsClinicalRecord();
+    }
+
+    public function isUnderReview(): bool
+    {
+        return $this->review_reason !== null;
     }
 
     public function isCancellable(): bool
