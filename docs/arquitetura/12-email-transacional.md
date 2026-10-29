@@ -57,6 +57,11 @@ view. O endereço de suporte fica no **subcopy**, no convite a responder o e-mai
 a linha legal, e só quando preenchida. O nome da marca e o aviso de e-mail transacional estão na
 própria view, porque não variam.
 
+O e-mail enviado em nome de uma clínica (`LuxMailMessage::clinicFooter()`, hoje só o lembrete de
+atendimento) troca o aviso de e-mail transacional pelo rodapé da clínica e **não** traz o convite a
+escrever para o suporte: quem recebe é a paciente, e a dúvida dela é com a clínica. O subcopy só
+aparece nele quando há botão. Ver o [documento 21](21-lembrete-e-confirmacao-por-email.md), "O rodapé".
+
 ## A entregabilidade: por que insistir custa caro
 
 Endereço digitado errado num convite vira devolução. Devolução acumulada queima a reputação do

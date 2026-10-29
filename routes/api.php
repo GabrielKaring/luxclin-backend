@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\V1\Appointment\AppointmentConfirmationController;
 use App\Http\Controllers\Api\V1\Auth\BroadcastingAuthController;
 use App\Http\Controllers\Api\V1\Auth\EmailChangeController;
 use App\Http\Controllers\Api\V1\Auth\MeController;
@@ -48,6 +49,12 @@ Route::prefix('v1')->group(function () {
 
     // Onboarding da clínica (abertura pública do convite + passos autenticados)
     Route::prefix('onboarding')->group(base_path('routes/api/onboarding.php'));
+
+    // Confirmação de presença pelo link do lembrete (pública: quem autoriza é o token)
+    Route::middleware('throttle:credential-exchange')->group(function (): void {
+        Route::get('/appointment-confirmation', [AppointmentConfirmationController::class, 'show']);
+        Route::post('/appointment-confirmation', [AppointmentConfirmationController::class, 'store']);
+    });
 
     // Servir foto clínica via URL assinada (acesso autorizado pela assinatura).
     // Usado apenas por discos sem URL temporária nativa (dev/testes).

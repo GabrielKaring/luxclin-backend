@@ -106,9 +106,11 @@ return [
     | Global "From" and "Reply-To" Addresses
     |--------------------------------------------------------------------------
     |
-    | Todo e-mail sai do noreply do domínio verificado e responde para a caixa
-    | de suporte do subcopy: o corpo convida a responder, e responder precisa
-    | chegar em alguém.
+    | Todo e-mail sai do noreply do domínio verificado e, por padrão, responde
+    | para a caixa de suporte do subcopy: o corpo convida a responder, e
+    | responder precisa chegar em alguém. O lembrete de atendimento responde
+    | para o e-mail da clínica, quando ela tem um válido
+    | (docs/arquitetura/21-lembrete-e-confirmacao-por-email.md, "O Reply-To").
     |
     */
 
@@ -168,6 +170,22 @@ return [
 
     'deliverability' => [
         'transient_block_hours' => (int) env('MAIL_TRANSIENT_BLOCK_HOURS', 72),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Orçamento do lembrete de atendimento
+    |--------------------------------------------------------------------------
+    |
+    | Tetos de e-mails enviados no dia e no mês, contados no fuso de São Paulo
+    | e somando todo e-mail que sai. O lembrete só sai abaixo dos dois; os
+    | e-mails do sistema não consultam o orçamento.
+    |
+    */
+
+    'reminder_budget' => [
+        'daily_limit' => (int) env('MAIL_REMINDER_DAILY_LIMIT', 60),
+        'monthly_limit' => (int) env('MAIL_REMINDER_MONTHLY_LIMIT', 2400),
     ],
 
 ];

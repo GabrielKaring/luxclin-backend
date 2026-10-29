@@ -54,6 +54,8 @@ class AppointmentController extends Controller
         'suggestions' => ['2026-09-10T19:00:00.000000Z', '2026-09-10T19:30:00.000000Z', '2026-09-10T20:00:00.000000Z'],
     ];
 
+    private const REMINDER_FIELD = 'Lembrete por e-mail da véspera. null quando não houve rotina para o atendimento (lembrete desligado na clínica, atendimento criado depois das 10h da véspera, véspera ainda não chegou ou atendimento que deixou de valer antes do envio), o que não é falha. Senão, status (queued, sent ou not_sent), reason (só em not_sent: quota_exhausted, missing_email, undeliverable_address ou delivery_failed) e sent_at (ISO 8601, só em sent)';
+
     private const SHOW_EXAMPLE = [
         'id' => '01a13b6d-c3cf-71bb-b96f-3777453cf001',
         'status' => 'confirmed',
@@ -74,6 +76,7 @@ class AppointmentController extends Controller
         'professional' => ['id' => '01a13b6d-c3cf-71bb-b96f-3777453cf003', 'name' => 'Ana Lima'],
         'procedure' => ['id' => '01a13b6d-c3cf-71bb-b96f-3777453cf004', 'name' => 'Limpeza de pele', 'duration_minutes' => 60],
         'room' => ['id' => '01a13b6d-c3cf-71bb-b96f-3777453cf005', 'name' => 'Sala 1'],
+        'reminder' => ['status' => 'sent', 'reason' => null, 'sent_at' => '2026-10-27T13:00:04.000000Z'],
         'generates_commission' => true,
         'created_at' => '2026-10-20T12:00:00.000000Z',
     ];
@@ -110,12 +113,13 @@ class AppointmentController extends Controller
 
     #[Endpoint('Detalhar agendamento', 'Retorna um agendamento com client, professional, procedure, room e equipment_ids. Exige appointments.view-all ou appointments.view-own; sem appointments.view-all, só o agendamento do próprio profissional. generates_commission diz se finalizar o prontuário deste atendimento vai lançar comissão; só o detalhe traz o campo. '.self::PRICE_RULE)]
     #[Response(['data' => self::SHOW_EXAMPLE], status: 200)]
+    #[ResponseField('data.reminder', 'object', self::REMINDER_FIELD, nullable: true)]
     #[ResponseField('data.generates_commission', 'boolean', 'Se finalizar o prontuário deste atendimento lança comissão: true quando a clínica trabalha com comissão (uses_commission) e o plano cobre o módulo financeiro na data do atendimento (starts_at a partir de financial_module_since). Mesmo predicado do finalizar')]
     #[Response(['error' => true, 'code' => 'NOT_FOUND', 'message' => 'Recurso não encontrado.'], status: 404, description: 'Agendamento inexistente, de outra clínica, ou de outro profissional quando o ator não tem appointments.view-all.')]
     public function show(Request $request, string $id): JsonResponse
     {
         $appointment = $this->scheduling->show($request->user(), $id);
-        $resource = new AppointmentResource($appointment->load(['client', 'professional', 'procedure', 'room', 'equipment']));
+        $resource = new AppointmentResource($appointment->load(['client', 'professional', 'procedure', 'room', 'equipment', 'reminder']));
 
         return response()->json([
             'data' => $resource->withCommissionForecast($this->commissions->generatesCommissionFor($appointment)),
@@ -132,7 +136,7 @@ class AppointmentController extends Controller
         $appointment = $this->scheduling->create($request->user(), $request->validated());
 
         return response()->json([
-            'data' => new AppointmentResource($appointment->load(['client', 'professional', 'procedure', 'room', 'equipment'])),
+            'data' => new AppointmentResource($appointment->load(['client', 'professional', 'procedure', 'room', 'equipment', 'reminder'])),
         ], 201);
     }
 
@@ -146,7 +150,7 @@ class AppointmentController extends Controller
         $appointment = $this->scheduling->update($request->user(), $id, $request->validated());
 
         return response()->json([
-            'data' => new AppointmentResource($appointment->load(['client', 'professional', 'procedure', 'room', 'equipment'])),
+            'data' => new AppointmentResource($appointment->load(['client', 'professional', 'procedure', 'room', 'equipment', 'reminder'])),
         ]);
     }
 

@@ -89,7 +89,7 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->where('clinic_id', $clinicId)
             ->overlapping($from, $to)
             ->when($professionalId, fn ($q) => $q->where('professional_id', $professionalId))
-            ->with(['client', 'professional', 'procedure', 'room', 'equipment'])
+            ->with(['client', 'professional', 'procedure', 'room', 'equipment', 'reminder'])
             ->orderBy('starts_at')
             ->get();
     }
@@ -97,6 +97,15 @@ class AppointmentRepository implements AppointmentRepositoryInterface
     public function findForClinic(string $clinicId, string $id, bool $lock = false): ?Appointment
     {
         return Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->when($lock, fn ($q) => $q->lockForUpdate())
+            ->find($id);
+    }
+
+    public function findForClinicIgnoringViewer(string $clinicId, string $id, bool $lock = false): ?Appointment
+    {
+        return Appointment::query()
+            ->withoutGlobalScope('tenant')
             ->where('clinic_id', $clinicId)
             ->when($lock, fn ($q) => $q->lockForUpdate())
             ->find($id);
@@ -348,6 +357,19 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->get();
     }
 
+    public function pendingStartingBetween(string $clinicId, CarbonInterface $from, CarbonInterface $to): Collection
+    {
+        return Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->where('status', AppointmentStatus::Pending)
+            ->whereNull('review_reason')
+            ->where('starts_at', '>=', $from)
+            ->where('starts_at', '<', $to)
+            ->with('client')
+            ->orderBy('starts_at')
+            ->get();
+    }
+
     public function lockStillOpen(string $clinicId, array $ids): Collection
     {
         return Appointment::query()
@@ -390,7 +412,7 @@ class AppointmentRepository implements AppointmentRepositoryInterface
     public function inProgressEndedBefore(string $clinicId, CarbonInterface $endedBefore, ?string $professionalId, int $limit): Collection
     {
         return $this->inProgressEndedBeforeQuery($clinicId, $endedBefore, $professionalId)
-            ->with(['client', 'professional', 'procedure', 'room', 'equipment'])
+            ->with(['client', 'professional', 'procedure', 'room', 'equipment', 'reminder'])
             ->orderBy('starts_at')
             ->orderBy('id')
             ->limit($limit)

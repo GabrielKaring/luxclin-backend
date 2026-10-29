@@ -38,6 +38,8 @@ interface AppointmentRepositoryInterface
 
     public function findForClinic(string $clinicId, string $id, bool $lock = false): ?Appointment;
 
+    public function findForClinicIgnoringViewer(string $clinicId, string $id, bool $lock = false): ?Appointment;
+
     public function findForClientForUpdate(string $clientId, string $id): ?Appointment;
 
     public function listForClient(string $clientId, ClientAppointmentFilters $filters): LengthAwarePaginator;
@@ -49,6 +51,8 @@ interface AppointmentRepositoryInterface
     public function activeBetween(string $clinicId, CarbonInterface $from, CarbonInterface $to): Collection;
 
     public function openStartingAfter(string $clinicId, CarbonInterface $moment): Collection;
+
+    public function pendingStartingBetween(string $clinicId, CarbonInterface $from, CarbonInterface $to): Collection;
 
     public function lockStillOpen(string $clinicId, array $ids): Collection;
 
