@@ -23,13 +23,21 @@ function scheduledRoutines(): array
         'billing:process' => ['billing:process', '15 4 * * *', 'billing-process', 'A rotina da régua de acesso por assinatura falhou.'],
         'clinic:discard-expired-registrations' => ['clinic:discard-expired-registrations', '30 4 * * *', 'clinic-discard-expired-registrations', 'O descarte das intenções de cadastro vencidas falhou.'],
         'portal:discard-expired-registrations' => ['portal:discard-expired-registrations', '35 4 * * *', 'portal-discard-expired-registrations', 'O descarte das intenções de autocadastro do portal vencidas falhou.'],
+        'appointments:send-reminders' => ['appointments:send-reminders', '0 10 * * *', 'appointments-send-reminders', 'A rotina de lembretes de atendimento falhou.'],
         'clients:expire-exports' => ['clients:expire-exports', '20 * * * *', 'clients-expire-exports', 'A expiração das exportações de pacientes falhou.'],
     ];
 }
 
 dataset('rotinas agendadas', fn (): array => scheduledRoutines());
 
-dataset('rotinas sem monitor de cron', fn (): array => array_diff_key(scheduledRoutines(), ['clinic:process-trials' => true]));
+function monitoredRoutines(): array
+{
+    return ['clinic:process-trials' => true, 'appointments:send-reminders' => true];
+}
+
+dataset('rotinas com monitor de cron', fn (): array => array_intersect_key(scheduledRoutines(), monitoredRoutines()));
+
+dataset('rotinas sem monitor de cron', fn (): array => array_diff_key(scheduledRoutines(), monitoredRoutines()));
 
 function scheduledRoutine(string $command): ScheduledEvent
 {
@@ -99,27 +107,34 @@ it('mantém horário, sem sobreposição e servidor único da rotina', function 
         ->and($event->onOneServer)->toBeTrue();
 })->with('rotinas agendadas');
 
-it('com o Sentry ativo, a execução bem-sucedida do teste gratuito manda check-in em andamento e depois ok', function (): void {
+it('roda o lembrete de atendimento às 10h de São Paulo', function (): void {
+    $event = scheduledRoutine('appointments:send-reminders');
+
+    expect($event->expression)->toBe('0 10 * * *')
+        ->and($event->timezone)->toBe('America/Sao_Paulo');
+});
+
+it('com o Sentry ativo, a execução bem-sucedida da rotina monitorada manda check-in em andamento e depois ok', function (string $command, string $expression, string $slug): void {
     $sent = captureCheckIns('https://public@sentry.invalid/1');
     app(ConsoleSchedulingIntegration::class)->boot();
     Log::spy();
 
-    runRoutineCallbacks(scheduledRoutine('clinic:process-trials'), 0);
+    runRoutineCallbacks(scheduledRoutine($command), 0);
 
-    expect($sent->getArrayCopy())->toBe([['clinic-process-trials', 'in_progress'], ['clinic-process-trials', 'ok']]);
+    expect($sent->getArrayCopy())->toBe([[$slug, 'in_progress'], [$slug, 'ok']]);
     Log::shouldNotHaveReceived('error');
-});
+})->with('rotinas com monitor de cron');
 
-it('com o Sentry ativo, a falha do teste gratuito registra o log de erro antes do check-in de erro', function (): void {
+it('com o Sentry ativo, a falha da rotina monitorada registra o log de erro antes do check-in de erro', function (string $command, string $expression, string $slug, string $failureMessage): void {
     $sent = captureCheckIns('https://public@sentry.invalid/1');
     app(ConsoleSchedulingIntegration::class)->boot();
-    Log::shouldReceive('error')->once()->with('A rotina do teste gratuito falhou.')
+    Log::shouldReceive('error')->once()->with($failureMessage)
         ->andReturnUsing(fn () => $sent->append('log'));
 
-    runRoutineCallbacks(scheduledRoutine('clinic:process-trials'), 1);
+    runRoutineCallbacks(scheduledRoutine($command), 1);
 
-    expect($sent->getArrayCopy())->toBe([['clinic-process-trials', 'in_progress'], 'log', ['clinic-process-trials', 'error']]);
-});
+    expect($sent->getArrayCopy())->toBe([[$slug, 'in_progress'], 'log', [$slug, 'error']]);
+})->with('rotinas com monitor de cron');
 
 it('com o Sentry ativo, a rotina sem monitor não manda check-in e mantém o log de erro da falha', function (string $command, string $expression, string $slug, string $failureMessage): void {
     $sent = captureCheckIns('https://public@sentry.invalid/1');

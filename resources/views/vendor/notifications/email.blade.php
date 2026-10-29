@@ -1,4 +1,4 @@
-<x-mail::message :preheader="$preheader ?? null">
+<x-mail::message :preheader="$preheader ?? null" :clinic-footer="$clinicFooter ?? null">
 @isset($eyebrow)
 <x-mail::eyebrow>{{ $eyebrow }}</x-mail::eyebrow>
 @endisset

@@ -348,6 +348,18 @@ class AppointmentRepository implements AppointmentRepositoryInterface
             ->get();
     }
 
+    public function pendingStartingBetween(string $clinicId, CarbonInterface $from, CarbonInterface $to): Collection
+    {
+        return Appointment::query()
+            ->where('clinic_id', $clinicId)
+            ->where('status', AppointmentStatus::Pending)
+            ->where('starts_at', '>=', $from)
+            ->where('starts_at', '<', $to)
+            ->with('client')
+            ->orderBy('starts_at')
+            ->get();
+    }
+
     public function lockStillOpen(string $clinicId, array $ids): Collection
     {
         return Appointment::query()

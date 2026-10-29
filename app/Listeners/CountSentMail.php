@@ -6,6 +6,8 @@ namespace App\Listeners;
 
 use App\Services\Mail\MailUsageCounter;
 use Illuminate\Mail\Events\MessageSent;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class CountSentMail
 {
@@ -13,6 +15,12 @@ class CountSentMail
 
     public function handle(MessageSent $event): void
     {
-        $this->counter->record();
+        try {
+            $this->counter->record();
+        } catch (Throwable $e) {
+            Log::error('Falha ao contar um e-mail enviado.', [
+                'exception' => $e,
+            ]);
+        }
     }
 }

@@ -9,7 +9,7 @@ use Carbon\CarbonImmutable;
 
 class MailUsageCounter
 {
-    private const TIMEZONE = 'America/Sao_Paulo';
+    public const TIMEZONE = 'America/Sao_Paulo';
 
     public function __construct(private readonly MailUsageRepositoryInterface $usage) {}
 

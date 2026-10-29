@@ -6,11 +6,13 @@ use App\Enums\OperatorAlertType;
 use App\Models\User;
 use App\Notifications\OperatorAlertNotification;
 use App\Notifications\PasswordChangedNotification;
+use App\Repositories\Contracts\MailUsageRepositoryInterface;
 use App\Services\Mail\MailUsageCounter;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\ChannelManager;
 use Illuminate\Notifications\SendQueuedNotifications;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
@@ -111,4 +113,30 @@ it('envia o e-mail do sistema mesmo com o orçamento do lembrete esgotado', func
 
     expect($delivered)->toHaveCount(1)
         ->and(app(MailUsageCounter::class)->sentToday())->toBe(2);
+});
+
+it('entrega o e-mail e registra o erro quando a contagem do envio falha', function (): void {
+    app()->bind(MailUsageRepositoryInterface::class, fn () => new class implements MailUsageRepositoryInterface
+    {
+        public function increment(string $day): void
+        {
+            throw new RuntimeException('banco do contador fora do ar');
+        }
+
+        public function sentOn(string $day): int
+        {
+            return 0;
+        }
+
+        public function sentBetween(string $firstDay, string $lastDay): int
+        {
+            return 0;
+        }
+    });
+    Log::spy();
+
+    Mail::raw('sai mesmo assim', fn ($message) => $message->to('a@luxclin.test'));
+
+    expect(app('mail.manager')->mailer('array')->getSymfonyTransport()->messages())->toHaveCount(1);
+    Log::shouldHaveReceived('error')->once();
 });

@@ -1,4 +1,5 @@
-@props(['preheader' => null])
+@use('App\Support\MailMarkdown')
+@props(['preheader' => null, 'clinicFooter' => null])
 <x-mail::layout :preheader="$preheader">
 {{-- Header --}}
 <x-slot:header>
@@ -28,7 +29,13 @@ Luxclin · Gestão para clínicas de estética
 {{ config('mail.brand.legal_line') }}
 @endif
 
+@if ($clinicFooter)
+E-mail automático enviado pela Luxclin em nome da {{ MailMarkdown::escape($clinicFooter) }}.
+
+Não quer receber? Fale com a clínica.
+@else
 E-mail transacional enviado porque existe uma conta associada a este endereço.
+@endif
 </x-mail::footer>
 </x-slot:footer>
 </x-mail::layout>

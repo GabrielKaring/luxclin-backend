@@ -70,6 +70,11 @@ interface ClinicRepositoryInterface
     public function allByName(): Collection;
 
     /**
+     * @return Collection<int, Clinic>
+     */
+    public function withAppointmentReminderOn(): Collection;
+
+    /**
      * @param  array<string, mixed>  $data
      */
     public function create(array $data): Clinic;

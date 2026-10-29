@@ -58,6 +58,16 @@ Schedule::command('portal:discard-expired-registrations')
         Log::error('O descarte das intenções de autocadastro do portal vencidas falhou.');
     });
 
+Schedule::command('appointments:send-reminders')
+    ->dailyAt('10:00')
+    ->timezone('America/Sao_Paulo')
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->onFailure(function (): void {
+        Log::error('A rotina de lembretes de atendimento falhou.');
+    })
+    ->sentryMonitor('appointments-send-reminders');
+
 Schedule::command('clients:expire-exports')
     ->hourlyAt(20)
     ->withoutOverlapping()

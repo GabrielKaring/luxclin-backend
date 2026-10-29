@@ -50,6 +50,8 @@ interface AppointmentRepositoryInterface
 
     public function openStartingAfter(string $clinicId, CarbonInterface $moment): Collection;
 
+    public function pendingStartingBetween(string $clinicId, CarbonInterface $from, CarbonInterface $to): Collection;
+
     public function lockStillOpen(string $clinicId, array $ids): Collection;
 
     public function openInRoomOverlapping(string $clinicId, string $roomId, CarbonInterface $from, CarbonInterface $to, CarbonInterface $moment): Collection;

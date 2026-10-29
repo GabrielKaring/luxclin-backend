@@ -10,7 +10,7 @@ class ReminderBudget
 
     public function allowsAnother(): bool
     {
-        return $this->counter->sentToday() < (int) config('mail.reminder_budget.daily_limit')
-            && $this->counter->sentThisMonth() < (int) config('mail.reminder_budget.monthly_limit');
+        return $this->counter->sentToday() < config('mail.reminder_budget.daily_limit')
+            && $this->counter->sentThisMonth() < config('mail.reminder_budget.monthly_limit');
     }
 }
