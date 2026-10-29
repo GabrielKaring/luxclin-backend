@@ -170,4 +170,20 @@ return [
         'transient_block_hours' => (int) env('MAIL_TRANSIENT_BLOCK_HOURS', 72),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Orçamento do lembrete de atendimento
+    |--------------------------------------------------------------------------
+    |
+    | Tetos de e-mails enviados no dia e no mês, contados no fuso de São Paulo
+    | e somando todo e-mail que sai. O lembrete só sai abaixo dos dois; os
+    | e-mails do sistema não consultam o orçamento.
+    |
+    */
+
+    'reminder_budget' => [
+        'daily_limit' => (int) env('MAIL_REMINDER_DAILY_LIMIT', 60),
+        'monthly_limit' => (int) env('MAIL_REMINDER_MONTHLY_LIMIT', 2400),
+    ],
+
 ];
