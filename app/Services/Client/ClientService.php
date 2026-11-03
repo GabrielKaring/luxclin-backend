@@ -22,13 +22,17 @@ use App\Support\Cpf;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class ClientService
 {
     private const NEW_CLIENT_WINDOW_DAYS = 30;
+
+    private const GUARDIAN_MESSAGES = [
+        'guardian_name' => 'O nome do responsável é obrigatório para menores de 18 anos.',
+        'guardian_cpf' => 'O CPF do responsável é obrigatório para menores de 18 anos.',
+    ];
 
     public function __construct(
         private readonly ClientRepositoryInterface $clients,
@@ -145,25 +149,12 @@ class ClientService
         return ($entry->firstVisit ?? $entry->client->created_at)?->greaterThanOrEqualTo($since) ?? false;
     }
 
-    /**
-     * RN02 – Menores de 18 anos exigem nome e CPF do responsável.
-     */
     private function ensureGuardianForMinor(array $data): void
     {
-        $age = Carbon::parse($data['birth_date'])->age;
-
-        if ($age >= 18) {
-            return;
-        }
-
         $errors = [];
 
-        if (empty($data['guardian_name'])) {
-            $errors['guardian_name'] = ['O nome do responsável é obrigatório para menores de 18 anos.'];
-        }
-
-        if (empty($data['guardian_cpf'])) {
-            $errors['guardian_cpf'] = ['O CPF do responsável é obrigatório para menores de 18 anos.'];
+        foreach (GuardianRequirement::missingFields($data) as $field) {
+            $errors[$field] = [self::GUARDIAN_MESSAGES[$field]];
         }
 
         if ($errors !== []) {

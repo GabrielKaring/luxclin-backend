@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\Client\ClientAlertController;
 use App\Http\Controllers\Api\V1\Client\ClientController;
 use App\Http\Controllers\Api\V1\Client\ClientDocumentController;
 use App\Http\Controllers\Api\V1\Client\ClientExportController;
+use App\Http\Controllers\Api\V1\Client\ClientImportController;
 use App\Http\Controllers\Api\V1\Client\ClientNoteController;
 use App\Http\Controllers\Api\V1\Client\MedicalRecordExportController;
 use Illuminate\Support\Facades\Route;
@@ -34,6 +35,11 @@ Route::withoutMiddleware(['clinic.readable', 'clinic.writable'])->middleware('pe
     Route::post('/clients/export', [ClientExportController::class, 'store'])->middleware('throttle:clients-export');
     Route::get('/clients/exports/latest', [ClientExportController::class, 'latest']);
     Route::get('/clients/exports/{id}', [ClientExportController::class, 'show'])->whereUuid('id');
+});
+Route::middleware(['permission:settings.manage-clinic', 'permission:patients.create'])->group(function (): void {
+    Route::post('/clients/imports', [ClientImportController::class, 'store'])->middleware('throttle:clients-import');
+    Route::get('/clients/imports/latest', [ClientImportController::class, 'latest']);
+    Route::get('/clients/imports/{id}', [ClientImportController::class, 'show'])->whereUuid('id');
 });
 Route::get('/clients/{client}', [ClientController::class, 'show'])->middleware('permission:patients.view|medical-records.view');
 Route::get('/clients/{client}/appointments', [ClientController::class, 'appointments'])->middleware('permission:patients.view|medical-records.view');

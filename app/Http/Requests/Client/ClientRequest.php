@@ -4,11 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Client;
 
-use App\Enums\Gender;
-use App\Rules\ValidCpf;
+use App\Rules\ClientFieldRules;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 abstract class ClientRequest extends FormRequest
 {
@@ -19,23 +17,11 @@ abstract class ClientRequest extends FormRequest
 
     public function rules(): array
     {
-        return [
-            'full_name' => ['required', 'string', 'max:255'],
-            'cpf' => ['required', 'string', 'max:14', new ValidCpf],
-            'birth_date' => ['required', 'date', 'before:today'],
-            'phone' => ['required', 'string', 'max:20'],
-            'email' => [
-                'nullable',
-                'email',
-                'max:255',
-                $this->emailUniqueRule(),
-            ],
-            'gender' => ['required', Rule::enum(Gender::class)],
-            'notes' => ['nullable', 'string', 'max:1000'],
-            'guardian_name' => ['nullable', 'string', 'max:255'],
-            'guardian_cpf' => ['nullable', 'string', 'max:14', new ValidCpf],
-            'is_vip' => ['sometimes', 'boolean'],
-        ];
+        $rules = ClientFieldRules::rules();
+        $rules['email'][] = $this->emailUniqueRule();
+        $rules['is_vip'] = ['sometimes', 'boolean'];
+
+        return $rules;
     }
 
     /**

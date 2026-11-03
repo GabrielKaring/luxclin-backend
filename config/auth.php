@@ -272,6 +272,7 @@ return [
         'upload_per_minute' => (int) env('AUTH_ROUTE_THROTTLE_UPLOAD_PER_MINUTE', 20),
         'export_per_minute' => (int) env('AUTH_ROUTE_THROTTLE_EXPORT_PER_MINUTE', 5),
         'export_per_hour' => (int) env('AUTH_ROUTE_THROTTLE_EXPORT_PER_HOUR', 30),
+        'import_per_minute' => (int) env('AUTH_ROUTE_THROTTLE_IMPORT_PER_MINUTE', 10),
         'read_per_minute' => (int) env('AUTH_ROUTE_THROTTLE_READ_PER_MINUTE', 300),
     ],
 

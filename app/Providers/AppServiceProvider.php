@@ -22,6 +22,9 @@ use App\Repositories\Contracts\ClientAlertRepositoryInterface;
 use App\Repositories\Contracts\ClientDocumentRepositoryInterface;
 use App\Repositories\Contracts\ClientExportAuditRepositoryInterface;
 use App\Repositories\Contracts\ClientExportRepositoryInterface;
+use App\Repositories\Contracts\ClientImportAuditRepositoryInterface;
+use App\Repositories\Contracts\ClientImportRepositoryInterface;
+use App\Repositories\Contracts\ClientImportRowRepositoryInterface;
 use App\Repositories\Contracts\ClientNoteRepositoryInterface;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
@@ -72,6 +75,9 @@ use App\Repositories\Eloquent\ClientAlertRepository;
 use App\Repositories\Eloquent\ClientDocumentRepository;
 use App\Repositories\Eloquent\ClientExportAuditRepository;
 use App\Repositories\Eloquent\ClientExportRepository;
+use App\Repositories\Eloquent\ClientImportAuditRepository;
+use App\Repositories\Eloquent\ClientImportRepository;
+use App\Repositories\Eloquent\ClientImportRowRepository;
 use App\Repositories\Eloquent\ClientNoteRepository;
 use App\Repositories\Eloquent\ClientRepository;
 use App\Repositories\Eloquent\ClinicalRecordRepository;
@@ -146,6 +152,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(ClientNoteRepositoryInterface::class, ClientNoteRepository::class);
         $this->app->bind(ClientDocumentRepositoryInterface::class, ClientDocumentRepository::class);
         $this->app->bind(ClientExportRepositoryInterface::class, ClientExportRepository::class);
+        $this->app->bind(ClientImportRepositoryInterface::class, ClientImportRepository::class);
+        $this->app->bind(ClientImportRowRepositoryInterface::class, ClientImportRowRepository::class);
         $this->app->bind(MaintenanceWindowRepositoryInterface::class, MaintenanceWindowRepository::class);
         $this->app->bind(RoomRepositoryInterface::class, RoomRepository::class);
         $this->app->bind(EquipmentRepositoryInterface::class, EquipmentRepository::class);
@@ -176,6 +184,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(MedicalRecordAuditRepositoryInterface::class, MedicalRecordAuditRepository::class);
         $this->app->bind(PrivacyAuditRepositoryInterface::class, PrivacyAuditRepository::class);
         $this->app->bind(ClientExportAuditRepositoryInterface::class, ClientExportAuditRepository::class);
+        $this->app->bind(ClientImportAuditRepositoryInterface::class, ClientImportAuditRepository::class);
         $this->app->bind(PermissionAuditRepositoryInterface::class, PermissionAuditRepository::class);
         $this->app->bind(TrialAuditRepositoryInterface::class, TrialAuditRepository::class);
         $this->app->bind(BillingAuditRepositoryInterface::class, BillingAuditRepository::class);
@@ -226,6 +235,7 @@ class AppServiceProvider extends ServiceProvider
         $this->limitFinancialExport();
         $this->limitMedicalRecordExport();
         $this->limitClientsExport();
+        $this->limitClientsImport();
         $this->limitTokenRefresh();
         $this->limitCredentialExchange();
         $this->limitInternalFeatureStore();
@@ -412,6 +422,14 @@ class AppServiceProvider extends ServiceProvider
                 ->by(self::userKey($request, 'clients-export:minute')),
             Limit::perHour((int) config('auth.route_throttle.export_per_hour'))
                 ->by(self::userKey($request, 'clients-export:hour')),
+        ]);
+    }
+
+    private function limitClientsImport(): void
+    {
+        RateLimiter::for('clients-import', fn (Request $request): array => [
+            Limit::perMinute((int) config('auth.route_throttle.import_per_minute'))
+                ->by(self::userKey($request, 'clients-import')),
         ]);
     }
 
