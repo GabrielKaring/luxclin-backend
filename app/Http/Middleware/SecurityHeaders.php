@@ -26,7 +26,6 @@ class SecurityHeaders
         $response->headers->set('X-Frame-Options', 'DENY');
         $response->headers->set('Referrer-Policy', 'no-referrer');
 
-
         return $response;
     }
 }
