@@ -30,6 +30,14 @@ enum ClientImportStatus: string
         };
     }
 
+    public function canImport(): bool
+    {
+        return match ($this) {
+            self::Analyzed, self::ImportFailed => true,
+            self::Analyzing, self::AnalysisFailed, self::Importing, self::Completed, self::Expired => false,
+        };
+    }
+
     /**
      * @return list<self>
      */

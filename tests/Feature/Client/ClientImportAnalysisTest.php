@@ -185,6 +185,37 @@ describe('duplicidade e e-mail em uso', function (): void {
             ->and($row->warnings[0]['value'])->toBe('Maria@Exemplo.com')
             ->and($row->warnings[0]['message'])->toStartWith('E-mail: ');
     });
+
+    it('avisa o e-mail repetido no arquivo, também entre lotes, tirando-o das linhas seguintes, sem que a linha recusada reserve o e-mail', function (): void {
+        $rows = [];
+
+        foreach (range(1, 502) as $seed) {
+            $rows[] = ClientImportCsv::row($seed);
+        }
+
+        $rows[0] = ClientImportCsv::row(1, ['email' => 'maria@exemplo.com', 'cpf' => '123.456']);
+        $rows[1] = ClientImportCsv::row(2, ['email' => 'maria@exemplo.com']);
+        $rows[2] = ClientImportCsv::row(3, ['email' => ' Maria@Exemplo.COM ']);
+        $rows[501] = ClientImportCsv::row(502, ['email' => 'maria@exemplo.com']);
+
+        $import = clientImportAnalyze($this->admin, $rows);
+
+        $repeated = fn (string $value): array => [
+            'column' => 4, 'header' => 'E-mail', 'field' => 'email', 'value' => $value,
+            'message' => 'E-mail: repetido na linha 3; a paciente será cadastrada sem e-mail',
+        ];
+
+        expect(clientImportRowAt($import, 2)->status->value)->toBe('rejected')
+            ->and(clientImportRowAt($import, 3)->status->value)->toBe('valid')
+            ->and(clientImportRowAt($import, 3)->warnings)->toBe([])
+            ->and(clientImportRowAt($import, 3)->payload['email'])->toBe('maria@exemplo.com')
+            ->and(clientImportRowAt($import, 4)->status->value)->toBe('valid')
+            ->and(clientImportRowAt($import, 4)->warnings)->toBe([$repeated('Maria@Exemplo.COM')])
+            ->and(clientImportRowAt($import, 4)->payload['email'])->toBeNull()
+            ->and(clientImportRowAt($import, 503)->status->value)->toBe('valid')
+            ->and(clientImportRowAt($import, 503)->warnings)->toBe([$repeated('maria@exemplo.com')])
+            ->and(clientImportRowAt($import, 503)->payload['email'])->toBeNull();
+    });
 });
 
 describe('lotes e totais', function (): void {

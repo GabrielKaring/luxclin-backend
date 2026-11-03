@@ -7,6 +7,8 @@ namespace App\Repositories\Contracts;
 use App\Enums\ClientImportRowStatus;
 use App\Models\ClientImportRow;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
+use Illuminate\Support\LazyCollection;
 
 interface ClientImportRowRepositoryInterface
 {
@@ -22,6 +24,14 @@ interface ClientImportRowRepositoryInterface
     public function firstLinesByCpf(string $importId, array $cpfs, int $beforeLine): array;
 
     /**
+     * Primeira linha anterior a $beforeLine, ainda válida, que usa cada e-mail.
+     *
+     * @param  list<string>  $emails
+     * @return array<string, int>
+     */
+    public function firstValidLinesByEmail(string $importId, array $emails, int $beforeLine): array;
+
+    /**
      * @return array<string, int>
      */
     public function countByStatus(string $importId): array;
@@ -30,6 +40,23 @@ interface ClientImportRowRepositoryInterface
      * @return LengthAwarePaginator<int, ClientImportRow>
      */
     public function paginate(string $importId, ?ClientImportRowStatus $status, int $perPage): LengthAwarePaginator;
+
+    public function hasValid(string $importId): bool;
+
+    /**
+     * @return Collection<int, ClientImportRow>
+     */
+    public function nextValid(string $importId, int $limit): Collection;
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public function update(ClientImportRow $row, array $data): void;
+
+    /**
+     * @return LazyCollection<int, ClientImportRow>
+     */
+    public function rejectedOf(string $importId): LazyCollection;
 
     public function deleteOf(string $importId): void;
 }

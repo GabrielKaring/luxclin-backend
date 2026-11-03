@@ -27,8 +27,8 @@ class ClientImportResource extends JsonResource
             'mapping' => (object) $import->mapping,
             'default_gender' => $import->default_gender?->value,
             'totals' => $import->totals,
-            'result' => null,
-            'report_url' => null,
+            'result' => $import->result,
+            'report_url' => $state->reportUrl,
             'created_at' => $import->created_at?->toISOString(),
             'expires_at' => $import->expires_at->toISOString(),
         ];

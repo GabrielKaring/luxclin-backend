@@ -27,7 +27,9 @@ class ClientImport extends Model
         'total_rows',
         'processed_rows',
         'analysis_generation',
+        'import_generation',
         'totals',
+        'result',
         'expires_at',
     ];
 
@@ -41,7 +43,9 @@ class ClientImport extends Model
             'total_rows' => 'integer',
             'processed_rows' => 'integer',
             'analysis_generation' => 'integer',
+            'import_generation' => 'integer',
             'totals' => 'array',
+            'result' => 'array',
             'expires_at' => 'datetime',
         ];
     }

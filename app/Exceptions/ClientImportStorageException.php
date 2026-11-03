@@ -17,4 +17,9 @@ class ClientImportStorageException extends RuntimeException
     {
         return new self('O arquivo da importação não está no disco.');
     }
+
+    public static function reportNotWritten(): self
+    {
+        return new self('O relatório da importação não foi gravado no disco.');
+    }
 }

@@ -42,6 +42,7 @@ Route::middleware(['permission:settings.manage-clinic', 'permission:patients.cre
     Route::get('/clients/imports/{id}', [ClientImportController::class, 'show'])->whereUuid('id');
     Route::get('/clients/imports/{id}/rows', [ClientImportController::class, 'rows'])->whereUuid('id');
     Route::post('/clients/imports/{id}/preview', [ClientImportController::class, 'preview'])->middleware('throttle:clients-import')->whereUuid('id');
+    Route::post('/clients/imports/{id}/confirm', [ClientImportController::class, 'confirm'])->middleware('throttle:clients-import')->whereUuid('id');
 });
 Route::get('/clients/{client}', [ClientController::class, 'show'])->middleware('permission:patients.view|medical-records.view');
 Route::get('/clients/{client}/appointments', [ClientController::class, 'appointments'])->middleware('permission:patients.view|medical-records.view');

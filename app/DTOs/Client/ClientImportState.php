@@ -16,5 +16,6 @@ readonly class ClientImportState
         public ClientImport $import,
         public ClientImportStatus $status,
         public array $columns,
+        public ?string $reportUrl,
     ) {}
 }

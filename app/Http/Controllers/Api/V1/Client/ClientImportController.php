@@ -99,7 +99,7 @@ class ClientImportController extends Controller
     #[ResponseField('data.progress.total', 'integer', 'Linhas não vazias do arquivo')]
     #[ResponseField('data.totals', 'object', 'Contagem da prévia; null até a primeira análise terminar', nullable: true)]
     #[ResponseField('data.result', 'object', 'Contagem da importação; null antes dela', nullable: true)]
-    #[ResponseField('data.report_url', 'string', 'Link do relatório das linhas recusadas; null fora de completed', nullable: true)]
+    #[ResponseField('data.report_url', 'string', 'Link do relatório das linhas recusadas, válido por 15 minutos; null fora de completed ou sem recusadas', nullable: true)]
     #[Response(self::FORBIDDEN, status: 403, description: self::FORBIDDEN_DESCRIPTION)]
     #[Response(self::NOT_FOUND, status: 404, description: self::NOT_FOUND_DESCRIPTION)]
     public function show(Request $request, string $id): JsonResponse
@@ -151,5 +151,19 @@ class ClientImportController extends Controller
         );
 
         return response()->json(['data' => new ClientImportResource($state)], 202);
+    }
+
+    #[Endpoint('Confirmar importação de pacientes', 'Agenda a gravação das linhas válidas da prévia, em lotes na fila, sem corpo. Cada lote revalida CPF já cadastrado e e-mail em uso. Nenhum e-mail ou notificação sai para os pacientes. Também retoma a importação que falhou, só com as linhas ainda válidas. Só a partir de analyzed ou import_failed, e sem outro pedido em andamento na clínica')]
+    #[UrlParam('id', 'string', 'Id do pedido de importação', example: self::EXAMPLE_ID)]
+    #[Response(['data' => [...self::EXAMPLE, 'status' => 'importing', 'progress' => ['processed' => 6, 'total' => 120], 'result' => ['imported' => 0, 'duplicated' => 4, 'rejected' => 2]]], status: 202)]
+    #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'Esta importação não pode ser confirmada agora. Só a prévia pronta ou a importação que falhou pode ser confirmada.'], status: 409, description: 'Pedido fora de analyzed e import_failed, ou outro pedido da clínica em andamento.')]
+    #[Response(self::FORBIDDEN, status: 403, description: self::FORBIDDEN_DESCRIPTION)]
+    #[Response(self::NOT_FOUND, status: 404, description: self::NOT_FOUND_DESCRIPTION)]
+    public function confirm(Request $request, string $id): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        return response()->json(['data' => new ClientImportResource($this->imports->confirm($actor, $id))], 202);
     }
 }

@@ -30,11 +30,20 @@ final class ClientImportRowClassifier
 
         if ($lookup->isEmailInUse($row->email())) {
             $payload['email'] = null;
-            $warnings[] = $this->parser->problem(ClientImportField::Email, self::EMAIL_IN_USE, $row->raw['email'], $import->header, $import->mapping);
+            $warnings[] = $this->emailInUse($import, $row->raw['email']);
         }
 
         [$status, $errors] = $this->outcome($row, $cpf, $lookup);
         $lookup->remember($cpf, $line);
+
+        $repeatedAt = $status === ClientImportRowStatus::Valid && $payload['email'] !== null
+            ? $lookup->claimEmail($payload['email'], $line)
+            : null;
+
+        if ($repeatedAt !== null) {
+            $payload['email'] = null;
+            $warnings[] = $this->problem($import, "repetido na linha {$repeatedAt}; a paciente será cadastrada sem e-mail", $row->raw['email']);
+        }
 
         return [
             'client_import_id' => $import->id,
@@ -49,6 +58,21 @@ final class ClientImportRowClassifier
         ];
     }
 
+    public function alreadyRegistered(): ClientImportProblem
+    {
+        return new ClientImportProblem(self::ALREADY_REGISTERED);
+    }
+
+    public function emailInUse(ClientImport $import, ?string $value): ClientImportProblem
+    {
+        return $this->problem($import, self::EMAIL_IN_USE, $value);
+    }
+
+    private function problem(ClientImport $import, string $motive, ?string $value): ClientImportProblem
+    {
+        return $this->parser->problem(ClientImportField::Email, $motive, $value, $import->header, $import->mapping);
+    }
+
     /**
      * @return array{0: ClientImportRowStatus, 1: list<ClientImportProblem>}
      */
@@ -57,7 +81,7 @@ final class ClientImportRowClassifier
         $firstLine = $lookup->firstLineOf($cpf);
 
         return match (true) {
-            $lookup->isTaken($cpf) => [ClientImportRowStatus::Duplicated, [new ClientImportProblem(self::ALREADY_REGISTERED)]],
+            $lookup->isTaken($cpf) => [ClientImportRowStatus::Duplicated, [$this->alreadyRegistered()]],
             $firstLine !== null => [ClientImportRowStatus::Duplicated, [new ClientImportProblem("CPF repetido na linha {$firstLine}")]],
             $row->errors !== [] => [ClientImportRowStatus::Rejected, $row->errors],
             default => [ClientImportRowStatus::Valid, []],

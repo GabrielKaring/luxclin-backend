@@ -279,9 +279,10 @@ describe('autorização e acesso', function (): void {
         'GET latest' => ['get', CLIENT_IMPORT_HTTP_URL.'/latest'],
         'GET rows' => ['get', CLIENT_IMPORT_HTTP_URL.'/'.CLIENT_IMPORT_HTTP_ANY_ID.'/rows'],
         'POST preview' => ['post', CLIENT_IMPORT_HTTP_URL.'/'.CLIENT_IMPORT_HTTP_ANY_ID.'/preview'],
+        'POST confirm' => ['post', CLIENT_IMPORT_HTTP_URL.'/'.CLIENT_IMPORT_HTTP_ANY_ID.'/confirm'],
     ]);
 
-    it('responde 404 NOT_FOUND ao pedido de outra pessoa, da mesma clínica ou de outra, e ao id inexistente, sem refazer a análise', function (Closure $scenario, string $method, string $suffix): void {
+    it('responde 404 NOT_FOUND ao pedido de outra pessoa, da mesma clínica ou de outra, e ao id inexistente, sem refazer a análise nem importar', function (Closure $scenario, string $method, string $suffix): void {
         Queue::fake();
         [$caller, $id] = $scenario->call($this);
         Passport::actingAs($caller);
@@ -299,10 +300,12 @@ describe('autorização e acesso', function (): void {
         'colega da mesma clínica' => [fn (): array => [$this->admin, clientImportHttpRequestedBy($this->owner)->id]],
         'usuário de outra clínica' => [fn (): array => [$this->foreignAdmin, clientImportHttpRequestedBy($this->owner)->id]],
         'id inexistente' => [fn (): array => [$this->owner, (string) Str::uuid()]],
+        'id que não é uuid' => [fn (): array => [$this->owner, 'nao-e-uuid']],
     ])->with([
         'GET do pedido' => ['GET', ''],
         'GET das linhas' => ['GET', '/rows'],
         'POST da nova análise' => ['POST', '/preview'],
+        'POST da confirmação' => ['POST', '/confirm'],
     ]);
 
     it('recusa o pedido com TRIAL_EXPIRED na clínica sem escrita e mantém as consultas liberadas', function (): void {
@@ -321,6 +324,10 @@ describe('autorização e acesso', function (): void {
         $this->getJson(CLIENT_IMPORT_HTTP_URL."/{$previous->id}/rows")->assertOk();
 
         $this->postJson(CLIENT_IMPORT_HTTP_URL."/{$previous->id}/preview")
+            ->assertForbidden()
+            ->assertJsonPath('code', 'TRIAL_EXPIRED');
+
+        $this->postJson(CLIENT_IMPORT_HTTP_URL."/{$previous->id}/confirm")
             ->assertForbidden()
             ->assertJsonPath('code', 'TRIAL_EXPIRED');
 
