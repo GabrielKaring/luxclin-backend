@@ -4967,6 +4967,25 @@ paths:
         required: true
         schema:
           type: string
+  '/api/v1/clinical/imports/{import_id}/report':
+    get:
+      summary: 'Baixar relatório das linhas recusadas da importação'
+      operationId: baixarRelatrioDasLinhasRecusadasDaImportao
+      description: 'Entrega o CSV das linhas recusadas, com o cabeçalho original e a coluna Motivo, como anexo pacientes-recusados-AAAA-MM-DD.csv. Autorizado apenas pela assinatura da URL, com validade de 15 minutos; não aceita Bearer. Usada quando o disco não é S3, como em desenvolvimento'
+      parameters: []
+      responses: {  }
+      tags:
+        - Clientes
+      security: []
+    parameters:
+      -
+        in: path
+        name: import_id
+        description: 'The ID of the import.'
+        example: architecto
+        required: true
+        schema:
+          type: string
   /api/v1/clients:
     get:
       summary: 'Listar clientes'
@@ -5480,6 +5499,1433 @@ paths:
         name: id
         description: 'Id do pedido de exportação'
         example: 9d3c1f52-6a1e-4c4b-9a43-2f0b8f1d7e10
+        required: true
+        schema:
+          type: string
+  /api/v1/clients/import/template:
+    get:
+      summary: 'Baixar o modelo da importação de pacientes'
+      operationId: baixarOModeloDaImportaoDePacientes
+      description: 'Planilha com as colunas que a importação associa sozinha, nos nomes e na ordem da exportação da lista de pacientes, mais Observações, e três linhas de exemplo: adulto completo, menor com responsável e paciente sem e-mail. Reenviadas sem apagar, as linhas de exemplo saem recusadas na prévia'
+      parameters: []
+      responses:
+        200:
+          description: 'text/csv; charset=utf-8, com BOM UTF-8 e ponto e vírgula como separador, entregue como anexo em modelo-importacao-pacientes.csv'
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: "Nome completo;CPF;Data de nascimento;Telefone;E-mail;Gênero;Responsável;CPF do responsável;Observações\r\n"
+        403:
+          description: 'Sem settings.manage-clinic ou sem patients.create.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+      tags:
+        - Clientes
+  /api/v1/clients/imports:
+    post:
+      summary: 'Pedir importação de pacientes por CSV'
+      operationId: pedirImportaoDePacientesPorCSV
+      description: 'Valida o arquivo, guarda-o por 24 horas e agenda a análise em lotes na fila. Nenhum paciente é criado nesta etapa. Só um pedido em andamento por clínica. Teto de 10 pedidos por minuto por usuário'
+      parameters: []
+      responses:
+        202:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    id: 5b1f7a0e-3c2d-4e8f-9a61-0d4c2b7e8f13
+                    status: analyzing
+                    progress:
+                      processed: 0
+                      total: 120
+                    columns:
+                      -
+                        index: 0
+                        header: Paciente
+                        field: full_name
+                      -
+                        index: 1
+                        header: CPF
+                        field: cpf
+                      -
+                        index: 2
+                        header: Nascimento
+                        field: birth_date
+                      -
+                        index: 3
+                        header: Celular
+                        field: phone
+                      -
+                        index: 4
+                        header: Situação
+                        field: null
+                    mapping:
+                      full_name: 0
+                      cpf: 1
+                      birth_date: 2
+                      phone: 3
+                    default_gender: female
+                    totals: null
+                    result: null
+                    report_url: null
+                    created_at: '2026-11-03T18:00:00.000000Z'
+                    expires_at: '2026-11-04T18:00:00.000000Z'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 5b1f7a0e-3c2d-4e8f-9a61-0d4c2b7e8f13
+                      status:
+                        type: string
+                        example: analyzing
+                      progress:
+                        type: object
+                        properties:
+                          processed:
+                            type: integer
+                            example: 0
+                          total:
+                            type: integer
+                            example: 120
+                      columns:
+                        type: array
+                        example:
+                          -
+                            index: 0
+                            header: Paciente
+                            field: full_name
+                          -
+                            index: 1
+                            header: CPF
+                            field: cpf
+                          -
+                            index: 2
+                            header: Nascimento
+                            field: birth_date
+                          -
+                            index: 3
+                            header: Celular
+                            field: phone
+                          -
+                            index: 4
+                            header: Situação
+                            field: null
+                        items:
+                          type: object
+                          properties:
+                            index:
+                              type: integer
+                              example: 0
+                            header:
+                              type: string
+                              example: Paciente
+                            field:
+                              type: string
+                              example: full_name
+                      mapping:
+                        type: object
+                        properties:
+                          full_name:
+                            type: integer
+                            example: 0
+                          cpf:
+                            type: integer
+                            example: 1
+                          birth_date:
+                            type: integer
+                            example: 2
+                          phone:
+                            type: integer
+                            example: 3
+                      default_gender:
+                        type: string
+                        example: female
+                      totals:
+                        type: string
+                        example: null
+                        nullable: true
+                      result:
+                        type: string
+                        example: null
+                        nullable: true
+                      report_url:
+                        type: string
+                        example: null
+                        nullable: true
+                      created_at:
+                        type: string
+                        example: '2026-11-03T18:00:00.000000Z'
+                      expires_at:
+                        type: string
+                        example: '2026-11-04T18:00:00.000000Z'
+        403:
+          description: 'Sem settings.manage-clinic ou sem patients.create.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        409:
+          description: 'Outro pedido da clínica ainda em análise ou em importação.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                  message: 'Já existe uma importação de pacientes em andamento nesta clínica. Aguarde terminar.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+                  message:
+                    type: string
+                    example: 'Já existe uma importação de pacientes em andamento nesta clínica. Aguarde terminar.'
+        422:
+          description: 'Arquivo ausente, fora de .csv, acima de 2 MB, sem cabeçalho, sem linhas ou com mais de 2.000 linhas; associação enviada sem Nome completo, CPF, Data de nascimento ou Telefone, com coluna inexistente ou repetida; gênero padrão inválido.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    file:
+                      - 'Divida em arquivos de até 2.000 linhas.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      file:
+                        type: array
+                        example:
+                          - 'Divida em arquivos de até 2.000 linhas.'
+                        items:
+                          type: string
+      tags:
+        - Clientes
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: 'Planilha CSV de até 2 MB e 2.000 linhas, com cabeçalho, separada por ; ou ,, em UTF-8 ou Windows-1252. Must be a file. O arquivo value não pode ter mais de 2048 kilobytes.'
+                mapping:
+                  type: string
+                  description: 'Associação completa {campo: índice da coluna}, com o índice começando em 0. Campos: full_name, cpf, birth_date, phone, email, gender, guardian_name, guardian_cpf, notes. Sem ela, vale a associação automática pelo cabeçalho, e as linhas são recusadas por cada obrigatório que ficar sem coluna.'
+                  example:
+                    full_name: 0
+                    cpf: 1
+                    birth_date: 2
+                    phone: 3
+                default_gender:
+                  type: string
+                  description: 'Gênero das linhas sem gênero: male, female ou other. Sem ele, essas linhas são recusadas.'
+                  example: female
+                  enum:
+                    - male
+                    - female
+                    - other
+                  nullable: true
+              required:
+                - file
+  /api/v1/clients/imports/latest:
+    get:
+      summary: 'Última importação de pacientes'
+      operationId: ltimaImportaoDePacientes
+      description: 'O pedido mais recente de quem chama que ainda não expirou, no mesmo formato da consulta por id; null quando não há'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    id: 5b1f7a0e-3c2d-4e8f-9a61-0d4c2b7e8f13
+                    status: analyzed
+                    progress:
+                      processed: 120
+                      total: 120
+                    columns:
+                      -
+                        index: 0
+                        header: Paciente
+                        field: full_name
+                      -
+                        index: 1
+                        header: CPF
+                        field: cpf
+                      -
+                        index: 2
+                        header: Nascimento
+                        field: birth_date
+                      -
+                        index: 3
+                        header: Celular
+                        field: phone
+                      -
+                        index: 4
+                        header: Situação
+                        field: null
+                    mapping:
+                      full_name: 0
+                      cpf: 1
+                      birth_date: 2
+                      phone: 3
+                    default_gender: female
+                    totals:
+                      rows: 120
+                      valid: 114
+                      duplicated: 4
+                      rejected: 2
+                    result: null
+                    report_url: null
+                    created_at: '2026-11-03T18:00:00.000000Z'
+                    expires_at: '2026-11-04T18:00:00.000000Z'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 5b1f7a0e-3c2d-4e8f-9a61-0d4c2b7e8f13
+                      status:
+                        type: string
+                        example: analyzed
+                      progress:
+                        type: object
+                        properties:
+                          processed:
+                            type: integer
+                            example: 120
+                          total:
+                            type: integer
+                            example: 120
+                      columns:
+                        type: array
+                        example:
+                          -
+                            index: 0
+                            header: Paciente
+                            field: full_name
+                          -
+                            index: 1
+                            header: CPF
+                            field: cpf
+                          -
+                            index: 2
+                            header: Nascimento
+                            field: birth_date
+                          -
+                            index: 3
+                            header: Celular
+                            field: phone
+                          -
+                            index: 4
+                            header: Situação
+                            field: null
+                        items:
+                          type: object
+                          properties:
+                            index:
+                              type: integer
+                              example: 0
+                            header:
+                              type: string
+                              example: Paciente
+                            field:
+                              type: string
+                              example: full_name
+                      mapping:
+                        type: object
+                        properties:
+                          full_name:
+                            type: integer
+                            example: 0
+                          cpf:
+                            type: integer
+                            example: 1
+                          birth_date:
+                            type: integer
+                            example: 2
+                          phone:
+                            type: integer
+                            example: 3
+                      default_gender:
+                        type: string
+                        example: female
+                      totals:
+                        type: object
+                        properties:
+                          rows:
+                            type: integer
+                            example: 120
+                          valid:
+                            type: integer
+                            example: 114
+                          duplicated:
+                            type: integer
+                            example: 4
+                          rejected:
+                            type: integer
+                            example: 2
+                      result:
+                        type: string
+                        example: null
+                        nullable: true
+                      report_url:
+                        type: string
+                        example: null
+                        nullable: true
+                      created_at:
+                        type: string
+                        example: '2026-11-03T18:00:00.000000Z'
+                      expires_at:
+                        type: string
+                        example: '2026-11-04T18:00:00.000000Z'
+        403:
+          description: 'Sem settings.manage-clinic ou sem patients.create.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+      tags:
+        - Clientes
+  '/api/v1/clients/imports/{id}':
+    get:
+      summary: 'Consultar importação de pacientes'
+      operationId: consultarImportaoDePacientes
+      description: 'Situação de um pedido feito por quem chama. status é analyzing, analyzed, analysis_failed, importing, completed, import_failed ou expired; o pedido com mais de 24 horas conta como expired. Datas em ISO 8601 UTC'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    id: 5b1f7a0e-3c2d-4e8f-9a61-0d4c2b7e8f13
+                    status: analyzed
+                    progress:
+                      processed: 120
+                      total: 120
+                    columns:
+                      -
+                        index: 0
+                        header: Paciente
+                        field: full_name
+                      -
+                        index: 1
+                        header: CPF
+                        field: cpf
+                      -
+                        index: 2
+                        header: Nascimento
+                        field: birth_date
+                      -
+                        index: 3
+                        header: Celular
+                        field: phone
+                      -
+                        index: 4
+                        header: Situação
+                        field: null
+                    mapping:
+                      full_name: 0
+                      cpf: 1
+                      birth_date: 2
+                      phone: 3
+                    default_gender: female
+                    totals:
+                      rows: 120
+                      valid: 114
+                      duplicated: 4
+                      rejected: 2
+                    result: null
+                    report_url: null
+                    created_at: '2026-11-03T18:00:00.000000Z'
+                    expires_at: '2026-11-04T18:00:00.000000Z'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 5b1f7a0e-3c2d-4e8f-9a61-0d4c2b7e8f13
+                      status:
+                        type: string
+                        example: analyzed
+                      progress:
+                        type: object
+                        properties:
+                          processed:
+                            type: integer
+                            example: 120
+                          total:
+                            type: integer
+                            example: 120
+                            description: 'Linhas não vazias do arquivo'
+                        required:
+                          - total
+                      columns:
+                        type: array
+                        example:
+                          -
+                            index: 0
+                            header: Paciente
+                            field: full_name
+                          -
+                            index: 1
+                            header: CPF
+                            field: cpf
+                          -
+                            index: 2
+                            header: Nascimento
+                            field: birth_date
+                          -
+                            index: 3
+                            header: Celular
+                            field: phone
+                          -
+                            index: 4
+                            header: Situação
+                            field: null
+                        items:
+                          type: object
+                          properties:
+                            index:
+                              type: integer
+                              example: 0
+                            header:
+                              type: string
+                              example: Paciente
+                            field:
+                              type: string
+                              example: full_name
+                      mapping:
+                        type: object
+                        properties:
+                          full_name:
+                            type: integer
+                            example: 0
+                          cpf:
+                            type: integer
+                            example: 1
+                          birth_date:
+                            type: integer
+                            example: 2
+                          phone:
+                            type: integer
+                            example: 3
+                      default_gender:
+                        type: string
+                        example: female
+                      totals:
+                        type: object
+                        properties:
+                          rows:
+                            type: integer
+                            example: 120
+                          valid:
+                            type: integer
+                            example: 114
+                          duplicated:
+                            type: integer
+                            example: 4
+                          rejected:
+                            type: integer
+                            example: 2
+                        description: 'Contagem da prévia; null até a primeira análise terminar'
+                        nullable: true
+                      result:
+                        type: object
+                        example: null
+                        description: 'Contagem da importação; null antes dela'
+                        nullable: true
+                      report_url:
+                        type: string
+                        example: null
+                        description: 'Link do relatório das linhas recusadas, válido por 15 minutos; null fora de completed ou sem recusadas'
+                        nullable: true
+                      created_at:
+                        type: string
+                        example: '2026-11-03T18:00:00.000000Z'
+                      expires_at:
+                        type: string
+                        example: '2026-11-04T18:00:00.000000Z'
+                    required:
+                      - totals
+                      - result
+                      - report_url
+        403:
+          description: 'Sem settings.manage-clinic ou sem patients.create.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        404:
+          description: 'Pedido que não existe ou que foi feito por outra pessoa, da mesma clínica ou de outra.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+      tags:
+        - Clientes
+    parameters:
+      -
+        in: path
+        name: id
+        description: 'Id do pedido de importação'
+        example: 5b1f7a0e-3c2d-4e8f-9a61-0d4c2b7e8f13
+        required: true
+        schema:
+          type: string
+  '/api/v1/clients/imports/{id}/rows':
+    get:
+      summary: 'Prévia da importação de pacientes'
+      operationId: prviaDaImportaoDePacientes
+      description: 'Linhas analisadas de um pedido feito por quem chama, pela ordem do arquivo, paginadas. A linha 1 é o cabeçalho. Cada problema traz a coluna, o cabeçalho, o campo e o valor da célula; o problema da linha inteira vem com esses nulos'
+      parameters:
+        -
+          in: query
+          name: status
+          description: 'Filtra pela situação da linha: valid, duplicated, rejected ou imported.'
+          example: rejected
+          required: false
+          schema:
+            type: string
+            description: 'Filtra pela situação da linha: valid, duplicated, rejected ou imported.'
+            example: rejected
+            enum:
+              - valid
+              - duplicated
+              - rejected
+              - imported
+            nullable: true
+        -
+          in: query
+          name: per_page
+          description: 'Linhas por página, de 1 a 200. Ausente, 50. O campo value deve ser no mínimo 1. O campo value não pode ser maior que 200.'
+          example: 50
+          required: false
+          schema:
+            type: integer
+            description: 'Linhas por página, de 1 a 200. Ausente, 50. O campo value deve ser no mínimo 1. O campo value não pode ser maior que 200.'
+            example: 50
+            nullable: true
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    -
+                      line: 3
+                      status: rejected
+                      values:
+                        - 'Ana Souza'
+                        - '123.456'
+                        - 20/05/1990
+                        - '(48) 99999-8888'
+                      errors:
+                        -
+                          column: 1
+                          header: CPF
+                          field: cpf
+                          value: '123.456'
+                          message: 'CPF: CPF inválido (123.456)'
+                      warnings: []
+                properties:
+                  data:
+                    type: array
+                    example:
+                      -
+                        line: 3
+                        status: rejected
+                        values:
+                          - 'Ana Souza'
+                          - '123.456'
+                          - 20/05/1990
+                          - '(48) 99999-8888'
+                        errors:
+                          -
+                            column: 1
+                            header: CPF
+                            field: cpf
+                            value: '123.456'
+                            message: 'CPF: CPF inválido (123.456)'
+                        warnings: []
+                    items:
+                      type: object
+                      properties:
+                        line:
+                          type: integer
+                          example: 3
+                        status:
+                          type: string
+                          example: rejected
+                        values:
+                          type: array
+                          example:
+                            - 'Ana Souza'
+                            - '123.456'
+                            - 20/05/1990
+                            - '(48) 99999-8888'
+                          items:
+                            type: string
+                        errors:
+                          type: array
+                          example:
+                            -
+                              column: 1
+                              header: CPF
+                              field: cpf
+                              value: '123.456'
+                              message: 'CPF: CPF inválido (123.456)'
+                          items:
+                            type: object
+                            properties:
+                              column:
+                                type: integer
+                                example: 1
+                              header:
+                                type: string
+                                example: CPF
+                              field:
+                                type: string
+                                example: cpf
+                              value:
+                                type: string
+                                example: '123.456'
+                              message:
+                                type: string
+                                example: 'CPF: CPF inválido (123.456)'
+                        warnings:
+                          type: array
+                          example: []
+        403:
+          description: 'Sem settings.manage-clinic ou sem patients.create.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        404:
+          description: 'Pedido que não existe ou que foi feito por outra pessoa, da mesma clínica ou de outra.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+        409:
+          description: 'Pedido vencido: as linhas, com dado de paciente, não são mais servidas.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                  message: 'Esta importação venceu. Envie o arquivo de novo para importar.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+                  message:
+                    type: string
+                    example: 'Esta importação venceu. Envie o arquivo de novo para importar.'
+      tags:
+        - Clientes
+    parameters:
+      -
+        in: path
+        name: id
+        description: 'Id do pedido de importação'
+        example: 5b1f7a0e-3c2d-4e8f-9a61-0d4c2b7e8f13
+        required: true
+        schema:
+          type: string
+  '/api/v1/clients/imports/{id}/preview':
+    post:
+      summary: 'Refazer a análise da importação de pacientes'
+      operationId: refazerAAnliseDaImportaoDePacientes
+      description: 'Troca a associação de colunas e o gênero padrão e agenda a análise de novo sobre o arquivo já enviado, sem novo upload. As linhas da análise anterior são descartadas. Só a partir de analyzed ou analysis_failed, e sem outro pedido em andamento na clínica'
+      parameters: []
+      responses:
+        202:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    id: 5b1f7a0e-3c2d-4e8f-9a61-0d4c2b7e8f13
+                    status: analyzing
+                    progress:
+                      processed: 0
+                      total: 120
+                    columns:
+                      -
+                        index: 0
+                        header: Paciente
+                        field: full_name
+                      -
+                        index: 1
+                        header: CPF
+                        field: cpf
+                      -
+                        index: 2
+                        header: Nascimento
+                        field: birth_date
+                      -
+                        index: 3
+                        header: Celular
+                        field: phone
+                      -
+                        index: 4
+                        header: Situação
+                        field: null
+                    mapping:
+                      full_name: 0
+                      cpf: 1
+                      birth_date: 2
+                      phone: 3
+                    default_gender: female
+                    totals: null
+                    result: null
+                    report_url: null
+                    created_at: '2026-11-03T18:00:00.000000Z'
+                    expires_at: '2026-11-04T18:00:00.000000Z'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 5b1f7a0e-3c2d-4e8f-9a61-0d4c2b7e8f13
+                      status:
+                        type: string
+                        example: analyzing
+                      progress:
+                        type: object
+                        properties:
+                          processed:
+                            type: integer
+                            example: 0
+                          total:
+                            type: integer
+                            example: 120
+                      columns:
+                        type: array
+                        example:
+                          -
+                            index: 0
+                            header: Paciente
+                            field: full_name
+                          -
+                            index: 1
+                            header: CPF
+                            field: cpf
+                          -
+                            index: 2
+                            header: Nascimento
+                            field: birth_date
+                          -
+                            index: 3
+                            header: Celular
+                            field: phone
+                          -
+                            index: 4
+                            header: Situação
+                            field: null
+                        items:
+                          type: object
+                          properties:
+                            index:
+                              type: integer
+                              example: 0
+                            header:
+                              type: string
+                              example: Paciente
+                            field:
+                              type: string
+                              example: full_name
+                      mapping:
+                        type: object
+                        properties:
+                          full_name:
+                            type: integer
+                            example: 0
+                          cpf:
+                            type: integer
+                            example: 1
+                          birth_date:
+                            type: integer
+                            example: 2
+                          phone:
+                            type: integer
+                            example: 3
+                      default_gender:
+                        type: string
+                        example: female
+                      totals:
+                        type: string
+                        example: null
+                        nullable: true
+                      result:
+                        type: string
+                        example: null
+                        nullable: true
+                      report_url:
+                        type: string
+                        example: null
+                        nullable: true
+                      created_at:
+                        type: string
+                        example: '2026-11-03T18:00:00.000000Z'
+                      expires_at:
+                        type: string
+                        example: '2026-11-04T18:00:00.000000Z'
+        403:
+          description: 'Sem settings.manage-clinic ou sem patients.create.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        404:
+          description: 'Pedido que não existe ou que foi feito por outra pessoa, da mesma clínica ou de outra.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+        409:
+          description: ''
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  -
+                    description: 'Pedido fora de analyzed e analysis_failed, ou outro pedido da clínica em andamento.'
+                    type: object
+                    example:
+                      error: true
+                      code: RESOURCE_CONFLICT
+                      message: 'Esta importação não aceita nova análise agora. Só a prévia pronta ou com a análise falha pode ser refeita.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: RESOURCE_CONFLICT
+                      message:
+                        type: string
+                        example: 'Esta importação não aceita nova análise agora. Só a prévia pronta ou com a análise falha pode ser refeita.'
+                  -
+                    description: 'Pedido vencido.'
+                    type: object
+                    example:
+                      error: true
+                      code: RESOURCE_CONFLICT
+                      message: 'Esta importação venceu. Envie o arquivo de novo para importar.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: RESOURCE_CONFLICT
+                      message:
+                        type: string
+                        example: 'Esta importação venceu. Envie o arquivo de novo para importar.'
+        422:
+          description: 'Associação enviada sem Nome completo, CPF, Data de nascimento ou Telefone, com coluna inexistente ou repetida; gênero padrão inválido.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    mapping:
+                      - 'Associe uma coluna a Telefone.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      mapping:
+                        type: array
+                        example:
+                          - 'Associe uma coluna a Telefone.'
+                        items:
+                          type: string
+      tags:
+        - Clientes
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mapping:
+                  type: object
+                  description: 'Associação completa {campo: índice da coluna}, com o índice começando em 0, sobre o cabeçalho do arquivo já enviado. Campos: full_name, cpf, birth_date, phone, email, gender, guardian_name, guardian_cpf, notes. Sem ela, vale a associação automática pelo cabeçalho, e as linhas são recusadas por cada obrigatório que ficar sem coluna.'
+                  example:
+                    full_name: 0
+                    cpf: 1
+                    birth_date: 2
+                    phone: 3
+                  properties: {  }
+                  nullable: true
+                default_gender:
+                  type: string
+                  description: 'Gênero das linhas sem gênero: male, female ou other. Sem ele, essas linhas são recusadas.'
+                  example: female
+                  enum:
+                    - male
+                    - female
+                    - other
+                  nullable: true
+    parameters:
+      -
+        in: path
+        name: id
+        description: 'Id do pedido de importação'
+        example: 5b1f7a0e-3c2d-4e8f-9a61-0d4c2b7e8f13
+        required: true
+        schema:
+          type: string
+  '/api/v1/clients/imports/{id}/confirm':
+    post:
+      summary: 'Confirmar importação de pacientes'
+      operationId: confirmarImportaoDePacientes
+      description: 'Agenda a gravação das linhas válidas da prévia, em lotes na fila, sem corpo. Cada lote revalida CPF já cadastrado e e-mail em uso. Nenhum e-mail ou notificação sai para os pacientes. Também retoma a importação que falhou, só com as linhas ainda válidas. Só a partir de analyzed ou import_failed, e sem outro pedido em andamento na clínica'
+      parameters: []
+      responses:
+        202:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    id: 5b1f7a0e-3c2d-4e8f-9a61-0d4c2b7e8f13
+                    status: importing
+                    progress:
+                      processed: 6
+                      total: 120
+                    columns:
+                      -
+                        index: 0
+                        header: Paciente
+                        field: full_name
+                      -
+                        index: 1
+                        header: CPF
+                        field: cpf
+                      -
+                        index: 2
+                        header: Nascimento
+                        field: birth_date
+                      -
+                        index: 3
+                        header: Celular
+                        field: phone
+                      -
+                        index: 4
+                        header: Situação
+                        field: null
+                    mapping:
+                      full_name: 0
+                      cpf: 1
+                      birth_date: 2
+                      phone: 3
+                    default_gender: female
+                    totals:
+                      rows: 120
+                      valid: 114
+                      duplicated: 4
+                      rejected: 2
+                    result:
+                      imported: 0
+                      duplicated: 4
+                      rejected: 2
+                    report_url: null
+                    created_at: '2026-11-03T18:00:00.000000Z'
+                    expires_at: '2026-11-04T18:00:00.000000Z'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        example: 5b1f7a0e-3c2d-4e8f-9a61-0d4c2b7e8f13
+                      status:
+                        type: string
+                        example: importing
+                      progress:
+                        type: object
+                        properties:
+                          processed:
+                            type: integer
+                            example: 6
+                          total:
+                            type: integer
+                            example: 120
+                      columns:
+                        type: array
+                        example:
+                          -
+                            index: 0
+                            header: Paciente
+                            field: full_name
+                          -
+                            index: 1
+                            header: CPF
+                            field: cpf
+                          -
+                            index: 2
+                            header: Nascimento
+                            field: birth_date
+                          -
+                            index: 3
+                            header: Celular
+                            field: phone
+                          -
+                            index: 4
+                            header: Situação
+                            field: null
+                        items:
+                          type: object
+                          properties:
+                            index:
+                              type: integer
+                              example: 0
+                            header:
+                              type: string
+                              example: Paciente
+                            field:
+                              type: string
+                              example: full_name
+                      mapping:
+                        type: object
+                        properties:
+                          full_name:
+                            type: integer
+                            example: 0
+                          cpf:
+                            type: integer
+                            example: 1
+                          birth_date:
+                            type: integer
+                            example: 2
+                          phone:
+                            type: integer
+                            example: 3
+                      default_gender:
+                        type: string
+                        example: female
+                      totals:
+                        type: object
+                        properties:
+                          rows:
+                            type: integer
+                            example: 120
+                          valid:
+                            type: integer
+                            example: 114
+                          duplicated:
+                            type: integer
+                            example: 4
+                          rejected:
+                            type: integer
+                            example: 2
+                      result:
+                        type: object
+                        properties:
+                          imported:
+                            type: integer
+                            example: 0
+                          duplicated:
+                            type: integer
+                            example: 4
+                          rejected:
+                            type: integer
+                            example: 2
+                      report_url:
+                        type: string
+                        example: null
+                        nullable: true
+                      created_at:
+                        type: string
+                        example: '2026-11-03T18:00:00.000000Z'
+                      expires_at:
+                        type: string
+                        example: '2026-11-04T18:00:00.000000Z'
+        403:
+          description: 'Sem settings.manage-clinic ou sem patients.create.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        404:
+          description: 'Pedido que não existe ou que foi feito por outra pessoa, da mesma clínica ou de outra.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+        409:
+          description: ''
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  -
+                    description: 'Pedido fora de analyzed e import_failed, ou outro pedido da clínica em andamento.'
+                    type: object
+                    example:
+                      error: true
+                      code: RESOURCE_CONFLICT
+                      message: 'Esta importação não pode ser confirmada agora. Só a prévia pronta ou a importação que falhou pode ser confirmada.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: RESOURCE_CONFLICT
+                      message:
+                        type: string
+                        example: 'Esta importação não pode ser confirmada agora. Só a prévia pronta ou a importação que falhou pode ser confirmada.'
+                  -
+                    description: 'Pedido vencido.'
+                    type: object
+                    example:
+                      error: true
+                      code: RESOURCE_CONFLICT
+                      message: 'Esta importação venceu. Envie o arquivo de novo para importar.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: RESOURCE_CONFLICT
+                      message:
+                        type: string
+                        example: 'Esta importação venceu. Envie o arquivo de novo para importar.'
+      tags:
+        - Clientes
+    parameters:
+      -
+        in: path
+        name: id
+        description: 'Id do pedido de importação'
+        example: 5b1f7a0e-3c2d-4e8f-9a61-0d4c2b7e8f13
         required: true
         schema:
           type: string

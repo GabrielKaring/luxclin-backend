@@ -23,36 +23,23 @@ final class CsvDocument
 
     private const EOL = "\r\n";
 
-    private const BOM = "\xEF\xBB\xBF";
+    public const BOM = "\xEF\xBB\xBF";
 
-    /**
-     * Caracteres que fazem a planilha tratar a célula como fórmula. O texto da
-     * clínica é aberto na máquina de outra pessoa, então ele nunca sai cru.
-     *
-     * Tab e CR ficam fora porque o teste ignora o branco à frente: eles nunca
-     * chegam a ser o caractere examinado.
-     */
-    private const FORMULA_TRIGGERS = '=+-@';
+    public const CONTENT_TYPE = 'text/csv; charset=utf-8';
+
+    public const FORMULA_TRIGGERS = '=+-@';
 
     /** @var list<string> */
     private array $lines = [];
 
     /**
-     * Só texto é neutralizado contra fórmula; int e CsvValue atravessam como
-     * valor. Float não entra: dinheiro é CsvValue::money(), que decide os
-     * centavos e a vírgula decimal.
-     *
-     * O laço é chamada direta de propósito. Passar o callback a array_map faria
-     * o PHP invocá-lo em modo coercivo — o strict_types deste arquivo não
-     * alcança callback chamado por função interna —, e ali float virava int em
-     * silêncio, truncando os centavos em vez de estourar.
-     *
      * @param  list<string|int|CsvValue|null>  $cells
      */
     public function row(array $cells): self
     {
         $rendered = [];
 
+        // Laço de propósito: pelo array_map o callback roda em modo coercivo, e float viraria int em silêncio.
         foreach ($cells as $cell) {
             $rendered[] = $this->cell($cell);
         }
@@ -62,7 +49,6 @@ final class CsvDocument
         return $this;
     }
 
-    /** Separa os blocos do arquivo: cada bloco tem colunas próprias. */
     public function blankRow(): self
     {
         $this->lines[] = '';
@@ -79,7 +65,6 @@ final class CsvDocument
         return self::BOM.implode(self::EOL, $this->lines).self::EOL;
     }
 
-    /** Escapar vale para toda célula; neutralizar, só para texto. */
     private function cell(string|int|CsvValue|null $cell): string
     {
         if ($cell instanceof CsvValue) {
@@ -93,11 +78,6 @@ final class CsvDocument
         return $this->escape($this->neutralize((string) ($cell ?? '')));
     }
 
-    /**
-     * A apóstrofa é o que faz a planilha guardar o conteúdo como texto. Só
-     * entra quando o valor abre com gatilho de fórmula, o que em nome de
-     * pessoa ou de procedimento não acontece na prática.
-     */
     private function neutralize(string $value): string
     {
         $opening = ltrim($value);
@@ -109,11 +89,6 @@ final class CsvDocument
         return "'".$value;
     }
 
-    /**
-     * Célula que contém o separador, aspas ou quebra de linha vai entre aspas,
-     * com as aspas internas dobradas — do contrário o campo vaza para a coluna
-     * seguinte.
-     */
     private function escape(string $value): string
     {
         if (strpbrk($value, "\";\r\n") === false) {

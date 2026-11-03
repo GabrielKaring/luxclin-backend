@@ -34,6 +34,12 @@ interface ClientRepositoryInterface
 
     public function cpfExistsInClinic(string $cpf, string $clinicId, ?string $exceptId = null): bool;
 
+    /**
+     * @param  list<string>  $cpfs
+     * @return list<string>
+     */
+    public function cpfsTakenInClinic(string $clinicId, array $cpfs): array;
+
     public function paginateAppointments(User $client, ?AppointmentStatus $status = null): LengthAwarePaginator;
 
     public function summarizeAppointments(User $client, CarbonInterface $now): ClientSummaryData;

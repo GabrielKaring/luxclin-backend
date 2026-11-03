@@ -139,6 +139,13 @@ const ROUTE_MATRIX_ROUTES_CREATED_WITH_PERMISSIONS = [
     'POST api/v1/clients/export' => ['owner', 'admin'],
     'GET api/v1/clients/exports/latest' => ['owner', 'admin'],
     'GET api/v1/clients/exports/{id}' => ['owner', 'admin'],
+    'GET api/v1/clients/import/template' => ['owner', 'admin'],
+    'POST api/v1/clients/imports' => ['owner', 'admin'],
+    'GET api/v1/clients/imports/latest' => ['owner', 'admin'],
+    'GET api/v1/clients/imports/{id}' => ['owner', 'admin'],
+    'GET api/v1/clients/imports/{id}/rows' => ['owner', 'admin'],
+    'POST api/v1/clients/imports/{id}/preview' => ['owner', 'admin'],
+    'POST api/v1/clients/imports/{id}/confirm' => ['owner', 'admin'],
 ];
 
 /**

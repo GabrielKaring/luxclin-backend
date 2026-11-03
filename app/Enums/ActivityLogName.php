@@ -19,4 +19,6 @@ enum ActivityLogName: string
     case Billing = 'billing';
 
     case ClientExports = 'client-exports';
+
+    case ClientImports = 'client-imports';
 }

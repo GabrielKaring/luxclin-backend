@@ -74,3 +74,11 @@ Schedule::command('clients:expire-exports')
     ->onFailure(function (): void {
         Log::error('A expiração das exportações de pacientes falhou.');
     });
+
+Schedule::command('clients:expire-imports')
+    ->hourlyAt(40)
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->onFailure(function (): void {
+        Log::error('A expiração das importações de pacientes falhou.');
+    });

@@ -23,6 +23,12 @@ interface UserRepositoryInterface extends ScopedByClinic
 
     public function emailExistsIncludingTrashed(string $email, ?string $ignoreId = null): bool;
 
+    /**
+     * @param  list<string>  $emails
+     * @return list<string>
+     */
+    public function emailsTakenIncludingTrashed(array $emails): array;
+
     public function findByRoleInClinic(string $clinicId, string $role): ?User;
 
     public function allByRoleInClinic(string $clinicId, string $role): Collection;

@@ -8,7 +8,6 @@ use App\DTOs\Client\ClientListEntry;
 use App\DTOs\Client\ClientListItem;
 use App\DTOs\Client\ClientSummaryData;
 use App\Enums\AppointmentStatus;
-use App\Enums\Gender;
 use App\Enums\PermissionName;
 use App\Exceptions\ResourceConflictException;
 use App\Models\User;
@@ -22,13 +21,17 @@ use App\Support\Cpf;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class ClientService
 {
     private const NEW_CLIENT_WINDOW_DAYS = 30;
+
+    private const GUARDIAN_MESSAGES = [
+        'guardian_name' => 'O nome do responsável é obrigatório para menores de 18 anos.',
+        'guardian_cpf' => 'O CPF do responsável é obrigatório para menores de 18 anos.',
+    ];
 
     public function __construct(
         private readonly ClientRepositoryInterface $clients,
@@ -65,7 +68,7 @@ class ClientService
             throw new ResourceConflictException('Já existe um cliente com este CPF nesta clínica.');
         }
 
-        return $this->clients->create($this->mapAttributes($data, $cpf, [
+        return $this->clients->create(ClientAttributes::of($data, $cpf, [
             'clinic_id' => $actor->clinic_id,
             'is_active' => true,
             'is_vip' => $data['is_vip'] ?? false,
@@ -85,7 +88,7 @@ class ClientService
 
         $extra = array_key_exists('is_vip', $data) ? ['is_vip' => $data['is_vip']] : [];
 
-        return $this->clients->update($client, $this->mapAttributes($data, $cpf, $extra));
+        return $this->clients->update($client, ClientAttributes::of($data, $cpf, $extra));
     }
 
     public function find(User $actor, User $client): User
@@ -145,25 +148,12 @@ class ClientService
         return ($entry->firstVisit ?? $entry->client->created_at)?->greaterThanOrEqualTo($since) ?? false;
     }
 
-    /**
-     * RN02 – Menores de 18 anos exigem nome e CPF do responsável.
-     */
     private function ensureGuardianForMinor(array $data): void
     {
-        $age = Carbon::parse($data['birth_date'])->age;
-
-        if ($age >= 18) {
-            return;
-        }
-
         $errors = [];
 
-        if (empty($data['guardian_name'])) {
-            $errors['guardian_name'] = ['O nome do responsável é obrigatório para menores de 18 anos.'];
-        }
-
-        if (empty($data['guardian_cpf'])) {
-            $errors['guardian_cpf'] = ['O CPF do responsável é obrigatório para menores de 18 anos.'];
+        foreach (GuardianRequirement::missingFields($data) as $field) {
+            $errors[$field] = [self::GUARDIAN_MESSAGES[$field]];
         }
 
         if ($errors !== []) {
@@ -200,23 +190,5 @@ class ClientService
     {
         return $actor->can(PermissionName::PatientsView->value)
             || $actor->can(PermissionName::MedicalRecordsFullAccess->value);
-    }
-
-    /**
-     * Mapeia os campos da requisição para os atributos do model User.
-     */
-    private function mapAttributes(array $data, string $cpf, array $extra = []): array
-    {
-        return array_merge([
-            'name' => $data['full_name'],
-            'cpf' => $cpf,
-            'birth_date' => $data['birth_date'],
-            'phone' => $data['phone'],
-            'email' => $data['email'] ?? null,
-            'gender' => Gender::from($data['gender']),
-            'notes' => $data['notes'] ?? null,
-            'guardian_name' => $data['guardian_name'] ?? null,
-            'guardian_cpf' => isset($data['guardian_cpf']) ? Cpf::digits($data['guardian_cpf']) : null,
-        ], $extra);
     }
 }

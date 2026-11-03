@@ -51,6 +51,18 @@ class UserRepository implements UserRepositoryInterface
             ->exists();
     }
 
+    public function emailsTakenIncludingTrashed(array $emails): array
+    {
+        if ($emails === []) {
+            return [];
+        }
+
+        return User::withTrashed()
+            ->whereIn('email', array_map(Email::normalize(...), $emails))
+            ->pluck('email')
+            ->all();
+    }
+
     public function findByRoleInClinic(string $clinicId, string $role): ?User
     {
         return User::query()

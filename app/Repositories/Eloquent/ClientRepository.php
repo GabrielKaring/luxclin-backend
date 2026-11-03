@@ -127,6 +127,21 @@ class ClientRepository implements ClientRepositoryInterface
             ->exists();
     }
 
+    public function cpfsTakenInClinic(string $clinicId, array $cpfs): array
+    {
+        if ($cpfs === []) {
+            return [];
+        }
+
+        return User::query()
+            ->withTrashed()
+            ->where('clinic_id', $clinicId)
+            ->whereIn('cpf', $cpfs)
+            ->distinct()
+            ->pluck('cpf')
+            ->all();
+    }
+
     public function paginateAppointments(User $client, ?AppointmentStatus $status = null): LengthAwarePaginator
     {
         return $client->appointmentsAsClient()

@@ -28,6 +28,7 @@ ela funciona por dentro, sempre apontando para os arquivos reais do código.
 | 19 | [Assinatura e cobrança: planos, régua de acesso e o gateway](19-assinatura-e-cobranca.md) | Planos e módulos pagos, a régua `past_due` → `suspended` → `blocked`, checkout e webhook da AbacatePay, renovação, troca de plano, cancelamento, e-mails da cobrança e os riscos aceitos |
 | 20 | [Tempo real: Reverb e o WebSocket](20-tempo-real-websocket.md) | O servidor de WebSocket, por onde o navegador entra no host da API, quem assina qual canal e o que limita essa exposição |
 | 21 | [Lembrete e confirmação de presença por e-mail](21-lembrete-e-confirmacao-por-email.md) | A rotina da véspera, quem recebe, a marca `reminder` na agenda e os motivos, o orçamento sobre o contador de e-mails enviados, o link de confirmação pública com os seus códigos e o rodapé da clínica |
+| 22 | [Importação de pacientes por CSV](22-importacao-de-pacientes.md) | O pedido e os estados, a análise e a importação em lotes na fila, a idempotência, o modelo, a expiração do pedido vencido ou parado, o expurgo e o dado de paciente guardado por até 24 horas |
 
 Os requisitos funcionais, as user stories, os requisitos não funcionais e a matriz de rastreabilidade
 estão em [`docs/requisitos/`](../requisitos/README.md).
