@@ -247,7 +247,7 @@ it('não anuncia a versão do nginx', function (): void {
     expect(nginxDirective(nginxTemplate(), 'server_tokens'))->toBe('off');
 });
 
-it('envia HSTS exatamente nos server blocks que têm certificado', function (): void {
+it('envia um único HSTS, com includeSubDomains, em cada server block com certificado e em nenhum outro', function (): void {
     $template = nginxTemplate();
     $servers = nginxBlocks($template, 'server');
 
@@ -256,12 +256,37 @@ it('envia HSTS exatamente nos server blocks que têm certificado', function (): 
         $outsideServers = substr_replace($outsideServers, '', $server['start'], $server['end'] - $server['start']);
     }
 
-    $withHsts = array_keys(array_filter($servers, fn (array $server): bool => str_contains($server['body'], 'Strict-Transport-Security')));
+    $hstsByServer = array_map(
+        fn (array $server): array => preg_match_all('/^\s*add_header\s+Strict-Transport-Security\s+(.+);\s*$/m', $server['body'], $matches)
+            ? $matches[1]
+            : [],
+        $servers,
+    );
     $withCertificate = array_keys(array_filter($servers, fn (array $server): bool => nginxDirective($server['body'], 'ssl_certificate') !== null));
+    $withHsts = array_keys(array_filter($hstsByServer));
 
-    expect($withCertificate)->not->toBeEmpty()
+    expect($withCertificate)->toHaveCount(2)
         ->and($withHsts)->toBe($withCertificate)
         ->and($outsideServers)->not->toContain('Strict-Transport-Security');
+
+    foreach ($withCertificate as $index) {
+        expect($hstsByServer[$index])->toBe(['"max-age=31536000; includeSubDomains" always']);
+    }
+});
+
+it('não deixa location de server block com certificado declarar add_header, que descartaria o HSTS herdado do server', function (): void {
+    $snippets = fn (string $body): string => preg_replace_callback(
+        '/^\s*include\s+snippets\/([\w.-]+);/m',
+        fn (array $match): string => file_get_contents(base_path("docker/nginx/snippets/{$match[1]}")),
+        $body,
+    );
+
+    $locations = collect(nginxBlocks(nginxTemplate(), 'server'))
+        ->filter(fn (array $server): bool => nginxDirective($server['body'], 'ssl_certificate') !== null)
+        ->flatMap(fn (array $server): array => nginxBlocks($server['body'], 'location'));
+
+    expect($locations)->not->toBeEmpty()
+        ->each(fn ($location) => expect(nginxDirectives($snippets($location->value['body']), 'add_header'))->toBe([]));
 });
 
 it('resolve os upstreams por variável a cada requisição, com resolver declarado fora dos server blocks', function (): void {

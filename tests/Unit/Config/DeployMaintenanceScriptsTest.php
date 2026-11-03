@@ -642,6 +642,36 @@ describe('bootstrap.sh', function (): void {
             ->and($withdrawn)->not->toMatch($backupJob)
             ->and($withdrawn)->toBe($pending);
     });
+
+    it('grava vm.overcommit_memory = 1 no próprio arquivo do sysctl.d e o aplica, com o mesmo resultado rodado de novo', function (): void {
+        $sysctlFile = "{$this->sandbox}/sysctl.d-60-luxclin-overcommit.conf";
+        $functions = str_replace('readonly OVERCOMMIT_SYSCTL=/etc/sysctl.d/60-luxclin-overcommit.conf', "readonly OVERCOMMIT_SYSCTL={$sysctlFile}", File::get("{$this->vps}/deploy/bootstrap-funcoes.sh"), $replaced);
+        expect($replaced)->toBe(1);
+        File::put("{$this->vps}/deploy/bootstrap-funcoes.sh", $functions);
+
+        $run = fn (): ProcessResult => runBootstrapFunctions($this->vps, <<<BASH
+            # Dublê do sysctl: registra os argumentos e lê o arquivo pedido no -p; não altera o kernel.
+            sysctl() { printf '%s|%s\n' "\$*" "\$(cat "\${@: -1}")" >> {$this->sandbox}/sysctl.log; }
+            setup_overcommit
+            BASH);
+
+        $first = $run();
+        $afterFirst = File::get($sysctlFile);
+        $second = $run();
+
+        expect($first->exitCode())->toBe(0, $first->errorOutput())
+            ->and($second->exitCode())->toBe(0, $second->errorOutput())
+            ->and($afterFirst)->toBe("vm.overcommit_memory = 1\n")
+            ->and(File::get($sysctlFile))->toBe($afterFirst)
+            ->and(file("{$this->sandbox}/sysctl.log", FILE_IGNORE_NEW_LINES))->toBe(array_fill(0, 2, "-q -p {$sysctlFile}|vm.overcommit_memory = 1"));
+    });
+
+    it('chama o setup_overcommit no main do bootstrap', function (): void {
+        $result = runBootstrapFunctions($this->vps, 'declare -f main');
+
+        expect($result->exitCode())->toBe(0)
+            ->and(array_map('trim', explode("\n", $result->output())))->toContain('setup_overcommit;');
+    });
 });
 
 describe('scripts de deploy/', function (): void {
