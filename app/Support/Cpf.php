@@ -17,6 +17,21 @@ class Cpf
         return preg_replace('/\D/', '', (string) $cpf) ?? '';
     }
 
+    public static function fromSpreadsheet(string $cpf): ?string
+    {
+        if (ScientificNotation::matches($cpf)) {
+            return null;
+        }
+
+        $digits = self::digits($cpf);
+
+        if (in_array(strlen($digits), [9, 10], true)) {
+            $digits = str_pad($digits, 11, '0', STR_PAD_LEFT);
+        }
+
+        return self::isValid($digits) ? $digits : null;
+    }
+
     /**
      * Aplica a máscara visual 000.000.000-00 ao CPF.
      */
