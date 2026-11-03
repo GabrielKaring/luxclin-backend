@@ -37,6 +37,7 @@ Route::withoutMiddleware(['clinic.readable', 'clinic.writable'])->middleware('pe
     Route::get('/clients/exports/{id}', [ClientExportController::class, 'show'])->whereUuid('id');
 });
 Route::middleware(['permission:settings.manage-clinic', 'permission:patients.create'])->group(function (): void {
+    Route::get('/clients/import/template', [ClientImportController::class, 'template']);
     Route::post('/clients/imports', [ClientImportController::class, 'store'])->middleware('throttle:clients-import');
     Route::get('/clients/imports/latest', [ClientImportController::class, 'latest']);
     Route::get('/clients/imports/{id}', [ClientImportController::class, 'show'])->whereUuid('id');

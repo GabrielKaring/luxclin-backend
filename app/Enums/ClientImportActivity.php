@@ -8,4 +8,5 @@ enum ClientImportActivity: string
 {
     case Requested = 'client_import.requested';
     case Completed = 'client_import.completed';
+    case Expired = 'client_import.expired';
 }

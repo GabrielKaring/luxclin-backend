@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\DTOs\Billing\ManualSubscriptionGrant;
 use App\Enums\ClientExportStatus;
+use App\Enums\ClientImportStatus;
 use App\Enums\ClinicAccessStatus;
 use App\Enums\OperatorAlertType;
 use App\Enums\PlanCode;
@@ -11,6 +12,8 @@ use App\Enums\TrialRoutineOutcome;
 use App\Models\Appointment;
 use App\Models\ClientDocument;
 use App\Models\ClientExport;
+use App\Models\ClientImport;
+use App\Models\ClientImportRow;
 use App\Models\Clinic;
 use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordPhoto;
@@ -170,6 +173,13 @@ function populateClinicForPurge(Clinic $clinic): array
         'status' => ClientExportStatus::Pending,
         'disk' => $disk,
     ]);
+    $import = ClientImport::factory()->create([
+        'clinic_id' => $clinic->id,
+        'requested_by' => $owner->id,
+        'status' => ClientImportStatus::Completed,
+        'disk' => $disk,
+    ]);
+    ClientImportRow::factory()->create(['client_import_id' => $import->id, 'clinic_id' => $clinic->id, 'line' => 2]);
     $record->delete();
 
     $files = [
@@ -178,6 +188,8 @@ function populateClinicForPurge(Clinic $clinic): array
         $document->path,
         $readyExport->path,
         "clinics/{$clinic->id}/exports/clients/{$orphanExport->id}.csv",
+        "clinics/{$clinic->id}/imports/clients/{$import->id}/source.csv",
+        "clinics/{$clinic->id}/imports/clients/{$import->id}/report.csv",
     ];
     foreach ($files as $path) {
         Storage::disk($disk)->put($path, 'conteúdo');
@@ -768,6 +780,7 @@ describe('eliminação', function (): void {
             ->and(routineFootprint($kept->id, $keptData))->toBe($keptBefore)
             ->and(collect($keptBefore)->only([
                 'users', 'appointments', 'appointment_equipment', 'clinical_record_photos', 'client_documents', 'client_exports',
+                'client_imports', 'client_import_rows',
                 'commissions', 'conflict_blocked_events', 'roles', 'model_has_roles', 'oauth_access_tokens', 'oauth_refresh_tokens',
                 'oauth_refresh_token_rotations', 'oauth_auth_codes', 'oauth_device_codes', 'sessions',
                 'password_reset_tokens', 'activity_log',
@@ -832,7 +845,7 @@ describe('eliminação', function (): void {
 
         runTrialRoutine();
 
-        expect(routinePurgedCounts())->toMatchArray(['files' => 5, 'files_pending' => 1])
+        expect(routinePurgedCounts())->toMatchArray(['files' => 7, 'files_pending' => 1])
             ->and(PendingFileDeletion::query()->pluck('path')->all())->toBe([$refused]);
         $disk->assertMissing([$photo, $thumbnail, $export, $orphanExport]);
         $disk->assertExists($refused);

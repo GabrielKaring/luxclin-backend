@@ -14,14 +14,18 @@ use App\Http\Resources\ClientImportResource;
 use App\Http\Resources\ClientImportRowResource;
 use App\Models\User;
 use App\Services\Client\ClientImportService;
+use App\Support\ClientImportTemplate;
+use App\Support\SignedCsvUrl;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Http\Response as HttpResponse;
 use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
 use Knuckles\Scribe\Attributes\Response;
 use Knuckles\Scribe\Attributes\ResponseField;
 use Knuckles\Scribe\Attributes\UrlParam;
+use Symfony\Component\HttpFoundation\HeaderUtils;
 
 #[Group('Clientes', 'Cadastro e gestão de clientes/pacientes da clínica')]
 class ClientImportController extends Controller
@@ -52,6 +56,8 @@ class ClientImportController extends Controller
 
     private const NOT_FOUND_DESCRIPTION = 'Pedido que não existe ou que foi feito por outra pessoa, da mesma clínica ou de outra.';
 
+    private const EXPIRED = ['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'Esta importação venceu. Envie o arquivo de novo para importar.'];
+
     private const FORBIDDEN = ['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'];
 
     private const FORBIDDEN_DESCRIPTION = 'Sem settings.manage-clinic ou sem patients.create.';
@@ -59,6 +65,21 @@ class ClientImportController extends Controller
     public function __construct(
         private readonly ClientImportService $imports,
     ) {}
+
+    #[Endpoint('Baixar o modelo da importação de pacientes', 'Planilha com as colunas que a importação associa sozinha, nos nomes e na ordem da exportação da lista de pacientes, mais Observações, e três linhas de exemplo: adulto completo, menor com responsável e paciente sem e-mail. Reenviadas sem apagar, as linhas de exemplo saem recusadas na prévia')]
+    #[Response(
+        content: "Nome completo;CPF;Data de nascimento;Telefone;E-mail;Gênero;Responsável;CPF do responsável;Observações\r\n",
+        status: 200,
+        description: 'text/csv; charset=utf-8, com BOM UTF-8 e ponto e vírgula como separador, entregue como anexo em modelo-importacao-pacientes.csv',
+    )]
+    #[Response(self::FORBIDDEN, status: 403, description: self::FORBIDDEN_DESCRIPTION)]
+    public function template(): HttpResponse
+    {
+        return response(ClientImportTemplate::render(), 200, [
+            'Content-Type' => SignedCsvUrl::CONTENT_TYPE,
+            'Content-Disposition' => HeaderUtils::makeDisposition(HeaderUtils::DISPOSITION_ATTACHMENT, ClientImportTemplate::FILE_NAME),
+        ]);
+    }
 
     #[Endpoint('Pedir importação de pacientes por CSV', 'Valida o arquivo, guarda-o por 24 horas e agenda a análise em lotes na fila. Nenhum paciente é criado nesta etapa. Só um pedido em andamento por clínica. Teto de 10 pedidos por minuto por usuário')]
     #[Response(['data' => [...self::EXAMPLE, 'status' => 'analyzing', 'progress' => ['processed' => 0, 'total' => 120], 'totals' => null]], status: 202)]
@@ -119,6 +140,7 @@ class ClientImportController extends Controller
         'errors' => [['column' => 1, 'header' => 'CPF', 'field' => 'cpf', 'value' => '123.456', 'message' => 'CPF: CPF inválido (123.456)']],
         'warnings' => [],
     ]]], status: 200)]
+    #[Response(self::EXPIRED, status: 409, description: 'Pedido vencido: as linhas, com dado de paciente, não são mais servidas.')]
     #[Response(self::FORBIDDEN, status: 403, description: self::FORBIDDEN_DESCRIPTION)]
     #[Response(self::NOT_FOUND, status: 404, description: self::NOT_FOUND_DESCRIPTION)]
     public function rows(IndexClientImportRowsRequest $request, string $id): AnonymousResourceCollection
@@ -136,6 +158,7 @@ class ClientImportController extends Controller
     #[Response(['data' => [...self::EXAMPLE, 'status' => 'analyzing', 'progress' => ['processed' => 0, 'total' => 120], 'totals' => null]], status: 202)]
     #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['mapping' => ['Associe uma coluna a Telefone.']]], status: 422, description: 'Associação enviada sem Nome completo, CPF, Data de nascimento ou Telefone, com coluna inexistente ou repetida; gênero padrão inválido.')]
     #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'Esta importação não aceita nova análise agora. Só a prévia pronta ou com a análise falha pode ser refeita.'], status: 409, description: 'Pedido fora de analyzed e analysis_failed, ou outro pedido da clínica em andamento.')]
+    #[Response(self::EXPIRED, status: 409, description: 'Pedido vencido.')]
     #[Response(self::FORBIDDEN, status: 403, description: self::FORBIDDEN_DESCRIPTION)]
     #[Response(self::NOT_FOUND, status: 404, description: self::NOT_FOUND_DESCRIPTION)]
     public function preview(PreviewClientImportRequest $request, string $id): JsonResponse
@@ -157,6 +180,7 @@ class ClientImportController extends Controller
     #[UrlParam('id', 'string', 'Id do pedido de importação', example: self::EXAMPLE_ID)]
     #[Response(['data' => [...self::EXAMPLE, 'status' => 'importing', 'progress' => ['processed' => 6, 'total' => 120], 'result' => ['imported' => 0, 'duplicated' => 4, 'rejected' => 2]]], status: 202)]
     #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT', 'message' => 'Esta importação não pode ser confirmada agora. Só a prévia pronta ou a importação que falhou pode ser confirmada.'], status: 409, description: 'Pedido fora de analyzed e import_failed, ou outro pedido da clínica em andamento.')]
+    #[Response(self::EXPIRED, status: 409, description: 'Pedido vencido.')]
     #[Response(self::FORBIDDEN, status: 403, description: self::FORBIDDEN_DESCRIPTION)]
     #[Response(self::NOT_FOUND, status: 404, description: self::NOT_FOUND_DESCRIPTION)]
     public function confirm(Request $request, string $id): JsonResponse

@@ -11,4 +11,9 @@ interface ClientImportAuditRepositoryInterface
     public function recordRequested(ClientImport $import): void;
 
     public function recordCompleted(ClientImport $import): void;
+
+    /**
+     * @param  array{imported: int, duplicated: int, rejected: int}  $result
+     */
+    public function recordExpired(ClientImport $import, array $result): void;
 }

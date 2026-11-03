@@ -263,7 +263,7 @@ O endereço do webhook fica fora da topologia Navegador → nginx → Next → A
 
 ## 11. Scheduler
 
-Oito rotinas estão agendadas em `routes/console.php`, sete diárias e uma de hora em hora, todas com `withoutOverlapping()`, `onOneServer()` e `Log::error` na falha. O horário é o do fuso da aplicação, que é UTC, menos o da `appointments:send-reminders`, agendada no fuso de São Paulo:
+Nove rotinas estão agendadas em `routes/console.php`, sete diárias e duas de hora em hora, todas com `withoutOverlapping()`, `onOneServer()` e `Log::error` na falha. O horário é o do fuso da aplicação, que é UTC, menos o da `appointments:send-reminders`, agendada no fuso de São Paulo:
 
 | Comando | UTC | Brasília | O que faz |
 |---|---|---|---|
@@ -275,10 +275,11 @@ Oito rotinas estão agendadas em `routes/console.php`, sete diárias e uma de ho
 | `portal:discard-expired-registrations` | 04:35 | 01:35 | Apaga as intenções de autocadastro do portal vencidas sem confirmação, com o CPF digitado ([documento 8](arquitetura/08-provisionamento-clinica.md), "Repetição, abuso e descarte") |
 | `appointments:send-reminders` | 13:00 | 10:00 | Enfileira o lembrete por e-mail dos atendimentos pendentes de amanhã, no fuso de cada clínica com o lembrete ligado, e marca quem ficou sem ([documento 21](arquitetura/21-lembrete-e-confirmacao-por-email.md)) |
 | `clients:expire-exports` | toda hora, aos 20 min | toda hora, aos 20 min | Apaga do disco o CSV das exportações de pacientes com as 24 horas vencidas e marca o pedido como `expired`, inclusive o que parou em `pending` ou `processing`. O minuto 20 fica longe da virada da hora e dos minutos das rotinas diárias, e o arquivo vencido dura no disco no máximo uma hora além do prazo; a consulta já o dá como `expired` no vencimento, sem esperar a rotina |
+| `clients:expire-imports` | toda hora, aos 40 min | toda hora, aos 40 min | Apaga as linhas analisadas e os arquivos (enviado e relatório) das importações de pacientes com as 24 horas vencidas e marca o pedido como `expired`; também expira o pedido em `analyzing` ou `importing` sem progresso há mais de 30 minutos, que senão ocuparia o lugar de pedido ativo da clínica. O arquivo que o disco recusar fica pendente para a `clinic:process-trials` ([documento 22](arquitetura/22-importacao-de-pacientes.md)) |
 
 Quem dispara é o **cron do host**, que chama `schedule:run` a cada minuto dentro do container `app`. Não há container de scheduler, por causa da memória da VPS (a decisão está em [`09-fila-e-worker.md`](arquitetura/09-fila-e-worker.md), "Decisão 7"). A linha versionada é [`docker/scheduler/luxclin.cron`](../docker/scheduler/luxclin.cron).
 
-**Sem o cron, nenhuma delas roda.** O `schedule:list` lista as rotinas do mesmo jeito, e o servidor não avisa que ninguém as chama. Quem avisa é o Sentry, pelo monitor de cron da `clinic:process-trials` (`sentryMonitor('clinic-process-trials')` em `routes/console.php`), a única rotina que elimina a clínica inteira, prontuário incluso. Ela manda um check-in no início e outro no fim, e o monitor marca a execução perdida quando o check-in não chega no horário e o erro quando a rotina falha; como todas rodam pelo mesmo cron, o check-in perdido dela é também o aviso de que as outras pararam. As outras sete não têm monitor, porque o plano gratuito do Sentry tem cota de 1: a exceção não tratada delas sobe ao Sentry como erro, e a saída com código diferente de 0 sem exceção fica no `Log::error` do `onFailure`. Onde olhar: **Crons**, no painel do Sentry, projeto `luxclin-backend`. O monitor nasce no primeiro check-in, então só aparece depois da primeira execução publicada; o porquê de uma rotina só e a cota estão no [documento 15](arquitetura/15-observabilidade.md), "O que está ligado no painel".
+**Sem o cron, nenhuma delas roda.** O `schedule:list` lista as rotinas do mesmo jeito, e o servidor não avisa que ninguém as chama. Quem avisa é o Sentry, pelo monitor de cron da `clinic:process-trials` (`sentryMonitor('clinic-process-trials')` em `routes/console.php`), a única rotina que elimina a clínica inteira, prontuário incluso. Ela manda um check-in no início e outro no fim, e o monitor marca a execução perdida quando o check-in não chega no horário e o erro quando a rotina falha; como todas rodam pelo mesmo cron, o check-in perdido dela é também o aviso de que as outras pararam. As outras oito não têm monitor, porque o plano gratuito do Sentry tem cota de 1: a exceção não tratada delas sobe ao Sentry como erro, e a saída com código diferente de 0 sem exceção fica no `Log::error` do `onFailure`. Onde olhar: **Crons**, no painel do Sentry, projeto `luxclin-backend`. O monitor nasce no primeiro check-in, então só aparece depois da primeira execução publicada; o porquê de uma rotina só e a cota estão no [documento 15](arquitetura/15-observabilidade.md), "O que está ligado no painel".
 
 > **Os comandos desta seção e das seções 10 e 12 são da VPS.** Rode como o usuário de deploy, de dentro do `DEPLOY_PATH` (`sudo -iu deploy`, depois `cd /opt/luxclin`), e sempre com `-f docker-compose.prod.yml`: o arquivo da VPS tem esse nome, e sem o `-f` o Compose procura um `docker-compose.yml` que lá não existe. Em desenvolvimento, `docker compose -f docker-compose.prod.yml exec app php artisan` vira `sail artisan`.
 
@@ -315,6 +316,7 @@ O `deploy/bootstrap.sh` instala a linha (seção 14.9): ele monta o `/etc/cron.d
      35 4 * * *  php artisan portal:discard-expired-registrations ... Next Due: ...
      0 13 * * *  php artisan appointments:send-reminders .. Next Due: ...
      20 * * * *  php artisan clients:expire-exports ....... Next Due: ...
+     40 * * * *  php artisan clients:expire-imports ....... Next Due: ...
    ```
 
 ### As travas moram no cache `database`
@@ -527,7 +529,7 @@ Produção (cada item com o comando da seção 14.9, passo 12):
 - [ ] health interno e público em `200` com os três serviços em `ok`
 - [ ] login pelo `web.luxclin.app.br`
 - [ ] `queue:heartbeat-check` responde que o worker está vivo
-- [ ] `/etc/cron.d/luxclin` com o scheduler, a renovação e a limpeza, e `schedule:list` mostrando as sete rotinas (seção 11)
+- [ ] `/etc/cron.d/luxclin` com o scheduler, a renovação e a limpeza, e `schedule:list` mostrando as nove rotinas (seção 11)
 - [ ] `ABACATEPAY_*`, `MAIL_LEGAL_LINE` e `OPERATOR_ALERT_EMAIL` preenchidas, `BillingPriceSeeder` e `billing:catalog-sync` rodados, os dez preços ativos com produto no gateway (consulta da seção 14.4) e o webhook cadastrado (seção 10)
 
 ---

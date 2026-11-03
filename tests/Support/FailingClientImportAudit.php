@@ -20,4 +20,9 @@ final class FailingClientImportAudit implements ClientImportAuditRepositoryInter
     {
         throw new RuntimeException('activity_log indisponível');
     }
+
+    public function recordExpired(ClientImport $import, array $result): void
+    {
+        throw new RuntimeException('activity_log indisponível');
+    }
 }

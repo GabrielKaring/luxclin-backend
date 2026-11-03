@@ -38,6 +38,14 @@ enum ClientImportStatus: string
         };
     }
 
+    public function isPartialImport(): bool
+    {
+        return match ($this) {
+            self::Importing, self::ImportFailed => true,
+            self::Analyzing, self::Analyzed, self::AnalysisFailed, self::Completed, self::Expired => false,
+        };
+    }
+
     /**
      * @return list<self>
      */

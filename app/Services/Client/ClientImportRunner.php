@@ -98,21 +98,39 @@ final class ClientImportRunner
             $this->report->store($import);
         }
 
-        $completed = DB::transaction(function () use ($import, $generation, $progress): bool {
+        $outcome = DB::transaction(function () use ($import, $generation, $progress): ?ClientImportStatus {
             $locked = $this->imports->findInClinic($import->clinic_id, $import->id, lock: true);
 
             if (! $this->isCurrentImport($locked, $generation)) {
-                return false;
+                return $locked?->status;
             }
 
             $this->progress->finish($locked, ClientImportStatus::Completed, $progress);
 
-            return true;
+            return ClientImportStatus::Completed;
         });
 
-        if ($completed) {
-            rescue(static fn (): bool => Storage::disk($import->disk)->delete(ClientImportPath::source($import->clinic_id, $import->id)));
+        $leftover = match ($outcome) {
+            ClientImportStatus::Completed => ClientImportPath::source($import->clinic_id, $import->id),
+            null, ClientImportStatus::Expired => ClientImportPath::report($import->clinic_id, $import->id),
+            ClientImportStatus::Analyzing,
+            ClientImportStatus::Analyzed,
+            ClientImportStatus::AnalysisFailed,
+            ClientImportStatus::Importing,
+            ClientImportStatus::ImportFailed => null,
+        };
+
+        if ($leftover !== null) {
+            rescue(static fn (): bool => Storage::disk($import->disk)->delete($leftover));
         }
+    }
+
+    /**
+     * @return array{imported: int, duplicated: int, rejected: int}
+     */
+    public function resultOf(string $importId): array
+    {
+        return $this->result($this->rows->countByStatus($importId));
     }
 
     /**
@@ -124,11 +142,20 @@ final class ClientImportRunner
 
         return [
             'processed_rows' => array_sum($counts) - ($counts[ClientImportRowStatus::Valid->value] ?? 0),
-            'result' => [
-                'imported' => $counts[ClientImportRowStatus::Imported->value] ?? 0,
-                'duplicated' => $counts[ClientImportRowStatus::Duplicated->value] ?? 0,
-                'rejected' => $counts[ClientImportRowStatus::Rejected->value] ?? 0,
-            ],
+            'result' => $this->result($counts),
+        ];
+    }
+
+    /**
+     * @param  array<string, int>  $counts
+     * @return array{imported: int, duplicated: int, rejected: int}
+     */
+    private function result(array $counts): array
+    {
+        return [
+            'imported' => $counts[ClientImportRowStatus::Imported->value] ?? 0,
+            'duplicated' => $counts[ClientImportRowStatus::Duplicated->value] ?? 0,
+            'rejected' => $counts[ClientImportRowStatus::Rejected->value] ?? 0,
         ];
     }
 

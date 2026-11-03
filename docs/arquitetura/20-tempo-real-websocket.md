@@ -65,10 +65,11 @@ por permissão, como as rotas de conta.
 | Canal (Echo) | Evento (Echo) | Payload | Quem emite |
 |---|---|---|---|
 | `.private('users.' + id)` | `.listen('.clients.export.finished')` | `{"id": "<uuid>", "status": "ready" \| "failed"}` | `ClientExportService`, ao fim do job `GenerateClientExport` |
+| `.private('users.' + id)` | `.listen('.clients.import.updated')` | `{"id": "<uuid>", "status": "<status da importação>", "processed": 500, "total": 2000}` | `ClientImportProgress`, a cada lote da análise e da importação e em cada mudança de status, inclusive a expiração ([documento 22](22-importacao-de-pacientes.md)) |
 
-O evento é `ShouldBroadcastNow`: ele já roda dentro do job, e mandá-lo para a fila de novo só
+Os eventos são `ShouldBroadcastNow`: eles já rodam dentro do job, e mandá-los para a fila de novo só
 atrasaria o aviso. A publicação vai dentro de `rescue()`: com o Reverb fora do ar, o erro é
-reportado (log e Sentry) e a exportação termina do mesmo jeito.
+reportado (log e Sentry) e a exportação ou a importação seguem do mesmo jeito.
 
 ## Variáveis
 

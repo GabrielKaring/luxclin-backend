@@ -9,6 +9,7 @@ use App\Models\ClientImport;
 use App\Repositories\Contracts\ClientImportRepositoryInterface;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\LazyCollection;
 
 class ClientImportRepository implements ClientImportRepositoryInterface
 {
@@ -51,6 +52,19 @@ class ClientImportRepository implements ClientImportRepositoryInterface
             ->where('clinic_id', $clinicId)
             ->whereIn('status', ClientImportStatus::active())
             ->exists();
+    }
+
+    public function dueForExpiry(CarbonInterface $now, CarbonInterface $stalledSince): LazyCollection
+    {
+        return ClientImport::query()
+            ->withoutGlobalScope('tenant')
+            ->whereNot('status', ClientImportStatus::Expired)
+            ->where(static fn (Builder $query): Builder => $query
+                ->where('expires_at', '<=', $now)
+                ->orWhere(static fn (Builder $stalled): Builder => $stalled
+                    ->whereIn('status', ClientImportStatus::active())
+                    ->where('updated_at', '<=', $stalledSince)))
+            ->lazyById();
     }
 
     public function update(ClientImport $import, array $data): ClientImport

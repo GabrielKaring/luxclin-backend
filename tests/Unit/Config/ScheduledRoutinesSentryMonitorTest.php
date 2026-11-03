@@ -25,6 +25,7 @@ function scheduledRoutines(): array
         'portal:discard-expired-registrations' => ['portal:discard-expired-registrations', '35 4 * * *', 'portal-discard-expired-registrations', 'O descarte das intenções de autocadastro do portal vencidas falhou.'],
         'appointments:send-reminders' => ['appointments:send-reminders', '0 10 * * *', 'appointments-send-reminders', 'A rotina de lembretes de atendimento falhou.'],
         'clients:expire-exports' => ['clients:expire-exports', '20 * * * *', 'clients-expire-exports', 'A expiração das exportações de pacientes falhou.'],
+        'clients:expire-imports' => ['clients:expire-imports', '40 * * * *', 'clients-expire-imports', 'A expiração das importações de pacientes falhou.'],
     ];
 }
 

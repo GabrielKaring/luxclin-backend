@@ -390,7 +390,9 @@ Dentro de uma transação, com a clínica relida sob lock e a condição conferi
    `path`. O pedido que nunca gerou arquivo entra igual, e o arquivo ausente conta como apagado. Se
    a eliminação levar o pedido enquanto o job ainda gera o arquivo, o job confere o pedido depois de
    gravar e, sem ele, apaga o que acabou de gravar; na falha do job, o arquivo é apagado mesmo sem
-   o pedido.
+   o pedido. Do mesmo jeito entram o arquivo enviado e o relatório das recusadas de todo pedido de
+   `client_imports` (`ClientImportPath`, [documento 22](22-importacao-de-pacientes.md)); os pedidos e
+   as linhas analisadas saem por cascata.
 2. **Apaga as credenciais** dos usuários da clínica, inclusive os removidos: rotações de refresh
    token, refresh tokens, access tokens, auth codes e device codes do Passport, `sessions` e
    `password_reset_tokens` pelo e-mail.

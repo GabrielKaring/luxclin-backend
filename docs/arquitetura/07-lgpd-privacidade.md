@@ -317,6 +317,18 @@ então a eliminação da clínica a leva junto; a que vence sem confirmação é
 `ProcessPortalRegistration`, que leva o CPF, é cifrado na fila (`ShouldBeEncrypted`), então o que
 sobra em `failed_jobs` não é legível sem a `APP_KEY`.
 
+## Importação de pacientes: dado temporário
+
+A importação de pacientes por CSV guarda dado de paciente de forma temporária: as linhas analisadas
+(`client_import_rows`, com as células cruas e o payload normalizado, isto é, nome, CPF, nascimento,
+telefone, e-mail e responsável) e, no R2, o arquivo enviado (`source.csv`) e o relatório das linhas
+recusadas (`report.csv`). Tudo dura no máximo as 24 horas do pedido: a rotina de hora em hora
+`clients:expire-imports` apaga as linhas e os arquivos do pedido vencido, com folga de no máximo uma
+hora, e o pedido vencido deixa de servir as linhas na hora. O `source.csv` sai antes, quando a
+importação termina. Os pedidos e as linhas têm `clinic_id` com chave estrangeira em cascata, e a
+eliminação da clínica leva os arquivos pelo caminho derivado de cada pedido. O desenho está no
+[documento 22](22-importacao-de-pacientes.md).
+
 ## Assinatura e cobrança
 
 O billing guarda pouco dado pessoal, e cada um tem prazo ou motivo:

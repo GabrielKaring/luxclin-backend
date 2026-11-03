@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\ClientImport;
 use App\Models\Clinic;
+use App\Models\ClinicSubscription;
 use App\Models\User;
 use App\Repositories\Contracts\ClientImportAuditRepositoryInterface;
 use Carbon\CarbonImmutable;
@@ -277,6 +278,7 @@ describe('autorização e acesso', function (): void {
     ])->with([
         'POST' => ['post', CLIENT_IMPORT_HTTP_URL],
         'GET latest' => ['get', CLIENT_IMPORT_HTTP_URL.'/latest'],
+        'GET modelo' => ['get', '/api/v1/clients/import/template'],
         'GET rows' => ['get', CLIENT_IMPORT_HTTP_URL.'/'.CLIENT_IMPORT_HTTP_ANY_ID.'/rows'],
         'POST preview' => ['post', CLIENT_IMPORT_HTTP_URL.'/'.CLIENT_IMPORT_HTTP_ANY_ID.'/preview'],
         'POST confirm' => ['post', CLIENT_IMPORT_HTTP_URL.'/'.CLIENT_IMPORT_HTTP_ANY_ID.'/confirm'],
@@ -322,6 +324,7 @@ describe('autorização e acesso', function (): void {
         $this->getJson(CLIENT_IMPORT_HTTP_URL.'/latest')->assertOk()->assertJsonPath('data.id', $previous->id);
         $this->getJson(CLIENT_IMPORT_HTTP_URL."/{$previous->id}")->assertOk()->assertJsonPath('data.id', $previous->id);
         $this->getJson(CLIENT_IMPORT_HTTP_URL."/{$previous->id}/rows")->assertOk();
+        $this->get('/api/v1/clients/import/template')->assertOk();
 
         $this->postJson(CLIENT_IMPORT_HTTP_URL."/{$previous->id}/preview")
             ->assertForbidden()
@@ -333,6 +336,18 @@ describe('autorização e acesso', function (): void {
 
         expect(ClientImport::query()->count())->toBe(1)
             ->and($previous->fresh()->status->value)->toBe('analyzed');
+    });
+
+    it('recusa o modelo com CLINIC_ACCESS_BLOCKED na clínica bloqueada', function (): void {
+        $clinic = Clinic::factory()->create();
+        ClinicSubscription::factory()
+            ->until(now()->subDays(40))
+            ->create(['clinic_id' => $clinic->id, 'current_period_start' => now()->subDays(70)]);
+        Passport::actingAs(ClientImportCsv::member($clinic, 'owner'));
+
+        $this->get('/api/v1/clients/import/template')
+            ->assertForbidden()
+            ->assertJsonPath('code', 'CLINIC_ACCESS_BLOCKED');
     });
 });
 

@@ -50,6 +50,8 @@ class ClientImportService
 
     private const NOT_REANALYZABLE = 'Esta importação não aceita nova análise agora. Só a prévia pronta ou com a análise falha pode ser refeita.';
 
+    private const EXPIRED = 'Esta importação venceu. Envie o arquivo de novo para importar.';
+
     private const NOT_IMPORTABLE = 'Esta importação não pode ser confirmada agora. Só a prévia pronta ou a importação que falhou pode ser confirmada.';
 
     public function __construct(
@@ -132,10 +134,14 @@ class ClientImportService
      * @return LengthAwarePaginator<int, ClientImportRow>
      *
      * @throws ModelNotFoundException
+     * @throws ResourceConflictException
      */
     public function rows(User $actor, string $id, ?ClientImportRowStatus $status, int $perPage): LengthAwarePaginator
     {
-        return $this->rows->paginate($this->requestedBy($actor, $id)->id, $status, $perPage);
+        $import = $this->requestedBy($actor, $id);
+        $this->unexpiredStatusOf($import);
+
+        return $this->rows->paginate($import->id, $status, $perPage);
     }
 
     /**
@@ -229,7 +235,7 @@ class ClientImportService
     {
         $import = $this->imports->findInClinic($clinicId, $id, lock: true) ?? throw new ModelNotFoundException;
 
-        if (! $this->statusOf($import)->canReanalyze()) {
+        if (! $this->unexpiredStatusOf($import)->canReanalyze()) {
             throw new ResourceConflictException(self::NOT_REANALYZABLE);
         }
 
@@ -260,7 +266,7 @@ class ClientImportService
     {
         $import = $this->imports->findInClinic($clinicId, $id, lock: true) ?? throw new ModelNotFoundException;
 
-        if (! $this->statusOf($import)->canImport()) {
+        if (! $this->unexpiredStatusOf($import)->canImport()) {
             throw new ResourceConflictException(self::NOT_IMPORTABLE);
         }
 
@@ -441,5 +447,19 @@ class ClientImportService
     private function statusOf(ClientImport $import): ClientImportStatus
     {
         return $import->expires_at->isPast() ? ClientImportStatus::Expired : $import->status;
+    }
+
+    /**
+     * @throws ResourceConflictException
+     */
+    private function unexpiredStatusOf(ClientImport $import): ClientImportStatus
+    {
+        $status = $this->statusOf($import);
+
+        if ($status === ClientImportStatus::Expired) {
+            throw new ResourceConflictException(self::EXPIRED);
+        }
+
+        return $status;
     }
 }
