@@ -716,13 +716,13 @@ O template é [`docker/nginx/templates/default.conf.template`](../docker/nginx/t
 | `443` | `API_DOMAIN` | só `POST /api/webhooks/*` e `GET`/`HEAD /api/health` chegam ao php-fpm, e só `/app/` chega ao `reverb` (WebSocket); todo o resto é `404` |
 | `8080` | qualquer | a API inteira, sem limite de taxa, para o Next e o serviço de ML. A porta não é publicada |
 
-- **TLS:** um certificado só, com o nome do `APP_DOMAIN`, cobrindo os dois hosts. TLS 1.2 e 1.3, `ssl_session_tickets off`, HTTP/2. HSTS (`max-age=31536000`) só nos blocos com certificado.
+- **TLS:** um certificado só, com o nome do `APP_DOMAIN`, cobrindo os dois hosts. TLS 1.2 e 1.3, `ssl_session_tickets off`, HTTP/2. HSTS (`max-age=31536000; includeSubDomains`) só nos dois blocos com certificado, o do `APP_DOMAIN` e o da `API_DOMAIN`, com o mesmo valor. O nginx é a fonte única do cabeçalho: o middleware `SecurityHeaders` da aplicação não manda HSTS.
 - **Webhooks fora do log com o segredo:** só no host da API, que é o endereço que se cadastra no provedor (`https://<API_DOMAIN>/api/webhooks/...`; um webhook cadastrado no `APP_DOMAIN` passaria pelo Next e iria ao log no formato padrão, com o segredo). As duas `location ^~ /api/webhooks/` (a do host da API e a do redirecionamento na porta 80) e o servidor padrão da porta 80 gravam o access log no formato `webhook`, com método e `$uri` no lugar de `$request`: a query, onde a AbacatePay manda o `webhookSecret`, não entra. O `error_log` não tem formato, e toda mensagem de erro de upstream traz a linha da requisição com a query; por isso essas locations só registram erro a partir de `crit` (`docker/nginx/snippets/webhook-logs.conf`). O preço é não ver no error log o motivo de um webhook que não chegou à aplicação; a falha continua visível pelo status (`502`, `504`) no access log, e o resto do nginx segue com o formato e o nível padrão.
 - **Gerais:** `server_tokens off`, `client_max_body_size 64M` (10 fotos de 5 MB por requisição, casando com o PHP), `fastcgi_read_timeout 45s`, e `app`, `web`, `reverb` e o php-fpm resolvidos pelo DNS do Docker a cada 10 s, o que deixa o nginx subir antes deles e acompanhar o IP novo de um container recriado.
 - **Health público:** `limit_req` de 2 r/s por IP, rajada 5, `429` (seção 12).
 - **WebSocket no host da API:** `location ^~ /app/` encaminha para `reverb:8080` com `proxy_http_version 1.1`, `Upgrade`/`Connection "upgrade"` e `proxy_read_timeout` de 120 s. É a única coisa do host da API que o navegador usa: a API HTTP continua só para o Next, pelo listener 8080, e a API HTTP do Reverb (`/apps/`, por onde app e worker publicam) não passa do nginx. O Reverb só aceita `Origin` no host do `APP_FRONTEND_URL`. O 8080 do `reverb` é a porta do container dele, não o listener interno do nginx. Ver [`arquitetura/20-tempo-real-websocket.md`](arquitetura/20-tempo-real-websocket.md).
 - **O php-fpm não enxerga outro `.php`:** toda requisição vai para `/var/www/public/index.php` (`docker/nginx/snippets/laravel-fastcgi.conf`).
-- **Conhecidos e aceitos:** o host da API manda o HSTS duas vezes, o do nginx e o do middleware `SecurityHeaders` da aplicação; `TRACE` responde `405`, não `404`. Uma requisição a um host que o nginx não serve, mas que caia num nome dele na porta 443, recusa o handshake e não chega a ter linha de requisição.
+- **Conhecidos e aceitos:** `TRACE` responde `405`, não `404`. Uma requisição a um host que o nginx não serve, mas que caia num nome dele na porta 443, recusa o handshake e não chega a ter linha de requisição.
 - **Mudou o template, um snippet ou um dos domínios:** a publicação do backend que trouxe a mudança recria o nginx sozinha (seção 14.4, passo 6). `nginx -t` reprovado ou nginx que não sobe deixam a aplicação publicada e o job vermelho com a saída 8; corrigido o template, a próxima publicação tenta de novo. Mudou só o `BACKEND_ENV` com um domínio novo: republique o backend (seção 14.8). Mudança na definição do `nginx` no compose fica fora do carimbo e continua pelo `recreate.sh nginx` (seção 14.10).
 
 **Certificado.** O nginx não sobe sem o arquivo do certificado, e o webroot precisa do nginx: a primeira emissão é feita pelo bootstrap com o certbot em `--standalone`, na porta 80, antes de o nginx existir. Em seguida o bootstrap passa a renovação para o webroot (`certbot reconfigure`), que é o que a linha de [`docker/certbot/renew.cron`](../docker/certbot/renew.cron) usa às 04:17 UTC, recarregando o nginx depois. A falha de renovação aparece só no `journalctl -t luxclin-certbot`: o Let's Encrypt não avisa mais por e-mail.
@@ -847,7 +847,7 @@ Para subir a produção do zero, ou recriá-la noutra máquina, usando só os tr
    bash /root/luxclin-backend/deploy/bootstrap.sh /root/luxclin-bootstrap.env
    ```
 
-   Instala Docker (repositório oficial, chave conferida pela impressão digital), `ufw` só com 22, 80 e 443 de entrada, swap, os usuários `deploy` (grupo `docker`, só com a chave do pipeline) e o operador (sudo sem senha), copia a pilha para o `DEPLOY_PATH`, monta o `.env` com as três tags em `nao-publicada`, cria `web.env` e `ml.env` vazios, grava a credencial de pull, emite o certificado em standalone, sobe `pgsql`, `redis` e `nginx` e instala o `/etc/cron.d/luxclin` e o logrotate. Numa VPS recém-criada ele espera até 5 minutos pelo lock do apt, que o cloud-init segura.
+   Instala Docker (repositório oficial, chave conferida pela impressão digital), `ufw` só com 22, 80 e 443 de entrada, swap, `vm.overcommit_memory = 1` (em `/etc/sysctl.d/60-luxclin-overcommit.conf`, aplicado na hora; sem ele o Redis avisa no log que o salvamento em disco pode falhar com a memória apertada), os usuários `deploy` (grupo `docker`, só com a chave do pipeline) e o operador (sudo sem senha), copia a pilha para o `DEPLOY_PATH`, monta o `.env` com as três tags em `nao-publicada`, cria `web.env` e `ml.env` vazios, grava a credencial de pull, emite o certificado em standalone, sobe `pgsql`, `redis` e `nginx` e instala o `/etc/cron.d/luxclin` e o logrotate. Numa VPS recém-criada ele espera até 5 minutos pelo lock do apt, que o cloud-init segura.
 
    **Se a emissão do certificado falhar** (DNS que ainda não propagou, porta 80 fechada no provedor), não insista contra o Let's Encrypt de produção, que limita as tentativas: ponha `CERTBOT_SERVER=https://acme-staging-v02.api.letsencrypt.org/directory` e rode de novo até a emissão de teste passar. O bootstrap não troca um certificado que já existe, então, antes de voltar ao de produção, apague o de teste e pare o nginx: `docker compose -f docker-compose.prod.yml stop nginx` e `docker compose -f docker-compose.prod.yml run --rm certbot delete --non-interactive --cert-name web.luxclin.app.br`, como o usuário de deploy no `DEPLOY_PATH`; depois esvazie o `CERTBOT_SERVER` e rode o bootstrap. Esta volta não foi ensaiada.
 
@@ -883,6 +883,7 @@ Para subir a produção do zero, ou recriá-la noutra máquina, usando só os tr
     docker compose -f docker-compose.prod.yml run --rm certbot renew --dry-run
     cat /etc/cron.d/luxclin
     swapon --show && free -h
+    sysctl vm.overcommit_memory   # vm.overcommit_memory = 1
     ```
 
     E o login do owner provisionado pelo `https://web.luxclin.app.br`, depois de definir a senha pelo e-mail de onboarding.
@@ -901,6 +902,18 @@ Para trocar uma credencial, ligar o backup ou atualizar o cron depois da limpeza
    O `BACKEND_ENV_FILE` só é lido se o `.env` da VPS não tiver `DB_PASSWORD`, e as `CERTBOT_*` só enquanto não houver certificado. `GHCR_*` vazias deixam a credencial que já está lá e só marcam `PENDENTE`.
 3. `sudo bash /root/luxclin-backend/deploy/bootstrap.sh /root/luxclin-bootstrap.env`, conferindo o resumo do fim e o `cat /etc/cron.d/luxclin`.
 4. A limpeza do passo 14 de novo.
+
+#### VPS montada antes do overcommit no bootstrap
+
+Uma vez, como operador, na VPS que já estava no ar quando o bootstrap passou a gravar o overcommit. É o que a próxima rodada do bootstrap faria, sem precisar refazer os passos 6 e 7:
+
+```bash
+printf 'vm.overcommit_memory = 1\n' | sudo tee /etc/sysctl.d/60-luxclin-overcommit.conf > /dev/null
+sudo sysctl -p /etc/sysctl.d/60-luxclin-overcommit.conf
+sysctl vm.overcommit_memory   # vm.overcommit_memory = 1
+```
+
+O valor vale na hora e sobrevive ao reboot. O aviso de overcommit no log do Redis é dado na subida dele e só some na próxima (reinício do container ou da VPS); para não esperar, `sudo -u deploy /opt/luxclin/deploy/recreate.sh redis` numa janela tranquila, que deixa o Redis fora por alguns segundos (seção 14.10).
 
 **O `ufw` não filtra porta publicada pelo Docker:** o Docker escreve as próprias regras de `iptables` por baixo dele. É por isso que só o nginx tem `ports`, e nenhum outro serviço do compose pode ganhar um.
 
@@ -1020,6 +1033,7 @@ O ensaio local cobriu a pilha, o pipeline com rollback (passos do `deploy.yml` c
 - **GHCR:** o pacote criado pelo primeiro push, o `GITHUB_TOKEN` na limpeza (seção 14.3.1) e a cota de armazenamento.
 - **Destino do backup (B2 ou R2):** só depois de ligado (seção 14.11).
 - **Swap:** o ensaio rodou em container, sem criar o `/swapfile`.
+- **Overcommit:** entrou no bootstrap depois do ensaio, e o `sysctl` só vale num host de verdade. A prova é o `sysctl vm.overcommit_memory` devolvendo `1` e o log do Redis, depois da próxima subida dele, sem o aviso de overcommit.
 - **Let's Encrypt de produção:** a emissão standalone, a renovação pelo webroot e uma emissão que falha por DNS.
 - **Carga real:** a aplicação sob tráfego HTTP e o Postgres com o teto de 512M e conexões de verdade ([documento 9](arquitetura/09-fila-e-worker.md), decisão 4).
 - **Integrações no ambiente publicado:** o evento chegando ao Sentry, a foto clínica no R2 e o e-mail saindo pelo Resend.
