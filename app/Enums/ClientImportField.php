@@ -60,6 +60,18 @@ enum ClientImportField: string
         return $mapping;
     }
 
+    /**
+     * @param  array<string, mixed>  $mapping
+     * @return list<self>
+     */
+    public static function requiredWithoutColumn(array $mapping): array
+    {
+        return array_values(array_filter(
+            self::cases(),
+            static fn (self $field): bool => $field->isRequired() && ! array_key_exists($field->value, $mapping),
+        ));
+    }
+
     private static function fromHeader(string $title): ?self
     {
         $key = TextKey::of($title);

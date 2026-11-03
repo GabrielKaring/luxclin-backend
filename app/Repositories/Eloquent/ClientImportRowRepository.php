@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace App\Repositories\Eloquent;
 
+use App\Enums\ClientImportRowStatus;
 use App\Models\ClientImportRow;
 use App\Repositories\Contracts\ClientImportRowRepositoryInterface;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 
 class ClientImportRowRepository implements ClientImportRowRepositoryInterface
 {
@@ -52,6 +55,22 @@ class ClientImportRowRepository implements ClientImportRowRepositoryInterface
             ->pluck('total', 'status')
             ->map(static fn (mixed $total): int => (int) $total)
             ->all();
+    }
+
+    public function paginate(string $importId, ?ClientImportRowStatus $status, int $perPage): LengthAwarePaginator
+    {
+        return ClientImportRow::query()
+            ->where('client_import_id', $importId)
+            ->when($status, static fn (Builder $query, ClientImportRowStatus $status): Builder => $query->where('status', $status))
+            ->orderBy('line')
+            ->paginate($perPage);
+    }
+
+    public function deleteOf(string $importId): void
+    {
+        ClientImportRow::query()
+            ->where('client_import_id', $importId)
+            ->delete();
     }
 
     /**

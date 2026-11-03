@@ -10,25 +10,31 @@ use App\Enums\ClientImportField;
 use App\Enums\ClientImportRowStatus;
 use App\Enums\ClientImportStatus;
 use App\Enums\Gender;
+use App\Events\ClientImportUpdated;
 use App\Exceptions\ClientImportStorageException;
 use App\Exceptions\ResourceConflictException;
 use App\Jobs\AnalyzeClientImportChunk;
 use App\Models\ClientImport;
+use App\Models\ClientImportRow;
 use App\Models\User;
 use App\Repositories\Contracts\ClientImportAuditRepositoryInterface;
 use App\Repositories\Contracts\ClientImportRepositoryInterface;
 use App\Repositories\Contracts\ClientImportRowRepositoryInterface;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Rules\ValidClientImportMapping;
 use App\Support\ClientImportPath;
 use App\Support\CsvReader;
 use App\Support\CsvSheet;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 class ClientImportService
@@ -37,9 +43,13 @@ class ClientImportService
 
     private const FIRST_LINE = 1;
 
+    private const FIRST_GENERATION = 1;
+
     private const ANALYSIS_CHUNK = 500;
 
     private const ACTIVE_IMPORT = 'Já existe uma importação de pacientes em andamento nesta clínica. Aguarde terminar.';
+
+    private const NOT_REANALYZABLE = 'Esta importação não aceita nova análise agora. Só a prévia pronta ou com a análise falha pode ser refeita.';
 
     public function __construct(
         private readonly ClientImportRepositoryInterface $imports,
@@ -52,7 +62,7 @@ class ClientImportService
     ) {}
 
     /**
-     * @param  array<string, int|string>|null  $mapping
+     * @param  array<string, mixed>|null  $mapping
      *
      * @throws ResourceConflictException
      */
@@ -80,12 +90,13 @@ class ClientImportService
                     'default_gender' => $defaultGender,
                     'total_rows' => $sheet->rowCount(),
                     'processed_rows' => 0,
+                    'analysis_generation' => self::FIRST_GENERATION,
                     'expires_at' => now()->addHours(self::TTL_HOURS),
                 ]);
 
                 $this->audit->recordRequested($import);
 
-                AnalyzeClientImportChunk::dispatch($import->clinic_id, $import->id, self::FIRST_LINE)->afterCommit();
+                AnalyzeClientImportChunk::dispatch($import->clinic_id, $import->id, self::FIRST_GENERATION, self::FIRST_LINE)->afterCommit();
 
                 return $import;
             });
@@ -103,13 +114,7 @@ class ClientImportService
      */
     public function find(User $actor, string $id): ClientImportState
     {
-        $import = $this->imports->findRequestedBy($actor->id, $id);
-
-        if ($import === null) {
-            throw new ModelNotFoundException;
-        }
-
-        return $this->stateOf($import);
+        return $this->stateOf($this->requestedBy($actor, $id));
     }
 
     public function latest(User $actor): ?ClientImportState
@@ -119,53 +124,149 @@ class ClientImportService
         return $import !== null ? $this->stateOf($import) : null;
     }
 
-    public function analyze(string $clinicId, string $importId, int $fromLine): void
+    /**
+     * @return LengthAwarePaginator<int, ClientImportRow>
+     *
+     * @throws ModelNotFoundException
+     */
+    public function rows(User $actor, string $id, ?ClientImportRowStatus $status, int $perPage): LengthAwarePaginator
+    {
+        return $this->rows->paginate($this->requestedBy($actor, $id)->id, $status, $perPage);
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $mapping
+     *
+     * @throws ModelNotFoundException
+     * @throws ValidationException
+     * @throws ResourceConflictException
+     */
+    public function reanalyze(User $actor, string $id, ?array $mapping, ?Gender $defaultGender): ClientImportState
+    {
+        $header = $this->requestedBy($actor, $id)->header;
+
+        Validator::make(
+            ['mapping' => $mapping],
+            ['mapping' => [new ValidClientImportMapping(static fn (): array => $header)]],
+        )->validate();
+
+        try {
+            $import = DB::transaction(fn (): ClientImport => $this->restartAnalysis($actor->clinic_id, $id, $mapping, $defaultGender));
+        } catch (UniqueConstraintViolationException) {
+            throw new ResourceConflictException(self::ACTIVE_IMPORT);
+        }
+
+        return $this->stateOf($import);
+    }
+
+    public function analyze(string $clinicId, string $importId, int $generation, int $fromLine): void
     {
         $import = $this->imports->findInClinic($clinicId, $importId);
 
-        if ($import?->status !== ClientImportStatus::Analyzing) {
+        if (! $this->isCurrentAnalysis($import, $generation)) {
             return;
         }
 
         [$records, $nextLine] = $this->readChunk($import, $fromLine);
         $rows = $this->analyzeRecords($import, $records);
 
-        DB::transaction(function () use ($import, $rows, $nextLine): void {
-            $this->rows->upsert($rows);
-            $counts = $this->rows->countByStatus($import->id);
-
-            if ($nextLine === null) {
-                $this->finish($import, ClientImportStatus::Analyzed, [
-                    'processed_rows' => array_sum($counts),
-                    'totals' => $this->totals($counts),
-                ]);
-
-                return;
-            }
-
-            $this->advance($import, array_sum($counts));
-
-            AnalyzeClientImportChunk::dispatch($import->clinic_id, $import->id, $nextLine)->afterCommit();
-        });
+        DB::transaction(fn () => $this->recordChunk($clinicId, $importId, $generation, $rows, $nextLine));
     }
 
-    public function failAnalysis(string $clinicId, string $importId, Throwable $e): void
+    public function failAnalysis(string $clinicId, string $importId, int $generation, Throwable $e): void
     {
         Log::error('A análise da importação de pacientes falhou.', [
             'client_import_id' => $importId,
             'clinic_id' => $clinicId,
+            'analysis_generation' => $generation,
             'exception' => $e,
         ]);
 
-        $import = $this->imports->findInClinic($clinicId, $importId);
+        DB::transaction(function () use ($clinicId, $importId, $generation): void {
+            $import = $this->imports->findInClinic($clinicId, $importId, lock: true);
 
-        if ($import?->status === ClientImportStatus::Analyzing) {
-            $this->finish($import, ClientImportStatus::AnalysisFailed, []);
-        }
+            if ($this->isCurrentAnalysis($import, $generation)) {
+                $this->finish($import, ClientImportStatus::AnalysisFailed, []);
+            }
+        });
     }
 
     /**
-     * @param  array<string, int|string>|null  $given
+     * @throws ModelNotFoundException
+     */
+    private function requestedBy(User $actor, string $id): ClientImport
+    {
+        return $this->imports->findRequestedBy($actor->id, $id) ?? throw new ModelNotFoundException;
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $mapping
+     *
+     * @throws ResourceConflictException
+     */
+    private function restartAnalysis(string $clinicId, string $id, ?array $mapping, ?Gender $defaultGender): ClientImport
+    {
+        $import = $this->imports->findInClinic($clinicId, $id, lock: true) ?? throw new ModelNotFoundException;
+
+        if (! $this->statusOf($import)->canReanalyze()) {
+            throw new ResourceConflictException(self::NOT_REANALYZABLE);
+        }
+
+        if ($this->imports->hasActiveInClinic($clinicId)) {
+            throw new ResourceConflictException(self::ACTIVE_IMPORT);
+        }
+
+        $this->rows->deleteOf($import->id);
+
+        $this->announce($this->imports->update($import, [
+            'status' => ClientImportStatus::Analyzing,
+            'mapping' => $this->mapping($mapping, $import->header),
+            'default_gender' => $defaultGender,
+            'processed_rows' => 0,
+            'totals' => null,
+            'analysis_generation' => $import->analysis_generation + 1,
+        ]));
+
+        AnalyzeClientImportChunk::dispatch($import->clinic_id, $import->id, $import->analysis_generation, self::FIRST_LINE)->afterCommit();
+
+        return $import;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $rows
+     */
+    private function recordChunk(string $clinicId, string $importId, int $generation, array $rows, ?int $nextLine): void
+    {
+        $import = $this->imports->findInClinic($clinicId, $importId, lock: true);
+
+        if (! $this->isCurrentAnalysis($import, $generation)) {
+            return;
+        }
+
+        $this->rows->upsert($rows);
+        $counts = $this->rows->countByStatus($import->id);
+
+        if ($nextLine === null) {
+            $this->finish($import, ClientImportStatus::Analyzed, [
+                'processed_rows' => array_sum($counts),
+                'totals' => $this->totals($counts),
+            ]);
+
+            return;
+        }
+
+        $this->advance($import, array_sum($counts));
+
+        AnalyzeClientImportChunk::dispatch($import->clinic_id, $import->id, $generation, $nextLine)->afterCommit();
+    }
+
+    private function isCurrentAnalysis(?ClientImport $import, int $generation): bool
+    {
+        return $import?->status === ClientImportStatus::Analyzing && $import->analysis_generation === $generation;
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $given
      * @param  list<string>  $header
      * @return array<string, int>
      */
@@ -175,7 +276,7 @@ class ClientImportService
             return ClientImportField::associate($header);
         }
 
-        return array_map(static fn (int|string $index): int => (int) $index, $given);
+        return array_map(static fn (mixed $index): int => (int) $index, $given);
     }
 
     private function storeSource(string $disk, string $path, CsvSheet $sheet): void
@@ -263,7 +364,7 @@ class ClientImportService
 
     private function advance(ClientImport $import, int $processed): void
     {
-        $this->imports->update($import, ['processed_rows' => $processed]);
+        $this->announce($this->imports->update($import, ['processed_rows' => $processed]));
     }
 
     /**
@@ -271,7 +372,14 @@ class ClientImportService
      */
     private function finish(ClientImport $import, ClientImportStatus $outcome, array $attributes): void
     {
-        $this->imports->update($import, ['status' => $outcome, ...$attributes]);
+        $this->announce($this->imports->update($import, ['status' => $outcome, ...$attributes]));
+    }
+
+    private function announce(ClientImport $import): void
+    {
+        $event = new ClientImportUpdated($import->id, $import->requested_by, $import->status, $import->processed_rows, $import->total_rows);
+
+        DB::afterCommit(static fn () => rescue(static fn () => event($event)));
     }
 
     /**
@@ -299,8 +407,13 @@ class ClientImportService
 
         return new ClientImportState(
             import: $import,
-            status: $import->expires_at->isPast() ? ClientImportStatus::Expired : $import->status,
+            status: $this->statusOf($import),
             columns: $columns,
         );
+    }
+
+    private function statusOf(ClientImport $import): ClientImportStatus
+    {
+        return $import->expires_at->isPast() ? ClientImportStatus::Expired : $import->status;
     }
 }

@@ -17,7 +17,7 @@ interface ClientImportRepositoryInterface
      */
     public function create(string $id, array $data): ClientImport;
 
-    public function findInClinic(string $clinicId, string $id): ?ClientImport;
+    public function findInClinic(string $clinicId, string $id, bool $lock = false): ?ClientImport;
 
     public function findRequestedBy(string $requesterId, string $id): ?ClientImport;
 

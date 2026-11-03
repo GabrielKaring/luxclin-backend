@@ -26,6 +26,7 @@ class ClientImport extends Model
         'default_gender',
         'total_rows',
         'processed_rows',
+        'analysis_generation',
         'totals',
         'expires_at',
     ];
@@ -39,6 +40,7 @@ class ClientImport extends Model
             'default_gender' => Gender::class,
             'total_rows' => 'integer',
             'processed_rows' => 'integer',
+            'analysis_generation' => 'integer',
             'totals' => 'array',
             'expires_at' => 'datetime',
         ];

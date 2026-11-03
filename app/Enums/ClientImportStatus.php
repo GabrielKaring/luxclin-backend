@@ -22,6 +22,14 @@ enum ClientImportStatus: string
         };
     }
 
+    public function canReanalyze(): bool
+    {
+        return match ($this) {
+            self::Analyzed, self::AnalysisFailed => true,
+            self::Analyzing, self::Importing, self::Completed, self::ImportFailed, self::Expired => false,
+        };
+    }
+
     /**
      * @return list<self>
      */

@@ -8,6 +8,7 @@ use App\Enums\ClientImportStatus;
 use App\Models\ClientImport;
 use App\Repositories\Contracts\ClientImportRepositoryInterface;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 
 class ClientImportRepository implements ClientImportRepositoryInterface
 {
@@ -19,10 +20,11 @@ class ClientImportRepository implements ClientImportRepositoryInterface
         return $import;
     }
 
-    public function findInClinic(string $clinicId, string $id): ?ClientImport
+    public function findInClinic(string $clinicId, string $id, bool $lock = false): ?ClientImport
     {
         return ClientImport::query()
             ->where('clinic_id', $clinicId)
+            ->when($lock, static fn (Builder $query): Builder => $query->lockForUpdate())
             ->find($id);
     }
 

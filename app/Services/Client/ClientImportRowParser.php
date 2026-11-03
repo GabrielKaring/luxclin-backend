@@ -22,6 +22,8 @@ final class ClientImportRowParser
 
     private const MINOR_WITHOUT_GUARDIAN = 'menor de 18 anos sem responsável';
 
+    private const UNMAPPED = 'sem coluna associada';
+
     /**
      * @param  list<string>  $cells
      * @param  list<string>  $header
@@ -37,7 +39,7 @@ final class ClientImportRowParser
             $raw[$field->value] = $cell !== '' ? $cell : null;
         }
 
-        $motives = [];
+        $motives = $this->unmappedMotives($mapping);
         $payload = [
             'full_name' => $raw['full_name'],
             'cpf' => $this->cpf($raw['cpf'], ClientImportField::Cpf, $motives),
@@ -85,6 +87,21 @@ final class ClientImportRowParser
             field: $field,
             value: $value,
         );
+    }
+
+    /**
+     * @param  array<string, int>  $mapping
+     * @return array<string, string>
+     */
+    private function unmappedMotives(array $mapping): array
+    {
+        $motives = [];
+
+        foreach (ClientImportField::requiredWithoutColumn($mapping) as $field) {
+            $motives[$field->value] = self::UNMAPPED;
+        }
+
+        return $motives;
     }
 
     /**

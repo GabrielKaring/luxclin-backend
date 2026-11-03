@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Rules;
 
 use App\Enums\ClientImportField;
-use App\Support\CsvSheet;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Contracts\Validation\ValidatorAwareRule;
@@ -18,11 +17,11 @@ class ValidClientImportMapping implements ValidationRule, ValidatorAwareRule
     private Validator $validator;
 
     /**
-     * @param  Closure(): CsvSheet  $sheet
+     * @param  Closure(): list<string>  $header
      */
     public function __construct(
-        private readonly Closure $sheet,
-        private readonly string $fileAttribute,
+        private readonly Closure $header,
+        private readonly ?string $fileAttribute = null,
     ) {}
 
     public function setValidator(Validator $validator): static
@@ -34,28 +33,20 @@ class ValidClientImportMapping implements ValidationRule, ValidatorAwareRule
 
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
-        if ($this->validator->errors()->has($this->fileAttribute)) {
+        if ($value === null || ($this->fileAttribute !== null && $this->validator->errors()->has($this->fileAttribute))) {
             return;
         }
 
-        if ($value !== null && ! is_array($value)) {
+        if (! is_array($value)) {
             $fail('A associação de colunas precisa ser um objeto {campo: coluna}.');
 
             return;
         }
 
-        $header = ($this->sheet)()->header();
+        $this->validateGiven($value, count(($this->header)()), $fail);
 
-        if ($value !== null) {
-            $this->validateGiven($value, count($header), $fail);
-        }
-
-        $mapping = $value ?? ClientImportField::associate($header);
-
-        foreach (ClientImportField::cases() as $field) {
-            if ($field->isRequired() && ! array_key_exists($field->value, $mapping)) {
-                $fail("Associe uma coluna a {$field->label()}.");
-            }
+        foreach (ClientImportField::requiredWithoutColumn($value) as $field) {
+            $fail("Associe uma coluna a {$field->label()}.");
         }
     }
 

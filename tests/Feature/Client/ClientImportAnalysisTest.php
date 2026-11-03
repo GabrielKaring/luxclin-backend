@@ -46,11 +46,11 @@ function clientImportRowAt(ClientImport $import, int $line): ClientImportRow
         ->sole();
 }
 
-function clientImportRunChunkAsWorker(string $clinicId, string $importId, int $fromLine): void
+function clientImportRunChunkAsWorker(string $clinicId, string $importId, int $fromLine, int $generation = 1): void
 {
     app('auth')->forgetGuards();
 
-    app()->call([new AnalyzeClientImportChunk($clinicId, $importId, $fromLine), 'handle']);
+    app()->call([new AnalyzeClientImportChunk($clinicId, $importId, $generation, $fromLine), 'handle']);
 }
 
 function clientImportPatient(Clinic $clinic, string $cpf, array $attributes = []): User
@@ -285,7 +285,7 @@ describe('integridade da análise', function (): void {
         $import = clientImportAnalyze($this->admin, [ClientImportCsv::row(1)]);
         Storage::disk(config('clinical.disk'))->deleteDirectory("clinics/{$this->clinic->id}/imports");
 
-        $job = new AnalyzeClientImportChunk($import->clinic_id, $import->id, 1);
+        $job = new AnalyzeClientImportChunk($import->clinic_id, $import->id, 1, 1);
 
         expect(fn () => clientImportRunChunkAsWorker($import->clinic_id, $import->id, 1))->toThrow(Exception::class);
 

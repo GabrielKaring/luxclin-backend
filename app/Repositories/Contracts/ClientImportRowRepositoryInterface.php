@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Repositories\Contracts;
 
 use App\Enums\ClientImportRowStatus;
+use App\Models\ClientImportRow;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
 interface ClientImportRowRepositoryInterface
 {
@@ -23,4 +25,11 @@ interface ClientImportRowRepositoryInterface
      * @return array<string, int>
      */
     public function countByStatus(string $importId): array;
+
+    /**
+     * @return LengthAwarePaginator<int, ClientImportRow>
+     */
+    public function paginate(string $importId, ?ClientImportRowStatus $status, int $perPage): LengthAwarePaginator;
+
+    public function deleteOf(string $importId): void;
 }

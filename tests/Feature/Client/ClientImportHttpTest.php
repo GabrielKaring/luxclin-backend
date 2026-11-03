@@ -24,6 +24,8 @@ const CLIENT_IMPORT_HTTP_NOW = '2026-11-03 15:00:00';
 
 const CLIENT_IMPORT_HTTP_URL = '/api/v1/clients/imports';
 
+const CLIENT_IMPORT_HTTP_ANY_ID = '0195f0c1-7d2a-7000-8000-000000000001';
+
 const CLIENT_IMPORT_HTTP_ACTIVE = 'Já existe uma importação de pacientes em andamento nesta clínica. Aguarde terminar.';
 
 function clientImportHttpRequestedBy(User $requester, array $attributes = []): ClientImport
@@ -154,8 +156,30 @@ describe('POST /api/v1/clients/imports', function (): void {
         'campo obrigatório sem coluna' => [ClientImportCsv::HEADER, ['full_name' => 0, 'cpf' => 1, 'birth_date' => 2]],
         'índice fora do arquivo' => [ClientImportCsv::HEADER, ['full_name' => 0, 'cpf' => 1, 'birth_date' => 2, 'phone' => 9]],
         'a mesma coluna em dois campos' => [ClientImportCsv::HEADER, ['full_name' => 0, 'cpf' => 1, 'birth_date' => 2, 'phone' => 3, 'notes' => 3]],
-        'sem mapping e cabeçalho que não associa Telefone' => [['Nome completo', 'CPF', 'Data de nascimento'], null],
     ]);
+
+    it('aceita sem mapping o cabeçalho que não associa Telefone e recusa cada linha pelo obrigatório sem coluna', function (): void {
+        Passport::actingAs($this->admin);
+        $header = ['Nome completo', 'CPF', 'Data de nascimento', 'Gênero'];
+        $row = [...array_slice(ClientImportCsv::row(1), 0, 3), 'Feminino'];
+
+        $id = $this->post(CLIENT_IMPORT_HTTP_URL, [
+            'file' => ClientImportCsv::upload([$row], $header),
+        ], ['Accept' => 'application/json'])->assertStatus(202)->json('data.id');
+
+        $shown = $this->getJson(CLIENT_IMPORT_HTTP_URL."/{$id}")->assertOk()->json('data');
+        $lines = $this->getJson(CLIENT_IMPORT_HTTP_URL."/{$id}/rows")->assertOk()->json('data');
+
+        expect($shown['status'])->toBe('analyzed')
+            ->and($shown['totals'])->toBe(['rows' => 1, 'valid' => 0, 'duplicated' => 0, 'rejected' => 1])
+            ->and(array_column($shown['columns'], 'field'))->toBe(['full_name', 'cpf', 'birth_date', 'gender'])
+            ->and($lines)->toHaveCount(1)
+            ->and($lines[0]['status'])->toBe('rejected')
+            ->and($lines[0]['errors'])->toBe([[
+                'column' => null, 'header' => null, 'field' => 'phone', 'value' => null,
+                'message' => 'Telefone: sem coluna associada',
+            ]]);
+    });
 
     it('recusa gênero padrão fora de male, female e other com 422 em details.default_gender', function (): void {
         Queue::fake();
@@ -253,20 +277,32 @@ describe('autorização e acesso', function (): void {
     ])->with([
         'POST' => ['post', CLIENT_IMPORT_HTTP_URL],
         'GET latest' => ['get', CLIENT_IMPORT_HTTP_URL.'/latest'],
+        'GET rows' => ['get', CLIENT_IMPORT_HTTP_URL.'/'.CLIENT_IMPORT_HTTP_ANY_ID.'/rows'],
+        'POST preview' => ['post', CLIENT_IMPORT_HTTP_URL.'/'.CLIENT_IMPORT_HTTP_ANY_ID.'/preview'],
     ]);
 
-    it('responde 404 NOT_FOUND ao pedido de outra pessoa, da mesma clínica ou de outra, e ao id inexistente', function (Closure $scenario): void {
+    it('responde 404 NOT_FOUND ao pedido de outra pessoa, da mesma clínica ou de outra, e ao id inexistente, sem refazer a análise', function (Closure $scenario, string $method, string $suffix): void {
+        Queue::fake();
         [$caller, $id] = $scenario->call($this);
         Passport::actingAs($caller);
 
-        $this->getJson(CLIENT_IMPORT_HTTP_URL."/{$id}")
+        $this->json($method, CLIENT_IMPORT_HTTP_URL."/{$id}{$suffix}", ['default_gender' => 'female'])
             ->assertNotFound()
             ->assertJsonPath('code', 'NOT_FOUND')
             ->assertJsonMissingPath('data');
+
+        expect(ClientImport::query()->withoutGlobalScope('tenant')->where('status', '!=', 'analyzed')->exists())->toBeFalse()
+            ->and(ClientImport::query()->withoutGlobalScope('tenant')->whereNotNull('default_gender')->exists())->toBeFalse();
+
+        Queue::assertNothingPushed();
     })->with([
         'colega da mesma clínica' => [fn (): array => [$this->admin, clientImportHttpRequestedBy($this->owner)->id]],
         'usuário de outra clínica' => [fn (): array => [$this->foreignAdmin, clientImportHttpRequestedBy($this->owner)->id]],
         'id inexistente' => [fn (): array => [$this->owner, (string) Str::uuid()]],
+    ])->with([
+        'GET do pedido' => ['GET', ''],
+        'GET das linhas' => ['GET', '/rows'],
+        'POST da nova análise' => ['POST', '/preview'],
     ]);
 
     it('recusa o pedido com TRIAL_EXPIRED na clínica sem escrita e mantém as consultas liberadas', function (): void {
@@ -282,8 +318,14 @@ describe('autorização e acesso', function (): void {
 
         $this->getJson(CLIENT_IMPORT_HTTP_URL.'/latest')->assertOk()->assertJsonPath('data.id', $previous->id);
         $this->getJson(CLIENT_IMPORT_HTTP_URL."/{$previous->id}")->assertOk()->assertJsonPath('data.id', $previous->id);
+        $this->getJson(CLIENT_IMPORT_HTTP_URL."/{$previous->id}/rows")->assertOk();
 
-        expect(ClientImport::query()->count())->toBe(1);
+        $this->postJson(CLIENT_IMPORT_HTTP_URL."/{$previous->id}/preview")
+            ->assertForbidden()
+            ->assertJsonPath('code', 'TRIAL_EXPIRED');
+
+        expect(ClientImport::query()->count())->toBe(1)
+            ->and($previous->fresh()->status->value)->toBe('analyzed');
     });
 });
 

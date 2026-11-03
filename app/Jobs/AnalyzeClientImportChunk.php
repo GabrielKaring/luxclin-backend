@@ -16,16 +16,17 @@ class AnalyzeClientImportChunk implements ShouldQueue
     public function __construct(
         public readonly string $clinicId,
         public readonly string $clientImportId,
+        public readonly int $generation,
         public readonly int $fromLine,
     ) {}
 
     public function handle(ClientImportService $imports): void
     {
-        $imports->analyze($this->clinicId, $this->clientImportId, $this->fromLine);
+        $imports->analyze($this->clinicId, $this->clientImportId, $this->generation, $this->fromLine);
     }
 
     public function failed(Throwable $e): void
     {
-        app(ClientImportService::class)->failAnalysis($this->clinicId, $this->clientImportId, $e);
+        app(ClientImportService::class)->failAnalysis($this->clinicId, $this->clientImportId, $this->generation, $e);
     }
 }
