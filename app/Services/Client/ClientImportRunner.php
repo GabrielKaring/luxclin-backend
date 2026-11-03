@@ -161,6 +161,8 @@ final class ClientImportRunner
 
     private function isCurrentImport(?ClientImport $import, int $generation): bool
     {
-        return $import?->status === ClientImportStatus::Importing && $import->import_generation === $generation;
+        return $import?->status === ClientImportStatus::Importing
+            && $import->import_generation === $generation
+            && ! $import->isExpiredAt(now());
     }
 }

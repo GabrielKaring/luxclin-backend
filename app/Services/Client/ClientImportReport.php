@@ -36,7 +36,7 @@ final class ClientImportReport
 
         $path = ClientImportPath::report($import->clinic_id, $import->id);
 
-        if (! Storage::disk($import->disk)->put($path, $document->render(), ['ContentType' => SignedCsvUrl::CONTENT_TYPE])) {
+        if (! Storage::disk($import->disk)->put($path, $document->render(), ['ContentType' => CsvDocument::CONTENT_TYPE])) {
             throw ClientImportStorageException::reportNotWritten();
         }
     }

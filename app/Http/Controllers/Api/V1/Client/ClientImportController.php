@@ -15,7 +15,7 @@ use App\Http\Resources\ClientImportRowResource;
 use App\Models\User;
 use App\Services\Client\ClientImportService;
 use App\Support\ClientImportTemplate;
-use App\Support\SignedCsvUrl;
+use App\Support\CsvDocument;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -76,7 +76,7 @@ class ClientImportController extends Controller
     public function template(): HttpResponse
     {
         return response(ClientImportTemplate::render(), 200, [
-            'Content-Type' => SignedCsvUrl::CONTENT_TYPE,
+            'Content-Type' => CsvDocument::CONTENT_TYPE,
             'Content-Disposition' => HeaderUtils::makeDisposition(HeaderUtils::DISPOSITION_ATTACHMENT, ClientImportTemplate::FILE_NAME),
         ]);
     }

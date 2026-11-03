@@ -82,7 +82,7 @@ final class ClientImportExpiration
             return false;
         }
 
-        return $import->expires_at->lte($now)
+        return $import->isExpiredAt($now)
             || ($import->status->isActive() && $import->updated_at->lte($stalledSince));
     }
 }

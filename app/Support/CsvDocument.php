@@ -25,6 +25,8 @@ final class CsvDocument
 
     public const BOM = "\xEF\xBB\xBF";
 
+    public const CONTENT_TYPE = 'text/csv; charset=utf-8';
+
     public const FORMULA_TRIGGERS = '=+-@';
 
     /** @var list<string> */
@@ -37,6 +39,7 @@ final class CsvDocument
     {
         $rendered = [];
 
+        // Laço de propósito: pelo array_map o callback roda em modo coercivo, e float viraria int em silêncio.
         foreach ($cells as $cell) {
             $rendered[] = $this->cell($cell);
         }

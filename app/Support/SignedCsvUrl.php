@@ -11,8 +11,6 @@ use Symfony\Component\HttpFoundation\HeaderUtils;
 
 final class SignedCsvUrl
 {
-    public const CONTENT_TYPE = 'text/csv; charset=utf-8';
-
     private const TTL_MINUTES = 15;
 
     /**
@@ -26,7 +24,7 @@ final class SignedCsvUrl
         // O disco local também gera URL temporária, mas ignora os cabeçalhos de resposta pedidos.
         if ($storage instanceof AwsS3V3Adapter) {
             return $storage->temporaryUrl($path, $expiresAt, [
-                'ResponseContentType' => self::CONTENT_TYPE,
+                'ResponseContentType' => CsvDocument::CONTENT_TYPE,
                 'ResponseContentDisposition' => HeaderUtils::makeDisposition(HeaderUtils::DISPOSITION_ATTACHMENT, $fileName),
             ]);
         }

@@ -7,7 +7,7 @@ namespace App\Http\Controllers\Api\V1\Client;
 use App\Http\Controllers\Controller;
 use App\Models\ClientExport;
 use App\Services\Client\ClientExportService;
-use App\Support\ClientExportUrl;
+use App\Support\CsvDocument;
 use Illuminate\Support\Facades\Storage;
 use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
@@ -30,7 +30,7 @@ class ClientExportFileController extends Controller
         abort_unless($export->path !== null && $disk->exists($export->path), 404);
 
         return $disk->download($export->path, $this->exports->fileNameOf($export), [
-            'Content-Type' => ClientExportUrl::CONTENT_TYPE,
+            'Content-Type' => CsvDocument::CONTENT_TYPE,
             'X-Content-Type-Options' => 'nosniff',
         ]);
     }

@@ -12,6 +12,8 @@ use Illuminate\Validation\Validator;
 
 class ValidClientImportMapping implements ValidationRule, ValidatorAwareRule
 {
+    public const NOT_AN_OBJECT = 'A associação de colunas precisa ser um objeto {campo: coluna}.';
+
     public bool $implicit = true;
 
     private Validator $validator;
@@ -38,7 +40,7 @@ class ValidClientImportMapping implements ValidationRule, ValidatorAwareRule
         }
 
         if (! is_array($value)) {
-            $fail('A associação de colunas precisa ser um objeto {campo: coluna}.');
+            $fail(self::NOT_AN_OBJECT);
 
             return;
         }

@@ -125,7 +125,7 @@ class ClientExportService
         [$contents, $rowCount] = $this->csv($export);
         $path = ClientExportPath::of($export->clinic_id, $export->id);
 
-        if (! Storage::disk($export->disk)->put($path, $contents, ['ContentType' => ClientExportUrl::CONTENT_TYPE])) {
+        if (! Storage::disk($export->disk)->put($path, $contents, ['ContentType' => CsvDocument::CONTENT_TYPE])) {
             throw ClientExportStorageException::fileNotWritten();
         }
 

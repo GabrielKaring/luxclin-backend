@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Enums\ClientImportStatus;
 use App\Enums\Gender;
 use App\Models\Concerns\HasTenantScope;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -48,6 +49,11 @@ class ClientImport extends Model
             'result' => 'array',
             'expires_at' => 'datetime',
         ];
+    }
+
+    public function isExpiredAt(CarbonInterface $moment): bool
+    {
+        return $this->expires_at->lte($moment);
     }
 
     public function clinic(): BelongsTo

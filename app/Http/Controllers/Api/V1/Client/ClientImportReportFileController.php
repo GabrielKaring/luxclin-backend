@@ -8,7 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ClientImport;
 use App\Services\Client\ClientImportReport;
 use App\Support\ClientImportPath;
-use App\Support\SignedCsvUrl;
+use App\Support\CsvDocument;
 use Illuminate\Support\Facades\Storage;
 use Knuckles\Scribe\Attributes\Endpoint;
 use Knuckles\Scribe\Attributes\Group;
@@ -32,7 +32,7 @@ class ClientImportReportFileController extends Controller
         abort_unless($disk->exists($path), 404);
 
         return $disk->download($path, $this->report->fileNameOf($import), [
-            'Content-Type' => SignedCsvUrl::CONTENT_TYPE,
+            'Content-Type' => CsvDocument::CONTENT_TYPE,
             'X-Content-Type-Options' => 'nosniff',
         ]);
     }

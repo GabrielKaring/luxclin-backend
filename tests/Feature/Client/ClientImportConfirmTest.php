@@ -270,7 +270,8 @@ describe('importação concluída', function (): void {
         $this->app['auth']->forgetGuards();
         $download = $this->get($shown['report_url'])->assertOk();
 
-        expect($download->headers->get('Content-Disposition'))->toBe('attachment; filename=pacientes-recusados-2026-11-03.csv')
+        expect($download->headers->get('Content-Type'))->toBe('text/csv; charset=utf-8')
+            ->and($download->headers->get('Content-Disposition'))->toBe('attachment; filename=pacientes-recusados-2026-11-03.csv')
             ->and(clientImportConfirmReport($download->streamedContent()))->toBe([
                 [...ClientImportCsv::HEADER, 'Motivo'],
                 [...ClientImportCsv::row(4, ['cpf' => '123.456']), clientImportConfirmRow($import, 5)->errors[0]['message']],

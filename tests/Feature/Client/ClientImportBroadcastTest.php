@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Jobs\AnalyzeClientImportChunk;
+use App\Jobs\ImportClientsChunk;
 use App\Models\ClientImport;
 use App\Models\Clinic;
 use App\Models\User;
@@ -14,6 +15,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Passport\Passport;
 use Tests\Support\ClientImportCsv;
+use Tests\Support\ClientImportWorker;
 use Tests\Support\RecordingBroadcaster;
 
 uses(RefreshDatabase::class);
@@ -29,6 +31,18 @@ function clientImportBroadcastUpload(User $actor, int $rows): string
     return test()->post(CLIENT_IMPORT_BROADCAST_URL, ['file' => ClientImportCsv::uploadOf($rows)], ['Accept' => 'application/json'])
         ->assertStatus(202)
         ->json('data.id');
+}
+
+function clientImportBroadcastConfirmed(RecordingBroadcaster $broadcaster, User $actor, int $rows): string
+{
+    $id = clientImportBroadcastUpload($actor, $rows);
+    Queue::fake();
+    $broadcaster->published = [];
+    Passport::actingAs($actor);
+
+    test()->postJson(CLIENT_IMPORT_BROADCAST_URL."/{$id}/confirm")->assertStatus(202);
+
+    return $id;
 }
 
 /**
@@ -116,4 +130,37 @@ it('conclui a análise em lotes e reporta a falha quando o servidor de WebSocket
         ->assertJsonPath('data.totals', ['rows' => 501, 'valid' => 501, 'duplicated' => 0, 'rejected' => 0]);
 
     Exceptions::assertReported(BroadcastException::class);
+});
+
+it('avisa a importação no confirm, a cada lote de 100 com processed crescente e na conclusão, só no canal privado de quem pediu', function (): void {
+    $id = clientImportBroadcastConfirmed($this->broadcaster, $this->admin, 250);
+
+    ClientImportWorker::drain(ImportClientsChunk::class);
+
+    expect($this->broadcaster->published)->toBe(array_map(fn (array $payload): array => [
+        'channels' => ["private-users.{$this->admin->id}"],
+        'event' => CLIENT_IMPORT_BROADCAST_EVENT,
+        'payload' => ['id' => $id, ...$payload, 'total' => 250],
+    ], [
+        ['status' => 'importing', 'processed' => 0],
+        ['status' => 'importing', 'processed' => 100],
+        ['status' => 'importing', 'processed' => 200],
+        ['status' => 'importing', 'processed' => 250],
+        ['status' => 'completed', 'processed' => 250],
+    ]));
+});
+
+it('avisa a importação que falhou como mudança de status, com o parcial', function (): void {
+    $id = clientImportBroadcastConfirmed($this->broadcaster, $this->admin, 150);
+    ClientImportWorker::run(ClientImportWorker::nextPending(ImportClientsChunk::class));
+
+    app('auth')->forgetGuards();
+    ClientImportWorker::nextPending(ImportClientsChunk::class)->failed(new RuntimeException('tentativas esgotadas'));
+
+    expect(array_column($this->broadcaster->published, 'payload'))->toBe([
+        ['id' => $id, 'status' => 'importing', 'processed' => 0, 'total' => 150],
+        ['id' => $id, 'status' => 'importing', 'processed' => 100, 'total' => 150],
+        ['id' => $id, 'status' => 'import_failed', 'processed' => 100, 'total' => 150],
+    ])
+        ->and(array_unique(array_merge(...array_column($this->broadcaster->published, 'channels'))))->toBe(["private-users.{$this->admin->id}"]);
 });

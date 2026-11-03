@@ -395,3 +395,113 @@ describe('pedido vencido na API', function (): void {
         'expirado pela rotina antes do prazo' => [['status' => ClientImportStatus::Expired]],
     ]);
 });
+
+describe('lote que chega depois do prazo, antes da rotina', function (): void {
+    it('não grava paciente nem conclui a importação, deixa o pedido em importação até a rotina expirá-lo e gravar as parciais na trilha', function (): void {
+        Queue::fake();
+        $id = clientImportExpiryRequest($this->admin, [ClientImportCsv::row(1), ClientImportCsv::row(2, ['cpf' => '123'])]);
+        ClientImportWorker::drain(AnalyzeClientImportChunk::class);
+        Passport::actingAs($this->admin);
+        $this->postJson(CLIENT_IMPORT_EXPIRY_URL."/{$id}/confirm")->assertStatus(202);
+        $import = ClientImport::query()->withoutGlobalScope('tenant')->findOrFail($id);
+        $this->travelTo(CarbonImmutable::instance($import->expires_at)->addMinute());
+
+        expect(ClientImportWorker::drain(ImportClientsChunk::class))->toBeGreaterThan(0)
+            ->and(clientImportExpiryStatus($import))->toBe(ClientImportStatus::Importing)
+            ->and(User::query()->withoutGlobalScopes()->where('cpf', ClientImportCsv::cpf(1))->exists())->toBeFalse()
+            ->and(Activity::query()->where('description', 'client_import.completed')->exists())->toBeFalse();
+
+        $this->artisan('clients:expire-imports')->assertSuccessful();
+
+        expect(clientImportExpiryStatus($import))->toBe(ClientImportStatus::Expired)
+            ->and(clientImportExpiryAudits()->sole()->properties->toArray())->toBe([
+                'import_id' => $id, 'rows' => 2, 'imported' => 0, 'duplicated' => 0, 'rejected' => 1,
+            ]);
+    });
+
+    it('não grava linha da análise, deixa o pedido em análise e a rotina o expira sem gravar na trilha', function (): void {
+        Queue::fake();
+        $id = clientImportExpiryRequest($this->admin, [ClientImportCsv::row(1), ClientImportCsv::row(2)]);
+        $import = ClientImport::query()->withoutGlobalScope('tenant')->findOrFail($id);
+        $this->travelTo(CarbonImmutable::instance($import->expires_at)->addMinute());
+
+        expect(ClientImportWorker::drain(AnalyzeClientImportChunk::class))->toBeGreaterThan(0)
+            ->and(clientImportExpiryStatus($import))->toBe(ClientImportStatus::Analyzing)
+            ->and(clientImportExpiryRowCount($import))->toBe(0);
+
+        $this->artisan('clients:expire-imports')->assertSuccessful();
+
+        expect(clientImportExpiryStatus($import))->toBe(ClientImportStatus::Expired)
+            ->and(clientImportExpiryAudits())->toBeEmpty();
+    });
+
+    it('não grava nada quando o prazo vence entre a leitura do pedido e a trava, e a API mostra o pedido expirado sem relatório', function (Closure $armDeadline): void {
+        Queue::fake();
+        $id = clientImportExpiryRequest($this->admin, [ClientImportCsv::row(1), ClientImportCsv::row(2, ['cpf' => '123'])]);
+        ClientImportWorker::drain(AnalyzeClientImportChunk::class);
+        Passport::actingAs($this->admin);
+        $this->postJson(CLIENT_IMPORT_EXPIRY_URL."/{$id}/confirm")->assertStatus(202);
+        $import = ClientImport::query()->withoutGlobalScope('tenant')->findOrFail($id);
+        $this->travelTo(CarbonImmutable::instance($import->expires_at)->subSecond());
+        $fired = $armDeadline->call($this, CarbonImmutable::instance($import->expires_at)->addMinute());
+        $patientsBefore = User::query()->withoutGlobalScopes()->where('cpf', ClientImportCsv::cpf(1))->count();
+        $resultBefore = $import->fresh()->result;
+
+        ClientImportWorker::drain(ImportClientsChunk::class);
+
+        expect($fired())->toBeTrue()
+            ->and(clientImportExpiryStatus($import))->toBe(ClientImportStatus::Importing)
+            ->and(ClientImport::query()->withoutGlobalScope('tenant')->findOrFail($id)->result)->toBe($resultBefore)
+            ->and(User::query()->withoutGlobalScopes()->where('cpf', ClientImportCsv::cpf(1))->count())->toBe($patientsBefore)
+            ->and(Activity::query()->where('description', 'client_import.completed')->exists())->toBeFalse();
+
+        Passport::actingAs($this->admin);
+        $this->getJson(CLIENT_IMPORT_EXPIRY_URL."/{$id}")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'expired')
+            ->assertJsonPath('data.report_url', null);
+    })->with([
+        'no lote' => [function (CarbonImmutable $late): Closure {
+            $armed = true;
+
+            DB::connection()->beforeExecuting(function (string $query) use (&$armed, $late): void {
+                if (! $armed || ! str_contains($query, 'from "client_imports"') || ! str_contains($query, 'for update')) {
+                    return;
+                }
+
+                $armed = false;
+                $this->travelTo($late);
+            });
+
+            return function () use (&$armed): bool {
+                return ! $armed;
+            };
+        }],
+        'no desfecho' => [function (CarbonImmutable $late): Closure {
+            ClientImportWorker::run(ClientImportWorker::nextPending(ImportClientsChunk::class));
+            $fired = false;
+            clientImportExpiryDiskBeforeReportPut(function () use (&$fired, $late): void {
+                $fired = true;
+                $this->travelTo($late);
+            });
+
+            return function () use (&$fired): bool {
+                return $fired;
+            };
+        }],
+    ]);
+
+    it('trata o pedido como vencido no instante exato do prazo, na consulta, no mais recente e no lote', function (): void {
+        Queue::fake();
+        $id = clientImportExpiryRequest($this->admin, [ClientImportCsv::row(1)]);
+        $import = ClientImport::query()->withoutGlobalScope('tenant')->findOrFail($id);
+        $this->travelTo(CarbonImmutable::instance($import->expires_at));
+        Passport::actingAs($this->admin);
+
+        $this->getJson(CLIENT_IMPORT_EXPIRY_URL."/{$id}")->assertOk()->assertJsonPath('data.status', 'expired');
+        $this->getJson(CLIENT_IMPORT_EXPIRY_URL.'/latest')->assertOk()->assertExactJson(['data' => null]);
+
+        expect(ClientImportWorker::drain(AnalyzeClientImportChunk::class))->toBeGreaterThan(0)
+            ->and(clientImportExpiryRowCount($import))->toBe(0);
+    });
+});

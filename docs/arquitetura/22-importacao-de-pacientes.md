@@ -57,11 +57,15 @@ As regras derivadas moram no enum `ClientImportStatus`: `isActive()` (`analyzing
 `canReanalyze()` (`analyzed` ou `analysis_failed`) e `canImport()` (`analyzed` ou `import_failed`, que
 é a retomada). O `preview` e o `confirm` fora desses estados respondem 409.
 
-**O prazo vale na consulta.** O `ClientImportService::statusOf` devolve `expired` assim que o
-`expires_at` passa, sem esperar a rotina. Pedido vencido não devolve dado de paciente: o `rows`, o
-`preview` e o `confirm` respondem 409 `RESOURCE_CONFLICT` ("Esta importação venceu. Envie o arquivo
-de novo para importar."), mesmo antes de a rotina apagar as linhas. O `GET /{id}` responde 200 com
-`status: expired`, e o `/latest` não devolve o vencido.
+**O prazo vale na consulta e no worker.** O critério é um só, `ClientImport::isExpiredAt`: o pedido
+vence no instante do `expires_at`, sem esperar a rotina. O `ClientImportService::statusOf` devolve
+`expired` a partir daí. Pedido vencido não devolve dado de paciente: o `rows`, o `preview` e o
+`confirm` respondem 409 `RESOURCE_CONFLICT` ("Esta importação venceu. Envie o arquivo de novo para
+importar."), mesmo antes de a rotina apagar as linhas. O `GET /{id}` responde 200 com
+`status: expired`, e o `/latest` não devolve o vencido. Os lotes da análise e da importação conferem o
+mesmo prazo sob a trava e param, sem gravar e sem desfecho: o pedido fica gravado em `analyzing` ou
+`importing` até a rotina expirá-lo (ver "Expiração"). Assim, nenhuma paciente entra depois de a API
+mostrar o pedido vencido, e o pedido não chega a `completed` depois do prazo.
 
 ### Um pedido ativo por clínica
 
@@ -70,6 +74,13 @@ Um índice único parcial do Postgres, `client_imports_one_active_per_clinic`, e
 envios simultâneos. A violação vira 409 com "Já existe uma importação de pacientes em andamento nesta
 clínica. Aguarde terminar.". O service confere antes, para responder sem gravar o arquivo, mas quem
 decide a corrida é o índice.
+
+**O 409 depois do prazo.** O pedido que vence com a análise ou a importação em andamento fica gravado
+em `analyzing` ou `importing` até a rotina `clients:expire-imports`, que roda aos 40 minutos de cada
+hora: são até cerca de 1 hora. Nesse intervalo, a API já mostra `status: expired` e o `/latest`
+devolve `null`, mas o envio novo, e o `preview` ou o `confirm` de outro pedido da clínica, recebem
+esse 409, porque a conferência e o índice leem o status gravado. É comportamento conhecido: o front
+deve tratar o 409 como "tente de novo mais tarde", sem supor que exista outro pedido visível.
 
 ## O arquivo
 
@@ -254,9 +265,19 @@ Depois do commit, os dois arquivos são apagados. O arquivo ausente conta como a
 recusar fica em `pending_file_deletions` e é tentado de novo pela `clinic:process-trials`; nesse caso
 o comando sai com código diferente de 0, e o `onFailure` grava o `Log::error`.
 
-Os jobs conferem o status sob a mesma trava antes de gravar, então o lote que chega depois da
-expiração termina sem efeito. Se a expiração levar o pedido enquanto o último lote monta o relatório,
-o runner apaga o `report.csv` que acabou de gravar, em vez de deixá-lo no disco sem dono.
+Os jobs conferem o status e o prazo sob a mesma trava antes de gravar, então o lote que chega depois
+do `expires_at`, com ou sem a rotina ter rodado, termina sem efeito. O que venceu pelo prazo com a
+importação em andamento continua `importing` até a rotina, que grava `client_import.expired` com as
+parciais.
+
+O último lote grava o `report.csv` antes de pegar a trava para concluir. Se o pedido deixou de ser
+dele nesse meio-tempo, o desfecho depende de quem o expirou:
+
+- **a rotina**: o pedido já está `expired`, e o runner apaga o `report.csv` que acabou de gravar, em
+  vez de deixá-lo no disco sem dono;
+- **o prazo** (`isExpiredAt` sob a trava): o pedido continua `importing`, o `report.csv` fica no
+  disco até a rotina, que o apaga junto com o `source.csv`, e o `report_url` não sai, porque só vem em
+  `completed`.
 
 ## Expurgo da clínica
 
@@ -328,7 +349,11 @@ De desenho:
  "created_at": "ISO 8601 UTC", "expires_at": "ISO 8601 UTC"}
 ```
 
-- `progress.processed` conta as linhas da fase atual, análise ou importação.
+- `progress.processed` depende da fase. Na análise, conta as linhas já analisadas. Na importação, conta
+  as linhas que já não estão `valid`: as importadas mais as duplicadas e recusadas, inclusive as que a
+  análise já tinha classificado. Por isso começa, no primeiro `confirm`, em duplicadas + recusadas, e
+  chega a `total` no fim. Na retomada a partir de `import_failed`, começa também com as linhas já
+  importadas. A barra da importação não parte do zero.
 - `totals` é `null` até a primeira análise terminar, e volta a `null` durante uma nova análise.
 - `result` é `null` antes da importação; durante ela e depois de uma falha, mostra as parciais.
 - `report_url` só vem em `completed` com `rejected > 0`.
@@ -349,7 +374,7 @@ De desenho:
 | 403 | Sem uma das duas permissões (`FORBIDDEN`), ou o portão de acesso da clínica: sem escrita nas rotas POST, sem leitura nas GET (`TRIAL_EXPIRED`, `SUBSCRIPTION_INACTIVE`, `CLINIC_ACCESS_BLOCKED`) |
 | 429 `TOO_MANY_REQUESTS` | Teto do `clients-import` |
 
-### O que mudou em relação ao contrato enviado ao front
+### O que mudou em relação ao plano
 
 - No `preview`, o `mapping` inválido responde 422 antes do 409 de estado, e o `default_gender`
   inválido volta antes do `mapping`, em duas rodadas.
@@ -364,6 +389,12 @@ De desenho:
   arquivo de novo para importar.".
 - O pedido parado expira antes das 24 horas, e o evento `clients.import.updated` sai também com
   `status: expired`.
+- Na importação, `progress.processed` conta as linhas que já não estão `valid`, e não só as
+  importadas nesta fase: começa em duplicadas + recusadas no primeiro `confirm`, e soma as já
+  importadas na retomada.
+- Entre o prazo e a rotina de expiração (até cerca de 1 hora), o pedido aparece `expired`, mas o
+  envio novo recebe 409 "Já existe uma importação de pacientes em andamento nesta clínica. Aguarde
+  terminar." (ver "Um pedido ativo por clínica"). Comportamento conhecido para o front.
 
 ## O que fica de fora
 

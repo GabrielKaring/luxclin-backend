@@ -307,7 +307,9 @@ class ClientImportService
 
     private function isCurrentAnalysis(?ClientImport $import, int $generation): bool
     {
-        return $import?->status === ClientImportStatus::Analyzing && $import->analysis_generation === $generation;
+        return $import?->status === ClientImportStatus::Analyzing
+            && $import->analysis_generation === $generation
+            && ! $import->isExpiredAt(now());
     }
 
     /**
@@ -446,7 +448,7 @@ class ClientImportService
 
     private function statusOf(ClientImport $import): ClientImportStatus
     {
-        return $import->expires_at->isPast() ? ClientImportStatus::Expired : $import->status;
+        return $import->isExpiredAt(now()) ? ClientImportStatus::Expired : $import->status;
     }
 
     /**

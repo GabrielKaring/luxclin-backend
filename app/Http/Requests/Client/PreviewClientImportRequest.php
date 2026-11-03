@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Client;
 
-use App\Enums\Gender;
+use App\Http\Requests\Client\Concerns\InteractsWithClientImportOptions;
+use App\Rules\ValidClientImportMapping;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class PreviewClientImportRequest extends FormRequest
 {
+    use InteractsWithClientImportOptions;
+
     public function authorize(): bool
     {
         return true;
@@ -19,23 +21,20 @@ class PreviewClientImportRequest extends FormRequest
     {
         return [
             'mapping' => ['nullable', 'array'],
-            'default_gender' => ['nullable', Rule::enum(Gender::class)],
+            ...$this->defaultGenderRules(),
         ];
     }
 
     public function messages(): array
     {
         return [
-            'mapping.array' => 'A associação de colunas precisa ser um objeto {campo: coluna}.',
-            'default_gender.enum' => 'Gênero padrão inválido. Use male, female ou other.',
+            'mapping.array' => ValidClientImportMapping::NOT_AN_OBJECT,
+            ...$this->defaultGenderMessages(),
         ];
     }
 
     public function bodyParameters(): array
     {
-        return [
-            'mapping' => ['description' => 'Associação completa {campo: índice da coluna}, com o índice começando em 0, sobre o cabeçalho do arquivo já enviado. Campos: full_name, cpf, birth_date, phone, email, gender, guardian_name, guardian_cpf, notes. Sem ela, vale a associação automática pelo cabeçalho, e as linhas são recusadas por cada obrigatório que ficar sem coluna.', 'example' => ['full_name' => 0, 'cpf' => 1, 'birth_date' => 2, 'phone' => 3]],
-            'default_gender' => ['description' => 'Gênero das linhas sem gênero: male, female ou other. Sem ele, essas linhas são recusadas.', 'example' => 'female'],
-        ];
+        return $this->importOptionsBodyParameters(', sobre o cabeçalho do arquivo já enviado');
     }
 }
