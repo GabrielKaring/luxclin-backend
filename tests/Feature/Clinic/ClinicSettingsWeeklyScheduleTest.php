@@ -21,29 +21,6 @@ beforeEach(function (): void {
     $this->admin->assignRole('admin');
 });
 
-/**
- * Grade completa dos sete dias, aberta na janela informada, com os ajustes
- * aplicados por índice de `weekday`.
- *
- * @param  array<int, array<string, mixed>>  $overrides
- * @return list<array<string, mixed>>
- */
-function scheduleGrid(array $overrides = [], string $opening = '08:00', string $closing = '18:00'): array
-{
-    $grid = array_map(fn (Weekday $day): array => [
-        'weekday' => $day->value,
-        'is_open' => true,
-        'opening_time' => $opening,
-        'closing_time' => $closing,
-    ], Weekday::cases());
-
-    foreach ($overrides as $weekday => $override) {
-        $grid[$weekday] = array_merge($grid[$weekday], $override);
-    }
-
-    return array_values($grid);
-}
-
 /** Dia não atendido, como o contrato o representa: sem janela. */
 function scheduleClosedDay(): array
 {
@@ -85,7 +62,7 @@ describe('GET /api/v1/clinic/settings — grade semanal', function (): void {
 
         // Grade enviada de sábado para domingo, com janela distinta por dia,
         // para que a ordem da resposta não possa vir da ordem da escrita.
-        $reversed = array_reverse(scheduleGrid([
+        $reversed = array_reverse(WeeklyScheduleFixtures::grid([
             0 => ['opening_time' => '07:00', 'closing_time' => '13:00'],
             6 => ['opening_time' => '09:00', 'closing_time' => '15:00'],
         ]));
@@ -107,7 +84,7 @@ describe('PUT /api/v1/clinic/settings — grade semanal', function (): void {
         Passport::actingAs($this->admin);
 
         $this->putJson('/api/v1/clinic/settings', [
-            'business_hours' => scheduleGrid([
+            'business_hours' => WeeklyScheduleFixtures::grid([
                 0 => scheduleClosedDay(),
                 6 => ['opening_time' => '08:00', 'closing_time' => '12:00'],
             ]),
@@ -131,7 +108,7 @@ describe('PUT /api/v1/clinic/settings — grade semanal', function (): void {
         // O front pode manter no formulário os horários do dia que acabou de ser
         // desmarcado; o dia fechado não pode guardar janela que não vale.
         $this->putJson('/api/v1/clinic/settings', [
-            'business_hours' => scheduleGrid([
+            'business_hours' => WeeklyScheduleFixtures::grid([
                 0 => ['is_open' => false, 'opening_time' => '08:00', 'closing_time' => '18:00'],
             ]),
         ])
@@ -146,15 +123,13 @@ describe('PUT /api/v1/clinic/settings — grade semanal', function (): void {
             ->and($sunday->closing_time)->toBeNull();
     });
 
-    it('aceita a grade sozinha, sem o par legado, e não mexe nas colunas da clínica', function (): void {
+    it('grava a grade sem mexer na janela padrão guardada nas colunas da clínica', function (): void {
         Passport::actingAs($this->admin);
 
         $this->putJson('/api/v1/clinic/settings', [
-            'business_hours' => scheduleGrid([], '10:00', '16:00'),
+            'business_hours' => WeeklyScheduleFixtures::grid([], '10:00', '16:00'),
         ])
             ->assertOk()
-            ->assertJsonPath('data.opening_time', '08:00')
-            ->assertJsonPath('data.closing_time', '18:00')
             ->assertJsonPath('data.business_hours.3.opening_time', '10:00');
 
         $this->assertDatabaseHas('clinics', [
@@ -162,31 +137,6 @@ describe('PUT /api/v1/clinic/settings — grade semanal', function (): void {
             'opening_time' => '08:00:00',
             'closing_time' => '18:00:00',
         ]);
-    });
-
-    it('com a grade e o par legado no mesmo corpo, a grade manda e o legado só atualiza a clínica', function (): void {
-        Passport::actingAs($this->admin);
-
-        $this->putJson('/api/v1/clinic/settings', [
-            'opening_time' => '09:00',
-            'closing_time' => '19:00',
-            'business_hours' => scheduleGrid([0 => scheduleClosedDay()], '07:00', '13:00'),
-        ])
-            ->assertOk()
-            ->assertJsonPath('data.opening_time', '09:00')
-            ->assertJsonPath('data.closing_time', '19:00')
-            ->assertJsonPath('data.business_hours.0.is_open', false)
-            ->assertJsonPath('data.business_hours.1.opening_time', '07:00')
-            ->assertJsonPath('data.business_hours.1.closing_time', '13:00');
-
-        $this->assertDatabaseHas('clinics', [
-            'id' => $this->clinic->id,
-            'opening_time' => '09:00:00',
-            'closing_time' => '19:00:00',
-        ]);
-
-        // O legado não pode ter sobrescrito a janela por dia que a grade fixou.
-        expect(scheduleRow($this->clinic->id, Weekday::Monday)->opening_time)->toBe('07:00:00');
     });
 });
 
@@ -197,7 +147,7 @@ describe('PUT /api/v1/clinic/settings — validação da grade', function (): vo
         Passport::actingAs($this->admin);
 
         $this->putJson('/api/v1/clinic/settings', [
-            'business_hours' => scheduleGrid([
+            'business_hours' => WeeklyScheduleFixtures::grid([
                 3 => ['opening_time' => '18:00', 'closing_time' => '18:00'],
             ]),
         ])
@@ -214,7 +164,7 @@ describe('PUT /api/v1/clinic/settings — validação da grade', function (): vo
         // Dia 2 abre tarde e fecha tarde; dia 3 abre cedo e fecha cedo. Se a
         // regra olhasse a abertura errada, o dia 3 seria acusado sem motivo.
         $this->putJson('/api/v1/clinic/settings', [
-            'business_hours' => scheduleGrid([
+            'business_hours' => WeeklyScheduleFixtures::grid([
                 2 => ['opening_time' => '14:00', 'closing_time' => '20:00'],
                 3 => ['opening_time' => '07:00', 'closing_time' => '11:00'],
             ]),
@@ -225,7 +175,7 @@ describe('PUT /api/v1/clinic/settings — validação da grade', function (): vo
         Passport::actingAs($this->admin);
 
         $this->putJson('/api/v1/clinic/settings', [
-            'business_hours' => scheduleGrid([
+            'business_hours' => WeeklyScheduleFixtures::grid([
                 2 => ['opening_time' => '08:15'],
             ]),
         ])
@@ -237,7 +187,7 @@ describe('PUT /api/v1/clinic/settings — validação da grade', function (): vo
     it('recusa os sete dias fechados na chave do array, com a mensagem exata', function (): void {
         Passport::actingAs($this->admin);
 
-        $closed = scheduleGrid(array_fill_keys(range(0, 6), scheduleClosedDay()));
+        $closed = WeeklyScheduleFixtures::grid(array_fill_keys(range(0, 6), scheduleClosedDay()));
 
         $this->putJson('/api/v1/clinic/settings', ['business_hours' => $closed])
             ->assertUnprocessable()
@@ -253,7 +203,7 @@ describe('PUT /api/v1/clinic/settings — validação da grade', function (): vo
 
         $overrides = array_fill_keys(range(0, 5), scheduleClosedDay());
 
-        $this->putJson('/api/v1/clinic/settings', ['business_hours' => scheduleGrid($overrides)])
+        $this->putJson('/api/v1/clinic/settings', ['business_hours' => WeeklyScheduleFixtures::grid($overrides)])
             ->assertOk()
             ->assertJsonPath('data.business_hours.6.is_open', true)
             ->assertJsonPath('data.business_hours.0.is_open', false);
@@ -262,7 +212,7 @@ describe('PUT /api/v1/clinic/settings — validação da grade', function (): vo
     it('recusa grade com menos de sete dias', function (): void {
         Passport::actingAs($this->admin);
 
-        $incomplete = array_slice(scheduleGrid(), 0, 6);
+        $incomplete = array_slice(WeeklyScheduleFixtures::grid(), 0, 6);
 
         $this->putJson('/api/v1/clinic/settings', ['business_hours' => $incomplete])
             ->assertUnprocessable()
@@ -276,7 +226,7 @@ describe('PUT /api/v1/clinic/settings — validação da grade', function (): vo
         Passport::actingAs($this->admin);
 
         // Sete objetos, mas a segunda-feira aparece duas vezes e o sábado some.
-        $grid = scheduleGrid([6 => ['weekday' => 1]]);
+        $grid = WeeklyScheduleFixtures::grid([6 => ['weekday' => 1]]);
 
         $this->putJson('/api/v1/clinic/settings', ['business_hours' => $grid])
             ->assertUnprocessable()
@@ -288,7 +238,7 @@ describe('PUT /api/v1/clinic/settings — validação da grade', function (): vo
         Passport::actingAs($this->admin);
 
         $this->putJson('/api/v1/clinic/settings', [
-            'business_hours' => scheduleGrid([6 => ['weekday' => $weekday]]),
+            'business_hours' => WeeklyScheduleFixtures::grid([6 => ['weekday' => $weekday]]),
         ])
             ->assertUnprocessable()
             ->assertJsonValidationErrors('business_hours.6.weekday', 'details');
@@ -298,7 +248,7 @@ describe('PUT /api/v1/clinic/settings — validação da grade', function (): vo
         Passport::actingAs($this->admin);
 
         $this->putJson('/api/v1/clinic/settings', [
-            'business_hours' => scheduleGrid([
+            'business_hours' => WeeklyScheduleFixtures::grid([
                 4 => ['is_open' => true, 'opening_time' => null, 'closing_time' => null],
             ]),
         ])
@@ -312,7 +262,7 @@ describe('PUT /api/v1/clinic/settings — validação da grade', function (): vo
     it('recusa is_open ausente ou não booleano', function (): void {
         Passport::actingAs($this->admin);
 
-        $grid = scheduleGrid();
+        $grid = WeeklyScheduleFixtures::grid();
         unset($grid[2]['is_open']);
         $grid[3]['is_open'] = 'talvez';
 
@@ -325,75 +275,16 @@ describe('PUT /api/v1/clinic/settings — validação da grade', function (): vo
     });
 });
 
-// ─── PUT legado — a tela antiga continua mudando o funcionamento ─────
+// ─── PUT da grade reflete na disponibilidade ─────────────────────────
 
-describe('PUT legado propaga para a grade', function (): void {
-    it('leva a janela editada na tela antiga para os dias atendidos, preservando o is_open', function (): void {
-        WeeklyScheduleFixtures::close($this->clinic, Weekday::Sunday, Weekday::Saturday);
-
-        Passport::actingAs($this->admin);
-
-        $days = $this->putJson('/api/v1/clinic/settings', [
-            'opening_time' => '09:00',
-            'closing_time' => '17:00',
-        ])
-            ->assertOk()
-            ->assertJsonPath('data.opening_time', '09:00')
-            ->json('data.business_hours');
-
-        foreach (range(1, 5) as $weekday) {
-            expect($days[$weekday]['is_open'])->toBeTrue()
-                ->and($days[$weekday]['opening_time'])->toBe('09:00')
-                ->and($days[$weekday]['closing_time'])->toBe('17:00');
-        }
-
-        // Dia fechado continua fechado e sem janela — janela em dia que não
-        // atende seria dado morto convidando leitura errada.
-        foreach ([0, 6] as $weekday) {
-            expect($days[$weekday]['is_open'])->toBeFalse()
-                ->and($days[$weekday]['opening_time'])->toBeNull()
-                ->and($days[$weekday]['closing_time'])->toBeNull();
-        }
-
-        $sunday = scheduleRow($this->clinic->id, Weekday::Sunday);
-
-        expect($sunday->opening_time)->toBeNull()
-            ->and($sunday->closing_time)->toBeNull();
-    });
-
-    it('reflete na disponibilidade: a grade oferecida obedece à janela salva na tela antiga', function (): void {
-        Carbon::setTestNow('2026-08-04 12:00:00');
-
-        Passport::actingAs($this->admin);
-
-        $this->putJson('/api/v1/clinic/settings', [
-            'opening_time' => '09:00',
-            'closing_time' => '17:00',
-        ])->assertOk();
-
-        Passport::actingAs($this->receptionist);
-
-        // Segunda-feira, dia atendido: procedimento de 60 min começa na abertura
-        // nova e o último início termina exatamente no fechamento novo.
-        $slots = $this->getJson('/api/v1/appointments/availability?'.http_build_query([
-            'professional_id' => $this->professional->id,
-            'procedure_id' => $this->procedure->id,
-            'date' => '2026-08-10',
-        ]))->assertOk()->json('data');
-
-        expect($slots[0])->toBe('2026-08-10T12:00:00.000000Z')
-            ->and(end($slots))->toBe('2026-08-10T19:00:00.000000Z')
-            ->and($slots)->not->toContain('2026-08-10T11:00:00.000000Z')
-            ->and($slots)->not->toContain('2026-08-10T19:30:00.000000Z');
-    });
-
+describe('PUT da grade reflete na disponibilidade', function (): void {
     it('fechar um dia pela grade zera a disponibilidade daquele dia', function (): void {
         Carbon::setTestNow('2026-08-04 12:00:00');
 
         Passport::actingAs($this->admin);
 
         $this->putJson('/api/v1/clinic/settings', [
-            'business_hours' => scheduleGrid([1 => scheduleClosedDay()]),
+            'business_hours' => WeeklyScheduleFixtures::grid([1 => scheduleClosedDay()]),
         ])->assertOk();
 
         Passport::actingAs($this->receptionist);
@@ -443,7 +334,7 @@ describe('clínica sem grade completa', function (): void {
             ->assertJsonPath('data.business_hours.1.is_open', false);
 
         $this->putJson('/api/v1/clinic/settings', [
-            'business_hours' => scheduleGrid([Weekday::Sunday->value => scheduleClosedDay()]),
+            'business_hours' => WeeklyScheduleFixtures::grid([Weekday::Sunday->value => scheduleClosedDay()]),
         ])
             ->assertOk()
             ->assertJsonPath('data.business_hours.0.is_open', false)
@@ -464,7 +355,7 @@ describe('isolamento entre clínicas na grade', function (): void {
         Passport::actingAs($this->admin);
 
         $this->putJson('/api/v1/clinic/settings', [
-            'business_hours' => scheduleGrid([0 => scheduleClosedDay()], '10:00', '16:00'),
+            'business_hours' => WeeklyScheduleFixtures::grid([0 => scheduleClosedDay()], '10:00', '16:00'),
         ])
             ->assertOk()
             ->assertJsonPath('data.id', $this->clinic->id)

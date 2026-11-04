@@ -999,7 +999,7 @@ Total no frontend: **240 arquivos Jest** na `develop`, com piso de 25% de linhas
 
 Coisas que o código revela como incompletas. **Nenhuma aparece nos diagramas acima** — ficam aqui, cada uma com a task que já tem dono no Jira, para não se perderem na próxima vez que este documento for regerado.
 
-Reconferido item a item contra a `develop` em **2026-11-04**. Em 2026-09-03 quatro dos seis itens do levantamento de 05/08 já tinham sido fechados; o item 1 foi fechado depois, pela LUX-156, e o item 6 deixou de existir com a saída da suíte Playwright do frontend.
+Reconferido item a item contra a `develop` em **2026-11-04**. Em 2026-09-03 quatro dos seis itens do levantamento de 05/08 já tinham sido fechados; o item 1 foi fechado depois, pela LUX-156, o item 5 pela LUX-324, que tirou do contrato os campos que a LUX-167 deixou para trás, e o item 6 deixou de existir com a saída da suíte Playwright do frontend.
 
 | # | Pendência | Task | Status em 2026-11-04 |
 |---|---|---|---|
@@ -1007,7 +1007,7 @@ Reconferido item a item contra a `develop` em **2026-11-04**. Em 2026-09-03 quat
 | 2 | Comissão nunca é gerada pelo fluxo real | [LUX-164](https://gabhenkar.atlassian.net/browse/LUX-164) | ✅ Resolvido |
 | 3 | `no_show` sem transição | [LUX-162](https://gabhenkar.atlassian.net/browse/LUX-162) | ✅ Resolvido |
 | 4 | Confirmar e marcar falta sem botão na agenda | [LUX-166](https://gabhenkar.atlassian.net/browse/LUX-166) | ✅ Resolvido |
-| 5 | Horário de funcionamento duplicado em `clinics` | [LUX-167](https://gabhenkar.atlassian.net/browse/LUX-167) | **Ainda pendente** |
+| 5 | Horário de funcionamento duplicado em `clinics` | [LUX-167](https://gabhenkar.atlassian.net/browse/LUX-167) · [LUX-324](https://gabhenkar.atlassian.net/browse/LUX-324) | ✅ Resolvido |
 | 6 | Módulos sem E2E | [LUX-92](https://gabhenkar.atlassian.net/browse/LUX-92) · [LUX-93](https://gabhenkar.atlassian.net/browse/LUX-93) · [LUX-94](https://gabhenkar.atlassian.net/browse/LUX-94) · [LUX-152](https://gabhenkar.atlassian.net/browse/LUX-152) | Superado — a suíte E2E saiu do frontend em 2026-10-08, trocada por Jest |
 
 ## Funcionalidade
@@ -1024,8 +1024,8 @@ O case existia no enum e era tratado nos filtros da agenda, mas nenhuma escrita 
 **4. Confirmar e marcar falta na agenda — resolvido pela [LUX-166](https://gabhenkar.atlassian.net/browse/LUX-166).** ✅
 O `AppointmentDetailsDrawer` tinha só cancelar e check-in; `PATCH /confirm` existia no backend sem nenhum chamador no front. **Fechado:** os dois hooks existem em `src/features/appointments/hooks/useAppointments.ts` (`/confirm` na linha 117, `/no-show` na 139) e o drawer consome ambos (`useConfirmAppointment` e `useMarkNoShow`).
 
-**5. Horário de funcionamento duplicado — [LUX-167](https://gabhenkar.atlassian.net/browse/LUX-167), ainda pendente.**
-Esta duplicação é deliberada e tem prazo. `clinics.opening_time` / `closing_time` permanecem no banco (`2026_07_23_000002_add_business_hours_to_clinics_table.php`) como default que semeia as sete linhas de `clinic_business_hours` na criação da clínica, e o `ClinicSettingsResource` continua devolvendo os dois campos (linhas 61 e 62) — porque a tela entregue pela LUX-150 os consome, e removê-los antes de a LUX-167 existir quebraria essa tela. Os campos saem do payload no PR que integra a LUX-167.
+**5. Horário de funcionamento duplicado — resolvido pela [LUX-167](https://gabhenkar.atlassian.net/browse/LUX-167) e pela [LUX-324](https://gabhenkar.atlassian.net/browse/LUX-324).** ✅
+A LUX-167 foi concluída em 07/08/2026: a tela de configurações do frontend passou a editar a grade semanal por dia, e a tela da janela única que a LUX-150 entregou saiu. Os campos de topo `opening_time` / `closing_time` continuaram no payload de `/clinic/settings` sem consumidor até a LUX-324, que os tirou do contrato: o `GET` não os devolve mais e o `PUT` recusa os dois com 422 `VALIDATION_ERROR`, porque só o `business_hours`, obrigatório, define o horário. As colunas `clinics.opening_time` / `closing_time` continuam no banco (`2026_07_23_000002_add_business_hours_to_clinics_table.php`) como a janela padrão que o passo de preferências do onboarding grava e que semeia as sete linhas de `clinic_business_hours` na criação da clínica.
 
 A LUX-157, que aparecia aqui como "em andamento", **foi concluída**: a revalidação de agendamentos futuros em dia que passou a ser fechado (rebaixamento para `pending` + coluna `review_reason`) está na `develop`, no `AppointmentReviewFlagging`.
 

@@ -30,7 +30,7 @@ tags:
     description: 'Cadastro e gestão de clientes/pacientes da clínica'
   -
     name: 'Configurações da Clínica'
-    description: 'Grade semanal de funcionamento, janela padrão, fuso e uso de comissão da própria clínica (leitura com settings.view-clinic, escrita com settings.manage-clinic)'
+    description: 'Grade semanal de funcionamento, fuso e uso de comissão da própria clínica (leitura com settings.view-clinic, escrita com settings.manage-clinic)'
   -
     name: 'Confirmação de presença'
     description: 'Confirmação pública do atendimento pelo link do lembrete por e-mail, sem login'
@@ -5969,7 +5969,7 @@ paths:
     get:
       summary: 'Consultar configuração'
       operationId: consultarConfigurao
-      description: 'Retorna o fuso, a janela padrão, a grade semanal e se a clínica remunera por comissão'
+      description: 'Retorna o fuso, a grade semanal e se a clínica remunera por comissão'
       parameters: []
       responses:
         200:
@@ -5982,8 +5982,6 @@ paths:
                   data:
                     id: uuid
                     timezone: America/Sao_Paulo
-                    opening_time: '08:00'
-                    closing_time: '18:00'
                     uses_commission: true
                     business_hours:
                       -
@@ -6031,12 +6029,6 @@ paths:
                       timezone:
                         type: string
                         example: America/Sao_Paulo
-                      opening_time:
-                        type: string
-                        example: '08:00'
-                      closing_time:
-                        type: string
-                        example: '18:00'
                       uses_commission:
                         type: boolean
                         example: true
@@ -6100,7 +6092,7 @@ paths:
     put:
       summary: 'Atualizar configuração'
       operationId: atualizarConfigurao
-      description: 'Atualiza a grade semanal, ou a janela padrão, e opcionalmente o fuso e o uso de comissão da clínica. Com o uso de comissão desligado, atendimento concluído deixa de gerar comissão. Agendamento futuro em aberto que cabia no funcionamento anterior e não cabe no novo — dia fechado ou janela encurtada — é marcado para revisão, e `flagged_for_review` diz quantos foram, por dia.'
+      description: 'Atualiza a grade semanal, que é obrigatória, e opcionalmente o fuso e o uso de comissão da clínica. A janela única de topo (`opening_time`/`closing_time`) é recusada com 422. Com o uso de comissão desligado, atendimento concluído deixa de gerar comissão. Agendamento futuro em aberto que cabia no funcionamento anterior e não cabe no novo — dia fechado ou janela encurtada — é marcado para revisão, e `flagged_for_review` diz quantos foram, por dia.'
       parameters: []
       responses:
         200:
@@ -6113,8 +6105,6 @@ paths:
                   data:
                     id: uuid
                     timezone: America/Sao_Paulo
-                    opening_time: '09:00'
-                    closing_time: '19:00'
                     uses_commission: true
                     business_hours:
                       -
@@ -6166,12 +6156,6 @@ paths:
                       timezone:
                         type: string
                         example: America/Sao_Paulo
-                      opening_time:
-                        type: string
-                        example: '09:00'
-                      closing_time:
-                        type: string
-                        example: '19:00'
                       uses_commission:
                         type: boolean
                         example: true
@@ -6248,7 +6232,7 @@ paths:
       tags:
         - 'Configurações da Clínica'
       requestBody:
-        required: false
+        required: true
         content:
           application/json:
             schema:
@@ -6350,15 +6334,15 @@ paths:
                       example: false
                 opening_time:
                   type: string
-                  description: 'Horário de abertura no formato H:i, em intervalos de 30 minutos. This field is required when <code>business_hours</code> is not present. This field is required when <code>closing_time</code> is present. Must be a valid date in the format <code>H:i</code>.'
-                  example: '08:00'
+                  description: 'Recusado com 422: a janela única saiu do contrato, e o horário vai em business_hours.'
+                  example: null
                 closing_time:
                   type: string
-                  description: 'Horário de fechamento no formato H:i, posterior à abertura. This field is required when <code>business_hours</code> is not present. This field is required when <code>opening_time</code> is present. Must be a valid date in the format <code>H:i</code>.'
-                  example: '18:00'
+                  description: 'Recusado com 422: a janela única saiu do contrato, e o horário vai em business_hours.'
+                  example: null
                 business_hours:
                   type: array
-                  description: 'Grade semanal completa: exatamente sete objetos, um por dia da semana (0 é domingo). Ao menos um dia precisa ser atendido. O campo value deve conter 7 itens.'
+                  description: 'Grade semanal completa, obrigatória: exatamente sete objetos, um por dia da semana (0 é domingo). Ao menos um dia precisa ser atendido. O campo value deve conter 7 itens.'
                   example:
                     -
                       weekday: 0
@@ -6419,6 +6403,8 @@ paths:
                     required:
                       - weekday
                       - is_open
+              required:
+                - business_hours
   /api/v1/clinic/setup-guide:
     get:
       summary: 'Guia de configuração'

@@ -417,29 +417,6 @@ describe('bordas da janela encurtada', function (): void {
     ]);
 });
 
-// ─── encurtar pela janela legada ─────────────────────────────────────
-
-describe('encurtamento pela janela única da tela antiga', function (): void {
-    it('marca quem ficou fora da janela propagada aos dias atendidos', function (): void {
-        $outside = reviewAppointmentAt('2026-08-08 14:00', AppointmentStatus::Confirmed);
-        $inside = reviewAppointmentAt('2026-08-08 09:00', AppointmentStatus::Confirmed);
-
-        Passport::actingAs($this->admin);
-
-        $this->putJson('/api/v1/clinic/settings', [
-            'opening_time' => '08:00',
-            'closing_time' => '12:00',
-        ])
-            ->assertOk()
-            ->assertJsonPath('data.flagged_for_review', [['weekday' => 6, 'count' => 1]]);
-
-        expect(reviewRow($outside)->status)->toBe(AppointmentStatus::Pending->value)
-            ->and(reviewRow($outside)->review_reason)->toBe(SATURDAY_SHORTENED_REASON)
-            ->and(reviewRow($inside)->status)->toBe(AppointmentStatus::Confirmed->value)
-            ->and(reviewRow($inside)->review_reason)->toBeNull();
-    });
-});
-
 // ─── salvamento que não muda o funcionamento ─────────────────────────
 
 describe('salvamento que não muda o funcionamento', function (): void {
