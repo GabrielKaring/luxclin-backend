@@ -46,4 +46,17 @@ interface FeatureSourceRepositoryInterface
         array $clientIds,
         int $horizonDays,
     ): Collection;
+
+    /**
+     * Os procedimentos concluídos no primeiro dia, depois do corte e dentro do horizonte, em que
+     * cada cliente com atendimento concluído até o corte voltou. Uma linha por (cliente, procedimento).
+     *
+     * @param  list<string>  $clientIds
+     */
+    public function firstReturnProcedures(
+        string $clinicId,
+        CarbonImmutable $featureDate,
+        array $clientIds,
+        int $horizonDays,
+    ): Collection;
 }

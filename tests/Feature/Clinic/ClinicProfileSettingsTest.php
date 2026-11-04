@@ -7,6 +7,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\WeeklyScheduleFixtures;
 
 uses(RefreshDatabase::class);
 
@@ -68,8 +69,7 @@ describe('Configurações — dados cadastrais da clínica', function (): void {
                 'city' => 'Itajaí',
                 'state' => 'SC',
             ],
-            'opening_time' => '08:00',
-            'closing_time' => '18:00',
+            'business_hours' => WeeklyScheduleFixtures::grid(),
         ])
             ->assertOk()
             ->assertJsonPath('data.name', 'Clínica Aurora Centro')
@@ -88,8 +88,7 @@ describe('Configurações — dados cadastrais da clínica', function (): void {
 
         $resposta = $this->putJson(PROFILE_URL, [
             'document' => $cnpj,
-            'opening_time' => '08:00',
-            'closing_time' => '18:00',
+            'business_hours' => WeeklyScheduleFixtures::grid(),
         ])
             ->assertUnprocessable()
             ->assertJsonPath('code', 'VALIDATION_ERROR')
@@ -109,8 +108,7 @@ describe('Configurações — dados cadastrais da clínica', function (): void {
 
         $this->putJson(PROFILE_URL, [
             'document' => $vazio,
-            'opening_time' => '08:00',
-            'closing_time' => '18:00',
+            'business_hours' => WeeklyScheduleFixtures::grid(),
         ])
             ->assertUnprocessable()
             ->assertJsonPath('code', 'VALIDATION_ERROR')
@@ -128,8 +126,7 @@ describe('Configurações — dados cadastrais da clínica', function (): void {
 
         $this->putJson(PROFILE_URL, [
             'document' => null,
-            'opening_time' => '08:00',
-            'closing_time' => '18:00',
+            'business_hours' => WeeklyScheduleFixtures::grid(),
         ])->assertOk();
 
         expect($this->clinic->fresh()->document)->toBeNull();
@@ -141,8 +138,7 @@ describe('Configurações — dados cadastrais da clínica', function (): void {
         $this->putJson(PROFILE_URL, [
             'name' => '',
             'email' => 'nao-e-email',
-            'opening_time' => '08:00',
-            'closing_time' => '18:00',
+            'business_hours' => WeeklyScheduleFixtures::grid(),
         ])->assertStatus(422);
     });
 });

@@ -59,7 +59,7 @@ function mlProcedureRulesBody(string $procedureId, array $overrides = []): array
         'age_band' => '25-34',
         'feature_date' => '2026-09-27',
         'feature_version' => 'v2',
-        'model_version' => 'next-procedure-0.1.0',
+        'model_version' => 'age-band-sequence-0.1.0',
         'horizon_days' => 180,
         'cohort_size' => 25,
         'band_size' => 60,
@@ -101,7 +101,7 @@ function mlPatientNextProcedureBody(string $clientId, array $overrides = []): ar
         'tenant_id' => 'clinica-que-o-ml-devolveu',
         'feature_date' => '2026-09-27',
         'feature_version' => 'v2',
-        'model_version' => 'next-procedure-0.1.0',
+        'model_version' => 'age-band-sequence-0.1.0',
         'age_band' => '25-34',
         'missing_age' => false,
         'below_minimum_age' => false,
@@ -171,7 +171,7 @@ describe('GET /api/v1/analytics/next-procedure', function (): void {
                 'age_band' => '25-34',
                 'feature_date' => '2026-09-27',
                 'feature_version' => 'v2',
-                'model_version' => 'next-procedure-0.1.0',
+                'model_version' => 'age-band-sequence-0.1.0',
                 'horizon_days' => 180,
                 'cohort_size' => 25,
                 'low_confidence' => false,
@@ -240,7 +240,7 @@ describe('GET /api/v1/analytics/next-procedure', function (): void {
 });
 
 describe('GET /api/v1/analytics/next-procedure/clients/{client}', function (): void {
-    it('entrega só os campos do contrato das sugestões da paciente, com window_status e nome do último procedimento nulo', function (): void {
+    it('entrega só os campos do contrato das sugestões da paciente, com window_status, nome do último procedimento nulo e age_band nulo na sugestão da resposta 0.1.0', function (): void {
         $member = propensityMember('admin');
         $patient = nextProcedurePatientOf($member);
         Http::fake(['ml.test/*' => Http::response(mlPatientNextProcedureBody($patient->id))]);
@@ -252,7 +252,7 @@ describe('GET /api/v1/analytics/next-procedure/clients/{client}', function (): v
                 'client_id' => $patient->id,
                 'feature_date' => '2026-09-27',
                 'feature_version' => 'v2',
-                'model_version' => 'next-procedure-0.1.0',
+                'model_version' => 'age-band-sequence-0.1.0',
                 'age_band' => '25-34',
                 'missing_age' => false,
                 'below_minimum_age' => false,
@@ -272,10 +272,32 @@ describe('GET /api/v1/analytics/next-procedure/clients/{client}', function (): v
                         'expected_on' => '2026-10-02',
                         'expected_to' => '2026-10-17',
                         'window_status' => 'overdue',
+                        'age_band' => null,
                         'evidence' => nextProcedureEvidence(),
                     ],
                 ],
             ]]);
+    });
+
+    it('repassa o age_band de cada sugestão, com faixa e nulo lado a lado', function (): void {
+        $member = propensityMember('admin');
+        $patient = nextProcedurePatientOf($member);
+        $suggestion = mlPatientNextProcedureBody($patient->id)['suggestions'][0];
+        Http::fake(['ml.test/*' => Http::response(mlPatientNextProcedureBody($patient->id, [
+            'model_version' => 'age-band-sequence-0.2.0',
+            'suggestions' => [
+                array_replace($suggestion, ['age_band' => '25-34']),
+                array_replace($suggestion, ['procedure_id' => '01900000-0000-7000-8000-000000000022', 'age_band' => null]),
+            ],
+        ]))]);
+        Passport::actingAs($member);
+
+        $this->getJson('/api/v1/analytics/next-procedure/clients/'.$patient->id)
+            ->assertOk()
+            ->assertJsonPath('data.suggestions.0.procedure_id', '01900000-0000-7000-8000-000000000021')
+            ->assertJsonPath('data.suggestions.0.age_band', '25-34')
+            ->assertJsonPath('data.suggestions.1.procedure_id', '01900000-0000-7000-8000-000000000022')
+            ->assertJsonPath('data.suggestions.1.age_band', null);
     });
 
     it('responde NOT_FOUND sem chamar o ML quando o id não é paciente da clínica', function (Closure $target): void {
@@ -318,6 +340,13 @@ describe('próximos procedimentos, nas duas rotas', function (): void {
             'client',
             ['last_procedure' => null, 'suggestions' => []],
             ['data.last_procedure' => null, 'data.suggestions' => []],
+        ],
+        'paciente sem faixa servida, com sugestão do geral da clínica' => [
+            'client',
+            ['age_band' => null, 'suggestions' => [
+                array_replace(mlPatientNextProcedureBody('')['suggestions'][0], ['age_band' => null]),
+            ]],
+            ['data.age_band' => null, 'data.suggestions.0.procedure_id' => '01900000-0000-7000-8000-000000000021', 'data.suggestions.0.age_band' => null],
         ],
     ]);
 
@@ -404,5 +433,20 @@ describe('próximos procedimentos, nas duas rotas', function (): void {
             'procedure_name' => 'Limpeza de pele',
         ]]))],
         'paciente: missing_age como inteiro' => ['client', fn (Closure $body) => Http::response($body(['missing_age' => 0]))],
+        'paciente: age_band de sugestão de menor de idade' => ['client', fn (Closure $body) => Http::response($body(['suggestions' => [
+            array_replace($body()['suggestions'][0], ['age_band' => '0-17']),
+        ]]))],
+        'paciente: age_band de sugestão que não existe' => ['client', fn (Closure $body) => Http::response($body(['suggestions' => [
+            array_replace($body()['suggestions'][0], ['age_band' => '99-100']),
+        ]]))],
+        'paciente: age_band de sugestão como inteiro' => ['client', fn (Closure $body) => Http::response($body(['suggestions' => [
+            array_replace($body()['suggestions'][0], ['age_band' => 25]),
+        ]]))],
+        'paciente: age_band de sugestão válido mas diferente da faixa servida' => ['client', fn (Closure $body) => Http::response($body(['age_band' => '25-34', 'suggestions' => [
+            array_replace($body()['suggestions'][0], ['age_band' => '35-44']),
+        ]]))],
+        'paciente: age_band de sugestão com a faixa servida nula' => ['client', fn (Closure $body) => Http::response($body(['age_band' => null, 'suggestions' => [
+            array_replace($body()['suggestions'][0], ['age_band' => '25-34']),
+        ]]))],
     ]);
 });

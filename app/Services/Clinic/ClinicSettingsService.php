@@ -28,7 +28,7 @@ class ClinicSettingsService
     ) {}
 
     /**
-     * Configuração da clínica do ator: fuso, janela padrão e grade semanal.
+     * Configuração da clínica do ator: fuso e grade semanal.
      *
      * @throws ModelNotFoundException
      */
@@ -46,7 +46,7 @@ class ClinicSettingsService
     public function update(User $actor, array $data): ClinicSettingsUpdate
     {
         $clinic = $this->clinic($actor);
-        $schedule = $data['business_hours'] ?? null;
+        $schedule = $data['business_hours'];
 
         unset($data['business_hours']);
 
@@ -63,14 +63,10 @@ class ClinicSettingsService
         return DB::transaction(function () use ($clinic, $data, $schedule): ClinicSettingsUpdate {
             $before = $this->scheduleShape($clinic->id);
 
-            if ($schedule !== null) {
-                $this->businessHours->syncForClinic(
-                    $clinic->id,
-                    array_map(fn (array $day): array => $this->dayToRow($day), $schedule),
-                );
-            } elseif (isset($data['opening_time'], $data['closing_time'])) {
-                $this->businessHours->applyWindowForClinic($clinic->id, $data['opening_time'], $data['closing_time']);
-            }
+            $this->businessHours->syncForClinic(
+                $clinic->id,
+                array_map(fn (array $day): array => $this->dayToRow($day), $schedule),
+            );
 
             $after = $this->scheduleShape($clinic->id);
 
@@ -149,10 +145,6 @@ class ClinicSettingsService
     /**
      * A grade como a comparação de antes e depois a consome: por dia da semana,
      * só o que decide se um horário cabe.
-     *
-     * Ler o depois do banco, em vez de assumir o payload, faz o caminho da grade
-     * e o da janela legada serem medidos pela mesma régua — os dois mudam o
-     * funcionamento, e os dois podem deixar agendamento para trás.
      *
      * @return array<int, array{is_open: bool, opening_time: string|null, closing_time: string|null}>
      */

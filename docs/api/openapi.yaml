@@ -30,7 +30,7 @@ tags:
     description: 'Cadastro e gestão de clientes/pacientes da clínica'
   -
     name: 'Configurações da Clínica'
-    description: 'Grade semanal de funcionamento, janela padrão, fuso e uso de comissão da própria clínica (leitura com settings.view-clinic, escrita com settings.manage-clinic)'
+    description: 'Grade semanal de funcionamento, fuso e uso de comissão da própria clínica (leitura com settings.view-clinic, escrita com settings.manage-clinic)'
   -
     name: 'Confirmação de presença'
     description: 'Confirmação pública do atendimento pelo link do lembrete por e-mail, sem login'
@@ -1632,7 +1632,7 @@ paths:
                     age_band: 25-34
                     feature_date: '2026-09-27'
                     feature_version: v2
-                    model_version: next-procedure-0.1.0
+                    model_version: age-band-sequence-0.2.0
                     horizon_days: 180
                     cohort_size: 24
                     low_confidence: false
@@ -1671,7 +1671,7 @@ paths:
                         example: v2
                       model_version:
                         type: string
-                        example: next-procedure-0.1.0
+                        example: age-band-sequence-0.2.0
                       horizon_days:
                         type: integer
                         example: 180
@@ -1834,7 +1834,7 @@ paths:
     get:
       summary: 'Próximos procedimentos por paciente'
       operationId: prximosProcedimentosPorPaciente
-      description: 'Procedimentos que a coorte da paciente costuma fazer depois do último procedimento dela, com as datas esperadas e window_status (upcoming, open ou overdue) em relação à data de corte. last_procedure é nulo sem histórico, e então suggestions vem vazia; abaixo da idade mínima (below_minimum_age), suggestions também vem vazia'
+      description: 'Procedimentos que a coorte da paciente costuma fazer depois do último procedimento dela, com as datas esperadas e window_status (upcoming, open ou overdue) em relação à data de corte. age_band de cada sugestão é a faixa da coorte que a sustenta, nula quando ela vem do geral da clínica, e low_confidence fica verdadeiro quando ao menos uma vem do geral. last_procedure é nulo sem histórico, e então suggestions vem vazia; abaixo da idade mínima (below_minimum_age), suggestions também vem vazia'
       parameters: []
       responses:
         200:
@@ -1848,11 +1848,11 @@ paths:
                     client_id: 01900000-0000-7000-8000-000000000010
                     feature_date: '2026-09-27'
                     feature_version: v2
-                    model_version: next-procedure-0.1.0
+                    model_version: age-band-sequence-0.2.0
                     age_band: 25-34
                     missing_age: false
                     below_minimum_age: false
-                    low_confidence: false
+                    low_confidence: true
                     last_procedure:
                       procedure_id: 01900000-0000-7000-8000-000000000020
                       procedure_name: 'Limpeza de pele'
@@ -1867,10 +1867,25 @@ paths:
                         expected_on: '2026-10-03'
                         expected_to: '2026-10-18'
                         window_status: open
+                        age_band: 25-34
                         evidence:
                           share_percent: 41.7
                           sample_size: 24
                           summary: 'De 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica, 41.7% fizeram Peeling em cerca de 31 dias.'
+                      -
+                        procedure_id: 01900000-0000-7000-8000-000000000022
+                        procedure_name: Microagulhamento
+                        confidence: 0.2
+                        lift: 1.3
+                        expected_from: '2026-10-12'
+                        expected_on: '2026-10-27'
+                        expected_to: '2026-11-11'
+                        window_status: upcoming
+                        age_band: null
+                        evidence:
+                          share_percent: 20
+                          sample_size: 120
+                          summary: 'De 120 pacientes atendidas que fizeram Limpeza de pele nesta clínica, 20.0% fizeram Microagulhamento em cerca de 55 dias.'
                 properties:
                   data:
                     type: object
@@ -1886,7 +1901,7 @@ paths:
                         example: v2
                       model_version:
                         type: string
-                        example: next-procedure-0.1.0
+                        example: age-band-sequence-0.2.0
                       age_band:
                         type: string
                         example: 25-34
@@ -1898,7 +1913,7 @@ paths:
                         example: false
                       low_confidence:
                         type: boolean
-                        example: false
+                        example: true
                       last_procedure:
                         type: object
                         properties:
@@ -1923,10 +1938,25 @@ paths:
                             expected_on: '2026-10-03'
                             expected_to: '2026-10-18'
                             window_status: open
+                            age_band: 25-34
                             evidence:
                               share_percent: 41.7
                               sample_size: 24
                               summary: 'De 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica, 41.7% fizeram Peeling em cerca de 31 dias.'
+                          -
+                            procedure_id: 01900000-0000-7000-8000-000000000022
+                            procedure_name: Microagulhamento
+                            confidence: 0.2
+                            lift: 1.3
+                            expected_from: '2026-10-12'
+                            expected_on: '2026-10-27'
+                            expected_to: '2026-11-11'
+                            window_status: upcoming
+                            age_band: null
+                            evidence:
+                              share_percent: 20
+                              sample_size: 120
+                              summary: 'De 120 pacientes atendidas que fizeram Limpeza de pele nesta clínica, 20.0% fizeram Microagulhamento em cerca de 55 dias.'
                         items:
                           type: object
                           properties:
@@ -1954,6 +1984,9 @@ paths:
                             window_status:
                               type: string
                               example: open
+                            age_band:
+                              type: string
+                              example: 25-34
                             evidence:
                               type: object
                               properties:
@@ -5969,7 +6002,7 @@ paths:
     get:
       summary: 'Consultar configuração'
       operationId: consultarConfigurao
-      description: 'Retorna o fuso, a janela padrão, a grade semanal e se a clínica remunera por comissão'
+      description: 'Retorna o fuso, a grade semanal e se a clínica remunera por comissão'
       parameters: []
       responses:
         200:
@@ -5982,8 +6015,6 @@ paths:
                   data:
                     id: uuid
                     timezone: America/Sao_Paulo
-                    opening_time: '08:00'
-                    closing_time: '18:00'
                     uses_commission: true
                     business_hours:
                       -
@@ -6031,12 +6062,6 @@ paths:
                       timezone:
                         type: string
                         example: America/Sao_Paulo
-                      opening_time:
-                        type: string
-                        example: '08:00'
-                      closing_time:
-                        type: string
-                        example: '18:00'
                       uses_commission:
                         type: boolean
                         example: true
@@ -6100,7 +6125,7 @@ paths:
     put:
       summary: 'Atualizar configuração'
       operationId: atualizarConfigurao
-      description: 'Atualiza a grade semanal, ou a janela padrão, e opcionalmente o fuso e o uso de comissão da clínica. Com o uso de comissão desligado, atendimento concluído deixa de gerar comissão. Agendamento futuro em aberto que cabia no funcionamento anterior e não cabe no novo — dia fechado ou janela encurtada — é marcado para revisão, e `flagged_for_review` diz quantos foram, por dia.'
+      description: 'Atualiza a grade semanal, que é obrigatória, e opcionalmente o fuso e o uso de comissão da clínica. A janela única de topo (`opening_time`/`closing_time`) é recusada com 422. Com o uso de comissão desligado, atendimento concluído deixa de gerar comissão. Agendamento futuro em aberto que cabia no funcionamento anterior e não cabe no novo — dia fechado ou janela encurtada — é marcado para revisão, e `flagged_for_review` diz quantos foram, por dia.'
       parameters: []
       responses:
         200:
@@ -6113,8 +6138,6 @@ paths:
                   data:
                     id: uuid
                     timezone: America/Sao_Paulo
-                    opening_time: '09:00'
-                    closing_time: '19:00'
                     uses_commission: true
                     business_hours:
                       -
@@ -6166,12 +6189,6 @@ paths:
                       timezone:
                         type: string
                         example: America/Sao_Paulo
-                      opening_time:
-                        type: string
-                        example: '09:00'
-                      closing_time:
-                        type: string
-                        example: '19:00'
                       uses_commission:
                         type: boolean
                         example: true
@@ -6248,7 +6265,7 @@ paths:
       tags:
         - 'Configurações da Clínica'
       requestBody:
-        required: false
+        required: true
         content:
           application/json:
             schema:
@@ -6348,17 +6365,9 @@ paths:
                       type: boolean
                       description: 'Alerta à equipe sobre agendamentos em revisão. This field is required when <code>notifications</code> is present.'
                       example: false
-                opening_time:
-                  type: string
-                  description: 'Horário de abertura no formato H:i, em intervalos de 30 minutos. This field is required when <code>business_hours</code> is not present. This field is required when <code>closing_time</code> is present. Must be a valid date in the format <code>H:i</code>.'
-                  example: '08:00'
-                closing_time:
-                  type: string
-                  description: 'Horário de fechamento no formato H:i, posterior à abertura. This field is required when <code>business_hours</code> is not present. This field is required when <code>opening_time</code> is present. Must be a valid date in the format <code>H:i</code>.'
-                  example: '18:00'
                 business_hours:
                   type: array
-                  description: 'Grade semanal completa: exatamente sete objetos, um por dia da semana (0 é domingo). Ao menos um dia precisa ser atendido. O campo value deve conter 7 itens.'
+                  description: 'Grade semanal completa, obrigatória: exatamente sete objetos, um por dia da semana (0 é domingo). Ao menos um dia precisa ser atendido. O campo value deve conter 7 itens.'
                   example:
                     -
                       weekday: 0
@@ -6419,6 +6428,8 @@ paths:
                     required:
                       - weekday
                       - is_open
+              required:
+                - business_hours
   /api/v1/clinic/setup-guide:
     get:
       summary: 'Guia de configuração'

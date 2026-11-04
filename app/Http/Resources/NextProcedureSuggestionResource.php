@@ -24,6 +24,7 @@ class NextProcedureSuggestionResource extends JsonResource
             'expected_on' => $this->resource->expectedOn->toDateString(),
             'expected_to' => $this->resource->expectedTo->toDateString(),
             'window_status' => $this->resource->windowStatus->value,
+            'age_band' => $this->resource->ageBand?->label(),
             'evidence' => new RecommendationEvidenceResource($this->resource->evidence),
         ];
     }

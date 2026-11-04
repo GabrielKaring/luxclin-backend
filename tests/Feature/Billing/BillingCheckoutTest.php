@@ -21,6 +21,7 @@ use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Support\CheckoutSettledAfterRead;
 use Tests\Support\FakeAbacatePay;
+use Tests\Support\WeeklyScheduleFixtures;
 
 uses(RefreshDatabase::class);
 
@@ -526,7 +527,7 @@ describe('CNPJ da clínica com assinatura', function (): void {
         ClinicSubscription::factory()->create(['clinic_id' => $clinic->id, ...$subscription]);
         checkoutActingAsOwnerOf($clinic);
 
-        $response = $this->putJson('/api/v1/clinic/settings', ['document' => $document(), 'opening_time' => '08:00', 'closing_time' => '18:00'])->assertStatus($status);
+        $response = $this->putJson('/api/v1/clinic/settings', ['document' => $document(), 'business_hours' => WeeklyScheduleFixtures::grid()])->assertStatus($status);
 
         if ($status === 422) {
             $response->assertJsonPath('details.document', ['O CNPJ não pode ser trocado enquanto a clínica tem assinatura paga. Fale com o suporte para trocá-lo.']);

@@ -10,6 +10,7 @@ use Illuminate\Support\Carbon;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Support\PassportProxyClient;
+use Tests\Support\WeeklyScheduleFixtures;
 
 uses(RefreshDatabase::class);
 
@@ -183,8 +184,7 @@ it('recusa a gravação das configurações da clínica que não concluiu o cada
 
     $this->putJson('/api/v1/clinic/settings', [
         'timezone' => 'America/Bahia',
-        'opening_time' => '07:00',
-        'closing_time' => '21:00',
+        'business_hours' => WeeklyScheduleFixtures::grid(),
     ])
         ->assertForbidden()
         ->assertJsonPath('code', 'ONBOARDING_INCOMPLETE')

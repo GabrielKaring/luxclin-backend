@@ -19,6 +19,7 @@ use Illuminate\Support\Carbon;
 use Laravel\Passport\Passport;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\WeeklyScheduleFixtures;
 
 uses(RefreshDatabase::class);
 
@@ -322,12 +323,12 @@ describe('PUT /api/v1/clinic/settings — confirmação da clínica', function (
 
         Passport::actingAs($this->owner);
 
-        $this->putJson('/api/v1/clinic/settings', ['timezone' => 'America/Manaus', 'opening_time' => '09:00', 'closing_time' => '19:00'])
+        $this->putJson('/api/v1/clinic/settings', ['timezone' => 'America/Manaus', 'business_hours' => WeeklyScheduleFixtures::grid()])
             ->assertOk();
 
         Carbon::setTestNow('2026-10-08 14:08:12');
 
-        $this->putJson('/api/v1/clinic/settings', ['timezone' => 'America/Sao_Paulo', 'opening_time' => '08:00', 'closing_time' => '18:00'])
+        $this->putJson('/api/v1/clinic/settings', ['timezone' => 'America/Sao_Paulo', 'business_hours' => WeeklyScheduleFixtures::grid()])
             ->assertOk();
 
         expect($this->clinic->fresh()->clinic_settings_confirmed_at?->toDateTimeString())->toBe('2026-10-08 14:03:12')

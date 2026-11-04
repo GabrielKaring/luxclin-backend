@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Enums\Weekday;
 use App\Models\Clinic;
 use App\Models\User;
 use App\Services\Mail\Contracts\MxResolverInterface;
@@ -10,6 +9,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\WeeklyScheduleFixtures;
 
 uses(RefreshDatabase::class);
 
@@ -43,29 +43,6 @@ function allValidationMessages(TestResponse $response): array
     return $messages;
 }
 
-/**
- * Grade semanal completa dos sete dias, aberta na janela padrão, com ajustes
- * por índice de dia.
- *
- * @param  array<int, array<string, mixed>>  $overrides
- * @return list<array<string, mixed>>
- */
-function weekGrid(array $overrides = []): array
-{
-    $grid = array_map(fn (Weekday $day): array => [
-        'weekday' => $day->value,
-        'is_open' => true,
-        'opening_time' => '08:00',
-        'closing_time' => '18:00',
-    ], Weekday::cases());
-
-    foreach ($overrides as $weekday => $override) {
-        $grid[$weekday] = array_merge($grid[$weekday], $override);
-    }
-
-    return array_values($grid);
-}
-
 // ─── Nenhum 422 pode devolver a chave de tradução crua ───────────────────────
 
 describe('mensagem de regra nativa nunca vaza a chave de tradução', function (): void {
@@ -85,11 +62,8 @@ describe('mensagem de regra nativa nunca vaza a chave de tradução', function (
                 ->and($message)->not->toContain('validation.');
         }
     })->with([
-        'janela única fora do formato' => [
-            'put', '/api/v1/clinic/settings', ['opening_time' => '8h', 'closing_time' => 'meio-dia'],
-        ],
         'fuso inexistente' => [
-            'put', '/api/v1/clinic/settings', ['timezone' => 'Foo/Bar', 'opening_time' => '08:00', 'closing_time' => '18:00'],
+            'put', '/api/v1/clinic/settings', ['timezone' => 'Foo/Bar', 'business_hours' => WeeklyScheduleFixtures::grid()],
         ],
         'grade semanal quebrada em vários campos' => [
             'put', '/api/v1/clinic/settings', ['business_hours' => [
@@ -135,7 +109,7 @@ describe('grade semanal fala a língua da recepção', function (): void {
         Passport::actingAs($this->admin);
 
         $details = $this->putJson('/api/v1/clinic/settings', [
-            'business_hours' => weekGrid([
+            'business_hours' => WeeklyScheduleFixtures::grid([
                 0 => ['is_open' => true, 'opening_time' => null, 'closing_time' => null],
             ]),
         ])
@@ -158,7 +132,7 @@ describe('grade semanal fala a língua da recepção', function (): void {
         Passport::actingAs($this->admin);
 
         $details = $this->putJson('/api/v1/clinic/settings', [
-            'business_hours' => weekGrid([
+            'business_hours' => WeeklyScheduleFixtures::grid([
                 2 => ['is_open' => 'talvez'],
                 5 => ['weekday' => 9],
             ]),
@@ -173,70 +147,28 @@ describe('grade semanal fala a língua da recepção', function (): void {
     });
 });
 
-// ─── Payload legado: `:values` também sai legível ────────────────────────────
-
-describe('janela única legada', function (): void {
-    it('cobra abertura e fechamento citando a grade pelo rótulo humano', function (): void {
-        Passport::actingAs($this->admin);
-
-        $details = $this->putJson('/api/v1/clinic/settings', [])
-            ->assertUnprocessable()
-            ->assertJsonPath('code', 'VALIDATION_ERROR')
-            ->json('details');
-
-        expect($details['opening_time'])
-            ->toBe(['O campo horário de abertura é obrigatório quando grade de funcionamento não é enviado.'])
-            ->and($details['closing_time'])
-            ->toBe(['O campo horário de fechamento é obrigatório quando grade de funcionamento não é enviado.']);
-    });
-
-    it('cobra o par da janela citando o campo irmão pelo rótulo humano', function (): void {
-        Passport::actingAs($this->admin);
-
-        // Com a grade no corpo o `required_without` já está satisfeito; o que
-        // sobra é a metade solta da janela legada.
-        $details = $this->putJson('/api/v1/clinic/settings', [
-            'opening_time' => '09:00',
-            'business_hours' => weekGrid(),
-        ])
-            ->assertUnprocessable()
-            ->json('details');
-
-        expect($details['closing_time'])
-            ->toBe(['O campo horário de fechamento é obrigatório quando horário de abertura é enviado.']);
-    });
-});
-
 // ─── Regras próprias do projeto seguem com o texto que já tinham ─────────────
 
 describe('regras de app/Rules mantêm o texto exato', function (): void {
-    it('mantém o texto do passo de 30 minutos na janela legada e na grade', function (): void {
+    it('mantém o texto do passo de 30 minutos na grade', function (): void {
         Passport::actingAs($this->admin);
 
         $expected = ['O horário deve estar em intervalos de 30 minutos (ex.: 08:00 ou 08:30).'];
 
-        $this->putJson('/api/v1/clinic/settings', ['opening_time' => '08:15', 'closing_time' => '18:00'])
-            ->assertUnprocessable()
-            ->assertJsonPath('details.opening_time', $expected);
-
         $details = $this->putJson('/api/v1/clinic/settings', [
-            'business_hours' => weekGrid([3 => ['closing_time' => '17:45']]),
+            'business_hours' => WeeklyScheduleFixtures::grid([3 => ['closing_time' => '17:45']]),
         ])->assertUnprocessable()->json('details');
 
         expect($details['business_hours.3.closing_time'])->toBe($expected);
     });
 
-    it('mantém o texto do fechamento anterior à abertura na janela legada e na grade', function (): void {
+    it('mantém o texto do fechamento anterior à abertura na grade', function (): void {
         Passport::actingAs($this->admin);
 
         $expected = ['O horário de fechamento deve ser posterior ao de abertura.'];
 
-        $this->putJson('/api/v1/clinic/settings', ['opening_time' => '18:00', 'closing_time' => '08:00'])
-            ->assertUnprocessable()
-            ->assertJsonPath('details.closing_time', $expected);
-
         $details = $this->putJson('/api/v1/clinic/settings', [
-            'business_hours' => weekGrid([1 => ['opening_time' => '18:00', 'closing_time' => '09:00']]),
+            'business_hours' => WeeklyScheduleFixtures::grid([1 => ['opening_time' => '18:00', 'closing_time' => '09:00']]),
         ])->assertUnprocessable()->json('details');
 
         expect($details['business_hours.1.closing_time'])->toBe($expected);
@@ -245,7 +177,7 @@ describe('regras de app/Rules mantêm o texto exato', function (): void {
     it('mantém o texto da semana inteira fechada', function (): void {
         Passport::actingAs($this->admin);
 
-        $closed = weekGrid(array_fill_keys(range(0, 6), [
+        $closed = WeeklyScheduleFixtures::grid(array_fill_keys(range(0, 6), [
             'is_open' => false,
             'opening_time' => null,
             'closing_time' => null,

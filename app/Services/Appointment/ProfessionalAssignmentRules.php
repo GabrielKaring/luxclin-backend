@@ -16,22 +16,22 @@ class ProfessionalAssignmentRules
         private readonly ProfessionalAbsenceRepositoryInterface $absences,
     ) {}
 
-    public function isActive(string $professionalId): bool
+    public function isActive(string $clinicId, string $professionalId): bool
     {
-        return $this->users->find($professionalId)?->is_active === true;
+        return $this->users->findForClinic($clinicId, $professionalId)?->is_active === true;
     }
 
     public function isActiveProfessionalInClinic(string $clinicId, string $professionalId): bool
     {
-        return $this->isActive($professionalId) && $this->users->isProfessionalInClinic($professionalId, $clinicId);
+        return $this->isActive($clinicId, $professionalId) && $this->users->isProfessionalInClinic($professionalId, $clinicId);
     }
 
     /**
      * @throws ValidationException
      */
-    public function assertActive(string $professionalId): void
+    public function assertActive(string $clinicId, string $professionalId): void
     {
-        if (! $this->isActive($professionalId)) {
+        if (! $this->isActive($clinicId, $professionalId)) {
             throw ValidationException::withMessages([
                 'professional_id' => ['O profissional está inativo.'],
             ]);

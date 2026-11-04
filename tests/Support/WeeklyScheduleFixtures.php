@@ -55,6 +55,29 @@ final class WeeklyScheduleFixtures
         $test->procedure->professionals()->attach($test->professional->id);
     }
 
+    /**
+     * Corpo `business_hours` do PUT de configurações: os sete dias abertos na
+     * janela informada, com os ajustes aplicados por índice de `weekday`.
+     *
+     * @param  array<int, array<string, mixed>>  $overrides
+     * @return list<array<string, mixed>>
+     */
+    public static function grid(array $overrides = [], string $opening = '08:00', string $closing = '18:00'): array
+    {
+        $grid = array_map(fn (Weekday $day): array => [
+            'weekday' => $day->value,
+            'is_open' => true,
+            'opening_time' => $opening,
+            'closing_time' => $closing,
+        ], Weekday::cases());
+
+        foreach ($overrides as $weekday => $override) {
+            $grid[$weekday] = array_merge($grid[$weekday], $override);
+        }
+
+        return array_values($grid);
+    }
+
     /** Define a janela de um dia atendido da grade. */
     public static function open(Clinic $clinic, Weekday $weekday, string $openingTime, string $closingTime): void
     {

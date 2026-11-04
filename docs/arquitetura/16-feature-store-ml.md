@@ -216,9 +216,11 @@ Os percentis são por interpolação linear entre os vizinhos, a mesma do `perce
 Postgres, arredondados em uma casa. **Mínimo e máximo nunca saem**: apontariam o intervalo de uma
 paciente específica mesmo numa coorte grande.
 
-O produtor **não suprime nada**: coorte de uma paciente sai com a contagem bruta, e os três percentis
-iguais ao intervalo dela. Quem decide o piso de divulgação e de robustez é o serviço de ML (ADR 0015
-daquele repositório), que é quem sabe o que vai exibir. Nenhum identificador de paciente é gravado na
+Nas sequências, o produtor **não suprime nada**: coorte de uma paciente sai com a contagem bruta, e os
+três percentis iguais ao intervalo dela. Quem decide o piso de divulgação e de robustez é o serviço de
+ML (ADR 0015 daquele repositório), que é quem sabe o que vai exibir. A exceção é a rota de
+[unidades de avaliação](#as-unidades-de-avaliação), que devolve vetor por paciente e por isso aplica
+um piso próprio no produtor. Nenhum identificador de paciente é gravado na
 tabela nem sai no log; o `client_id` só existe em memória durante a montagem de cada bloco de
 clientes, e o que passa de um bloco para o outro são só contagens (ver [Volume e memória](#volume-e-memória)).
 
@@ -616,14 +618,149 @@ bate com a do snapshot do cliente é papel do consumidor, como no agregado.
 | `feature_date` futura ou fora de `YYYY-MM-DD` | `422` | Indisponibilidade |
 | Teto de requisições estourado | `429` | Indisponibilidade |
 
+### As unidades de avaliação
+
+```
+GET /api/internal/feature-store/evaluation-units?feature_date=YYYY-MM-DD
+Authorization: Bearer <ML_FEATURE_STORE_TOKEN>
+X-Tenant-Id: <clinic_id>
+```
+
+Consumida pelo script offline do serviço de ML que mede o hit@3 do próximo procedimento, nunca pelo
+caminho de recomendação. Resposta `200`, **sem o envelope `data`**:
+
+```json
+{
+  "tenant_id": "01a0...",
+  "feature_date": "2026-04-01",
+  "feature_version": "v2",
+  "horizon_days": 180,
+  "suppressed": false,
+  "units": [
+    {
+      "unit_id": "9c1ad6cc-da60-474f-a4e1-0fd7629e29ed",
+      "history_days": 412,
+      "values": {"age_band_years": 35.0, "procedure_<uuid>_days_since_last": 20.0, "procedure_<uuid>_count_lifetime": 3.0},
+      "outcome_procedure_ids": ["01a0...", "01a0..."]
+    }
+  ]
+}
+```
+
+`feature_date` é **obrigatório**, e a data é a de corte T. Diferente das rotas irmãs, não há
+vigência: a rota lê os snapshots da clínica com `feature_date` **exatamente** igual a T
+(`FeatureSnapshotRepository::onDate`), para que os `values` batam com as sequências e a propensão que
+o consumidor pede com o mesmo `feature_date`. A materialização em T vem de
+`ml:build-features --date=T`. Sem nenhum snapshot da clínica em T, a resposta é `404`, mesmo que haja
+snapshot numa data anterior.
+
+**Quem é unidade:** a paciente com snapshot em T, com ao menos um atendimento concluído até o corte
+(`starts_at <= T 23:59:59`, o mesmo de `FeatureSourceRepository::completedUpTo`) e com ao menos um
+atendimento concluído depois do corte e dentro do horizonte: data do atendimento até
+T + `horizon_days`, inclusive, consultada como `starts_at < (T + horizon_days + 1) 00:00` para usar o
+índice `(clinic_id, status, starts_at)`.
+Atendimento não concluído (pendente, cancelado, falta) não conta de lado nenhum. O horizonte é o
+`ProcedureSequenceMaterializationService::HORIZON_DAYS`, o mesmo das sequências.
+
+- **`values`, `history_days` e `feature_version`** são **lidos** do snapshot persistido, nunca
+  recalculados: saem idênticos ao vetor da rota por cliente naquela data. A `feature_version` do topo
+  é a da linha escrita por último entre os snapshots da clínica em T, como no agregado de propensão.
+- **`outcome_procedure_ids`** são os `procedure_id` distintos concluídos no **primeiro dia** (data
+  UTC) em que a paciente voltou depois de T, em ordem crescente de `procedure_id`. A consulta é uma
+  só por bloco de pacientes (`FeatureSourceRepository::firstReturnProcedures`), e os snapshots são
+  lidos por página.
+- **Pseudonimização:** `unit_id` é um UUID v4 aleatório gerado a cada resposta, sem relação com o
+  `client_id`, nem hash dele. As unidades saem embaralhadas (`Arr::shuffle`, com o `Randomizer` do
+  PHP), para que nem o id nem a posição liguem respostas de cortes diferentes. Não sai nome, CPF,
+  nascimento, data absoluta nem `client_id`.
+- **Piso de privacidade:** com menos unidades que `ml.evaluation_min_units`
+  (`ML_EVALUATION_MIN_UNITS`, padrão 10, o mesmo valor do `ML_PROPENSITY_MIN_DISCLOSURE_SAMPLE` do
+  serviço de ML), a resposta é `200` com `units: []` e `suppressed: true`, sem a contagem. O campo diz
+  só que houve entre uma unidade e o piso, o que é agregado, não pessoa. Clínica materializada em T
+  sem nenhuma unidade responde `units: []` com `suppressed: false`: fora do piso, `suppressed` é
+  sempre `false`, e é isso que deixa o relatório separar "sem unidade" de "suprimida".
+- **A janela precisa ter fechado:** T + `horizon_days` depois de hoje é `422`. Antes disso, quem
+  ainda vai voltar dentro do horizonte apareceria como quem não voltou. A regra é a `Rule`
+  `OutcomeWindowClosed`, com "hoje" no fuso da aplicação (ver [Fuso horário](#fuso-horário)).
+- O `tenant_id` é o eco do header, byte a byte, como no agregado.
+
+| Situação | Status | Como o serviço de ML lê |
+|---|---|---|
+| Clínica materializada em T | `200` | Unidades, vazias ou suprimidas conforme `suppressed` |
+| Clínica sem snapshot com `feature_date == T` | `404` | Aborta a avaliação daquele corte |
+| `X-Tenant-Id` de outra clínica, sem snapshot em T | `404` | idem |
+| `feature_date` ausente, fora de `YYYY-MM-DD`, ou com T + `horizon_days` depois de hoje | `422` | Indisponibilidade |
+| `X-Tenant-Id` ausente ou malformado | `422` | Indisponibilidade |
+| Sem bearer, bearer errado, ou token não configurado | `401` | Indisponibilidade |
+| Teto de requisições estourado | `429` | Indisponibilidade (balde compartilhado) |
+
+**Limitação: viés de seleção.** O status do atendimento e a exclusão ou anonimização da titular são
+lidos no estado de **hoje**, não no de T. Um atendimento concluído e depois cancelado sai do desfecho,
+e a titular excluída depois de T some da avaliação junto com o snapshot dela. Isso não vaza dado
+futuro para as features, que são as gravadas em T, mas enviesa a amostra avaliada. Como a rota de
+propensão, ela não confere módulo nem acesso da clínica na leitura: a garantia é a materialização só
+existir para clínica servida.
+
+#### Medição local com histórico sintético
+
+O banco de desenvolvimento não tem histórico para uma T com a janela de 180 dias fechada, e a
+produção também não terá antes de abril de 2027. Para o serviço de ML medir o hit@3 contra o
+baseline, o `MlEvaluationHistorySeeder` gera um histórico **sintético**. Ele **não representa
+clínica real**: nomes, e-mails (`*.ml-sintetico.test`), CNPJs e atendimentos são inventados, e as
+clínicas levam "Seed sintético ML — … (não representa clínica real)" no nome.
+
+```bash
+sail artisan db:seed --class=MlEvaluationHistorySeeder   # imprime a T e o tenant_id de cada clínica
+sail artisan ml:build-features --date=<T>                 # ou --clinic=<tenant_id>, uma por vez
+# no serviço de ML, apontando para este backend:
+ML_FEATURE_STORE_URL=… ML_FEATURE_STORE_TOKEN=… poetry run python -m app.evaluation \
+  --feature-date <T> --tenant-id <alfa> --tenant-id <beta> --tenant-id <gama>
+```
+
+O comando do ML é o previsto no plano do serviço de ML (ADR 0021) e ainda não existe lá: confira o
+README do ML antes de rodar.
+
+O que o seeder entrega:
+
+- **T = hoje − 200 dias**, com o histórico começando cerca de 540 dias antes de T e retornos até
+  T + 195. Assim, a regra `OutcomeWindowClosed` aceita a T, e as sequências têm pacientes
+  observáveis pelo horizonte inteiro.
+- **Três clínicas** com o plano Premium, que inclui a `predictive_analytics`, por assinatura manual
+  e com acesso ativo, para que o `ml:build-features` as materialize:
+  - **Alfa e Beta** têm centenas de unidades cada. Nas faixas 25-34 e 35-44, a coorte da maioria
+    dos procedimentos X tem 20 pacientes ou mais;
+  - **Gama** tem 18 unidades, entre o piso da rota (10) e o mínimo que o ML avalia (30), para
+    exercitar o "sem avaliação".
+- **Sinal e ruído.** Cada procedimento tem um sucessor preferido, que muda conforme a faixa etária
+  (abaixo ou a partir dos 35 anos). A paciente segue esse sucessor em 60% das visitas; nas outras,
+  o procedimento é sorteado pela popularidade da clínica. Cerca de 10% das pacientes não têm data
+  de nascimento, o que exercita o `missing_age` e o recuo ao geral. As faixas 18-24 e 55-64 ficam
+  pequenas de propósito, para cair no recuo. Também há:
+  - cancelamentos e faltas;
+  - cancelamentos dentro do horizonte e visitas logo depois dele, que não são retorno;
+  - pacientes que só chegam depois de T e por isso não são unidade.
+- **Determinismo.** Os sorteios e os UUIDs saem de geradores com semente fixa. Rodado sobre um
+  banco recriado no mesmo dia, o seeder devolve os mesmos `tenant_id` e as mesmas contagens. As
+  datas andam com o relógio, porque são relativas a hoje.
+
+O seeder fica **fora** do `DatabaseSeeder` e recusa, com erro e sem gravar nada, rodar em produção
+ou rodar de novo quando as clínicas sintéticas já existem. Para gerar outra vez, recrie o banco com
+`migrate:fresh`. No fim, ele roda `ANALYZE` nas tabelas que encheu: sem as estatísticas do planner,
+a rota de unidades de avaliação chamada logo depois, antes do autovacuum, levava cerca de 100
+segundos para as três clínicas, contra décimos de segundo com elas.
+
+Não há paciente com atendimento concluído até T e sem procedimento no snapshot:
+`appointments.procedure_id` é obrigatório, então todo atendimento concluído gera chave de
+procedimento.
+
 ### Onde o "não encontrado" é decidido
 
-Os três serviços das rotas internas — `FeatureStoreQueryService`, `ProcedurePropensityService` e
-`ProcedureSequenceQueryService` — lançam `ModelNotFoundException` quando não há o que devolver, como o
-resto da API. O Laravel a converte em `NotFoundHttpException`, que o handler de `bootstrap/app.php`
+Os quatro serviços das rotas internas — `FeatureStoreQueryService`, `ProcedurePropensityService`,
+`ProcedureSequenceQueryService` e `EvaluationUnitsService` — lançam `ModelNotFoundException` quando não
+há o que devolver, como o resto da API. O Laravel a converte em `NotFoundHttpException`, que o handler de `bootstrap/app.php`
 entrega como `404` com `code: NOT_FOUND`. Os
 controllers (`FeatureSnapshotController`, `ProcedurePropensityController`,
-`ProcedureSequenceController`) só validam pelo FormRequest, delegam e devolvem o Resource.
+`ProcedureSequenceController`, `EvaluationUnitsController`) só validam pelo FormRequest, delegam e devolvem o Resource.
 
 ### Autenticação e por que a rota sai do grupo `api`
 
@@ -658,7 +795,9 @@ válido, header da clínica B, esperando `404`; o do agregado, em
 `tests/Feature/FeatureStore/ProcedurePropensityShowTest.php`, onde nem a coorte nem o catálogo da
 outra clínica podem aparecer na resposta; e o das sequências, em
 `tests/Feature/FeatureStore/ProcedureSequenceShowTest.php`, com o procedimento e a linha de outra
-clínica respondendo `404`. `FeatureSnapshotRepositoryTest.php` e `ProcedurePropensityServiceTest.php`
+clínica respondendo `404`; e o das unidades de avaliação, em
+`tests/Feature/FeatureStore/EvaluationUnitsShowTest.php`, com o header de outra clínica respondendo
+`404` sem nenhuma unidade dela. `FeatureSnapshotRepositoryTest.php` e `ProcedurePropensityServiceTest.php`
 cobrem a mesma regra um nível abaixo.
 Ver [Multi-tenancy](02-multi-tenancy.md).
 
@@ -832,6 +971,13 @@ sem recalcular nada. O que a API confere é a forma:
   `NextProcedureWindowStatus`: `upcoming` antes de `expected_from`, `open` dentro da janela,
   `overdue` depois de `expected_to`, sempre em relação à `feature_date`. Valor fora do enum é corpo
   fora do contrato, `503`.
+- Ainda na rota por paciente, cada sugestão traz `age_band`: a faixa servida (o `age_band` de topo),
+  quando a sugestão vem dela, ou nula quando vem do geral da clínica. Desde a `age-band-sequence-0.2.0`, o ML completa a lista
+  da faixa com regras do geral, e `low_confidence` vem verdadeiro quando ao menos uma sugestão é do
+  geral. A API só repassa e não decide coorte. O campo é aditivo: resposta da `0.1.0`, sem ele, sai
+  com `age_band` nulo em cada sugestão, para o deploy não depender da ordem entre a API e o ML.
+  Qualquer outra faixa, inclusive uma faixa válida diferente da de topo ou uma faixa com o topo nulo,
+  é corpo fora do contrato, `503`.
 - A `evidence` das duas é a mesma da propensão (`share_percent`, `sample_size`, `summary`).
 
 O `404` do ML nas duas quer dizer que a clínica não tem sequência para o procedimento, nem na faixa

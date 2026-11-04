@@ -147,6 +147,49 @@ class FeatureSourceRepository implements FeatureSourceRepositoryInterface
             ]);
     }
 
+    public function firstReturnProcedures(
+        string $clinicId,
+        CarbonImmutable $featureDate,
+        array $clientIds,
+        int $horizonDays,
+    ): Collection {
+        $returns = fn (): Builder => Appointment::query()
+            ->where('appointments.clinic_id', $clinicId)
+            ->whereIn('appointments.client_id', $clientIds)
+            ->where('appointments.status', AppointmentStatus::Completed->value)
+            ->where('appointments.starts_at', '>', $this->cut($featureDate))
+            ->where('appointments.starts_at', '<', $featureDate->addDays($horizonDays + 1)->startOfDay())
+            ->whereIn(
+                'appointments.client_id',
+                $this->completedUpTo($clinicId, $featureDate, $clientIds)->select('appointments.client_id'),
+            );
+
+        $firstReturn = $returns()
+            ->groupBy('appointments.client_id')
+            ->select('appointments.client_id')
+            ->selectRaw('min(appointments.starts_at::date) as return_day');
+
+        $outcomes = $returns()
+            ->select(['appointments.client_id', 'appointments.procedure_id'])
+            ->selectRaw('appointments.starts_at::date as return_day');
+
+        return DB::query()
+            ->fromSub($outcomes, 'outcome')
+            ->joinSub($firstReturn, 'first_return', function (JoinClause $join): void {
+                $join->on('first_return.client_id', '=', 'outcome.client_id')
+                    ->on('first_return.return_day', '=', 'outcome.return_day');
+            })
+            ->distinct()
+            ->select(['outcome.client_id', 'outcome.procedure_id'])
+            ->orderBy('outcome.client_id')
+            ->orderBy('outcome.procedure_id')
+            ->get()
+            ->map(fn (object $row): object => (object) [
+                'client_id' => $row->client_id,
+                'procedure_id' => $row->procedure_id,
+            ]);
+    }
+
     /**
      * @param  list<string>  $clientIds
      */
