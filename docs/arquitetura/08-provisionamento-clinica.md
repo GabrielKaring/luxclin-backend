@@ -21,7 +21,7 @@ nada: o webhook confirmado no gateway passa pelo `SubscriptionSynchronizer`, que
 existente por `clinic_id` (seção "Clínica em teste gratuito").
 
 O gatilho manual não é paliativo. Com o checkout no ar, sobra caso para ele: cliente vendido por
-fora, conta de cortesia, clínica de teste em staging, recuperação de suporte.
+fora, conta de cortesia, recuperação de suporte.
 
 ## A transação, e o que ela precisa lembrar
 

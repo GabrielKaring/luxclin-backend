@@ -2,9 +2,9 @@
 
 > **Destino:** `luxclin-backend/docs/deploy.md` (CA 03 da [LUX-112](https://gabhenkar.atlassian.net/browse/LUX-112)).
 >
-> **Dois ambientes.** As seções 1 a 9 e 13 montam o ambiente de desenvolvimento com o Laravel Sail, que não vai para produção. A produção numa VPS, com publicação pelo GitHub Actions, está na [seção 14](#14-produção-na-vps); as seções 10 a 12 valem para os dois, e os comandos delas são os da VPS.
+> **Três ambientes, nenhum de homologação.** As seções 1 a 9 e 13 montam o ambiente de desenvolvimento com o Laravel Sail, que não vai para produção. O ensaio local da pilha de produção roda na máquina de desenvolvimento, com o `docker-compose.prod.local.yml` por cima do `docker-compose.prod.yml` (o comando está no cabeçalho do arquivo), e nunca entra na VPS. A produção numa VPS, com publicação pelo GitHub Actions, está na [seção 14](#14-produção-na-vps); as seções 10 a 12 valem para o Sail e a produção, e os comandos delas são os da VPS.
 >
-> **O que já foi ensaiado e o que só se prova na VPS real.** A pilha de produção, a publicação com rollback, o bootstrap numa VPS de ensaio zerada, o backup e o restore foram ensaiados localmente. Ficam para a primeira VPS real o GitHub Actions de verdade, o GHCR de verdade, o destino de backup (B2 ou R2), o swap e a emissão do Let's Encrypt de produção ([seção 14.12](#1412-o-que-só-se-prova-na-vps-real)).
+> **Produção no ar desde 19/10/2026.** O release #105 publicou o backend na VPS real, e os deploys seguintes saíram pelo mesmo pipeline. Antes disso, a pilha, a publicação com rollback, o bootstrap numa VPS de ensaio zerada, o backup e o restore foram ensaiados localmente. O que a VPS real já provou e o que ainda falta, com a evidência, está na [seção 14.12](#1412-o-que-a-vps-real-já-provou-e-o-que-falta).
 
 ---
 
@@ -631,7 +631,7 @@ O frontend e o ML têm o mesmo pipeline, com `deploy.sh web` e `deploy.sh ml` e 
 Cada publicação deixa no GHCR um índice com a tag do SHA e, sem tag, a imagem e a atestação de provenance que ele referencia. O passo mantém os `KEEP: 10` índices mais novos com tudo o que eles referenciam (lido do registry com `docker buildx imagetools inspect --raw`) e apaga o resto, inclusive órfão sem tag. O SHA recém-publicado fica sempre, e é para ele que o rollback automático da publicação seguinte volta; as outras nove são para voltar à mão a uma versão mais velha. No pior caso, cerca de 4 GB no backend.
 
 - **Falha fechada:** listagem ou `inspect` recusados, ou o SHA publicado fora dos 10 mais novos, deixam o passo vermelho sem apagar nada. Como ele vem depois da publicação, **vermelho aqui não é deploy ruim**: a versão nova já está no ar. O vermelho também aparece quando a listagem do GHCR, que roda minutos depois do push, ainda não traz a versão recém-publicada e o SHA não é encontrado: também não é deploy ruim, e a próxima publicação limpa.
-- **`GITHUB_TOKEN` nos endpoints de pacote:** a documentação do GitHub diz que esses endpoints não aceitam o token de instalação. Confira no primeiro deploy. Se a listagem ou o `DELETE` derem `403`, libere o repositório com papel **Admin** em Package settings → Manage Actions access, no pacote `luxclin-backend` (e no do front e do ML).
+- **`GITHUB_TOKEN` nos endpoints de pacote:** a documentação do GitHub diz que esses endpoints não aceitam o token de instalação, mas no backend o passo passou em todas as publicações desde 19/10/2026 (seção 14.12). Se a listagem ou o `DELETE` derem `403`, libere o repositório com papel **Admin** em Package settings → Manage Actions access, no pacote `luxclin-backend` (e no do front e do ML).
 - **Dependências do runner:** `gh`, `python3` e `docker buildx` neste passo, e o PyYAML (`python3-yaml`) na guarda da ponta (passo 1), que lê o `ci.yml` com `import yaml`. Os quatro vêm no `ubuntu-latest`; num runner self-hosted, os quatro precisam estar instalados. Sem o PyYAML, a guarda só fica vermelha (e nada é publicado) quando o SHA não é a ponta da `main`.
 
 #### 14.3.2 Secrets e variáveis
@@ -823,11 +823,12 @@ Para subir a produção do zero, ou recriá-la noutra máquina, usando só os tr
 3. **DNS** (Cloudflare): registros A de `web` e `api` para o IP, em **DNS only**, sem AAAA. Confira antes de seguir: `dig +short web.luxclin.app.br` e `dig +short api.luxclin.app.br` devolvem o IP.
 4. **O `BACKEND_ENV`** a partir do [`.env.production.example`](../.env.production.example), com os segredos da seção 14.8, o token do bucket clínico do R2, as chaves do Resend, da AbacatePay e do Sentry, os tokens do ML e a chave e o segredo do Reverb (a chave vai também para o frontend). O `WEB_ENV` precisa de `API_URL=http://nginx:8080`; o `ML_ENV`, dos tokens que casam com os do backend.
 5. **Secrets e variáveis** nos três repositórios (seção 14.3.2). O `DEPLOY_KNOWN_HOSTS` sai de `ssh-keyscan -t ed25519 <ip>`, conferido contra a impressão digital do passo 2.
-6. **O repositório na VPS**, como root (antes do bootstrap, o root ainda entra por SSH). Na primeira VPS a `main` ainda não tem a pilha de deploy: ela entra pela `develop` e só vai para a `main` no passo 10, quando a VPS e os secrets estiverem prontos. Por isso a cópia sai da `develop`, ou do commit exato que vai ser publicado; numa VPS que substitui outra, da `main`.
+6. **O repositório na VPS**, como root (antes do bootstrap, o root ainda entra por SSH). Na primeira VPS (release #105, 19/10/2026) a `main` ainda não tinha a pilha de deploy, e a cópia saiu da `develop`. Desde então a `main` tem a pilha, então a cópia sai da `origin/main` recém-buscada, ou do commit exato que vai ser publicado.
 
    ```bash
    # na sua máquina, no clone do backend
-   git archive --format=tar.gz -o luxclin-backend.tar.gz develop
+   git fetch origin main
+   git archive --format=tar.gz -o luxclin-backend.tar.gz origin/main
    scp luxclin-backend.tar.gz root@<ip>:/root/
    # na VPS
    mkdir -p /root/luxclin-backend && tar -xzf /root/luxclin-backend.tar.gz -C /root/luxclin-backend
@@ -853,7 +854,7 @@ Para subir a produção do zero, ou recriá-la noutra máquina, usando só os tr
    **Se a emissão do certificado falhar** (DNS que ainda não propagou, porta 80 fechada no provedor), não insista contra o Let's Encrypt de produção, que limita as tentativas: ponha `CERTBOT_SERVER=https://acme-staging-v02.api.letsencrypt.org/directory` e rode de novo até a emissão de teste passar. O bootstrap não troca um certificado que já existe, então, antes de voltar ao de produção, apague o de teste e pare o nginx: `docker compose -f docker-compose.prod.yml stop nginx` e `docker compose -f docker-compose.prod.yml run --rm certbot delete --non-interactive --cert-name web.luxclin.app.br`, como o usuário de deploy no `DEPLOY_PATH`; depois esvazie o `CERTBOT_SERVER` e rode o bootstrap. Esta volta não foi ensaiada.
 
 9. **Segunda rodada, depois de entrar como operador.** O SSH só é endurecido (sem senha e sem root) depois que o operador entrou uma vez com a própria chave, para ninguém ficar trancado fora. Noutro terminal, `ssh <operador>@<ip>`; então, dessa sessão, `sudo bash /root/luxclin-backend/deploy/bootstrap.sh /root/luxclin-bootstrap.env`. Repita até sobrarem só as pendências do backup adiado.
-10. **Primeiros deploys, nesta ordem:** backend, web e ML. Na primeira VPS, o deploy de cada repositório nasce do merge `develop` → `main`: o CI verde no push da `main` dispara o `deploy.yml`. Faça o merge do backend, espere o deploy dele ficar verde, depois o do front e por último o do ML. Numa VPS que substitui outra, com a `main` já publicada, é Actions → o workflow de deploy → Re-run all jobs da última execução na `main`. A partir do primeiro deploy, a `main` é o que está publicado. O primeiro deploy do backend roda o `migrate` em banco vazio, que carrega o `database/schema/pgsql-schema.sql`.
+10. **Primeiros deploys, nesta ordem:** backend, web e ML. Na primeira VPS, o deploy de cada repositório nasceu do merge `develop` → `main` (backend e front em 19/10/2026, ML em 20/10/2026). Hoje a `main` dos três já está publicada, então numa VPS nova é Actions → o workflow de deploy → Re-run all jobs da última execução na `main`: primeiro o backend, espere ficar verde, depois o front e por último o ML. A partir do primeiro deploy, a `main` é o que está publicado. O primeiro deploy do backend roda o `migrate` em banco vazio, que carrega o `database/schema/pgsql-schema.sql`.
 
     **Pré-condições do primeiro deploy de qualquer serviço**, que o front e o ML também citam:
 
@@ -1026,36 +1027,47 @@ A saída 6 pode vir de uma conexão que ainda não tinha caído quando a troca t
 - **A fila não volta.** Os jobs do Redis enfileirados depois do dump continuam lá e podem apontar para registro que o banco restaurado não tem; confira o `queue:failed` depois.
 - **O schema é o do dump.** Se o código publicado é mais novo, republique o backend, para o `migrate` levar o banco ao schema atual.
 
-### 14.12 O que só se prova na VPS real
+### 14.12 O que a VPS real já provou e o que falta
 
-O ensaio local cobriu a pilha, o pipeline com rollback (passos do `deploy.yml` contra uma VPS de ensaio zerada), o bootstrap, o backup contra um S3 local e o restore. Ficam para a primeira VPS real:
+O ensaio local cobriu a pilha, o pipeline com rollback (passos do `deploy.yml` contra uma VPS de ensaio zerada), o bootstrap, o backup contra um S3 local e o restore. A produção está no ar desde 19/10/2026, com o release #105. Conferido em 04/11/2026, pelo texto do PR #105, pelas execuções do `deploy.yml` e pelos hosts públicos.
 
-- **GitHub Actions:** o `workflow_run` disparando na `main`, o environment `production`, os minutos da cota com os repositórios privados.
-- **GHCR:** o pacote criado pelo primeiro push, o `GITHUB_TOKEN` na limpeza (seção 14.3.1) e a cota de armazenamento.
-- **Destino do backup (B2 ou R2):** só depois de ligado (seção 14.11).
-- **Swap:** o ensaio rodou em container, sem criar o `/swapfile`.
-- **Overcommit:** entrou no bootstrap depois do ensaio, e o `sysctl` só vale num host de verdade. A prova é o `sysctl vm.overcommit_memory` devolvendo `1` e o log do Redis, depois da próxima subida dele, sem o aviso de overcommit.
-- **Let's Encrypt de produção:** a emissão standalone, a renovação pelo webroot e uma emissão que falha por DNS.
+**Provado na VPS real:**
+
+- **Bootstrap:** o #105 registra a VPS preparada pelo `deploy/bootstrap.sh` em duas rodadas (seção 14.9, passo 9), com Docker, firewall, usuários `deploy` e operador, certificado, `pgsql`, `redis` e `nginx` no ar. O PR não diz que a VPS estava zerada.
+- **GitHub Actions:** o `deploy.yml` disparou por `workflow_run` depois do CI da `main`, no environment `production`, e publicou em 19/10 (`24ad843`), em 23/10 (`525e2fe` e `d6a480b`) e em 27/10 (`bcbc5e6`).
+- **GHCR:** nessas quatro execuções passaram o build e push da imagem e a limpeza das versões antigas com o `GITHUB_TOKEN` (seção 14.3.1).
+- **Let's Encrypt de produção, emissão:** `web.luxclin.app.br` e `api.luxclin.app.br` servem certificado do Let's Encrypt emitido em 19/10/2026, às 21:14 de Brasília, válido até 17/01/2027.
+- **Health público:** `https://api.luxclin.app.br/api/health` responde 200.
+
+**Falta provar** ([LUX-99](https://gabhenkar.atlassian.net/browse/LUX-99)):
+
+- **Dados iniciais e conferência (seção 14.9, passos 11 e 12):** o #105 os deixa como roteiro para depois do merge, sem registro de execução. O `billing:catalog-sync` passou a rodar dentro do deploy no release de 27/10, mas a falha dele só gera aviso e o log dessa execução não está mais disponível.
+- **Rollback na VPS real:** nenhum deploy reprovou no health. A única falha (23/10, `bb7f6fa`) parou na cópia dos arquivos para a VPS, antes do `deploy/deploy.sh`.
+- **Backup e restore (seção 14.11):** o backup ficou adiado no bootstrap (as chaves `BACKUP_*`), então o destino B2 ou R2 não foi ligado e a seção não rodou na VPS.
+- **Swap:** o ensaio rodou em container, sem criar o `/swapfile`, e não há registro dele na VPS.
+- **HSTS único e overcommit:** entraram na `develop` pelo PR #133 (03/11) e ainda não foram publicados; hoje o `/api/health`, resposta da aplicação, sai com dois `Strict-Transport-Security` de valores diferentes (um com `includeSubDomains`, outro sem), e a raiz e o 404 da API saem com um só. O `sysctl` do overcommit só vale num host de verdade. A prova é o `sysctl vm.overcommit_memory` devolvendo `1` e o log do Redis, depois da próxima subida dele, sem o aviso de overcommit.
+- **Let's Encrypt de produção, o resto:** a renovação pelo webroot (antes de 17/01/2027) e uma emissão que falha por DNS.
+- **Cotas:** os minutos do GitHub Actions com os repositórios privados e o armazenamento do GHCR. Prova parcial: o CI foi enxugado em out/2026 para economizar a cota do Actions ([documento 17](arquitetura/17-ci-testes.md), linhas 7 a 10), mas o consumo do deploy e o armazenamento do GHCR não foram medidos.
 - **Carga real:** a aplicação sob tráfego HTTP e o Postgres com o teto de 512M e conexões de verdade ([documento 9](arquitetura/09-fila-e-worker.md), decisão 4).
 - **Integrações no ambiente publicado:** o evento chegando ao Sentry, a foto clínica no R2 e o e-mail saindo pelo Resend.
-- **WebSocket:** o handshake `wss://api.luxclin.app.br/app/<chave>` a partir do `web.luxclin.app.br`, com o certificado e o DNS reais, e o aviso de fim da exportação chegando à tela.
+- **WebSocket:** o Reverb foi publicado no release de 27/10, mas falta o handshake `wss://api.luxclin.app.br/app/<chave>` a partir do `web.luxclin.app.br` e o aviso de fim da exportação chegando à tela.
 
 ### 14.13 Checklist manual
 
-O que depende de conta, painel ou decisão, e não de código:
+O que depende de conta, painel ou decisão, e não de código. Conferido em 04/11/2026, com a mesma evidência da seção 14.12; o que não tem registro continua aberto, na [LUX-99](https://gabhenkar.atlassian.net/browse/LUX-99).
 
-1. Contratar a VPS até 19/10 (Hostinger KVM 2, Ubuntu 24.04).
-2. DNS na Cloudflare: registros A de `web` e `api` para a VPS, em DNS only.
-3. Bucket R2 clínico privado, com o próprio token.
-4. Domínio no Resend (SPF, DKIM e `_dmarc` com `p=none`), a chave de API e o webhook para `https://api.luxclin.app.br/api/webhooks/resend`.
-5. Projeto `luxclin-backend` no Sentry e o DSN (`SENTRY_LARAVEL_DSN` no `BACKEND_ENV`), com "Prevent Storing of IP Addresses" ligado; o monitor de uptime no health público (LUX-242).
-6. Sentry do frontend, no repositório `luxclin-frontend` do GitHub (no repositório ou no environment `production`): o secret `SENTRY_AUTH_TOKEN` (Organization Auth Token da org `luxclin`) e as variáveis `NEXT_PUBLIC_SENTRY_DSN` (o mesmo DSN do `SENTRY_DSN` do `WEB_ENV`), `SENTRY_ORG=luxclin` e `SENTRY_PROJECT=luxclin-frontend`. No projeto `luxclin-frontend` do Sentry, ligar "Prevent Storing of IP Addresses". Não rodar o `@sentry/wizard`.
-7. AbacatePay: chave de produção com as permissões da seção 10, webhook de produção e `billing:catalog-sync`.
-8. Token clássico do GitHub com `read:packages` para o `GHCR_TOKEN`.
-9. Par SSH de deploy; secrets e variáveis nos três repositórios (seção 14.3.2). `APP_KEY`, `TRIAL_FINGERPRINT_KEY` e o par do Passport gerados uma vez.
-10. Rodar o bootstrap e os primeiros deploys (seção 14.9).
-11. Se a limpeza do GHCR der `403`: "Manage Actions access" do pacote com o repositório como Admin, nos três pacotes.
-12. Ligar o backup quando houver destino (seção 14.11), de preferência com trava de objeto no bucket.
+1. **Feito (19/10/2026).** VPS contratada: é a `187.127.63.25`, onde o release #105 publicou. Plano e sistema (Hostinger KVM 2, Ubuntu 24.04) não têm registro no repositório além deste guia.
+2. **Feito.** DNS: `web.luxclin.app.br` e `api.luxclin.app.br` resolvem para `187.127.63.25`, o IP da VPS, e não para a Cloudflare (DNS only).
+3. **Aberto.** Bucket R2 clínico privado, com o próprio token: sem registro de foto clínica gravada no R2 publicado (seção 14.12).
+4. **Em parte.** Resend: os registros do domínio estão publicados (SPF e DKIM do Resend e `_dmarc` com `p=none`). Aberto: a chave de API e o webhook para `https://api.luxclin.app.br/api/webhooks/resend`, sem registro de e-mail saindo pelo Resend.
+5. **Em parte (20/10/2026).** Sentry do backend: o projeto `luxclin-backend` e o monitor de uptime no health público foram configurados pela LUX-242 ([documento 15](arquitetura/15-observabilidade.md)). Aberto: o DSN no `BACKEND_ENV` com evento chegando, e o "Prevent Storing of IP Addresses" ligado, sem registro.
+6. **Aberto.** Sentry do frontend, no repositório `luxclin-frontend` do GitHub (no repositório ou no environment `production`): o secret `SENTRY_AUTH_TOKEN` (Organization Auth Token da org `luxclin`) e as variáveis `NEXT_PUBLIC_SENTRY_DSN` (o mesmo DSN do `SENTRY_DSN` do `WEB_ENV`), `SENTRY_ORG=luxclin` e `SENTRY_PROJECT=luxclin-frontend`. No projeto `luxclin-frontend` do Sentry, ligar "Prevent Storing of IP Addresses". Não rodar o `@sentry/wizard`. Sem registro neste repositório.
+7. **Aberto.** AbacatePay: chave de produção com as permissões da seção 10 e webhook de produção. O `billing:catalog-sync` roda dentro do deploy desde o release de 27/10/2026, mas sem log que mostre o resultado (seção 14.12).
+8. **Feito (19/10/2026).** `GHCR_TOKEN` aceito pelo GHCR: o #105 diz que as três pendências do bootstrap eram as chaves `BACKUP_*`, e o `deploy/bootstrap.sh` do release (`24ad843`) tem exatamente três pendências de backup; então a credencial de pull do GHCR não ficou pendente, e o login com ela não foi recusado (o bootstrap pararia com código 4). Não dá para verificar daqui que é um token clássico só com `read:packages`. A publicação não usa este token: o `deploy.yml` passa o `GITHUB_TOKEN` do workflow para um `DOCKER_CONFIG` descartável.
+9. **Feito (19/10/2026).** Par SSH de deploy e secrets e variáveis do backend no environment `production`, listados no #105; o front e o ML publicaram pelo próprio `deploy.yml` (19/10 e 20/10). `APP_KEY`, `TRIAL_FINGERPRINT_KEY` e o par do Passport vão no `BACKEND_ENV`, gerados uma vez; o #105 não os detalha.
+10. **Feito.** Bootstrap em duas rodadas e primeiros deploys: backend e front em 19/10/2026, ML em 20/10/2026 (seção 14.9). Os passos 11 e 12 continuam sem registro (seção 14.12).
+11. **Não foi preciso.** A limpeza do GHCR passou em todas as publicações do backend, sem `403`. Se der `403` num pacote: "Manage Actions access" com o repositório como Admin.
+12. **Aberto.** Ligar o backup quando houver destino (seção 14.11), de preferência com trava de objeto no bucket: adiado no bootstrap do #105.
 13. Fora deste guia: tornar os repositórios públicos, que depende da conversa com a professora.
 
 ---
