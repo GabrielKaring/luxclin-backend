@@ -1632,7 +1632,7 @@ paths:
                     age_band: 25-34
                     feature_date: '2026-09-27'
                     feature_version: v2
-                    model_version: next-procedure-0.1.0
+                    model_version: age-band-sequence-0.1.0
                     horizon_days: 180
                     cohort_size: 24
                     low_confidence: false
@@ -1671,7 +1671,7 @@ paths:
                         example: v2
                       model_version:
                         type: string
-                        example: next-procedure-0.1.0
+                        example: age-band-sequence-0.1.0
                       horizon_days:
                         type: integer
                         example: 180
@@ -1848,7 +1848,7 @@ paths:
                     client_id: 01900000-0000-7000-8000-000000000010
                     feature_date: '2026-09-27'
                     feature_version: v2
-                    model_version: next-procedure-0.1.0
+                    model_version: age-band-sequence-0.1.0
                     age_band: 25-34
                     missing_age: false
                     below_minimum_age: false
@@ -1886,7 +1886,7 @@ paths:
                         example: v2
                       model_version:
                         type: string
-                        example: next-procedure-0.1.0
+                        example: age-band-sequence-0.1.0
                       age_band:
                         type: string
                         example: 25-34
