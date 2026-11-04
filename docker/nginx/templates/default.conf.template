@@ -70,6 +70,8 @@ server {
     ssl_certificate /etc/letsencrypt/live/${APP_DOMAIN}/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/${APP_DOMAIN}/privkey.pem;
 
+    # Só o HSTS: CSP, X-Frame-Options, X-Content-Type-Options e Referrer-Policy do web ficam a cargo do
+    # Next; o nginx não os repete, para que nada saia em dobro.
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
 
     location / {

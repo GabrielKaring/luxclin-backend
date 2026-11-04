@@ -289,6 +289,20 @@ it('não deixa location de server block com certificado declarar add_header, que
         ->each(fn ($location) => expect(nginxDirectives($snippets($location->value['body']), 'add_header'))->toBe([]));
 });
 
+it('envia do nginx para o web só o HSTS, sem os headers de segurança que ficam a cargo do Next', function (): void {
+    $appServers = array_values(array_filter(
+        nginxBlocks(nginxTemplate(), 'server'),
+        fn (array $server): bool => nginxDirective($server['body'], 'server_name') === '${APP_DOMAIN}'
+            && nginxDirective($server['body'], 'ssl_certificate') !== null,
+    ));
+
+    expect($appServers)->toHaveCount(1);
+
+    preg_match_all('/^\s*add_header\s+(\S+)/m', $appServers[0]['body'], $headers);
+
+    expect($headers[1])->toBe(['Strict-Transport-Security']);
+});
+
 it('resolve os upstreams por variável a cada requisição, com resolver declarado fora dos server blocks', function (): void {
     $template = nginxTemplate();
     $config = $template."\n".nginxFastcgiSnippet();
