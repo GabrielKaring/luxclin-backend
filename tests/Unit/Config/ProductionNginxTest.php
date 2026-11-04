@@ -50,6 +50,15 @@ function nginxDirective(string $config, string $name): ?string
     return preg_match('/^\s*'.preg_quote($name, '/').'\s+([^;]+);/m', $config, $match) ? trim($match[1]) : null;
 }
 
+function nginxWithSnippets(string $body): string
+{
+    return preg_replace_callback(
+        '/^\s*include\s+snippets\/([\w.-]+);/m',
+        fn (array $match): string => file_get_contents(base_path("docker/nginx/snippets/{$match[1]}")),
+        $body,
+    );
+}
+
 function nginxWebhookLogsSnippet(): string
 {
     return file_get_contents(base_path('docker/nginx/snippets/webhook-logs.conf'));
@@ -275,18 +284,12 @@ it('envia um único HSTS, com includeSubDomains, em cada server block com certif
 });
 
 it('não deixa location de server block com certificado declarar add_header, que descartaria o HSTS herdado do server', function (): void {
-    $snippets = fn (string $body): string => preg_replace_callback(
-        '/^\s*include\s+snippets\/([\w.-]+);/m',
-        fn (array $match): string => file_get_contents(base_path("docker/nginx/snippets/{$match[1]}")),
-        $body,
-    );
-
     $locations = collect(nginxBlocks(nginxTemplate(), 'server'))
         ->filter(fn (array $server): bool => nginxDirective($server['body'], 'ssl_certificate') !== null)
         ->flatMap(fn (array $server): array => nginxBlocks($server['body'], 'location'));
 
     expect($locations)->not->toBeEmpty()
-        ->each(fn ($location) => expect(nginxDirectives($snippets($location->value['body']), 'add_header'))->toBe([]));
+        ->each(fn ($location) => expect(nginxDirectives(nginxWithSnippets($location->value['body']), 'add_header'))->toBe([]));
 });
 
 it('envia do nginx para o web só o HSTS, sem os headers de segurança que ficam a cargo do Next', function (): void {
@@ -298,7 +301,7 @@ it('envia do nginx para o web só o HSTS, sem os headers de segurança que ficam
 
     expect($appServers)->toHaveCount(1);
 
-    preg_match_all('/^\s*add_header\s+(\S+)/m', $appServers[0]['body'], $headers);
+    preg_match_all('/^\s*add_header\s+(\S+)/m', nginxWithSnippets($appServers[0]['body']), $headers);
 
     expect($headers[1])->toBe(['Strict-Transport-Security']);
 });

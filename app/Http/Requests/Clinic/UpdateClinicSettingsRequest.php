@@ -8,6 +8,7 @@ use App\Rules\AtLeastOneOpenWeekday;
 use App\Rules\ClosingAfterOpening;
 use App\Rules\DocumentNotFrozen;
 use App\Rules\HalfHourTime;
+use App\Rules\RejectsSingleWindow;
 use App\Rules\UniqueClinicDocument;
 use App\Rules\ValidCnpj;
 use Illuminate\Foundation\Http\FormRequest;
@@ -19,8 +20,6 @@ class UpdateClinicSettingsRequest extends FormRequest
     private const EXAMPLE_CLOSING = '18:00';
 
     private const EXAMPLE_SATURDAY_CLOSING = '12:00';
-
-    private const SINGLE_WINDOW_REFUSAL = 'A janela única não é mais aceita: envie o horário de funcionamento por dia em business_hours.';
 
     public const BUSINESS_HOURS_EXAMPLE = [
         ['weekday' => 0, 'is_open' => false, 'opening_time' => null, 'closing_time' => null],
@@ -41,7 +40,8 @@ class UpdateClinicSettingsRequest extends FormRequest
      * A grade semanal chega inteira ou não chega: são sempre os sete dias, um
      * por `weekday`, para que salvar o formulário nunca deixe metade da semana
      * com a configuração antiga. A janela única de topo
-     * (`opening_time`/`closing_time`) não é mais aceita.
+     * (`opening_time`/`closing_time`) é recusada em `after()`, fora daqui,
+     * para não entrar na spec.
      */
     public function rules(): array
     {
@@ -65,8 +65,6 @@ class UpdateClinicSettingsRequest extends FormRequest
             'notifications.appointment_reminder' => ['required_with:notifications', 'boolean'],
             'notifications.appointment_confirmation' => ['required_with:notifications', 'boolean'],
             'notifications.schedule_review' => ['required_with:notifications', 'boolean'],
-            'opening_time' => ['missing'],
-            'closing_time' => ['missing'],
             'business_hours' => ['required', 'array', 'size:7', new AtLeastOneOpenWeekday],
             'business_hours.*.weekday' => ['required', 'integer', 'between:0,6', 'distinct'],
             'business_hours.*.is_open' => ['required', 'boolean'],
@@ -82,9 +80,15 @@ class UpdateClinicSettingsRequest extends FormRequest
     {
         return [
             'document.'.ValidCnpj::class => 'Informe um CNPJ válido.',
-            'opening_time.missing' => self::SINGLE_WINDOW_REFUSAL,
-            'closing_time.missing' => self::SINGLE_WINDOW_REFUSAL,
         ];
+    }
+
+    /**
+     * @return array<int, callable>
+     */
+    public function after(): array
+    {
+        return [new RejectsSingleWindow];
     }
 
     /**
@@ -108,8 +112,6 @@ class UpdateClinicSettingsRequest extends FormRequest
                 'description' => 'Se a clínica remunera o profissional por comissão. Desligada, o atendimento concluído não gera comissão.',
                 'example' => true,
             ],
-            'opening_time' => ['description' => 'Recusado com 422: a janela única saiu do contrato, e o horário vai em business_hours.', 'example' => 'No-example'],
-            'closing_time' => ['description' => 'Recusado com 422: a janela única saiu do contrato, e o horário vai em business_hours.', 'example' => 'No-example'],
             'business_hours' => [
                 'description' => 'Grade semanal completa, obrigatória: exatamente sete objetos, um por dia da semana (0 é domingo). Ao menos um dia precisa ser atendido.',
                 'example' => self::BUSINESS_HOURS_EXAMPLE,

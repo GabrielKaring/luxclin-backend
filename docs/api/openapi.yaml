@@ -6365,14 +6365,6 @@ paths:
                       type: boolean
                       description: 'Alerta à equipe sobre agendamentos em revisão. This field is required when <code>notifications</code> is present.'
                       example: false
-                opening_time:
-                  type: string
-                  description: 'Recusado com 422: a janela única saiu do contrato, e o horário vai em business_hours.'
-                  example: null
-                closing_time:
-                  type: string
-                  description: 'Recusado com 422: a janela única saiu do contrato, e o horário vai em business_hours.'
-                  example: null
                 business_hours:
                   type: array
                   description: 'Grade semanal completa, obrigatória: exatamente sete objetos, um por dia da semana (0 é domingo). Ao menos um dia precisa ser atendido. O campo value deve conter 7 itens.'

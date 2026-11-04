@@ -168,6 +168,17 @@ describe('PUT /api/v1/clinic/settings — validação', function (): void {
             ['opening_time'],
         ],
     ]);
+
+    it('recusa a falta da grade e a janela única de topo na mesma resposta', function (): void {
+        Passport::actingAs($this->admin);
+
+        $this->putJson('/api/v1/clinic/settings', ['timezone' => 'America/Manaus', 'closing_time' => '16:00'])
+            ->assertUnprocessable()
+            ->assertJsonPath('details.business_hours', ['O campo grade de funcionamento é obrigatório.'])
+            ->assertJsonPath('details.closing_time', [SINGLE_WINDOW_REFUSAL]);
+
+        expect($this->clinic->fresh()->timezone)->toBe('America/Sao_Paulo');
+    });
 });
 
 // ─── Remuneração por comissão ────────────────────────────────────────────────

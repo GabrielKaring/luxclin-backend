@@ -5,14 +5,6 @@ declare(strict_types=1);
 use App\Http\Requests\Clinic\UpdateClinicSettingsRequest;
 use Illuminate\Support\Facades\Validator;
 
-function fieldsRefusedWhenSent(UpdateClinicSettingsRequest $request): array
-{
-    return array_keys(array_filter(
-        $request->rules(),
-        static fn (array $rules): bool => in_array('missing', $rules, true),
-    ));
-}
-
 it('documenta exatamente os campos que valida, descreve cada um e dá exemplos que passam nas próprias regras', function (): void {
     $request = new UpdateClinicSettingsRequest;
 
@@ -24,20 +16,22 @@ it('documenta exatamente os campos que valida, descreve cada um e dá exemplos q
             ->and($meta['description'])->not->toBeEmpty("descrição de {$field}");
     }
 
-    $payload = array_map(
-        static fn (array $meta): mixed => $meta['example'],
-        array_diff_key($request->bodyParameters(), array_flip(fieldsRefusedWhenSent($request))),
-    );
+    $payload = array_map(static fn (array $meta): mixed => $meta['example'], $request->bodyParameters());
 
     expect(Validator::make($payload, $request->rules())->passes())->toBeTrue();
 });
 
-it('documenta a janela única de topo como recusada com 422', function (): void {
+it('recusa a janela única de topo fora das regras documentadas, sem expor os campos na spec', function (): void {
     $request = new UpdateClinicSettingsRequest;
+    $payload = array_map(static fn (array $meta): mixed => $meta['example'], $request->bodyParameters());
 
-    expect(fieldsRefusedWhenSent($request))->toEqualCanonicalizing(['opening_time', 'closing_time']);
+    $validator = Validator::make([...$payload, 'opening_time' => null], $request->rules())
+        ->after($request->after());
 
-    foreach (fieldsRefusedWhenSent($request) as $field) {
-        expect($request->bodyParameters()[$field]['description'])->toStartWith('Recusado com 422');
-    }
+    expect($validator->fails())->toBeTrue()
+        ->and($validator->errors()->toArray())->toBe([
+            'opening_time' => ['A janela única não é mais aceita: envie o horário de funcionamento por dia em business_hours.'],
+        ])
+        ->and($request->rules())->not->toHaveKeys(['opening_time', 'closing_time'])
+        ->and($request->bodyParameters())->not->toHaveKeys(['opening_time', 'closing_time']);
 });
