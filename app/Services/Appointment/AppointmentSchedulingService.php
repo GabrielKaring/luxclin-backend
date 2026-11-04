@@ -176,7 +176,7 @@ class AppointmentSchedulingService
         $assigning = $current === null || strcasecmp($current->professional_id, $data['professional_id']) !== 0;
 
         if ($assigning) {
-            $this->assignment->assertActive($data['professional_id']);
+            $this->assignment->assertActive($clinicId, $data['professional_id']);
         }
 
         $this->assertResourcesCompatible($clinicId, $procedure, $data['professional_id'], $data['room_id']);

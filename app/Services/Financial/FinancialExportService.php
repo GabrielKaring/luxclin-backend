@@ -345,11 +345,7 @@ class FinancialExportService
             return 'Todos';
         }
 
-        if (! $this->users->existsInClinic($professionalId, $clinicId)) {
-            return 'Profissional não encontrado';
-        }
-
-        return $this->users->find($professionalId)?->name ?? 'Profissional não encontrado';
+        return $this->users->findForClinic($clinicId, $professionalId)?->name ?? 'Profissional não encontrado';
     }
 
     /**

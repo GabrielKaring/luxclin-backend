@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Models\Concerns;
 
+use App\Models\Scopes\CurrentClinicScope;
 use Illuminate\Auth\Access\AuthorizationException;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
 
 /**
@@ -24,23 +24,7 @@ trait HasTenantScope
 {
     public static function bootHasTenantScope(): void
     {
-        static::addGlobalScope('tenant', function (Builder $query): void {
-            $user = Auth::guard('api')->user();
-
-            if ($user === null) {
-                return;
-            }
-
-            $table = (new static)->getTable();
-
-            if ($user->clinic_id === null) {
-                $query->whereIn($table.'.clinic_id', []);
-
-                return;
-            }
-
-            $query->where($table.'.clinic_id', $user->clinic_id);
-        });
+        static::addGlobalScope('tenant', new CurrentClinicScope);
 
         static::creating(function ($model): void {
             $user = Auth::guard('api')->user();

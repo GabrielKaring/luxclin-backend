@@ -6,12 +6,14 @@ namespace App\Models;
 
 use App\Enums\Gender;
 use App\Enums\PermissionName;
+use App\Models\Scopes\CurrentClinicScope;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Billing\EntitlementService;
 use App\Services\Mail\DeliverabilityGuard;
 use App\Services\Mail\MailConfigurationGuard;
 use App\Support\Email;
 use Database\Factories\UserFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -87,6 +89,14 @@ class User extends Authenticatable
         return Attribute::set(
             fn (?string $value): ?string => $value === null ? null : Email::normalize($value),
         );
+    }
+
+    // Sem global scope no User: login, Passport e convite o buscam antes de haver clínica no contexto.
+    // O binding de rota é que precisa do escopo, e por ele id de outra clínica dá 404.
+    public function resolveRouteBindingQuery($query, $value, $field = null)
+    {
+        return parent::resolveRouteBindingQuery($query, $value, $field)
+            ->where(fn (Builder $scoped) => (new CurrentClinicScope)->apply($scoped, $this));
     }
 
     public function findForPassport(string $username): ?self

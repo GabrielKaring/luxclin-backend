@@ -146,6 +146,11 @@ class UserRepository implements UserRepositoryInterface
         return User::query()->find($id);
     }
 
+    public function findForClinic(string $clinicId, string $id): ?User
+    {
+        return User::query()->where('clinic_id', $clinicId)->find($id);
+    }
+
     public function lockForUpdate(string $id): void
     {
         User::query()->whereKey($id)->lockForUpdate()->first(['id']);
