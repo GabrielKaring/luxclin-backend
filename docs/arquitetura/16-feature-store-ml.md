@@ -701,6 +701,58 @@ futuro para as features, que são as gravadas em T, mas enviesa a amostra avalia
 propensão, ela não confere módulo nem acesso da clínica na leitura: a garantia é a materialização só
 existir para clínica servida.
 
+#### Medição local com histórico sintético
+
+O banco de desenvolvimento não tem histórico para uma T com a janela de 180 dias fechada, e a
+produção também não terá antes de abril de 2027. Para o serviço de ML medir o hit@3 contra o
+baseline, o `MlEvaluationHistorySeeder` gera um histórico **sintético**. Ele **não representa
+clínica real**: nomes, e-mails (`*.ml-sintetico.test`), CNPJs e atendimentos são inventados, e as
+clínicas levam "Seed sintético ML — … (não representa clínica real)" no nome.
+
+```bash
+sail artisan db:seed --class=MlEvaluationHistorySeeder   # imprime a T e o tenant_id de cada clínica
+sail artisan ml:build-features --date=<T>                 # ou --clinic=<tenant_id>, uma por vez
+# no serviço de ML, apontando para este backend:
+ML_FEATURE_STORE_URL=… ML_FEATURE_STORE_TOKEN=… poetry run python -m app.evaluation \
+  --feature-date <T> --tenant-id <alfa> --tenant-id <beta> --tenant-id <gama>
+```
+
+O comando do ML é o previsto no plano do serviço de ML (ADR 0021) e ainda não existe lá: confira o
+README do ML antes de rodar.
+
+O que o seeder entrega:
+
+- **T = hoje − 200 dias**, com o histórico começando cerca de 540 dias antes de T e retornos até
+  T + 195. Assim, a regra `OutcomeWindowClosed` aceita a T, e as sequências têm pacientes
+  observáveis pelo horizonte inteiro.
+- **Três clínicas** com o plano Premium, que inclui a `predictive_analytics`, por assinatura manual
+  e com acesso ativo, para que o `ml:build-features` as materialize:
+  - **Alfa e Beta** têm centenas de unidades cada. Nas faixas 25-34 e 35-44, a coorte da maioria
+    dos procedimentos X tem 20 pacientes ou mais;
+  - **Gama** tem 18 unidades, entre o piso da rota (10) e o mínimo que o ML avalia (30), para
+    exercitar o "sem avaliação".
+- **Sinal e ruído.** Cada procedimento tem um sucessor preferido, que muda conforme a faixa etária
+  (abaixo ou a partir dos 35 anos). A paciente segue esse sucessor em 60% das visitas; nas outras,
+  o procedimento é sorteado pela popularidade da clínica. Cerca de 10% das pacientes não têm data
+  de nascimento, o que exercita o `missing_age` e o recuo ao geral. As faixas 18-24 e 55-64 ficam
+  pequenas de propósito, para cair no recuo. Também há:
+  - cancelamentos e faltas;
+  - cancelamentos dentro do horizonte e visitas logo depois dele, que não são retorno;
+  - pacientes que só chegam depois de T e por isso não são unidade.
+- **Determinismo.** Os sorteios e os UUIDs saem de geradores com semente fixa. Rodado sobre um
+  banco recriado no mesmo dia, o seeder devolve os mesmos `tenant_id` e as mesmas contagens. As
+  datas andam com o relógio, porque são relativas a hoje.
+
+O seeder fica **fora** do `DatabaseSeeder` e recusa, com erro e sem gravar nada, rodar em produção
+ou rodar de novo quando as clínicas sintéticas já existem. Para gerar outra vez, recrie o banco com
+`migrate:fresh`. No fim, ele roda `ANALYZE` nas tabelas que encheu: sem as estatísticas do planner,
+a rota de unidades de avaliação chamada logo depois, antes do autovacuum, levava cerca de 100
+segundos para as três clínicas, contra décimos de segundo com elas.
+
+Não há paciente com atendimento concluído até T e sem procedimento no snapshot:
+`appointments.procedure_id` é obrigatório, então todo atendimento concluído gera chave de
+procedimento.
+
 ### Onde o "não encontrado" é decidido
 
 Os quatro serviços das rotas internas — `FeatureStoreQueryService`, `ProcedurePropensityService`,
