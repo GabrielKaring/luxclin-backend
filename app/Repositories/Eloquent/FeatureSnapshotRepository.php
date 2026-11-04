@@ -13,10 +13,13 @@ use App\Support\ProcedureFeatureKey;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\LazyCollection;
 
 class FeatureSnapshotRepository implements FeatureSnapshotRepositoryInterface
 {
     private const UPSERT_CHUNK = 1000;
+
+    private const READ_PAGE = 1000;
 
     public function vigentForClient(
         string $clinicId,
@@ -45,22 +48,16 @@ class FeatureSnapshotRepository implements FeatureSnapshotRepositoryInterface
             return null;
         }
 
-        $vigentDate = $vigent->toDateString();
-
-        $set = fn (): Builder => FeatureSnapshot::query()
-            ->where('clinic_id', $clinicId)
-            ->where('feature_date', $vigentDate);
-
         return new PropensityCohortData(
             featureDate: $vigent,
-            featureVersion: (string) $set()->orderByDesc('updated_at')->value('feature_version'),
-            sampleSize: $set()
+            featureVersion: (string) $this->versionOn($clinicId, $vigent),
+            sampleSize: $this->onDateQuery($clinicId, $vigent)
                 ->when($band !== null, fn (Builder $query): Builder => $query->whereRaw(
                     $this->ageBandExpression().' = ?',
                     [$band->value],
                 ))
                 ->count(),
-            clientsByProcedure: $this->clientsByProcedure($clinicId, $vigentDate, $band),
+            clientsByProcedure: $this->clientsByProcedure($clinicId, $vigent->toDateString(), $band),
         );
     }
 
@@ -75,6 +72,27 @@ class FeatureSnapshotRepository implements FeatureSnapshotRepositoryInterface
             ->max('feature_date');
 
         return $date === null ? null : CarbonImmutable::parse($date)->startOfDay();
+    }
+
+    public function versionOn(string $clinicId, CarbonImmutable $featureDate): ?string
+    {
+        $version = $this->onDateQuery($clinicId, $featureDate)
+            ->orderByDesc('updated_at')
+            ->value('feature_version');
+
+        return $version === null ? null : (string) $version;
+    }
+
+    public function onDate(string $clinicId, CarbonImmutable $featureDate): LazyCollection
+    {
+        return $this->onDateQuery($clinicId, $featureDate)->lazyById(self::READ_PAGE);
+    }
+
+    private function onDateQuery(string $clinicId, CarbonImmutable $featureDate): Builder
+    {
+        return FeatureSnapshot::query()
+            ->where('clinic_id', $clinicId)
+            ->where('feature_date', $featureDate->toDateString());
     }
 
     private function clientsByProcedure(string $clinicId, string $vigentDate, ?AgeBand $band): array

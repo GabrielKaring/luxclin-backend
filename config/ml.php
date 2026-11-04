@@ -92,4 +92,18 @@ return [
     */
     'internal_rate_limit_per_minute' => (int) env('ML_INTERNAL_RATE_LIMIT_PER_MINUTE', 600),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Piso de unidades de avaliação
+    |--------------------------------------------------------------------------
+    |
+    | Mínimo de unidades que a rota de unidades de avaliação precisa reunir numa
+    | clínica antes de devolvê-las. Abaixo dele a resposta sai vazia e marcada
+    | como suprimida: poucas unidades, mesmo pseudonimizadas, ficam perto demais
+    | de pacientes identificáveis. O padrão é o mesmo do
+    | `ML_PROPENSITY_MIN_DISCLOSURE_SAMPLE` do serviço de ML, que é quem consome.
+    |
+    */
+    'evaluation_min_units' => (int) env('ML_EVALUATION_MIN_UNITS', 10),
+
 ];
