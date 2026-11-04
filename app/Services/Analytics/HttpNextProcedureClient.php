@@ -157,9 +157,6 @@ class HttpNextProcedureClient extends MlServiceClient implements NextProcedureCl
     }
 
     /**
-     * A faixa servida quando a sugestão vem dela, nula quando vem do geral da clínica; a resposta da
-     * 0.1.0 não traz o campo e cai no nulo.
-     *
      * @param  array<string, mixed>  $item
      */
     private function suggestion(array $item): NextProcedureSuggestionData

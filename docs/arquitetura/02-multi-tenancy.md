@@ -179,7 +179,7 @@ Dois testes cobram a barreira no CI.
 
 - `User::` estático ou query crua na tabela `users` (`table`, `from` e os `join`) em qualquer
   ponto de `app/`, inclusive `app/Repositories/`. Conta como query crua também a tabela tirada do
-  model (`DB::table((new User)->getTable())`) e a query aberta por uma instância
+  model (`DB::table((new User)->getTable())`) e a query aberta por um `new User` sem argumentos
   (`(new User)->newQuery()` e `newModelQuery()`). O `UserRepository` fica de fora porque é o canal
   que a regra seguinte cobre. As consultas atuais dos outros repositórios (`ClientRepository`,
   `ClinicPurgeRepository`, `AppointmentRepository`, `AppointmentActivityRepository`,
@@ -212,7 +212,9 @@ Limitações conhecidas:
 - o binding filho (`scopeBindings`, ou `{parent}/{child:campo}`) resolve o `User` pela relação
   do pai, e o escopo só vale porque o `Model::resolveChildRouteBindingQuery` também chama o
   `resolveRouteBindingQuery` do `User`. Hoje não existe nenhum binding filho de `User`; se surgir
-  um, o `UserRouteBindingScopeTest` precisa crescer para cobri-lo.
+  um, o `UserRouteBindingScopeTest` precisa crescer para cobri-lo;
+- a query aberta por instância só é acusada no `new User` sem argumentos: `(new User([...]))->newQuery()`
+  e `$user->newQuery()` ou `$user->getTable()` numa instância existente passam sem ser acusados.
 
 Precisa de um método sem clínica? Ele entra no contrato com o `#[WithoutClinic]` e o motivo, e o
 chamador entra na lista do teste. As duas entradas ficam visíveis no diff, para o review decidir.
