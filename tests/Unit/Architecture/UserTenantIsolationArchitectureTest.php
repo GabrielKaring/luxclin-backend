@@ -15,6 +15,8 @@ const USER_ISOLATION_RAW_QUERY_METHODS = [
     'table', 'from', 'join', 'leftJoin', 'rightJoin', 'crossJoin', 'joinWhere', 'leftJoinWhere', 'rightJoinWhere',
 ];
 
+const USER_ISOLATION_INSTANCE_QUERY_METHODS = ['getTable', 'newQuery', 'newModelQuery'];
+
 const USER_ISOLATION_WRITE_ONLY_METHODS = ['create'];
 
 const USER_ISOLATION_REPOSITORY_CHANNEL = 'app/Repositories/Eloquent/UserRepository.php';
@@ -145,6 +147,49 @@ function userIsolationModelAliases(array $tokens): array
 }
 
 /**
+ * @param  list<string>  $aliases
+ */
+function userIsolationIsModelName(mixed $token, array $aliases): bool
+{
+    return is_array($token) && (
+        ($token[0] === T_STRING && in_array($token[1], $aliases, true))
+        || (in_array($token[0], [T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED], true)
+            && ltrim($token[1], '\\') === USER_ISOLATION_MODEL)
+    );
+}
+
+/**
+ * @param  list<array{0: int, 1: string, 2: int}|string>  $tokens
+ * @param  list<string>  $aliases
+ * @return array{0: int, 1: int}|null
+ */
+function userIsolationInstanceQuery(array $tokens, int $i, array $aliases): ?array
+{
+    if (! userIsolationIsToken($tokens[$i], T_NEW) || ! userIsolationIsModelName($tokens[$i + 1] ?? null, $aliases)) {
+        return null;
+    }
+
+    $next = $i + 2;
+
+    if (($tokens[$next] ?? null) === '(' && ($tokens[$next + 1] ?? null) === ')') {
+        $next += 2;
+    }
+
+    if (($tokens[$next] ?? null) === ')') {
+        $next++;
+    }
+
+    $method = $tokens[$next + 1] ?? null;
+
+    return userIsolationIsToken($tokens[$next] ?? null, T_OBJECT_OPERATOR)
+        && userIsolationIsToken($method, T_STRING)
+        && in_array($method[1], USER_ISOLATION_INSTANCE_QUERY_METHODS, true)
+        && ($tokens[$next + 2] ?? null) === '('
+            ? [$next + 1, $method[2]]
+            : null;
+}
+
+/**
  * @return list<array{function: string, line: int}>
  */
 function userIsolationUnscopedQueries(string $source): array
@@ -161,18 +206,20 @@ function userIsolationUnscopedQueries(string $source): array
             $function = userIsolationIsToken($name, T_STRING) ? $name[1] : $function;
         }
 
+        if (($instanceQuery = userIsolationInstanceQuery($tokens, $i, $aliases)) !== null) {
+            $queries[] = ['function' => $function, 'line' => $instanceQuery[1]];
+            $i = $instanceQuery[0];
+
+            continue;
+        }
+
         [$receiver, $operator, $method, $open] = [$tokens[$i], $tokens[$i + 1], $tokens[$i + 2], $tokens[$i + 3]];
 
         if ($open !== '(' || ! userIsolationIsToken($method, T_STRING) || ! is_array($operator)) {
             continue;
         }
 
-        $isModelStaticCall = $operator[0] === T_DOUBLE_COLON && is_array($receiver)
-            && (
-                ($receiver[0] === T_STRING && in_array($receiver[1], $aliases, true))
-                || (in_array($receiver[0], [T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED], true)
-                    && ltrim($receiver[1], '\\') === USER_ISOLATION_MODEL)
-            );
+        $isModelStaticCall = $operator[0] === T_DOUBLE_COLON && userIsolationIsModelName($receiver, $aliases);
 
         $argument = $tokens[$i + 4] ?? null;
         $isRawUsersQuery = in_array($operator[0], [T_DOUBLE_COLON, T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR], true)
@@ -449,6 +496,9 @@ it('reconhece como violação a consulta de usuário sem clínica', function (st
     'join em users' => ["<?php\n\$q->join('users', 'users.id', '=', 'a.user_id');", [2]],
     'leftJoin em users com alias' => ["<?php\n\$q->leftJoin('users as u', 'u.id', '=', 'a.user_id');", [2]],
     'join em users encadeado' => ["<?php\nAppointment::query()->where('a', 1)\n->join('users', 'users.id', '=', 'a.user_id');", [3]],
+    'DB::table com a tabela tirada do User' => ["<?php\nuse App\\Models\\User;\nDB::table((new User)->getTable())->where('id', \$id)->first();", [3]],
+    'newQuery numa instância de User' => ["<?php\nuse App\\Models\\User;\n(new User())->newQuery()->find(\$id);", [3]],
+    'newModelQuery numa instância de User totalmente qualificado' => ["<?php\nnew \\App\\Models\\User()->newModelQuery()->get();", [2]],
 ]);
 
 it('não acusa referência ::class, outros models nem outras tabelas', function (string $source): void {
@@ -459,6 +509,8 @@ it('não acusa referência ::class, outros models nem outras tabelas', function 
     'outro model em import agrupado' => ["<?php\nuse App\\Models\\{Room, User as Account};\nRoom::query()->get();"],
     'User fora do namespace dos models' => ["<?php\nnamespace App\\Services;\nuse App\\DTOs\\User;\nUser::make();"],
     'tabela de nome parecido' => ["<?php\nDB::table('users_audit')->get();"],
+    'tabela tirada de outro model' => ["<?php\nuse App\\Models\\{ClinicalRecord, User};\nDB::table((new ClinicalRecord)->getTable())->delete();"],
+    'getMorphClass numa instância de User' => ["<?php\nuse App\\Models\\User;\n\$q->where('model_type', (new User)->getMorphClass());"],
 ]);
 
 it('acusa User::query()->find num repositório fora da lista, e não no UserRepository', function (): void {

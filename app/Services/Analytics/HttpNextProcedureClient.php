@@ -92,6 +92,7 @@ class HttpNextProcedureClient extends MlServiceClient implements NextProcedureCl
             'suggestions.*.expected_on' => ['required', $this->dateRule()],
             'suggestions.*.expected_to' => ['required', $this->dateRule()],
             'suggestions.*.window_status' => ['required', 'string', Rule::enum(NextProcedureWindowStatus::class)],
+            'suggestions.*.age_band' => ['sometimes', 'nullable', 'string', Rule::in(is_string($body['age_band'] ?? null) ? [$body['age_band']] : [])],
             ...$this->evidenceRules('suggestions.*.evidence'),
         ]);
 
@@ -156,6 +157,9 @@ class HttpNextProcedureClient extends MlServiceClient implements NextProcedureCl
     }
 
     /**
+     * A faixa servida quando a sugestão vem dela, nula quando vem do geral da clínica; a resposta da
+     * 0.1.0 não traz o campo e cai no nulo.
+     *
      * @param  array<string, mixed>  $item
      */
     private function suggestion(array $item): NextProcedureSuggestionData
@@ -169,6 +173,7 @@ class HttpNextProcedureClient extends MlServiceClient implements NextProcedureCl
             expectedOn: $this->date($item['expected_on']),
             expectedTo: $this->date($item['expected_to']),
             windowStatus: NextProcedureWindowStatus::from($item['window_status']),
+            ageBand: $this->servedAgeBand($item['age_band'] ?? null, self::CLIENT_ROUTE),
             evidence: $this->evidence($item['evidence']),
         );
     }

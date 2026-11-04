@@ -971,6 +971,13 @@ sem recalcular nada. O que a API confere é a forma:
   `NextProcedureWindowStatus`: `upcoming` antes de `expected_from`, `open` dentro da janela,
   `overdue` depois de `expected_to`, sempre em relação à `feature_date`. Valor fora do enum é corpo
   fora do contrato, `503`.
+- Ainda na rota por paciente, cada sugestão traz `age_band`: a faixa servida (o `age_band` de topo),
+  quando a sugestão vem dela, ou nula quando vem do geral da clínica. Desde a `age-band-sequence-0.2.0`, o ML completa a lista
+  da faixa com regras do geral, e `low_confidence` vem verdadeiro quando ao menos uma sugestão é do
+  geral. A API só repassa e não decide coorte. O campo é aditivo: resposta da `0.1.0`, sem ele, sai
+  com `age_band` nulo em cada sugestão, para o deploy não depender da ordem entre a API e o ML.
+  Qualquer outra faixa, inclusive uma faixa válida diferente da de topo ou uma faixa com o topo nulo,
+  é corpo fora do contrato, `503`.
 - A `evidence` das duas é a mesma da propensão (`share_percent`, `sample_size`, `summary`).
 
 O `404` do ML nas duas quer dizer que a clínica não tem sequência para o procedimento, nem na faixa

@@ -178,7 +178,9 @@ Dois testes cobram a barreira no CI.
 `tests/Unit/Architecture/UserTenantIsolationArchitectureTest.php` lê os tokens de `app/` e reprova:
 
 - `User::` estático ou query crua na tabela `users` (`table`, `from` e os `join`) em qualquer
-  ponto de `app/`, inclusive `app/Repositories/`. O `UserRepository` fica de fora porque é o canal
+  ponto de `app/`, inclusive `app/Repositories/`. Conta como query crua também a tabela tirada do
+  model (`DB::table((new User)->getTable())`) e a query aberta por uma instância
+  (`(new User)->newQuery()` e `newModelQuery()`). O `UserRepository` fica de fora porque é o canal
   que a regra seguinte cobre. As consultas atuais dos outros repositórios (`ClientRepository`,
   `ClinicPurgeRepository`, `AppointmentRepository`, `AppointmentActivityRepository`,
   `FeatureSourceRepository` e os concerns `QueriesProfessionalsInClinic` e
@@ -205,6 +207,8 @@ Limitações conhecidas:
   `arquivo::método->chamada` nos chamadores), então uma segunda consulta ou chamada dentro de um
   método já autorizado passa sem ser acusada. O `ClinicPurgeRepository::purge`, por exemplo, já
   tem duas consultas sob uma entrada só;
+- um parâmetro `array` ao lado de `User` não conta como critério de busca (`findMany(User $actor,
+  array $ids)` passaria), porque o tipo não distingue dados a gravar de ids a buscar;
 - o binding filho (`scopeBindings`, ou `{parent}/{child:campo}`) resolve o `User` pela relação
   do pai, e o escopo só vale porque o `Model::resolveChildRouteBindingQuery` também chama o
   `resolveRouteBindingQuery` do `User`. Hoje não existe nenhum binding filho de `User`; se surgir

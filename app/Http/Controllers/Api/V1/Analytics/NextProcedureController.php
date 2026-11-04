@@ -29,7 +29,7 @@ class NextProcedureController extends Controller
         'age_band' => '25-34',
         'feature_date' => '2026-09-27',
         'feature_version' => 'v2',
-        'model_version' => 'age-band-sequence-0.1.0',
+        'model_version' => 'age-band-sequence-0.2.0',
         'horizon_days' => 180,
         'cohort_size' => 24,
         'low_confidence' => false,
@@ -62,16 +62,16 @@ class NextProcedureController extends Controller
         );
     }
 
-    #[Endpoint('Próximos procedimentos por paciente', 'Procedimentos que a coorte da paciente costuma fazer depois do último procedimento dela, com as datas esperadas e window_status (upcoming, open ou overdue) em relação à data de corte. last_procedure é nulo sem histórico, e então suggestions vem vazia; abaixo da idade mínima (below_minimum_age), suggestions também vem vazia')]
+    #[Endpoint('Próximos procedimentos por paciente', 'Procedimentos que a coorte da paciente costuma fazer depois do último procedimento dela, com as datas esperadas e window_status (upcoming, open ou overdue) em relação à data de corte. age_band de cada sugestão é a faixa da coorte que a sustenta, nula quando ela vem do geral da clínica, e low_confidence fica verdadeiro quando ao menos uma vem do geral. last_procedure é nulo sem histórico, e então suggestions vem vazia; abaixo da idade mínima (below_minimum_age), suggestions também vem vazia')]
     #[Response(['data' => [
         'client_id' => '01900000-0000-7000-8000-000000000010',
         'feature_date' => '2026-09-27',
         'feature_version' => 'v2',
-        'model_version' => 'age-band-sequence-0.1.0',
+        'model_version' => 'age-band-sequence-0.2.0',
         'age_band' => '25-34',
         'missing_age' => false,
         'below_minimum_age' => false,
-        'low_confidence' => false,
+        'low_confidence' => true,
         'last_procedure' => [
             'procedure_id' => '01900000-0000-7000-8000-000000000020',
             'procedure_name' => 'Limpeza de pele',
@@ -87,10 +87,27 @@ class NextProcedureController extends Controller
                 'expected_on' => '2026-10-03',
                 'expected_to' => '2026-10-18',
                 'window_status' => 'open',
+                'age_band' => '25-34',
                 'evidence' => [
                     'share_percent' => 41.7,
                     'sample_size' => 24,
                     'summary' => 'De 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica, 41.7% fizeram Peeling em cerca de 31 dias.',
+                ],
+            ],
+            [
+                'procedure_id' => '01900000-0000-7000-8000-000000000022',
+                'procedure_name' => 'Microagulhamento',
+                'confidence' => 0.2,
+                'lift' => 1.3,
+                'expected_from' => '2026-10-12',
+                'expected_on' => '2026-10-27',
+                'expected_to' => '2026-11-11',
+                'window_status' => 'upcoming',
+                'age_band' => null,
+                'evidence' => [
+                    'share_percent' => 20.0,
+                    'sample_size' => 120,
+                    'summary' => 'De 120 pacientes atendidas que fizeram Limpeza de pele nesta clínica, 20.0% fizeram Microagulhamento em cerca de 55 dias.',
                 ],
             ],
         ],
