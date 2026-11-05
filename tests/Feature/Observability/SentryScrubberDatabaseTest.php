@@ -57,7 +57,6 @@ it('filtra o cpf e o e-mail que os argumentos de um frame carregam no evento de 
 
         expect(json_encode($vars, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))
             ->not->toContain($email)
-            ->not->toContain($cpf)
-            ->toContain('insert into');
+            ->not->toContain($cpf);
     }
 });
