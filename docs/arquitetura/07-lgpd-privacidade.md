@@ -24,8 +24,9 @@ e por que não seria possível "fugir" dessa obrigação por outro caminho (por 
 no termo de uso dizendo que o sistema é um mero intermediário que não retém dados).
 
 **1. O dever de guardar o prontuário não nasce da LGPD — nasce da norma médica.** A retenção mínima
-do prontuário é imposta pela **Resolução CFM nº 1.821/2007** (guarda por prazo na casa de décadas —
-20 anos a partir do último registro), como obrigação do profissional/estabelecimento de saúde.
+do prontuário é imposta pela **Resolução CFM nº 1.821/2007** e pela **Lei nº 13.787/2018**, que trata
+da digitalização e da guarda do prontuário em meio eletrônico (guarda por prazo na casa de décadas —
+no mínimo 20 anos a partir do último registro), como obrigação do profissional/estabelecimento de saúde.
 É uma obrigação legal que independe da vontade do titular ou do desenvolvedor do software.
 
 **2. A LGPD reconhece e acomoda essa retenção.** O **art. 16, I** da Lei 13.709/2018 autoriza a
@@ -153,7 +154,8 @@ deixaria a pessoa reconhecível pelo log.
   grava o `client_id`. A linha, o evento, o causer e as chaves que não são PII continuam, e a
   auditoria segue de pé.
 - **O log do prontuário é retido.** A trilha de alteração do prontuário é exigida pelo CFM
-  (Resolução CFM nº 1.821/2007) e o conteúdo atual dele já fica guardado, então o expurgo não toca esses logs.
+  (Resolução CFM nº 1.821/2007), o prontuário tem a guarda mínima de 20 anos da Lei nº 13.787/2018, e o
+  conteúdo atual dele já fica guardado, então o expurgo não toca esses logs.
 - **O ator é da mesma clínica, ou não há ator.** A busca dos prontuários do titular passa pelo
   tenant scope: o expurgo espera um usuário autenticado da clínica do titular (a rota) ou nenhum
   usuário autenticado (a migration). Com um ator de outra clínica, os logs das fotos ficariam de fora.
