@@ -12,6 +12,8 @@ enum ProductionConfigKey: string
 
     case ClinicalDisk = 'CLINICAL_DISK';
 
+    case DbConnection = 'DB_CONNECTION';
+
     case QueueConnection = 'QUEUE_CONNECTION';
 
     case MailMailer = 'MAIL_MAILER';
@@ -30,6 +32,7 @@ enum ProductionConfigKey: string
             self::AppKey => 'precisa estar preenchida',
             self::AppDebug => 'precisa ser false',
             self::ClinicalDisk => 'precisa apontar para um disco de object storage (driver s3)',
+            self::DbConnection => 'precisa ser pgsql',
             self::QueueConnection => 'precisa ser redis',
             self::MailMailer => 'precisa ser resend',
             self::TrustedProxies => 'não pode conter *',
