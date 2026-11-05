@@ -131,9 +131,6 @@ class MlEvaluationHistorySeeder extends Seeder
 
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
-        // Sem estatísticas do planner, a rota de unidades de avaliação leva minutos até o autovacuum passar.
-        DB::statement(sprintf('ANALYZE users, %s, procedures, appointments', config('permission.table_names.model_has_roles')));
-
         $this->command->info(sprintf('Data de corte T: %s (janela do desfecho fechada em %s).', $cutoff->toDateString(), $cutoff->addDays(ProcedureSequenceMaterializationService::HORIZON_DAYS)->toDateString()));
         $this->command->table(
             ['Clínica', 'tenant_id', 'Pacientes até T', 'Voltam depois de T', 'Sem nascimento', 'Atendimentos'],

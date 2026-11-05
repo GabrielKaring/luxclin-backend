@@ -252,6 +252,28 @@ describe('unidade de avaliação', function (): void {
             ->assertJsonPath('units.0.outcome_procedure_ids', [$this->procedureA->id]);
     });
 
+    it('não faz unidade de quem só tem histórico concluído até T excluído', function (): void {
+        $client = evaluationClient($this->clinic, $this->featureDate);
+        evaluationAppointment($client, $this->procedureA, $this->featureDate->subDays(10)->setTime(10, 0))->delete();
+        evaluationAppointment($client, $this->procedureB, $this->featureDate->addDays(5)->setTime(10, 0));
+        evaluationSnapshot($this->clinic, $client, $this->featureDate);
+
+        evaluationUnits($this->query, $this->headers)->assertOk()->assertJsonPath('units', []);
+    });
+
+    it('ignora o retorno excluído ao achar o primeiro dia de retorno', function (): void {
+        $client = evaluationClient($this->clinic, $this->featureDate);
+        evaluationAppointment($client, $this->procedureA, $this->featureDate->subDays(10)->setTime(10, 0));
+        evaluationAppointment($client, $this->procedureA, $this->featureDate->addDays(5)->setTime(10, 0))->delete();
+        evaluationAppointment($client, $this->procedureB, $this->featureDate->addDays(20)->setTime(10, 0));
+        evaluationSnapshot($this->clinic, $client, $this->featureDate);
+
+        evaluationUnits($this->query, $this->headers)
+            ->assertOk()
+            ->assertJsonCount(1, 'units')
+            ->assertJsonPath('units.0.outcome_procedure_ids', [$this->procedureB->id]);
+    });
+
     it('troca o client_id por um unit_id aleatório a cada resposta e não expõe client_id em parte alguma', function (): void {
         $clients = collect([
             evaluationReturningClient($this->clinic, $this->procedureA, $this->featureDate),
