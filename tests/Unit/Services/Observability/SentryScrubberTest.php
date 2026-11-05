@@ -5,6 +5,8 @@ declare(strict_types=1);
 use App\Services\Observability\SentryScrubber;
 use Sentry\Breadcrumb;
 use Sentry\Event;
+use Sentry\Frame;
+use Sentry\Stacktrace;
 use Sentry\Tracing\Span;
 use Sentry\UserDataBag;
 
@@ -261,4 +263,20 @@ it('reduz o usuário ao id e filtra contexto, tag e metadata de breadcrumb sens�
 
     expect($scrubbedBreadcrumb->getMessage())->toBe('enviado para [filtrado]')
         ->and($scrubbedBreadcrumb->getMetadata())->toBe(['recipient' => '[filtrado]', 'skin_observations' => '[filtrado]']);
+});
+
+it('filtra o e-mail e o cpf dos argumentos de um frame do stack trace anexado ao próprio evento, sem exceção', function (): void {
+    $frame = new Frame('App\\Services\\Client\\ClientService::create', 'ClientService.php', 42, vars: [
+        'email' => 'paciente.anexada@exemplo.com',
+        'documento' => '123.456.789-09',
+        'clinicId' => 7,
+    ]);
+    $event = Event::createEvent()->setMessage('cadastro lento')->setStacktrace(new Stacktrace([$frame]));
+
+    $vars = SentryScrubber::scrubEvent($event)->getStacktrace()->getFrames()[0]->getVars();
+
+    expect(json_encode($vars, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))
+        ->not->toContain('paciente.anexada@exemplo.com')
+        ->not->toContain('123.456.789-09')
+        ->not->toContain('"clinicId":7');
 });

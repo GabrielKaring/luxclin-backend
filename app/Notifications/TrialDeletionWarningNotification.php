@@ -8,10 +8,11 @@ use App\Notifications\Concerns\LogsDeliveryFailure;
 use App\Notifications\Messages\LuxMailMessage;
 use Carbon\CarbonInterface;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
 
-class TrialDeletionWarningNotification extends Notification implements ShouldQueue
+class TrialDeletionWarningNotification extends Notification implements ShouldBeEncrypted, ShouldQueue
 {
     use LogsDeliveryFailure, Queueable;
 
