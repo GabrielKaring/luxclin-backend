@@ -909,7 +909,7 @@ Para subir a produção do zero, ou recriá-la noutra máquina, usando só os tr
 
 Para trocar uma credencial, ligar o backup ou atualizar o cron depois da limpeza do passo 14:
 
-1. **O repositório de volta**, como no passo 6, agora a partir da `main` (o que está publicado): `git archive --format=tar.gz -o luxclin-backend.tar.gz main`, `scp` e `tar -xzf` em `/root/luxclin-backend`. A cópia da pilha no `DEPLOY_PATH` não é tocada: o bootstrap só copia quando não há `docker-compose.prod.yml` lá, e os modelos de cron são lidos do `DEPLOY_PATH`, que é a cópia da última publicação.
+1. **O repositório de volta**, como no passo 6, agora a partir da `main` remota recém-buscada (o que está publicado): `git fetch origin main` e `git archive --format=tar.gz -o luxclin-backend.tar.gz origin/main`, `scp` e `tar -xzf` em `/root/luxclin-backend`. A cópia da pilha no `DEPLOY_PATH` não é tocada: o bootstrap só copia quando não há `docker-compose.prod.yml` lá, e os modelos de cron são lidos do `DEPLOY_PATH`, que é a cópia da última publicação.
 2. **O arquivo de configuração de novo**, como no passo 7, modo 600 do root. Vão sempre:
    - `DEPLOY_PUBKEY`, `OPERATOR_USER` e `OPERATOR_PUBKEY`, que toda rodada confere;
    - **com o backup ligado, todas as `BACKUP_S3_*` e a `BACKUP_AGE_RECIPIENT`.** Faltando `BACKUP_S3_ENDPOINT`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, `BACKUP_S3_BUCKET` ou `BACKUP_AGE_RECIPIENT`, a rodada reescreve o `/etc/cron.d/luxclin` sem a linha do backup. `BACKUP_S3_PROVIDER` e `BACKUP_S3_REGION` vazias mantêm a linha, mas reescrevem o `rclone.conf` com provider `Cloudflare` e sem região, o que está errado para o B2;

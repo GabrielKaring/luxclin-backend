@@ -40,3 +40,10 @@ Consulte o [SETUP.md](SETUP.md) para instruções completas de instalação com 
 - Laravel Passport (OAuth2)
 - Spatie Permission (RBAC com teams)
 - Pest 3 (testes)
+
+## Autoria e metodologia
+
+- [AUTORIA.md](AUTORIA.md): autor, contexto acadêmico, originalidade e o uso de assistente de IA.
+- [LICENSE](LICENSE): licença proprietária, todos os direitos reservados; acesso só para leitura e avaliação.
+- [LICENCAS-TERCEIROS.md](LICENCAS-TERCEIROS.md): as dependências, com versão e licença.
+- [docs/metodologia.md](docs/metodologia.md): o processo de desenvolvimento, do card à produção, com evidências no histórico.
