@@ -774,6 +774,10 @@ O que o seeder entrega:
     dos procedimentos X tem 20 pacientes ou mais;
   - **Gama** tem 18 unidades, entre o piso da rota (10) e o mínimo que o ML avalia (30), para
     exercitar o "sem avaliação".
+- **Sem comissão.** As três clínicas nascem com `uses_commission=false`, porque o seeder grava os
+  atendimentos em lote, sem passar pelo `CommissionService`, e não há comissão a mostrar. O
+  faturamento dos relatórios financeiros continua vindo dos atendimentos concluídos, e o lucro
+  líquido fica igual ao bruto.
 - **Sinal e ruído.** Cada procedimento tem um sucessor preferido, que muda conforme a faixa etária
   (abaixo ou a partir dos 35 anos). A paciente segue esse sucessor em 60% das visitas; nas outras,
   o procedimento é sorteado pela popularidade da clínica. Cerca de 10% das pacientes não têm data

@@ -165,6 +165,7 @@ class MlEvaluationHistorySeeder extends Seeder
             'document' => $document,
             'email' => sprintf('clinica-%s@%s', $slug, self::EMAIL_DOMAIN),
             'is_active' => true,
+            'uses_commission' => false,
         ]);
         $clinic->id = $this->uuid();
         $clinic->save();

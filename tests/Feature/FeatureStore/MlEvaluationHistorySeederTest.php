@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\FeatureName;
 use App\Models\Appointment;
 use App\Models\Clinic;
+use App\Models\Commission;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Database\Seeders\MlEvaluationHistorySeeder;
@@ -74,6 +75,13 @@ it('grava e-mails de clínica e de usuária só no domínio reservado .test', fu
 
     expect($emails)->not->toBeEmpty()
         ->and($emails->reject(fn (string $email): bool => str_ends_with($email, '.test'))->all())->toBe([]);
+});
+
+it('cria as clínicas sintéticas sem comissão e não grava comissão nenhuma', function (): void {
+    $this->seed(MlEvaluationHistorySeeder::class);
+
+    expect(Clinic::query()->pluck('uses_commission')->all())->toBe([false, false, false])
+        ->and(Commission::query()->count())->toBe(0);
 });
 
 it('não grava nada quando semeado de novo sobre o histórico já existente', function (): void {
