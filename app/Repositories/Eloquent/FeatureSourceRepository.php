@@ -161,32 +161,29 @@ class FeatureSourceRepository implements FeatureSourceRepositoryInterface
         array $clientIds,
         int $horizonDays,
     ): Collection {
-        $returns = fn (): Builder => Appointment::query()
+        $cut = $this->cut($featureDate);
+
+        $visits = Appointment::query()
             ->where('appointments.clinic_id', $clinicId)
             ->whereIn('appointments.client_id', $clientIds)
             ->where('appointments.status', AppointmentStatus::Completed->value)
-            ->where('appointments.starts_at', '>', $this->cut($featureDate))
             ->where('appointments.starts_at', '<', $featureDate->addDays($horizonDays + 1)->startOfDay())
-            ->whereIn(
-                'appointments.client_id',
-                $this->completedUpTo($clinicId, $featureDate, $clientIds)->select('appointments.client_id'),
+            ->select(['appointments.client_id', 'appointments.procedure_id', 'appointments.starts_at'])
+            ->selectRaw('appointments.starts_at::date as return_day')
+            ->selectRaw(
+                'bool_or(appointments.starts_at <= ?) over (partition by appointments.client_id) as has_history',
+                [$cut],
+            )
+            ->selectRaw(
+                'min(appointments.starts_at::date) filter (where appointments.starts_at > ?) over (partition by appointments.client_id) as first_day',
+                [$cut],
             );
 
-        $firstReturn = $returns()
-            ->groupBy('appointments.client_id')
-            ->select('appointments.client_id')
-            ->selectRaw('min(appointments.starts_at::date) as return_day');
-
-        $outcomes = $returns()
-            ->select(['appointments.client_id', 'appointments.procedure_id'])
-            ->selectRaw('appointments.starts_at::date as return_day');
-
         return DB::query()
-            ->fromSub($outcomes, 'outcome')
-            ->joinSub($firstReturn, 'first_return', function (JoinClause $join): void {
-                $join->on('first_return.client_id', '=', 'outcome.client_id')
-                    ->on('first_return.return_day', '=', 'outcome.return_day');
-            })
+            ->fromSub($visits, 'outcome')
+            ->where('outcome.starts_at', '>', $cut)
+            ->where('outcome.has_history', true)
+            ->whereColumn('outcome.return_day', 'outcome.first_day')
             ->distinct()
             ->select(['outcome.client_id', 'outcome.procedure_id'])
             ->orderBy('outcome.client_id')

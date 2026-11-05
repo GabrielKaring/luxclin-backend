@@ -709,9 +709,9 @@ Atendimento não concluído (pendente, cancelado, falta) não conta de lado nenh
   recalculados: saem idênticos ao vetor da rota por cliente naquela data. A `feature_version` do topo
   é a da linha escrita por último entre os snapshots da clínica em T, como no agregado de propensão.
 - **`outcome_procedure_ids`** são os `procedure_id` distintos concluídos no **primeiro dia** (data
-  UTC) em que a paciente voltou depois de T, em ordem crescente de `procedure_id`. A consulta é uma
-  só por bloco de pacientes (`FeatureSourceRepository::firstReturnProcedures`), e os snapshots são
-  lidos por página.
+  UTC) em que a paciente voltou depois de T, em ordem crescente de `procedure_id`. O desfecho sai de
+  uma consulta só por bloco de até 1000 pacientes (`FeatureSourceRepository::firstReturnProcedures`),
+  que não depende das estatísticas do planner (ver abaixo), e os snapshots são lidos por página.
 - **Pseudonimização:** `unit_id` é um UUID v4 aleatório gerado a cada resposta, sem relação com o
   `client_id`, nem hash dele. As unidades saem embaralhadas (`Arr::shuffle`, com o `Randomizer` do
   PHP), para que nem o id nem a posição liguem respostas de cortes diferentes. Não sai nome, CPF,
@@ -743,6 +743,100 @@ e a titular excluída depois de T some da avaliação junto com o snapshot dela.
 futuro para as features, que são as gravadas em T, mas enviesa a amostra avaliada. Como a rota de
 propensão, ela não confere módulo nem acesso da clínica na leitura: a garantia é a materialização só
 existir para clínica servida.
+
+#### Por que o desfecho não depende das estatísticas do planner
+
+O desfecho é **uma varredura** dos atendimentos concluídos das pacientes do bloco, da clínica, com
+`starts_at` antes de (T + `horizon_days` + 1) 00:00, sem limite inferior. Sobre ela, duas janelas
+por paciente (`partition by client_id`) respondem às duas perguntas de uma vez:
+
+- `bool_or(starts_at <= T 23:59:59)`: ela tem histórico concluído até o corte?
+- `min(starts_at::date) filter (where starts_at > T 23:59:59)`: qual é o primeiro dia de retorno?
+
+A consulta de fora fica com as linhas depois do corte, de paciente com histórico, cujo dia é o
+primeiro dia de retorno, e devolve os pares `(client_id, procedure_id)` distintos e ordenados. O
+`clinic_id` está no único predicado de clínica da consulta: histórico em outra clínica não entra na
+varredura, então não faz unidade.
+
+Não há junção nem semi-junção, e é isso que tira a dependência das estatísticas: o planner não tem
+ordem de junção nem estratégia de laço para errar. O plano é sempre uma leitura por índice, uma
+ordenação por paciente e a agregação de janela. Com estatísticas, o planner troca a leitura por índice
+por um bitmap sobre `(clinic_id)`, com o mesmo formato e o mesmo tempo.
+
+**Custo por bloco.** O índice `(clinic_id, status, starts_at)` só filtra a clínica, o status e o fim
+do horizonte; o `client_id = ANY(...)` do bloco fica no `Filter`. Cada bloco relê, portanto, **todo**
+o histórico concluído da clínica até T + `horizon_days`, e o custo da rota é da ordem de
+blocos × atendimentos concluídos da clínica nesse intervalo, não do tamanho do bloco. A leitura da
+clínica inteira por bloco não é nova: a semi-junção com o histórico até T da consulta anterior
+(`completedUpTo`) já fazia o mesmo.
+
+O que foi medido e o que não foi: as três clínicas sintéticas cabem num bloco só (a maior, Alfa, tem
+601 pacientes com snapshot em T), então a medição abaixo cobre um bloco por clínica. Nenhuma clínica
+com mais de 1000 pacientes elegíveis, e por isso com mais de um bloco, foi medida.
+
+A consulta que estava no código antes desta forma dependia das estatísticas, e uma alternativa
+experimentada durante a implementação também:
+
+- **Dois agregados juntados**, a consulta anterior (o `min` do dia de retorno por paciente e a lista dos retornos, cada
+  um com o `IN` do bloco e uma semi-junção com o histórico até T, juntados por
+  `(client_id, return_day)`). Sem estatísticas, o planner estimava uma linha em cada lado e escolhia
+  laço aninhado entre os agregados: cerca de 100 s para as três clínicas sintéticas, contra 0,08 s
+  depois de um `ANALYZE`.
+- **Uma varredura com `EXISTS` correlacionado** para o histórico até T, alternativa descartada na
+  implementação, que nunca chegou ao código. Sem estatísticas, o
+  `EXISTS` vira um *nested loop semi join* que relê pelo índice `(clinic_id, status, starts_at)`
+  todo o histórico concluído da clínica para cada retorno e descarta pelo `client_id`. Na Alfa:
+  861 retornos × 1062 atendimentos de histórico, 913.737 linhas descartadas, 863.972 buffers e
+  176 ms. O tempo cresce com o quadrado do tamanho da clínica.
+
+**Medição sem estatísticas** (banco local, Postgres 17; `migrate:fresh --seed`, autovacuum
+desligado nas tabelas lidas, `MlEvaluationHistorySeeder`, `ml:build-features --date=T`, `pg_stats`
+vazio e `reltuples = -1` em `appointments`, `users`, `procedures` e `model_has_roles` antes da
+chamada), rota inteira chamada por `curl` dentro do contêiner:
+
+| Clínica sintética | Unidades | Tempo da rota |
+|---|---|---|
+| Alfa | 376 | 0,076 s |
+| Beta | 269 | 0,079 s |
+| Gama | 18 | 0,058 s |
+
+O `EXPLAIN (ANALYZE, BUFFERS)` da consulta do desfecho na Alfa (bloco de 601 pacientes), sem
+estatísticas. A lista do `IN` e o `clinic_id` foram abreviados, e as linhas de buffer intermediárias
+e de memória da ordenação final, omitidas:
+
+```text
+Unique  (cost=9.87..9.93 rows=1 width=32) (actual time=3.668..5.897 rows=416 loops=1)
+  Buffers: shared hit=3918
+  ->  Incremental Sort  (cost=9.87..9.92 rows=2 width=32) (actual time=3.668..5.841 rows=416 loops=1)
+        Sort Key: outcome.client_id, outcome.procedure_id
+        Presorted Key: outcome.client_id
+        ->  Subquery Scan on outcome  (cost=9.81..9.86 rows=1 width=32) (actual time=3.436..5.743 rows=416 loops=1)
+              Filter: (outcome.has_history AND (outcome.starts_at > '2026-04-19 23:59:59'::timestamp without time zone) AND (outcome.return_day = outcome.first_day))
+              Rows Removed by Filter: 3674
+              ->  WindowAgg  (cost=9.81..9.85 rows=1 width=49) (actual time=3.432..5.466 rows=4090 loops=1)
+                    ->  Sort  (cost=9.81..9.82 rows=1 width=40) (actual time=3.421..3.639 rows=4090 loops=1)
+                          Sort Key: appointments.client_id
+                          Sort Method: quicksort  Memory: 320kB
+                          ->  Index Scan using appointments_clinic_status_starts_at_index on appointments  (cost=1.78..9.80 rows=1 width=40) (actual time=0.060..2.231 rows=4090 loops=1)
+                                Index Cond: ((clinic_id = '…'::uuid) AND ((status)::text = 'completed'::text) AND (starts_at < '2026-10-17 00:00:00'::timestamp without time zone))
+                                Filter: ((deleted_at IS NULL) AND (client_id = ANY ('{…}'::uuid[])))
+                                Rows Removed by Filter: 50
+Planning Time: 0.369 ms
+Execution Time: 5.940 ms
+```
+
+Mesmo com a estimativa de uma linha onde há 4090, o formato do plano não muda. Não há índice novo:
+o `(clinic_id, status, starts_at)` já serve à varredura, e a parte que ele não filtra (o `IN` do
+bloco) é descartada na mesma leitura. O `EvaluationUnitsWithoutPlannerStatisticsTest` apaga as
+estatísticas dentro da transação do teste e chama a rota para as três clínicas com
+`statement_timeout` de 2 s, que limita cada consulta da rota, não a rota inteira: o tempo da rota
+inteira é o da tabela acima.
+
+O teste exige **superusuário do Postgres**, porque apaga linhas de `pg_statistic` e altera
+`pg_class`. O Sail cria o usuário do banco (`DB_USERNAME`, padrão `sail`) como `POSTGRES_USER` da
+imagem, que é superusuário, e o CI faz o mesmo (`POSTGRES_USER=sail` no `docker run` do
+`.github/workflows/ci.yml`). Rodado com um usuário sem esse privilégio, o teste falha por permissão
+negada, não por desempenho.
 
 #### Medição local com histórico sintético
 
@@ -792,9 +886,9 @@ O que o seeder entrega:
 
 O seeder fica **fora** do `DatabaseSeeder` e recusa, com erro e sem gravar nada, rodar em produção
 ou rodar de novo quando as clínicas sintéticas já existem. Para gerar outra vez, recrie o banco com
-`migrate:fresh`. No fim, ele roda `ANALYZE` nas tabelas que encheu: sem as estatísticas do planner,
-a rota de unidades de avaliação chamada logo depois, antes do autovacuum, levava cerca de 100
-segundos para as três clínicas, contra décimos de segundo com elas.
+`migrate:fresh`. Ele não roda `ANALYZE` no fim: a rota de unidades de avaliação chamada logo depois,
+antes do autovacuum, responde no mesmo tempo que com as estatísticas (ver "Por que o desfecho não
+depende das estatísticas do planner").
 
 Não há paciente com atendimento concluído até T e sem procedimento no snapshot:
 `appointments.procedure_id` é obrigatório, então todo atendimento concluído gera chave de

@@ -204,6 +204,76 @@ describe('unidade de avaliação', function (): void {
         evaluationUnits($this->query, $this->headers)->assertOk()->assertJsonPath('units', []);
     });
 
+    it('não faz unidade de quem só tem histórico concluído até T em outra clínica', function (): void {
+        $otherClinic = Clinic::factory()->create();
+        $foreignProcedure = Procedure::factory()->create(['clinic_id' => $otherClinic->id]);
+        $client = evaluationClient($this->clinic, $this->featureDate);
+
+        evaluationAppointment($client, $foreignProcedure, $this->featureDate->subDays(10)->setTime(10, 0), clinicId: $otherClinic->id);
+        evaluationAppointment($client, $this->procedureA, $this->featureDate->addDays(5)->setTime(10, 0));
+        evaluationSnapshot($this->clinic, $client, $this->featureDate);
+
+        evaluationUnits($this->query, $this->headers)->assertOk()->assertJsonPath('units', []);
+    });
+
+    it('mede o primeiro dia de retorno de cada paciente separadamente', function (): void {
+        $earlyReturn = $this->featureDate->addDays(10);
+        $lateReturn = $this->featureDate->addDays(40);
+
+        $early = evaluationClient($this->clinic, $this->featureDate);
+        evaluationAppointment($early, $this->procedureA, $this->featureDate->subDays(10)->setTime(10, 0));
+        evaluationAppointment($early, $this->procedureA, $earlyReturn->setTime(10, 0));
+        evaluationAppointment($early, $this->procedureB, $lateReturn->setTime(10, 0));
+        evaluationSnapshot($this->clinic, $early, $this->featureDate);
+
+        $late = evaluationClient($this->clinic, $this->featureDate);
+        evaluationAppointment($late, $this->procedureA, $this->featureDate->subDays(10)->setTime(10, 0));
+        evaluationAppointment($late, $this->procedureB, $lateReturn->setTime(10, 0));
+        evaluationSnapshot($this->clinic, $late, $this->featureDate);
+
+        $outcomes = evaluationUnits($this->query, $this->headers)->assertOk()->json('units.*.outcome_procedure_ids');
+
+        expect($outcomes)->toEqualCanonicalizing([[$this->procedureA->id], [$this->procedureB->id]]);
+    });
+
+    it('não deixa o histórico de uma paciente formar a unidade de outra sem histórico', function (): void {
+        $withHistory = evaluationClient($this->clinic, $this->featureDate);
+        evaluationAppointment($withHistory, $this->procedureA, $this->featureDate->subDays(10)->setTime(10, 0));
+        evaluationAppointment($withHistory, $this->procedureA, $this->featureDate->addDays(5)->setTime(10, 0));
+        evaluationSnapshot($this->clinic, $withHistory, $this->featureDate);
+
+        $withoutHistory = evaluationClient($this->clinic, $this->featureDate);
+        evaluationAppointment($withoutHistory, $this->procedureB, $this->featureDate->addDays(5)->setTime(10, 0));
+        evaluationSnapshot($this->clinic, $withoutHistory, $this->featureDate);
+
+        evaluationUnits($this->query, $this->headers)
+            ->assertOk()
+            ->assertJsonCount(1, 'units')
+            ->assertJsonPath('units.0.outcome_procedure_ids', [$this->procedureA->id]);
+    });
+
+    it('não faz unidade de quem só tem histórico concluído até T excluído', function (): void {
+        $client = evaluationClient($this->clinic, $this->featureDate);
+        evaluationAppointment($client, $this->procedureA, $this->featureDate->subDays(10)->setTime(10, 0))->delete();
+        evaluationAppointment($client, $this->procedureB, $this->featureDate->addDays(5)->setTime(10, 0));
+        evaluationSnapshot($this->clinic, $client, $this->featureDate);
+
+        evaluationUnits($this->query, $this->headers)->assertOk()->assertJsonPath('units', []);
+    });
+
+    it('ignora o retorno excluído ao achar o primeiro dia de retorno', function (): void {
+        $client = evaluationClient($this->clinic, $this->featureDate);
+        evaluationAppointment($client, $this->procedureA, $this->featureDate->subDays(10)->setTime(10, 0));
+        evaluationAppointment($client, $this->procedureA, $this->featureDate->addDays(5)->setTime(10, 0))->delete();
+        evaluationAppointment($client, $this->procedureB, $this->featureDate->addDays(20)->setTime(10, 0));
+        evaluationSnapshot($this->clinic, $client, $this->featureDate);
+
+        evaluationUnits($this->query, $this->headers)
+            ->assertOk()
+            ->assertJsonCount(1, 'units')
+            ->assertJsonPath('units.0.outcome_procedure_ids', [$this->procedureB->id]);
+    });
+
     it('troca o client_id por um unit_id aleatório a cada resposta e não expõe client_id em parte alguma', function (): void {
         $clients = collect([
             evaluationReturningClient($this->clinic, $this->procedureA, $this->featureDate),

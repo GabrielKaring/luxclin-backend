@@ -35,6 +35,7 @@ especificação ou foi entregue até aquela data.
 | 1.2 | 16/10/2026 | Serviço de análise preditiva (`luxclin-ml-service`, FastAPI) descrito como parte do sistema: as rotas dele que calculam cada recomendação no módulo 13 e os requisitos não funcionais já entregues por ele (RNF-26 a RNF-30); o RNF-21 passa a cobrir os três repositórios |
 | 1.3 | 05/11/2026 | Especificação alinhada ao código entregue desde a 1.2: perfil profissional decidindo quem atende, reenvio de convite e exclusão de membro inativo e de paciente inativo; exportação da lista de pacientes em CSV com aviso em tempo real; agenda própria do profissional, preço por permissão e atendimentos não finalizados; prontuário aberto antes da evolução; solicitação LGPD registrada pela clínica e recusa da pendente duplicada; comissão prevista e lançada na finalização; faltas do mês em reais, comissão do dia e do mês e conflitos evitados nos painéis; lembrete e confirmação de presença por e-mail na véspera; Premium à venda; barreira de isolamento do usuário, monitor de cron e produção publicada desde 19/10/2026 |
 | 1.4 | 05/11/2026 | RNF-09 estendido ao registro de jobs que falharam e aos frames do stack trace no Sentry, que saem sem argumentos: exceção gravada sem os valores do SQL, sem o bloco de detalhe do banco nem os argumentos do trace, filtro das linhas antigas a cada publicação e payload cifrado nos jobs e nas notificações com dado pessoal ou token; RNF-25 com o filtro no deploy |
+| 1.5 | 05/11/2026 | RNF-31: a rota interna das unidades de avaliação responde sem depender das estatísticas do planner do PostgreSQL, e o histórico sintético do ML deixa de rodar `ANALYZE` depois da carga |
 
 ## 1. Introdução
 
@@ -139,7 +140,7 @@ móvel nativo e integração com agendas externas.
 
 Situação das user stories: 15 Entregue.
 
-Requisitos não funcionais: 30, em [03-requisitos-nao-funcionais.md](03-requisitos-nao-funcionais.md): 28
+Requisitos não funcionais: 31, em [03-requisitos-nao-funcionais.md](03-requisitos-nao-funcionais.md): 29
 Entregue e 2 Em andamento (RNF-05, IP real do cliente provado na produção publicada; e RNF-25, destino
 do backup ligado e restauração provada na VPS).
 
