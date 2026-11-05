@@ -8,6 +8,7 @@ use App\Services\Deploy\ProductionConfigService;
 it('não aponta violação alguma fora de produção, mesmo com todas as chaves inseguras', function (): void {
     config([
         'app.env' => 'local',
+        'database.default' => 'sqlite',
         'app.debug' => true,
         'app.key' => '',
         'clinical.disk' => 'local',
@@ -25,6 +26,7 @@ it('não aponta violação alguma fora de produção, mesmo com todas as chaves 
 it('aponta em produção só as chaves inseguras, deixando de fora as seguras', function (): void {
     config([
         'app.env' => 'production',
+        'database.default' => 'pgsql',
         'app.debug' => false,
         'app.key' => 'base64:chave-de-app',
         'clinical.disk' => 'clinical',
@@ -39,3 +41,17 @@ it('aponta em produção só as chaves inseguras, deixando de fora as seguras', 
     expect(app(ProductionConfigService::class)->violations())
         ->toEqualCanonicalizing([ProductionConfigKey::QueueConnection, ProductionConfigKey::TrialFingerprintKey]);
 });
+
+it('aponta DB_CONNECTION em produção quando o banco não é pgsql', function (string $connection): void {
+    config([
+        'app.env' => 'production',
+        'database.default' => $connection,
+    ]);
+
+    $violatedKeys = array_map(
+        fn (ProductionConfigKey $key): string => $key->value,
+        app(ProductionConfigService::class)->violations(),
+    );
+
+    expect($violatedKeys)->toContain('DB_CONNECTION');
+})->with(['sqlite', 'mysql']);
