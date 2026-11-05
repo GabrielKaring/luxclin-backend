@@ -17,7 +17,8 @@ class BuildMlFeaturesCommand extends Command
 {
     protected $signature = 'ml:build-features
         {--date= : Data de referência do snapshot (YYYY-MM-DD). Sem ela, o dia anterior}
-        {--clinic= : Materializa só esta clínica, em vez da base inteira. Precisa ter a análise preditiva no plano e o acesso não bloqueado}';
+        {--clinic= : Materializa só esta clínica, em vez da base inteira. Precisa ter a análise preditiva no plano e o acesso não bloqueado}
+        {--stale-only : Só as clínicas cuja data vigente foi materializada numa feature_version diferente da atual}';
 
     protected $description = 'Materializa a feature store da análise preditiva na data de referência';
 
@@ -32,7 +33,11 @@ class BuildMlFeaturesCommand extends Command
         $clinic = $this->option('clinic');
 
         try {
-            $result = $build->buildForDate($featureDate, $clinic === null ? null : (string) $clinic);
+            $result = $build->buildForDate(
+                $featureDate,
+                $clinic === null ? null : (string) $clinic,
+                (bool) $this->option('stale-only'),
+            );
         } catch (ClinicNotFoundException|ClinicOutsideFeatureStoreException $e) {
             $this->components->error($e->getMessage());
 
@@ -92,6 +97,10 @@ class BuildMlFeaturesCommand extends Command
     {
         foreach ($result->outcomes as $clinicId => $measure) {
             $this->components->twoColumnDetail($clinicId, $this->describe($measure));
+        }
+
+        foreach ($result->skippedClinicIds as $clinicId) {
+            $this->components->twoColumnDetail($clinicId, sprintf('pulada: sem snapshot ou já na %s', config('ml.feature_version')));
         }
 
         $broken = $result->brokenClinicIds();

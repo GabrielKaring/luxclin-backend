@@ -26,8 +26,17 @@ return [
     | significado: snapshot v1 e v2 não são comparáveis, e o histórico servido
     | precisa ser rematerializado.
     |
+    | v2 → v3: as sequências de procedimento (`ml_procedure_sequences`) deixaram
+    | de contar o que veio nos 180 dias depois da primeira X e passaram a contar
+    | a transição de um dia de atendimento para o seguinte, com âncora em toda
+    | X (ADR 0024 do serviço de ML). O vetor não mudou de significado, mas a
+    | versão é uma só para toda a materialização: a rota do paciente no ML
+    | recusa sequência com versão diferente da do snapshot. O deploy do backend
+    | rematerializa a data vigente que ainda estiver na versão anterior
+    | (`ml:build-features --stale-only`).
+    |
     */
-    'feature_version' => 'v2',
+    'feature_version' => 'v3',
 
     /*
     |--------------------------------------------------------------------------

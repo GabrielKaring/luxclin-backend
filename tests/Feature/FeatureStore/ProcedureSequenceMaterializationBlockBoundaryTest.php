@@ -124,6 +124,7 @@ it('acumula coorte e contagens corretamente quando ela atravessa o corte de bloc
     $fillerIndexes = range(1, BLOCK_BOUNDARY_CHUNK_SIZE - 1);
 
     insertBlockBoundaryVisit($clinic, $fillerIndexes, $procedureZ, $anchor);
+    insertBlockBoundaryVisit($clinic, $fillerIndexes, $procedureZ, $anchor->addDays(10));
     insertBlockBoundaryVisit($clinic, $boundaryIndexes, $procedureX, $anchor);
     insertBlockBoundaryVisit($clinic, $boundaryIndexes, $procedureY, $anchor->addDays(10));
 

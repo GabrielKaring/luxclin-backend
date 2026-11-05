@@ -6,7 +6,10 @@
 #      sync que falha só avisa (::warning:: no stdout, que o job do Actions mostra);
 #   3. grava a tag no .env e recria o serviço (o backend recria app, worker e reverb juntos);
 #   4. espera o health check pela rede interna; sem 2xx ou 3xx no prazo, faz o rollback;
-#   5. publicado o backend, recria o nginx se a config dele mudou desde o carimbo da última recriação.
+#   5. publicado o backend, ml:build-features --stale-only num container efêmero da tag nova, que
+#      rematerializa a feature store da clínica cuja data vigente está noutra feature_version; a falha
+#      só avisa, como a do sync;
+#   6. publicado o backend, recria o nginx se a config dele mudou desde o carimbo da última recriação.
 #
 # Publicar é trocar a tag e a config juntas. O write-env.sh deixa a config publicada em
 # <arquivo>.prev (.env no backend, web.env e ml.env nos outros); a nova já está no lugar porque o
@@ -109,6 +112,17 @@ sync_catalog() {
         log "AVISO: billing:catalog-sync falhou; checkout de preço sem produto no gateway responde 503 até um sync passar"
         printf '::warning title=Catálogo de preços::%s\n' \
             "billing:catalog-sync falhou no deploy de $TAG; rode-o na VPS e confira os preços ativos (docs/deploy.md, seção 14.4)"
+    fi
+}
+
+# Sem rollback e sem mudar a saída: a aplicação já está publicada, e a materialização das 03:10 grava a
+# versão atual de qualquer jeito. Só depois do health: com rollback, a tag anterior serviria a versão nova.
+rematerialize_features() {
+    log "ml:build-features --stale-only"
+    if ! docker compose run --rm --no-deps -T app php artisan ml:build-features --stale-only; then
+        log "AVISO: ml:build-features --stale-only falhou; se parou antes de gravar, o ML recusa as sequências da clínica ainda na feature_version anterior até a materialização passar; se acusou completude abaixo do mínimo, a versão atual já foi gravada"
+        printf '::warning title=Feature store::%s\n' \
+            "ml:build-features --stale-only falhou no deploy de $TAG; leia a saída dele no job e, se parou antes de gravar, rode-o na VPS (docs/deploy.md, seção 14.4)"
     fi
 }
 
@@ -218,6 +232,7 @@ main() {
         rm -f "$ENV_FILE.prev"
         log "publicado"
         if [[ $SERVICE == backend ]]; then
+            rematerialize_features
             refresh_nginx
         fi
         return 0

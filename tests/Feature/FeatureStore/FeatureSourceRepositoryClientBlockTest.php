@@ -93,6 +93,8 @@ it('não traz transição de cliente fora do bloco nem usa seu atendimento como 
     $start = $this->featureDate->subDays(300)->setTime(10, 0);
 
     clientBlockAppointment($this->clinic->id, $clientA->id, $this->professional->id, $this->procedure, $start);
+    clientBlockAppointment($this->clinic->id, $clientA->id, $this->professional->id, $this->procedure, $start->addDays(20));
+    clientBlockAppointment($this->clinic->id, $clientB->id, $this->professional->id, $this->procedure, $start->addHour());
     clientBlockAppointment($this->clinic->id, $clientB->id, $this->professional->id, $procedureY, $start->addDays(5));
 
     $transitions = $this->repository->procedureTransitions(
@@ -102,18 +104,17 @@ it('não traz transição de cliente fora do bloco nem usa seu atendimento como 
         CLIENT_BLOCK_HORIZON_DAYS,
     );
 
-    expect($transitions->pluck('client_id')->unique()->all())->toBe([$clientA->id])
-        ->and($transitions->first()->next_procedure_id)->toBeNull();
-
-    $firstTransitions = $this->repository->firstAppointmentTransitions(
+    $nextDay = $this->repository->nextDayProcedures(
         $this->clinic->id,
         $this->featureDate,
         [$clientA->id],
         CLIENT_BLOCK_HORIZON_DAYS,
     );
 
-    expect($firstTransitions->pluck('client_id')->unique()->all())->toBe([$clientA->id])
-        ->and($firstTransitions->first()->next_procedure_id)->toBeNull();
+    expect($transitions->map(fn (object $row): array => [$row->client_id, $row->next_procedure_id, $row->days_to_next])->all())
+        ->toBe([[$clientA->id, $this->procedure->id, 20]])
+        ->and($nextDay->map(fn (object $row): array => [$row->client_id, $row->next_procedure_id])->all())
+        ->toBe([[$clientA->id, $this->procedure->id]]);
 });
 
 describe('eligibleClients', function (): void {
