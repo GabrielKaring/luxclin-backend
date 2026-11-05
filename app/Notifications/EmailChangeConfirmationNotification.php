@@ -8,10 +8,11 @@ use App\Enums\InvitationContext;
 use App\Notifications\Concerns\LogsDeliveryFailure;
 use App\Notifications\Messages\LuxMailMessage;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
 
-class EmailChangeConfirmationNotification extends Notification implements ShouldQueue
+class EmailChangeConfirmationNotification extends Notification implements ShouldBeEncrypted, ShouldQueue
 {
     use LogsDeliveryFailure, Queueable;
 

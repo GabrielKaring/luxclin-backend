@@ -8,10 +8,11 @@ use App\Notifications\Concerns\LogsDeliveryFailure;
 use App\Notifications\Messages\LuxMailMessage;
 use App\Support\MailMarkdown;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
 
-class ClinicRegistrationConfirmationNotification extends Notification implements ShouldQueue
+class ClinicRegistrationConfirmationNotification extends Notification implements ShouldBeEncrypted, ShouldQueue
 {
     use LogsDeliveryFailure, Queueable;
 

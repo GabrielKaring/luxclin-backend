@@ -2,8 +2,9 @@
 # Publica um serviço na VPS: deploy.sh <backend|web|ml> <tag> [--registry-user <usuário>]
 #
 #   1. pull da imagem nova (com --registry-user, o token do registry chega pela entrada padrão);
-#   2. só no backend, migrate --force e billing:catalog-sync em containers efêmeros da imagem nova; o
-#      sync que falha só avisa (::warning:: no stdout, que o job do Actions mostra);
+#   2. só no backend, migrate --force, billing:catalog-sync e failed-jobs:scrub-pii em containers
+#      efêmeros da imagem nova; o sync e o filtro que falham só avisam (::warning:: no stdout, que o job
+#      do Actions mostra);
 #   3. grava a tag no .env e recria o serviço (o backend recria app, worker e reverb juntos);
 #   4. espera o health check pela rede interna; sem 2xx ou 3xx no prazo, faz o rollback;
 #   5. publicado o backend, ml:build-features --stale-only num container efêmero da tag nova, que
@@ -112,6 +113,15 @@ sync_catalog() {
         log "AVISO: billing:catalog-sync falhou; checkout de preço sem produto no gateway responde 503 até um sync passar"
         printf '::warning title=Catálogo de preços::%s\n' \
             "billing:catalog-sync falhou no deploy de $TAG; rode-o na VPS e confira os preços ativos (docs/deploy.md, seção 14.4)"
+    fi
+}
+
+scrub_failed_jobs() {
+    log "failed-jobs:scrub-pii"
+    if ! env "$TAG_KEY=$TAG" docker compose run --rm --no-deps -T app php artisan failed-jobs:scrub-pii; then
+        log "AVISO: failed-jobs:scrub-pii falhou; linhas antigas do failed_jobs podem guardar dado pessoal na coluna exception"
+        printf '::warning title=failed_jobs::%s\n' \
+            "failed-jobs:scrub-pii falhou no deploy de $TAG; rode-o na VPS (docs/deploy.md, seção 14.4)"
     fi
 }
 
@@ -224,6 +234,7 @@ main() {
         env "$TAG_KEY=$TAG" docker compose run --rm --no-deps -T app migrate \
             || abort 5 "migration falhou; containers, tag e config continuam os publicados"
         sync_catalog
+        scrub_failed_jobs
     fi
 
     env_set .env "$TAG_KEY=$TAG" "${extra[@]}"

@@ -350,6 +350,21 @@ describe('processamento na fila', function (): void {
     });
 });
 
+it('grava na fila o processamento do cadastro cifrado, sem o nome da clínica, o nome e o e-mail do owner nem o IP do aceite em claro', function (): void {
+    config(['queue.default' => 'database']);
+
+    $this->postJson(REGISTER_CLINIC_URL, registerClinicPayload(), ['REMOTE_ADDR' => '203.0.113.42'])->assertStatus(202);
+
+    $payload = json_decode((string) DB::table('jobs')->sole()->payload, true);
+
+    expect($payload['displayName'])->toBe(ProcessClinicRegistration::class)
+        ->and($payload['data']['command'])
+        ->not->toContain('maria.souza@clinicabelapele.app.br')
+        ->not->toContain('Maria Souza')
+        ->not->toContain('Clínica Bela Pele')
+        ->not->toContain('203.0.113.42');
+});
+
 describe('reenvio do cadastro pendente', function (): void {
     it('substitui a intenção pendente do endereço, renovando prazo e aceite, e só o link mais recente abre a sessão', function (): void {
         PassportProxyClient::configure();

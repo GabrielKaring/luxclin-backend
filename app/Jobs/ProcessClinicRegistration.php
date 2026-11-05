@@ -6,13 +6,14 @@ namespace App\Jobs;
 
 use App\Services\Clinic\ClinicRegistrationService;
 use Carbon\CarbonInterface;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
 /**
  * Leva para fora da requisição tudo o que depende de o endereço já ter conta.
  */
-class ProcessClinicRegistration implements ShouldQueue
+class ProcessClinicRegistration implements ShouldBeEncrypted, ShouldQueue
 {
     use Queueable;
 

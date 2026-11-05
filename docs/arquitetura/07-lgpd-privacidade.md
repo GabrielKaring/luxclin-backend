@@ -287,9 +287,10 @@ há como ligá-las à clínica sem guardar o e-mail em claro, que é o que o res
 `activitylog.delete_records_older_than_days` está em 365, mas o `activitylog:clean` não é agendado,
 então hoje essas linhas não têm descarte por idade.
 
-O mesmo vale para os endereços em `undeliverable_addresses`, tabela global, e para os payloads de
-`failed_jobs` — inclusive o do `ProcessClinicRegistration`, que leva o que o formulário de cadastro
-público recebeu, com o IP do aceite. A lista completa do que sobra está no documento 18.
+O mesmo vale para os endereços em `undeliverable_addresses`, tabela global, e para as linhas de
+`failed_jobs`. O payload dos jobs e das notificações com dado pessoal vai cifrado (seção "Jobs que
+falham"), e só é legível com a `APP_KEY`; o das linhas gravadas antes da cifra continua em claro.
+A lista completa do que sobra está no documento 18.
 
 As impressões de quem já passou pelo Luxclin (`trial_fingerprints`) também ficam, de propósito. Cada linha é
 o HMAC-SHA256 do e-mail do owner que criou a clínica ou do CNPJ informado, com chave própria
@@ -318,6 +319,40 @@ então a eliminação da clínica a leva junto; a que vence sem confirmação é
 `portal:discard-expired-registrations`, com a mesma folga de no máximo um dia. O payload do
 `ProcessPortalRegistration`, que leva o CPF, é cifrado na fila (`ShouldBeEncrypted`), então o que
 sobra em `failed_jobs` não é legível sem a `APP_KEY`.
+
+## Jobs que falham
+
+Job que esgota as tentativas deixa no `failed_jobs` o payload serializado e a exceção. Os dois
+levavam dado pessoal, e cada um tem a sua barreira:
+
+- **O payload é cifrado** (`ShouldBeEncrypted`) em todo job e notificação enfileirada que leva dado
+  pessoal ou token: o `ProcessClinicRegistration` (nome da clínica, nome e e-mail de quem será o
+  owner e o IP do aceite), o `ProcessPortalRegistration` (o CPF) e as notificações
+  `InviteUserNotification`, `ClinicOnboardingNotification`,
+  `ClinicRegistrationConfirmationNotification`, `PortalRegistrationConfirmationNotification`,
+  `PasswordResetNotification`, `LoginLockedNotification`, `EmailChangeConfirmationNotification`,
+  `EmailChangeRequestedNotification`, `ClinicRegistrationAccountExistsNotification`,
+  `PortalRegistrationAccountExistsNotification`, `PasswordChangedNotification`,
+  `TrialDeletionWarningNotification` e `OperatorAlertNotification`. O token de redefinição de senha,
+  de convite ou de confirmação é credencial, e legível no `failed_jobs` daria acesso à conta enquanto
+  não vence. O `QueuedNotificationEncryptionArchitectureTest` reprova notificação enfileirada com
+  propriedade de destinatário, e-mail ou token sem a cifra. Ficam sem cifra os jobs e as notificações
+  que levam só ids, nome de clínica e valores. Job enfileirado sem cifra antes da mudança continua
+  sendo lido, porque o Laravel só decifra o payload que foi cifrado.
+- **A exceção é filtrada antes de gravar.** Uma `QueryException` traz o SQL com os bindings (nome,
+  CPF, telefone, e-mail, observações) e o bloco `DETAIL` do Postgres com o valor conflitante ou a
+  linha recusada, que pode ocupar várias linhas. O `PiiScrubbingFailedJobProvider`, que decora o
+  `queue.failer`, grava a exceção com a classe, o SQLSTATE, a constraint, a origem e o stack trace,
+  sem o SQL depois de `, SQL: `, sem o bloco `DETAIL`/`CONTEXT`/`HINT` inteiro e sem os argumentos
+  das chamadas no trace ([documento 15](15-observabilidade.md), "RN 01"). As linhas gravadas antes do
+  filtro passam pelo `failed-jobs:scrub-pii`, que o `deploy.sh` roda a cada publicação: ele reescreve
+  só a coluna `exception` com o mesmo filtro e não apaga nenhuma linha; o limite dele sobre texto já
+  gravado está no documento 15.
+
+O payload das linhas gravadas antes da cifra **não** é reescrito: reescrevê-lo mudaria um job que
+ainda pode ser reprocessado. Ele sai do `failed_jobs` quando o job é reprocessado ou apagado. O
+`queue:retry` tira a linha da tabela, mas devolve à fila o payload como foi gravado, sem cifra: se o
+job falhar de novo, ele volta ao `failed_jobs` em claro.
 
 ## Assinatura e cobrança
 

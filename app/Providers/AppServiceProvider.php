@@ -35,6 +35,7 @@ use App\Repositories\Contracts\CommissionRepositoryInterface;
 use App\Repositories\Contracts\ConflictBlockedEventRepositoryInterface;
 use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
 use App\Repositories\Contracts\EquipmentRepositoryInterface;
+use App\Repositories\Contracts\FailedJobRepositoryInterface;
 use App\Repositories\Contracts\FeatureSnapshotRepositoryInterface;
 use App\Repositories\Contracts\FeatureSourceRepositoryInterface;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
@@ -85,6 +86,7 @@ use App\Repositories\Eloquent\CommissionRepository;
 use App\Repositories\Eloquent\ConflictBlockedEventRepository;
 use App\Repositories\Eloquent\DataSubjectRequestRepository;
 use App\Repositories\Eloquent\EquipmentRepository;
+use App\Repositories\Eloquent\FailedJobRepository;
 use App\Repositories\Eloquent\FeatureSnapshotRepository;
 use App\Repositories\Eloquent\FeatureSourceRepository;
 use App\Repositories\Eloquent\InvitationTokenRepository;
@@ -119,6 +121,7 @@ use App\Services\Billing\Contracts\PaymentGatewayInterface;
 use App\Services\Billing\EntitlementService;
 use App\Services\Mail\Contracts\MxResolverInterface;
 use App\Services\Mail\DnsMxResolver;
+use App\Services\Observability\PiiScrubbingFailedJobProvider;
 use App\Services\Pdf\Contracts\PdfRendererInterface;
 use App\Services\Pdf\DompdfRenderer;
 use App\Services\Queue\WorkerHeartbeatService;
@@ -128,6 +131,7 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Events\MessageSent;
+use Illuminate\Queue\Failed\FailedJobProviderInterface;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
@@ -192,6 +196,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(ProcedureSequenceRepositoryInterface::class, ProcedureSequenceRepository::class);
         $this->app->bind(SetupGuideRepositoryInterface::class, SetupGuideRepository::class);
         $this->app->bind(MailUsageRepositoryInterface::class, MailUsageRepository::class);
+        $this->app->bind(FailedJobRepositoryInterface::class, FailedJobRepository::class);
 
         $this->app->bind(MxResolverInterface::class, DnsMxResolver::class);
         $this->app->bind(PdfRendererInterface::class, DompdfRenderer::class);
@@ -201,6 +206,8 @@ class AppServiceProvider extends ServiceProvider
 
         $this->app->singleton(WorkerHeartbeatService::class);
         $this->app->scoped(EntitlementService::class);
+
+        $this->app->extend('queue.failer', fn (FailedJobProviderInterface $failer): PiiScrubbingFailedJobProvider => new PiiScrubbingFailedJobProvider($failer));
     }
 
     public function boot(): void
