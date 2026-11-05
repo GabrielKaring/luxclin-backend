@@ -28,8 +28,8 @@ class NextProcedureController extends Controller
         'procedure_name' => 'Limpeza de pele',
         'age_band' => '25-34',
         'feature_date' => '2026-09-27',
-        'feature_version' => 'v2',
-        'model_version' => 'age-band-sequence-0.2.0',
+        'feature_version' => 'v3',
+        'model_version' => 'age-band-sequence-0.3.0',
         'horizon_days' => 180,
         'cohort_size' => 24,
         'low_confidence' => false,
@@ -46,7 +46,7 @@ class NextProcedureController extends Controller
                 'evidence' => [
                     'share_percent' => 41.7,
                     'sample_size' => 24,
-                    'summary' => 'De 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica, 41.7% fizeram Peeling em cerca de 31 dias.',
+                    'summary' => 'De 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica e voltaram, 41.7% fizeram Peeling no atendimento seguinte, em cerca de 31 dias.',
                 ],
             ],
         ],
@@ -66,8 +66,8 @@ class NextProcedureController extends Controller
     #[Response(['data' => [
         'client_id' => '01900000-0000-7000-8000-000000000010',
         'feature_date' => '2026-09-27',
-        'feature_version' => 'v2',
-        'model_version' => 'age-band-sequence-0.2.0',
+        'feature_version' => 'v3',
+        'model_version' => 'age-band-sequence-0.3.0',
         'age_band' => '25-34',
         'missing_age' => false,
         'below_minimum_age' => false,
@@ -91,7 +91,7 @@ class NextProcedureController extends Controller
                 'evidence' => [
                     'share_percent' => 41.7,
                     'sample_size' => 24,
-                    'summary' => 'De 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica, 41.7% fizeram Peeling em cerca de 31 dias.',
+                    'summary' => 'De 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica e voltaram, 41.7% fizeram Peeling no atendimento seguinte, em cerca de 31 dias.',
                 ],
             ],
             [
@@ -107,7 +107,7 @@ class NextProcedureController extends Controller
                 'evidence' => [
                     'share_percent' => 20.0,
                     'sample_size' => 120,
-                    'summary' => 'De 120 pacientes atendidas que fizeram Limpeza de pele nesta clínica, 20.0% fizeram Microagulhamento em cerca de 55 dias.',
+                    'summary' => 'De 120 pacientes atendidas que fizeram Limpeza de pele nesta clínica e voltaram, 20.0% fizeram Microagulhamento no atendimento seguinte, em cerca de 55 dias.',
                 ],
             ],
         ],

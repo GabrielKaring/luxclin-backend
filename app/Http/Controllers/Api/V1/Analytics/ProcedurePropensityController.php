@@ -26,7 +26,7 @@ class ProcedurePropensityController extends Controller
     #[Response(['data' => [
         'age_band' => '25-34',
         'feature_date' => '2026-09-27',
-        'feature_version' => 'v2',
+        'feature_version' => 'v3',
         'model_version' => 'age-band-popularity-0.1.0',
         'low_confidence' => false,
         'recommendations' => [
@@ -57,7 +57,7 @@ class ProcedurePropensityController extends Controller
     #[Response(['data' => [
         'client_id' => '01900000-0000-7000-8000-000000000010',
         'feature_date' => '2026-09-27',
-        'feature_version' => 'v2',
+        'feature_version' => 'v3',
         'model_version' => 'age-band-popularity-0.1.0',
         'age_band' => '25-34',
         'missing_age' => false,

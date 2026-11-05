@@ -10,11 +10,13 @@ readonly class FeatureStoreBuildData
 {
     /**
      * @param  array<string, FeatureCompletenessData>  $outcomes  medida por clínica
+     * @param  list<string>  $skippedClinicIds  clínicas puladas pelo `--stale-only`
      */
     public function __construct(
         public CarbonImmutable $featureDate,
         public float $threshold,
         public array $outcomes,
+        public array $skippedClinicIds = [],
     ) {}
 
     public function clinicsCount(): int

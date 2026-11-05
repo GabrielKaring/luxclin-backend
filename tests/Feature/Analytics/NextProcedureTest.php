@@ -46,7 +46,7 @@ function nextProcedureEvidence(): array
     return [
         'share_percent' => 40.0,
         'sample_size' => 25,
-        'summary' => 'De 25 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica, 40.0% fizeram Peeling em cerca de 30 dias.',
+        'summary' => 'De 25 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica e voltaram, 40.0% fizeram Peeling no atendimento seguinte, em cerca de 30 dias.',
     ];
 }
 

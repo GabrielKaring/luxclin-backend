@@ -28,6 +28,10 @@ interface FeatureSourceRepositoryInterface
     public function procedureHistory(string $clinicId, CarbonImmutable $featureDate, array $clientIds): Collection;
 
     /**
+     * Os pares (X, Y) das transições de cada cliente: X concluído num dia de atendimento e Y no dia
+     * de atendimento seguinte dela, os dois até o corte e a no máximo `$horizonDays` dias. Uma linha
+     * por (cliente, X, Y), com os dias da transição X→Y mais recente dela.
+     *
      * @param  list<string>  $clientIds
      */
     public function procedureTransitions(
@@ -38,9 +42,12 @@ interface FeatureSourceRepositoryInterface
     ): Collection;
 
     /**
+     * Os procedimentos do dia seguinte de qualquer transição da cliente, qualquer que seja o
+     * procedimento do dia anterior: a base do lift. Uma linha por (cliente, Y).
+     *
      * @param  list<string>  $clientIds
      */
-    public function firstAppointmentTransitions(
+    public function nextDayProcedures(
         string $clinicId,
         CarbonImmutable $featureDate,
         array $clientIds,

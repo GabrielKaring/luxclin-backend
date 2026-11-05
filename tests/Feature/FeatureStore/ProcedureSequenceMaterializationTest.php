@@ -80,36 +80,43 @@ function sequenceScenario(object $test): array
 {
     $t0 = $test->anchor;
 
-    $a = sequenceUser($test->clinic->id, SEQUENCE_BIRTH_25_TO_34);
-    sequenceVisit($test, $a, $test->procedureX, $t0);
-    sequenceVisit($test, $a, $test->procedureY, $t0->addDays(10));
-    sequenceVisit($test, $a, $test->procedureZ, $t0->addDays(20));
-    sequenceVisit($test, $a, $test->procedureY, $t0->addDays(50));
+    $xThreeTimesWithReturns = sequenceUser($test->clinic->id, SEQUENCE_BIRTH_25_TO_34);
+    sequenceVisit($test, $xThreeTimesWithReturns, $test->procedureX, $t0);
+    sequenceVisit($test, $xThreeTimesWithReturns, $test->procedureY, $t0->addDays(10));
+    sequenceVisit($test, $xThreeTimesWithReturns, $test->procedureX, $t0->addDays(20));
+    sequenceVisit($test, $xThreeTimesWithReturns, $test->procedureY, $t0->addDays(50));
+    sequenceVisit($test, $xThreeTimesWithReturns, $test->procedureX, $t0->addDays(60));
+    sequenceVisit($test, $xThreeTimesWithReturns, $test->procedureZ, $t0->addDays(70));
 
-    $b = sequenceUser($test->clinic->id, SEQUENCE_BIRTH_25_TO_34);
-    sequenceVisit($test, $b, $test->procedureX, $t0);
-    sequenceVisit($test, $b, $test->procedureY, $t0->addDays(20));
+    $ySameDayAsX = sequenceUser($test->clinic->id, SEQUENCE_BIRTH_25_TO_34);
+    sequenceVisit($test, $ySameDayAsX, $test->procedureX, $t0->setTime(11, 0));
+    sequenceVisit($test, $ySameDayAsX, $test->procedureY, $t0->setTime(15, 0));
+    sequenceVisit($test, $ySameDayAsX, $test->procedureZ, $t0->addDays(20));
 
-    $c = sequenceUser($test->clinic->id, SEQUENCE_BIRTH_35_TO_44);
-    sequenceVisit($test, $c, $test->procedureX, $t0);
-    sequenceVisit($test, $c, $test->procedureY, $t0->addDays(30));
-    sequenceVisit($test, $c, $test->procedureX, $t0->addDays(40));
+    $returnBeyondHorizon = sequenceUser($test->clinic->id, SEQUENCE_BIRTH_25_TO_34);
+    sequenceVisit($test, $returnBeyondHorizon, $test->procedureX, $t0->setTime(12, 0));
+    sequenceVisit($test, $returnBeyondHorizon, $test->procedureY, $t0->addDays(181));
 
-    $d = sequenceUser($test->clinic->id, SEQUENCE_BIRTH_35_TO_44);
-    sequenceVisit($test, $d, $test->procedureX, $t0);
-    sequenceVisit($test, $d, $test->procedureY, $t0->addDays(40));
+    $xThenX = sequenceUser($test->clinic->id, SEQUENCE_BIRTH_35_TO_44);
+    sequenceVisit($test, $xThenX, $test->procedureX, $t0->setTime(13, 0));
+    sequenceVisit($test, $xThenX, $test->procedureX, $t0->addDays(40));
+
+    $withoutReturn = sequenceUser($test->clinic->id, SEQUENCE_BIRTH_35_TO_44);
+    sequenceVisit($test, $withoutReturn, $test->procedureX, $t0->setTime(14, 0));
+
+    $withoutX = sequenceUser($test->clinic->id, SEQUENCE_BIRTH_35_TO_44);
+    sequenceVisit($test, $withoutX, $test->procedureZ, $t0->setTime(16, 0));
+    sequenceVisit($test, $withoutX, $test->procedureY, $t0->addDays(5));
 
     $withoutBirthDate = sequenceUser($test->clinic->id, null);
-    sequenceVisit($test, $withoutBirthDate, $test->procedureX, $t0);
-
-    $yBeforeX = sequenceUser($test->clinic->id, SEQUENCE_BIRTH_25_TO_34);
-    sequenceVisit($test, $yBeforeX, $test->procedureY, $t0->subDays(10));
-    sequenceVisit($test, $yBeforeX, $test->procedureX, $t0);
+    sequenceVisit($test, $withoutBirthDate, $test->procedureX, $t0->setTime(17, 0));
+    sequenceVisit($test, $withoutBirthDate, $test->procedureZ, $t0->addDays(40));
 
     $turnsBandAfterFeatureDate = sequenceUser($test->clinic->id, SEQUENCE_BIRTH_TURNS_25_AFTER_FEATURE_DATE);
-    sequenceVisit($test, $turnsBandAfterFeatureDate, $test->procedureX, $t0);
+    sequenceVisit($test, $turnsBandAfterFeatureDate, $test->procedureX, $t0->setTime(18, 0));
+    sequenceVisit($test, $turnsBandAfterFeatureDate, $test->procedureX, $t0->addDays(20)->setTime(18, 0));
 
-    return compact('a', 'b', 'c', 'd', 'withoutBirthDate', 'yBeforeX', 'turnsBandAfterFeatureDate');
+    return compact('xThreeTimesWithReturns', 'ySameDayAsX', 'returnBeyondHorizon', 'xThenX', 'withoutReturn', 'withoutX', 'withoutBirthDate', 'turnsBandAfterFeatureDate');
 }
 
 function sequenceRow(string $clinicId, CarbonImmutable $featureDate, ?AgeBand $band, string $procedureId): ?ProcedureSequence
@@ -126,30 +133,26 @@ function sequenceRow(string $clinicId, CarbonImmutable $featureDate, ?AgeBand $b
         ->first();
 }
 
-it('grava a linha geral de X com coorte, base, contagens por próximo procedimento, percentis de dias e ordenação por contagem e id', function (): void {
+it('grava a linha geral de X com a coorte em pacientes distintas com transição a partir de X, a base em quem tem qualquer transição, uma contagem por paciente em cada próximo e os dias da transição mais recente', function (): void {
     sequenceScenario($this);
 
     $this->service->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0);
 
     $row = sequenceRow($this->clinic->id, $this->featureDate, null, $this->procedureX->id);
 
-    $tiedByOne = collect([
-        ['procedure_id' => $this->procedureX->id, 'patients_count' => 1, 'band_count' => 2, 'days_p25' => 40.0, 'days_median' => 40.0, 'days_p75' => 40.0],
-        ['procedure_id' => $this->procedureZ->id, 'patients_count' => 1, 'band_count' => 1, 'days_p25' => 20.0, 'days_median' => 20.0, 'days_p75' => 20.0],
-    ])->sortBy('procedure_id')->values()->all();
-
     expect($row)->not->toBeNull()
         ->and($row->feature_version)->toBe((string) config('ml.feature_version'))
         ->and($row->horizon_days)->toBe(180)
-        ->and($row->cohort_size)->toBe(7)
-        ->and($row->band_size)->toBe(7)
+        ->and($row->cohort_size)->toBe(5)
+        ->and($row->band_size)->toBe(6)
         ->and($row->next_procedures)->toEqual([
-            ['procedure_id' => $this->procedureY->id, 'patients_count' => 4, 'band_count' => 4, 'days_p25' => 17.5, 'days_median' => 25.0, 'days_p75' => 32.5],
-            ...$tiedByOne,
+            ['procedure_id' => $this->procedureZ->id, 'patients_count' => 3, 'band_count' => 3, 'days_p25' => 15.0, 'days_median' => 20.0, 'days_p75' => 30.0],
+            ['procedure_id' => $this->procedureX->id, 'patients_count' => 2, 'band_count' => 3, 'days_p25' => 25.0, 'days_median' => 30.0, 'days_p75' => 35.0],
+            ['procedure_id' => $this->procedureY->id, 'patients_count' => 1, 'band_count' => 2, 'days_p25' => 30.0, 'days_median' => 30.0, 'days_p75' => 30.0],
         ]);
 });
 
-it('grava linha de faixa só para as faixas com paciente, pela idade na feature_date, deixando quem não tem nascimento apenas no geral', function (): void {
+it('grava linha de faixa só para as faixas com transição a partir de X, pela idade na feature_date, deixando quem não tem nascimento apenas no geral', function (): void {
     sequenceScenario($this);
 
     $this->service->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0);
@@ -167,10 +170,31 @@ it('grava linha de faixa só para as faixas com paciente, pela idade na feature_
     $band18 = sequenceRow($this->clinic->id, $this->featureDate, AgeBand::From18To24, $this->procedureX->id);
 
     expect($bandsOfX)->toBe([null, AgeBand::From18To24->value, AgeBand::From25To34->value, AgeBand::From35To44->value])
-        ->and([$band25->cohort_size, $band25->band_size])->toBe([3, 3])
-        ->and(collect($band25->next_procedures)->firstWhere('procedure_id', $this->procedureY->id)['patients_count'])->toBe(2)
-        ->and([$band35->cohort_size, $band35->band_size])->toBe([2, 2])
-        ->and([$band18->cohort_size, $band18->band_size, $band18->next_procedures])->toBe([1, 1, []]);
+        ->and([$band25->cohort_size, $band25->band_size])->toBe([2, 2])
+        ->and(collect($band25->next_procedures)->pluck('patients_count', 'procedure_id')->all())
+        ->toEqual([$this->procedureZ->id => 2, $this->procedureY->id => 1])
+        ->and([$band35->cohort_size, $band35->band_size])->toBe([1, 2])
+        ->and(collect($band35->next_procedures)->map(fn (array $next): array => [$next['procedure_id'], $next['patients_count'], $next['band_count']])->all())
+        ->toBe([[$this->procedureX->id, 1, 1]])
+        ->and([$band18->cohort_size, $band18->band_size, $band18->next_procedures[0]['days_median']])->toEqual([1, 1, 20]);
+});
+
+it('mantém band_size maior ou igual a cohort_size e band_count maior ou igual a patients_count em todas as linhas', function (): void {
+    sequenceScenario($this);
+
+    $this->service->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0);
+
+    $rows = ProcedureSequence::query()->where('clinic_id', $this->clinic->id)->get();
+
+    expect($rows->count())->toBeGreaterThan(4);
+
+    foreach ($rows as $row) {
+        expect($row->band_size)->toBeGreaterThanOrEqual($row->cohort_size);
+
+        foreach ($row->next_procedures as $next) {
+            expect($next['band_count'])->toBeGreaterThanOrEqual($next['patients_count']);
+        }
+    }
 });
 
 it('deixa fora de todas as contagens cliente anonimizada, com pedido de exclusão ou sem papel de cliente', function (): void {
@@ -198,23 +222,23 @@ it('deixa fora de todas as contagens cliente anonimizada, com pedido de exclusã
         ->and(ProcedureSequence::query()->where('age_band', AgeBand::From35To44->value)->exists())->toBeFalse();
 });
 
-it('conta quem fez X exatamente 180 dias antes da feature_date, mesmo no fim do dia, e censura quem fez a 179 dias, na coorte e na base', function (): void {
-    $observable = sequenceUser($this->clinic->id, SEQUENCE_BIRTH_25_TO_34);
-    sequenceVisit($this, $observable, $this->procedureX, $this->featureDate->subDays(180)->setTime(23, 30));
-    sequenceVisit($this, $observable, $this->procedureY, $this->featureDate->subDays(170));
+it('conta a transição de X feito perto da feature_date com retorno até o fim dela, e não a de retorno no dia seguinte, na coorte e na base', function (): void {
+    $returnedOnFeatureDate = sequenceUser($this->clinic->id, SEQUENCE_BIRTH_25_TO_34);
+    sequenceVisit($this, $returnedOnFeatureDate, $this->procedureX, $this->featureDate->subDays(10)->setTime(10, 0));
+    sequenceVisit($this, $returnedOnFeatureDate, $this->procedureY, $this->featureDate->setTime(23, 30));
 
-    $censored = sequenceUser($this->clinic->id, SEQUENCE_BIRTH_25_TO_34);
-    sequenceVisit($this, $censored, $this->procedureX, $this->featureDate->subDays(179)->setTime(8, 0));
-    sequenceVisit($this, $censored, $this->procedureY, $this->featureDate->subDays(169));
+    $returnedAfterFeatureDate = sequenceUser($this->clinic->id, SEQUENCE_BIRTH_25_TO_34);
+    sequenceVisit($this, $returnedAfterFeatureDate, $this->procedureX, $this->featureDate->subDays(3)->setTime(10, 0));
+    sequenceVisit($this, $returnedAfterFeatureDate, $this->procedureY, $this->featureDate->addDay()->setTime(0, 30));
 
     $this->service->materializeForClinic($this->clinic->id, $this->featureDate, minHistoryDays: 0);
 
     $general = sequenceRow($this->clinic->id, $this->featureDate, null, $this->procedureX->id);
 
     expect([$general->cohort_size, $general->band_size])->toBe([1, 1])
-        ->and($general->next_procedures)->toHaveCount(1)
-        ->and($general->next_procedures[0]['patients_count'])->toBe(1)
-        ->and($general->next_procedures[0]['band_count'])->toBe(1);
+        ->and($general->next_procedures)->toEqual([
+            ['procedure_id' => $this->procedureY->id, 'patients_count' => 1, 'band_count' => 1, 'days_p25' => 10.0, 'days_median' => 10.0, 'days_p75' => 10.0],
+        ]);
 });
 
 it('substitui as linhas da mesma clínica e data ao materializar de novo, sem duplicar nem tocar outra data ou outra clínica', function (): void {
@@ -223,7 +247,8 @@ it('substitui as linhas da mesma clínica e data ao materializar de novo, sem du
     sequenceVisit($this, $stays, $this->procedureY, $this->anchor->addDays(10));
 
     $leaves = sequenceUser($this->clinic->id, null);
-    $leavingVisit = sequenceVisit($this, $leaves, $this->procedureZ, $this->anchor);
+    $leavingVisit = sequenceVisit($this, $leaves, $this->procedureZ, $this->anchor->setTime(11, 0));
+    sequenceVisit($this, $leaves, $this->procedureY, $this->anchor->addDays(20));
 
     $otherDate = ProcedureSequence::factory()->on($this->featureDate->subDay())->create([
         'clinic_id' => $this->clinic->id,
@@ -242,9 +267,7 @@ it('substitui as linhas da mesma clínica e data ao materializar de novo, sem du
         ->whereDate('feature_date', $this->featureDate->toDateString())
         ->get();
 
-    expect($sameDate->pluck('procedure_id')->sort()->values()->all())
-        ->toBe(collect([$this->procedureX->id, $this->procedureY->id])->sort()->values()->all())
-        ->and($sameDate)->toHaveCount(2)
+    expect($sameDate->pluck('procedure_id')->all())->toBe([$this->procedureX->id])
         ->and(ProcedureSequence::query()->whereKey($otherDate->id)->exists())->toBeTrue()
         ->and(ProcedureSequence::query()->whereKey($otherClinic->id)->exists())->toBeTrue();
 });

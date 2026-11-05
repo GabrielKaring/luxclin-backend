@@ -60,9 +60,9 @@ function mlFeatureStoreConfig(array $overrides = []): array
     }
 }
 
-it('fixa o feature_version em v2 e ignora variável de ambiente', function (): void {
-    expect(mlFeatureStoreConfig()['feature_version'])->toBe('v2')
-        ->and(mlFeatureStoreConfig(['ML_FEATURE_VERSION' => 'nunca-produzido-pelo-codigo'])['feature_version'])->toBe('v2');
+it('fixa o feature_version em v3 e ignora variável de ambiente', function (): void {
+    expect(mlFeatureStoreConfig()['feature_version'])->toBe('v3')
+        ->and(mlFeatureStoreConfig(['ML_FEATURE_VERSION' => 'nunca-produzido-pelo-codigo'])['feature_version'])->toBe('v3');
 });
 
 it('parte de 0.8 de completude mínima e 90 dias de histórico mínimo, ambos tipados', function (): void {

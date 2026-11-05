@@ -35,10 +35,11 @@ function transitionsAppointment(
     CarbonImmutable $startsAt,
     AppointmentStatus $status = AppointmentStatus::Completed,
     ?string $clinicId = null,
+    ?User $client = null,
 ): Appointment {
     return Appointment::factory()->create([
         'clinic_id' => $clinicId ?? $test->clinic->id,
-        'client_id' => $test->client->id,
+        'client_id' => ($client ?? $test->client)->id,
         'professional_id' => $test->professional->id,
         'procedure_id' => $procedure->id,
         'starts_at' => $startsAt,
@@ -48,154 +49,152 @@ function transitionsAppointment(
 }
 
 /**
- * @return list<array{0: string, 1: ?string, 2: ?int}>
+ * @return list<array{0: string, 1: string, 2: int}>
  */
 function transitionTriples(Collection $rows): array
 {
-    return $rows
+    return sortedTriples($rows
         ->map(fn (object $row): array => [$row->procedure_id, $row->next_procedure_id, $row->days_to_next])
-        ->sortBy(fn (array $triple): string => $triple[0].'|'.($triple[1] ?? ''))
-        ->values()
-        ->all();
+        ->all());
 }
 
 /**
- * @param  list<array{0: string, 1: ?string, 2: ?int}>  $triples
- * @return list<array{0: string, 1: ?string, 2: ?int}>
+ * @param  list<array{0: string, 1: string, 2: int}>  $triples
+ * @return list<array{0: string, 1: string, 2: int}>
  */
 function sortedTriples(array $triples): array
 {
     return collect($triples)
-        ->sortBy(fn (array $triple): string => $triple[0].'|'.($triple[1] ?? ''))
+        ->sortBy(fn (array $triple): string => $triple[0].'|'.$triple[1])
         ->values()
         ->all();
 }
 
+function transitionsOf(object $test, ?array $clientIds = null): Collection
+{
+    return $test->repository->procedureTransitions(
+        $test->clinic->id,
+        $test->featureDate,
+        $clientIds ?? [$test->client->id],
+        TRANSITIONS_HORIZON_DAYS,
+    );
+}
+
 describe('procedureTransitions', function (): void {
-    it('liga cada procedimento à primeira ocorrência posterior de cada outro, uma linha por par, contando a repetição do próprio procedimento', function (): void {
+    it('liga todo procedimento de um dia de atendimento a cada procedimento do dia de atendimento seguinte, sem tomar o procedimento extra do mesmo dia nem o de um retorno posterior como próximo', function (): void {
         $start = $this->featureDate->subDays(300)->setTime(10, 0);
-        $x = $this->procedureX->id;
-        $y = $this->procedureY->id;
+
+        transitionsAppointment($this, $this->procedureX, $start);
+        transitionsAppointment($this, $this->procedureY, $start->setTime(15, 0));
+        transitionsAppointment($this, $this->procedureZ, $start->addDays(10));
+        transitionsAppointment($this, $this->procedureY, $start->addDays(20));
+
+        expect(transitionTriples(transitionsOf($this)))->toBe(sortedTriples([
+            [$this->procedureX->id, $this->procedureZ->id, 10],
+            [$this->procedureY->id, $this->procedureZ->id, 10],
+            [$this->procedureZ->id, $this->procedureY->id, 10],
+        ]))
+            ->and(transitionsOf($this)->pluck('client_id')->unique()->all())->toBe([$this->client->id]);
+    });
+
+    it('devolve uma linha por paciente e par, com os dias da transição mais recente, e conta a repetição do próprio procedimento', function (): void {
+        $start = $this->featureDate->subDays(300)->setTime(10, 0);
 
         transitionsAppointment($this, $this->procedureX, $start);
         transitionsAppointment($this, $this->procedureY, $start->addDays(10));
         transitionsAppointment($this, $this->procedureX, $start->addDays(20));
-        transitionsAppointment($this, $this->procedureY, $start->addDays(30));
+        transitionsAppointment($this, $this->procedureY, $start->addDays(50));
+        transitionsAppointment($this, $this->procedureY, $start->addDays(57));
 
-        $rows = $this->repository->procedureTransitions($this->clinic->id, $this->featureDate, [$this->client->id], TRANSITIONS_HORIZON_DAYS);
-
-        expect(transitionTriples($rows))->toBe(sortedTriples([
-            [$x, $y, 10],
-            [$x, $x, 20],
-            [$y, $x, 10],
-            [$y, $y, 20],
-        ]))
-            ->and($rows->pluck('client_id')->unique()->all())->toBe([$this->client->id])
-            ->and(CarbonImmutable::parse($rows->firstWhere('procedure_id', $x)->first_done_at)->equalTo($start))->toBeTrue()
-            ->and(CarbonImmutable::parse($rows->firstWhere('procedure_id', $y)->first_done_at)->equalTo($start->addDays(10)))->toBeTrue();
+        expect(transitionTriples(transitionsOf($this)))->toBe(sortedTriples([
+            [$this->procedureX->id, $this->procedureY->id, 30],
+            [$this->procedureY->id, $this->procedureX->id, 10],
+            [$this->procedureY->id, $this->procedureY->id, 7],
+        ]));
     });
 
-    it('conta o procedimento no dia 180 de calendário e descarta o do dia 181, independentemente da hora', function (): void {
-        $start = $this->featureDate->subDays(400)->setTime(10, 0);
+    it('conta o retorno no dia 180 de calendário e não o do dia 181, independentemente da hora', function (): void {
+        $start = $this->featureDate->subDays(500)->setTime(10, 0);
 
         transitionsAppointment($this, $this->procedureX, $start);
-        transitionsAppointment($this, $this->procedureY, $start->addDays(180)->setTime(15, 0));
-        transitionsAppointment($this, $this->procedureZ, $start->addDays(181)->setTime(8, 0));
+        transitionsAppointment($this, $this->procedureY, $start->addDays(180)->setTime(23, 30));
+        transitionsAppointment($this, $this->procedureZ, $start->addDays(361)->setTime(8, 0));
 
-        $rows = $this->repository->procedureTransitions($this->clinic->id, $this->featureDate, [$this->client->id], TRANSITIONS_HORIZON_DAYS);
-
-        expect(transitionTriples($rows))->toBe(sortedTriples([
+        expect(transitionTriples(transitionsOf($this)))->toBe([
             [$this->procedureX->id, $this->procedureY->id, 180],
-            [$this->procedureY->id, $this->procedureZ->id, 1],
-            [$this->procedureZ->id, null, null],
-        ]));
+        ]);
     });
 
-    it('mantém numa linha com próximo e dias nulos quem só fez outro procedimento fora do horizonte', function (): void {
-        $start = $this->featureDate->subDays(400)->setTime(10, 0);
-
-        transitionsAppointment($this, $this->procedureX, $start);
-        transitionsAppointment($this, $this->procedureY, $start->addDays(200));
-
-        $rows = $this->repository->procedureTransitions($this->clinic->id, $this->featureDate, [$this->client->id], TRANSITIONS_HORIZON_DAYS);
-
-        expect(transitionTriples($rows))->toBe(sortedTriples([
-            [$this->procedureX->id, null, null],
-            [$this->procedureY->id, null, null],
-        ]));
-    });
-
-    it('conta o atendimento no próprio dia da feature_date e ignora o do dia seguinte', function (): void {
+    it('conta o retorno no próprio dia da feature_date e ignora o atendimento do dia seguinte', function (): void {
         transitionsAppointment($this, $this->procedureX, $this->featureDate->subDays(5)->setTime(10, 0));
         transitionsAppointment($this, $this->procedureY, $this->featureDate->setTime(23, 0));
         transitionsAppointment($this, $this->procedureZ, $this->featureDate->addDay()->setTime(0, 30));
 
-        $rows = $this->repository->procedureTransitions($this->clinic->id, $this->featureDate, [$this->client->id], TRANSITIONS_HORIZON_DAYS);
-
-        expect(transitionTriples($rows))->toBe(sortedTriples([
+        expect(transitionTriples(transitionsOf($this)))->toBe([
             [$this->procedureX->id, $this->procedureY->id, 5],
-            [$this->procedureY->id, null, null],
-        ]));
+        ]);
     });
 
-    it('não usa atendimento não concluído como âncora nem como próximo procedimento', function (): void {
+    it('não toma atendimento não concluído como dia de atendimento: nem âncora, nem próximo, nem interrupção da sequência', function (AppointmentStatus $status): void {
         $start = $this->featureDate->subDays(100)->setTime(10, 0);
 
-        transitionsAppointment($this, $this->procedureZ, $start->subDays(10), AppointmentStatus::Pending);
+        transitionsAppointment($this, $this->procedureZ, $start->subDays(10), $status);
         transitionsAppointment($this, $this->procedureX, $start);
-        transitionsAppointment($this, $this->procedureY, $start->addDays(1), AppointmentStatus::Pending);
-        transitionsAppointment($this, $this->procedureY, $start->addDays(2), AppointmentStatus::Confirmed);
-        transitionsAppointment($this, $this->procedureY, $start->addDays(3), AppointmentStatus::Cancelled);
-        transitionsAppointment($this, $this->procedureY, $start->addDays(4), AppointmentStatus::NoShow);
+        transitionsAppointment($this, $this->procedureZ, $start->addDays(2), $status);
+        transitionsAppointment($this, $this->procedureY, $start->addDays(5));
 
-        $rows = $this->repository->procedureTransitions($this->clinic->id, $this->featureDate, [$this->client->id], TRANSITIONS_HORIZON_DAYS);
+        expect(transitionTriples(transitionsOf($this)))->toBe([
+            [$this->procedureX->id, $this->procedureY->id, 5],
+        ]);
+    })->with([
+        'pendente' => [AppointmentStatus::Pending],
+        'confirmado' => [AppointmentStatus::Confirmed],
+        'cancelado' => [AppointmentStatus::Cancelled],
+        'falta' => [AppointmentStatus::NoShow],
+    ]);
 
-        expect(transitionTriples($rows))->toBe([[$this->procedureX->id, null, null]]);
-    });
-
-    it('ignora atendimentos de outra clínica, inclusive da mesma paciente', function (): void {
+    it('ignora atendimentos de outra clínica, inclusive da mesma paciente e entre dois dias de atendimento desta', function (): void {
         $otherClinic = Clinic::factory()->create();
         $otherProcedure = Procedure::factory()->create(['clinic_id' => $otherClinic->id]);
         $start = $this->featureDate->subDays(100)->setTime(10, 0);
 
-        transitionsAppointment($this, $this->procedureX, $start);
-        transitionsAppointment($this, $otherProcedure, $start->addDays(5), clinicId: $otherClinic->id);
         transitionsAppointment($this, $otherProcedure, $start->subDays(5), clinicId: $otherClinic->id);
+        transitionsAppointment($this, $this->procedureX, $start);
+        transitionsAppointment($this, $otherProcedure, $start->addDays(3), clinicId: $otherClinic->id);
+        transitionsAppointment($this, $this->procedureY, $start->addDays(8));
+        transitionsAppointment($this, $otherProcedure, $start->addDays(9), clinicId: $otherClinic->id);
 
-        $rows = $this->repository->procedureTransitions($this->clinic->id, $this->featureDate, [$this->client->id], TRANSITIONS_HORIZON_DAYS);
-
-        expect(transitionTriples($rows))->toBe([[$this->procedureX->id, null, null]]);
+        expect(transitionTriples(transitionsOf($this)))->toBe([
+            [$this->procedureX->id, $this->procedureY->id, 8],
+        ]);
     });
 });
 
-describe('firstAppointmentTransitions', function (): void {
-    it('ancora no primeiro atendimento concluído e lista uma vez cada procedimento posterior dentro do horizonte, sem contar o do próprio primeiro atendimento', function (): void {
+describe('nextDayProcedures', function (): void {
+    it('lista uma vez por paciente cada procedimento feito no dia seguinte de qualquer transição, sem o do primeiro dia nem a paciente que não voltou', function (): void {
         $start = $this->featureDate->subDays(300)->setTime(10, 0);
+        $withoutReturn = User::factory()->create(['clinic_id' => $this->clinic->id]);
+        $tooLate = User::factory()->create(['clinic_id' => $this->clinic->id]);
 
-        transitionsAppointment($this, $this->procedureY, $start->subDays(5), AppointmentStatus::Cancelled);
         transitionsAppointment($this, $this->procedureX, $start);
         transitionsAppointment($this, $this->procedureY, $start->addDays(10));
-        transitionsAppointment($this, $this->procedureY, $start->addDays(20));
-        transitionsAppointment($this, $this->procedureZ, $start->addDays(181));
+        transitionsAppointment($this, $this->procedureZ, $start->addDays(20));
+        transitionsAppointment($this, $this->procedureY, $start->addDays(30));
+        transitionsAppointment($this, $this->procedureX, $start->addHour(), client: $withoutReturn);
+        transitionsAppointment($this, $this->procedureX, $start->addHours(2), client: $tooLate);
+        transitionsAppointment($this, $this->procedureY, $start->addDays(181), client: $tooLate);
 
-        $rows = $this->repository->firstAppointmentTransitions($this->clinic->id, $this->featureDate, [$this->client->id], TRANSITIONS_HORIZON_DAYS);
+        $rows = $this->repository->nextDayProcedures(
+            $this->clinic->id,
+            $this->featureDate,
+            [$this->client->id, $withoutReturn->id, $tooLate->id],
+            TRANSITIONS_HORIZON_DAYS,
+        );
 
-        expect($rows)->toHaveCount(1)
-            ->and($rows->first()->client_id)->toBe($this->client->id)
-            ->and($rows->first()->next_procedure_id)->toBe($this->procedureY->id)
-            ->and(CarbonImmutable::parse($rows->first()->first_done_at)->equalTo($start))->toBeTrue();
-    });
-
-    it('mantém numa linha com próximo nulo a paciente sem atendimento concluído depois do primeiro', function (): void {
-        $start = $this->featureDate->subDays(30)->setTime(10, 0);
-
-        transitionsAppointment($this, $this->procedureX, $start);
-        transitionsAppointment($this, $this->procedureY, $start->addDays(3), AppointmentStatus::NoShow);
-
-        $rows = $this->repository->firstAppointmentTransitions($this->clinic->id, $this->featureDate, [$this->client->id], TRANSITIONS_HORIZON_DAYS);
-
-        expect($rows)->toHaveCount(1)
-            ->and($rows->first()->client_id)->toBe($this->client->id)
-            ->and($rows->first()->next_procedure_id)->toBeNull();
+        expect($rows->map(fn (object $row): array => [$row->client_id, $row->next_procedure_id])->sortBy(1)->values()->all())
+            ->toBe(collect([
+                [$this->client->id, $this->procedureY->id],
+                [$this->client->id, $this->procedureZ->id],
+            ])->sortBy(1)->values()->all());
     });
 });

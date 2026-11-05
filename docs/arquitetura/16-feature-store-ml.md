@@ -146,8 +146,8 @@ da saúde do job.
 ## Sequências de procedimento
 
 O snapshot guarda, por procedimento, só a contagem e os dias desde a **última** vez. Com isso não se
-reconstrói a ordem nem o intervalo entre dois procedimentos, que é a pergunta "quem fez X fez Y
-depois, em quantos dias". Essa resposta tem materialização própria, `ml_procedure_sequences`, montada
+reconstrói a ordem nem o intervalo entre dois procedimentos, que é a pergunta "quem fez X fez o quê
+no atendimento seguinte, em quantos dias". Essa resposta tem materialização própria, `ml_procedure_sequences`, montada
 pelo `ProcedureSequenceMaterializationService` dentro do mesmo `ml:build-features` e gravada na
 **mesma transação** do snapshot: uma clínica que falhe no meio não fica com um sem o outro.
 
@@ -160,9 +160,9 @@ que o geral também não se duplique.
 | `age_band` | Limite inferior da faixa (o mesmo valor do `age_band_years` do vetor), ou nulo para o geral |
 | `procedure_id` | O procedimento X, ponto de partida da sequência |
 | `feature_version` | A mesma do snapshot do dia (`config('ml.feature_version')`) |
-| `horizon_days` | O horizonte de observação, hoje sempre `180` |
-| `cohort_size` | Pacientes distintos da faixa que fizeram X e são observáveis pelo horizonte inteiro |
-| `band_size` | Pacientes distintos da faixa observáveis no mesmo corte: a base do lift |
+| `horizon_days` | O teto, em dias, do intervalo entre um dia de atendimento e o seguinte para contar como transição; hoje sempre `180` |
+| `cohort_size` | Pacientes distintos da faixa com pelo menos uma transição que tem X no primeiro dia |
+| `band_size` | Pacientes distintos da faixa com pelo menos uma transição, de qualquer procedimento: a base do lift |
 | `next_procedures` | Lista jsonb das transições X→Y, uma por Y, descrita abaixo |
 
 Cada item de `next_procedures`:
@@ -170,9 +170,9 @@ Cada item de `next_procedures`:
 | Campo | Significado |
 |---|---|
 | `procedure_id` | O procedimento Y |
-| `patients_count` | Pacientes distintos da coorte de X que fizeram Y depois |
-| `band_count` | Pacientes distintos da base (`band_size`) que fizeram Y depois do primeiro atendimento |
-| `days_p25`, `days_median`, `days_p75` | Percentis do intervalo, em dias, entre a primeira X e a primeira Y seguinte |
+| `patients_count` | Pacientes distintos da coorte de X com pelo menos uma transição que tem X no primeiro dia e Y no seguinte |
+| `band_count` | Pacientes distintos da base (`band_size`) com pelo menos uma transição que tem Y no dia seguinte, qualquer que seja o procedimento do primeiro |
+| `days_p25`, `days_median`, `days_p75` | Percentis do intervalo, em dias, entre os dois dias da transição X→Y, com um valor por paciente: o da transição X→Y mais recente dela |
 
 A lista sai ordenada por `patients_count` decrescente, com empate na ordem do `procedure_id`.
 
@@ -181,21 +181,36 @@ A lista sai ordenada por `patients_count` decrescente, com empate na ordem do `p
 As regras estão fixadas no produtor, e mudar qualquer uma delas muda o significado das colunas —
 portanto exige subir a `feature_version`.
 
+A semântica é a do item 2 do ADR 0024 do serviço de ML, que é quem lê as contagens; a `v3` é a
+primeira `feature_version` com ela.
+
 - **Só atendimento concluído**, e nada depois do fim do dia da `feature_date`
   (`FeatureSourceRepository::procedureTransitions`, pelo mesmo `cut` do snapshot).
-- **Âncora na primeira ocorrência de X.** Para cada paciente, conta a primeira vez que concluiu X; para
-  cada Y, a primeira vez que concluiu Y **estritamente depois** dela. A mesma paciente com X→Y
-  repetido conta uma vez só, com o intervalo até a primeira Y.
+- **Dia de atendimento** é uma data (`starts_at::date`, em UTC) em que a paciente tem pelo menos um
+  atendimento concluído até o corte. Os dias dela, em ordem, formam a sequência dela.
+- **Transição** é um par de dias de atendimento consecutivos da paciente, d e o seguinte d′, os dois
+  até o corte. Todo procedimento concluído em d é um X da transição, e todo procedimento concluído em
+  d′ é um Y dela. Procedimento extra no **mesmo** dia de X não é Y: ele é outro X de d.
+- **Âncora em toda ocorrência de X.** A paciente que fez X três vezes e voltou depois de cada uma entra
+  uma vez na coorte, e cada Y que ela fez num desses retornos entra uma vez no par. As contagens são
+  sempre de **pacientes distintas**, nunca de transições: o piso de privacidade do ML conta pessoas,
+  e `patients_count ≤ cohort_size` continua valendo.
 - **X→X conta.** Voltar ao mesmo procedimento é o reagendamento mais comum numa clínica estética.
-- **Horizonte de 180 dias de calendário.** Y só conta se a diferença entre as **datas** das duas
-  ocorrências for de até 180 dias — o dia 180 entra, o 181 não, seja qual for a hora. É a mesma
-  convenção de meia-noite a meia-noite do `daysUntil`, em UTC. O horizonte é a constante
+- **O horizonte é o teto do intervalo.** A transição só existe com `d′ − d` de até 180 dias de
+  calendário — o dia 180 entra, o 181 não, seja qual for a hora. Quem volta mais tarde não tem
+  transição a partir de d, e aquele d não entra em contagem nenhuma. É a mesma convenção de
+  meia-noite a meia-noite do `daysUntil`. O teto é a constante
   `ProcedureSequenceMaterializationService::HORIZON_DAYS`, não variável de ambiente, pelo mesmo motivo
   da janela das features: ele é parte da definição.
-- **Censura.** Só entra na coorte de X quem teve a primeira X até `feature_date − 180 dias`, isto é,
-  quem pôde ser observado pelo horizonte inteiro. Sem isso, a paciente que fez X na semana passada
-  entraria no denominador sem ter tido tempo de fazer Y, e a proporção cairia conforme a base
-  envelhece, mudando de sentido com a idade da clínica.
+- **Os dias são um por paciente.** Para cada (X, Y), o intervalo da paciente é o da transição X→Y
+  **mais recente** dela até o corte. O percentil é sobre pessoas, e não sobre quantas vezes uma delas
+  voltou.
+- **Censura perto do corte.** Não há filtro de observabilidade: a transição só existe quando d′ já
+  aconteceu, então ela é observada inteira ou não é contada. O preço é que o X feito pouco antes da
+  `feature_date` só entra na coorte se a paciente já voltou, e quem voltaria mais tarde ainda não
+  aparece. Nas datas recentes, os dias pendem para intervalos curtos. Fica registrado, e não é
+  corrigido (ADR 0024, Consequências).
+- **A coorte é de quem voltou.** `cohort_size` não conta quem fez X e não voltou em até 180 dias.
 - **Faixa etária na `feature_date`**, pela mesma `AgeBand::onDate` do `age_band_years` do vetor.
   Paciente sem data de nascimento entra só no geral. Linha de faixa só existe para faixa com alguém
   elegível.
@@ -203,14 +218,13 @@ portanto exige subir a `feature_version`.
   clínica (papel `client`), cadastrada até a data de corte, sem anonimização e sem pedido de exclusão.
   Quem ficou de fora não conta em coluna nenhuma.
 
-A **base do lift** (`band_size` e `band_count`) usa a mesma janela, ancorada no primeiro atendimento
-concluído da paciente, de qualquer procedimento
-(`FeatureSourceRepository::firstAppointmentTransitions`): entra quem teve esse primeiro atendimento
-até `feature_date − 180 dias`, e `band_count` de Y conta quem fez Y em até 180 dias **depois** dele. O
-Y feito no próprio primeiro atendimento não conta, assim como a própria ocorrência de X não conta na
-coorte. As duas janelas são simétricas para que `patients_count / cohort_size` contra
-`band_count / band_size` compare coisas iguais; com a base mais larga que a coorte, o lift sairia
-enviesado para baixo.
+A **base do lift** (`band_size` e `band_count`) usa a mesma ligação de um dia ao seguinte, a partir
+de qualquer dia de atendimento (`FeatureSourceRepository::nextDayProcedures`): `band_count ÷
+band_size` é a chance de uma paciente da faixa, depois de um dia de atendimento qualquer, ter Y no
+dia seguinte. É a pergunta da `confidence` sem a condição de ter feito X, com a mesma janela, o mesmo
+teto e o mesmo corte. Por construção, `band_size ≥ cohort_size` (toda paciente da coorte de X tem
+uma transição) e `band_count ≥ patients_count` (toda paciente com X→Y tem uma transição com Y no dia
+seguinte).
 
 Os percentis são por interpolação linear entre os vizinhos, a mesma do `percentile_cont` do
 Postgres, arredondados em uma casa. **Mínimo e máximo nunca saem**: apontariam o intervalo de uma
@@ -232,6 +246,17 @@ que perdeu a coorte desde a última rodada some. Clínica que ficou sem nenhuma 
 tem as sequências da data apagadas — elas foram contadas com quem deixou de ser elegível. O snapshot,
 nesse mesmo caso, não é limpo: é gravado por upsert, e a limpeza dele é o
 `purgeForClient` descrito em [Aproximações temporais](#aproximações-temporais).
+
+Duas materializações da mesma `(clínica, data)` ao mesmo tempo — o job das 03:10, que tem
+`withoutOverlapping`, e o `--stale-only` do deploy, que não passa por essa trava — não se misturam. O
+`upsertForDate` da primeira trava as linhas do snapshot da data, e a segunda espera nesse ponto até a
+primeira terminar a transação. Daí em diante cada comando da segunda já enxerga o que a primeira
+gravou: o upsert sobrescreve o snapshot e o `replaceForDate` apaga as sequências da primeira antes de
+inserir as suas. O resultado é o de uma execução só. Foi conferido no banco de desenvolvimento segurando o commit da primeira por
+alguns segundos, numa clínica com clientes elegíveis: a segunda ficou em espera no `insert` do
+snapshot e terminou depois, sem erro e sem linha duplicada. Clínica sem nenhuma cliente elegível não
+grava snapshot, então nada serializa as duas; que elas se resolvam sem erro, apagando e inserindo a
+mesma lista vazia, é leitura do `replaceForDate` e não foi sondado.
 
 As sequências de datas **passadas** não são reprocessadas quando uma paciente é anonimizada: elas não
 carregam identificador, só contagens, mas a contagem daquela data continua incluindo-a até alguém
@@ -257,6 +282,7 @@ Uma clínica abaixo do piso **não interrompe** a varredura das demais: o job re
 sail artisan ml:build-features                 # materializa o DIA ANTERIOR
 sail artisan ml:build-features --date=2026-09-10
 sail artisan ml:build-features --clinic=<uuid>
+sail artisan ml:build-features --stale-only    # só a clínica com a data vigente noutra feature_version
 ```
 
 Sem `--date`, o alvo é o **dia anterior**: o job roda de madrugada e o próprio dia sairia pela
@@ -269,6 +295,16 @@ Schedule::command('ml:build-features')
     ->onOneServer()
     ->onFailure(fn () => Log::error('A materialização da feature store falhou.'));
 ```
+
+Com `--stale-only`, o comando materializa a data alvo (a mesma de sem a opção, e aceita `--date` e
+`--clinic`) só nas clínicas cuja data vigente até ela (`FeatureSnapshotRepository::vigentDate`) foi
+gravada numa `feature_version` diferente da atual (`versionOn`). As outras saem na lista como
+`pulada`: a que já está na versão atual e a que nunca foi materializada, que o job das 03:10 cobre.
+Rodar duas vezes seguidas não materializa nada na segunda. É a etapa que o `deploy/deploy.sh backend`
+roda depois de publicar ([deploy.md](../deploy.md), seção 14.4), para que a virada de
+`feature_version` não deixe a data vigente na versão anterior até a madrugada. Limitação: clínica que
+tem snapshot antigo e nenhuma cliente elegível na data alvo continua na versão anterior, porque a
+materialização dela não grava snapshot, e é rematerializada em todo deploy, sem efeito.
 
 `--clinic` aceita clínica **inativa** de propósito, porque reprocesso manual é o caso de uso, e valida
 o formato de UUID antes de consultar — sem isso o Postgres estoura com stack trace em vez de
@@ -295,8 +331,9 @@ acompanhe o tamanho do bloco e não o da clínica:
 O que sobra crescendo é o histograma das sequências, cujo teto é dado por escopos (faixas mais o
 geral) × procedimentos² × 181 dias, e não pelo número de clientes.
 
-**Limite de referência:** 20 mil clientes por clínica, com cerca de 12 atendimentos por cliente em
-três anos. Medição feita em clínicas sintéticas com 30 procedimentos, `APP_DEBUG=false`:
+**Limite de referência**, medido com a contagem `v2` das sequências (âncora na primeira X), antes
+da `v3`; a consulta das transições mudou e a medição não foi refeita: 20 mil clientes por clínica,
+com cerca de 12 atendimentos por cliente em três anos. Medição feita em clínicas sintéticas com 30 procedimentos, `APP_DEBUG=false`:
 
 | Clientes | Atendimentos | Pico do processo antes | Pico do processo depois | Tempo |
 |---|---|---|---|---|
@@ -413,7 +450,7 @@ Resposta `200`, **sem o envelope `data`** do resto da API:
   "tenant_id": "01a0...",
   "client_id": "01a0...",
   "feature_date": "2026-09-15",
-  "feature_version": "v2",
+  "feature_version": "v3",
   "history_days": 612,
   "values": {"appointments_count_lifetime": 12, "age_band_years": 25}
 }
@@ -463,7 +500,7 @@ Resposta `200`, também **sem o envelope `data`**:
   "tenant_id": "01a0...",
   "age_band": "35-44",
   "feature_date": "2026-09-19",
-  "feature_version": "v2",
+  "feature_version": "v3",
   "sample_size": 128,
   "procedures": [
     {
@@ -563,7 +600,7 @@ Resposta `200`, **sem o envelope `data`**:
   "procedure_id": "01a0...",
   "procedure_name": "Limpeza de Pele",
   "feature_date": "2026-09-22",
-  "feature_version": "v2",
+  "feature_version": "v3",
   "horizon_days": 180,
   "cohort_size": 42,
   "band_size": 310,
@@ -597,6 +634,12 @@ serviria uma coorte que a materialização mais recente já descartou.
 Consequência operacional: datas materializadas **antes** de as sequências existirem têm snapshot e
 não têm sequência, e respondem `404` até serem rematerializadas. A primeira execução do job resolve a
 data vigente, que é a do dia anterior; histórico só com `ml:build-features --date=<passado>`.
+
+O mesmo vale para a virada de `feature_version`: a data materializada na versão anterior continua
+nela até ser refeita, e o ML na `age-band-sequence-0.3.0` recusa com `502` toda sequência que não é
+`v3`. Como a chave única não tem a `feature_version`, refazer a data troca a linha antiga pela nova, e
+a mesma data não guarda as duas. O deploy do backend refaz a data vigente sozinho
+(`ml:build-features --stale-only`, em [O job](#o-job)); datas anteriores só com `--date`.
 
 Nome, `min_age` e `max_age` vêm do catálogo **na hora da consulta**, com a mesma semântica do agregado
 de propensão. X fora do catálogo da clínica (inexistente, de outra clínica ou excluído) responde
@@ -633,7 +676,7 @@ caminho de recomendação. Resposta `200`, **sem o envelope `data`**:
 {
   "tenant_id": "01a0...",
   "feature_date": "2026-04-01",
-  "feature_version": "v2",
+  "feature_version": "v3",
   "horizon_days": 180,
   "suppressed": false,
   "units": [
@@ -723,8 +766,8 @@ README do ML antes de rodar.
 O que o seeder entrega:
 
 - **T = hoje − 200 dias**, com o histórico começando cerca de 540 dias antes de T e retornos até
-  T + 195. Assim, a regra `OutcomeWindowClosed` aceita a T, e as sequências têm pacientes
-  observáveis pelo horizonte inteiro.
+  T + 195. Assim, a regra `OutcomeWindowClosed` aceita a T, e as sequências têm transições de
+  sobra antes dela.
 - **Três clínicas** com o plano Premium, que inclui a `predictive_analytics`, por assinatura manual
   e com acesso ativo, para que o `ml:build-features` as materialize:
   - **Alfa e Beta** têm centenas de unidades cada. Nas faixas 25-34 e 35-44, a coorte da maioria
