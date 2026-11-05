@@ -20,8 +20,9 @@ const FAKE_DOCKER = <<<'BASH'
 # config no ar não contiver a linha FAKE_BROKEN_CONFIG. O login grava a credencial no DOCKER_CONFIG em
 # vigor (o padrão é ~/.docker), o logout a apaga, e o pull só passa com credencial no DOCKER_CONFIG dele.
 # Com FAKE_HOLD_PULL, o pull grava o pid de quem o chamou e só termina quando o arquivo release aparece.
-# O run só conhece o migrate, o billing:catalog-sync, o ml:build-features --stale-only e o nginx -t, que
-# não lê o template: só passa ou reprova pelo FAKE_FAIL. O up do nginx não muda a tag nem a config no ar.
+# O run só conhece o migrate, o billing:catalog-sync, o failed-jobs:scrub-pii, o ml:build-features --stale-only
+# e o nginx -t, que não lê o template: só passa ou reprova pelo FAKE_FAIL. O up do nginx não muda a tag nem a
+# config no ar.
 env_tag() { awk -v key="$FAKE_TAG_KEY" 'index($0, key "=") == 1 { v = substr($0, length(key) + 2) } END { print v }' .env; }
 effective=${!FAKE_TAG_KEY:-$(env_tag)}
 credentials=${DOCKER_CONFIG:-$HOME/.docker}/config.json
@@ -42,6 +43,7 @@ case "$*" in
         [[ ${FAKE_FAIL:-} == pull || ! -s $credentials ]] && exit 1; exit 0 ;;
     'compose run '*' app migrate') [[ ${FAKE_FAIL:-} != migrate ]]; exit ;;
     'compose run '*' app php artisan billing:catalog-sync') [[ ${FAKE_FAIL:-} != catalog-sync ]]; exit ;;
+    'compose run '*' app php artisan failed-jobs:scrub-pii') [[ ${FAKE_FAIL:-} != scrub-pii ]]; exit ;;
     'compose run '*' app php artisan ml:build-features --stale-only') [[ ${FAKE_FAIL:-} != ml-stale ]]; exit ;;
     'compose run '*' nginx nginx -t') [[ ${FAKE_FAIL:-} != nginx-t ]]; exit ;;
     'compose up '*' --force-recreate '*' nginx') [[ ${FAKE_FAIL:-} != nginx-up ]]; exit ;;
@@ -220,6 +222,7 @@ describe('deploy.sh', function (): void {
                 'logout ghcr.io',
                 'compose run --rm --no-deps -T app migrate',
                 'compose run --rm --no-deps -T app php artisan billing:catalog-sync',
+                'compose run --rm --no-deps -T app php artisan failed-jobs:scrub-pii',
                 'compose up -d --no-deps app worker reverb',
                 'compose exec -T nginx curl -sS -o /dev/null -w %{http_code} --max-time 5 http://127.0.0.1:8080/api/health',
                 'compose run --rm --no-deps -T app php artisan ml:build-features --stale-only',
@@ -231,8 +234,9 @@ describe('deploy.sh', function (): void {
             ->and($calls[1])->toContain('|effective=new-sha|env_file=old-sha|')
             ->and($calls[3])->toContain('|effective=new-sha|env_file=old-sha|')
             ->and($calls[4])->toContain('|effective=new-sha|env_file=old-sha|')
-            ->and($calls[5])->toContain('|effective=new-sha|env_file=new-sha|')
-            ->and($calls[7])->toContain('|effective=new-sha|env_file=new-sha|')
+            ->and($calls[5])->toContain('|effective=new-sha|env_file=old-sha|')
+            ->and($calls[6])->toContain('|effective=new-sha|env_file=new-sha|')
+            ->and($calls[8])->toContain('|effective=new-sha|env_file=new-sha|')
             ->and(trim(File::get("{$this->vps}/.nginx-config.sha256")))->not->toBe('')
             ->and(array_filter($calls, fn (string $call): bool => ! str_starts_with($call, 'log')))
             ->each->toEndWith('|compose_file=docker-compose.prod.yml')
@@ -427,6 +431,17 @@ describe('deploy.sh', function (): void {
         expect($result->exitCode())->toBe(0)
             ->and($result->output())->toContain('::warning title=Catálogo de preços::')
             ->and(File::get("{$this->vps}/deploy.log"))->toContain('AVISO')->toContain('billing:catalog-sync')
+            ->and(deployEnvValue($this->vps, 'BACKEND_TAG'))->toBe('new-sha')
+            ->and(File::get("{$this->fake}/running"))->toBe('new-sha')
+            ->and(glob("{$this->vps}/.env.*"))->toBe([]);
+    });
+
+    it('com o failed-jobs:scrub-pii falhando, avisa no stdout e no log e publica a tag nova com saída 0', function (): void {
+        $result = runDeploy($this->vps, $this->fake, ['backend', 'new-sha'], ['FAKE_FAIL' => 'scrub-pii']);
+
+        expect($result->exitCode())->toBe(0)
+            ->and($result->output())->toContain('::warning title=failed_jobs::failed-jobs:scrub-pii falhou no deploy de new-sha')
+            ->and(File::get("{$this->vps}/deploy.log"))->toContain('AVISO: failed-jobs:scrub-pii falhou')
             ->and(deployEnvValue($this->vps, 'BACKEND_TAG'))->toBe('new-sha')
             ->and(File::get("{$this->fake}/running"))->toBe('new-sha')
             ->and(glob("{$this->vps}/.env.*"))->toBe([]);

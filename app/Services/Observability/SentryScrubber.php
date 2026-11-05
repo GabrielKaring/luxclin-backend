@@ -7,6 +7,7 @@ namespace App\Services\Observability;
 use Sentry\Breadcrumb;
 use Sentry\Event;
 use Sentry\Logs\Log;
+use Sentry\Stacktrace;
 use Sentry\UserDataBag;
 
 final class SentryScrubber
@@ -36,7 +37,10 @@ final class SentryScrubber
 
         foreach ($event->getExceptions() as $exception) {
             $exception->setValue(PiiScrubber::text($exception->getValue()));
+            self::scrubFrames($exception->getStacktrace());
         }
+
+        self::scrubFrames($event->getStacktrace());
 
         foreach ($event->getContexts() as $name => $data) {
             $event->setContext($name, PiiScrubber::values($data));
@@ -85,6 +89,13 @@ final class SentryScrubber
         }
 
         return $log;
+    }
+
+    private static function scrubFrames(?Stacktrace $stacktrace): void
+    {
+        foreach ($stacktrace?->getFrames() ?? [] as $frame) {
+            $frame->setVars([]);
+        }
     }
 
     private static function scrubAttribute(string $key, mixed $value): mixed

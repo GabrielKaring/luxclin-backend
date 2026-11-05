@@ -21,6 +21,8 @@ Este documento trata só da API. O Sentry do frontend, projeto próprio, está n
 | `app/Services/Observability/SentryScrubber.php` | Aplica a regra em cada lugar onde o SDK guarda dado |
 | `app/Services/Observability/ScrubPiiFromLogRecord.php` | Aplica a regra na linha de log |
 | `app/Services/Observability/AttachPiiScrubToHandlers.php` | Põe o filtro no handler, o último ponto antes da escrita |
+| `app/Services/Observability/PiiScrubbingFailedJobProvider.php` | Decora o `queue.failer`: filtra a exceção do job falho antes de gravá-la no `failed_jobs` |
+| `app/Services/Observability/FailedJobPiiScrubService.php` | Aplica o mesmo filtro às linhas já gravadas no `failed_jobs`, pelo comando `failed-jobs:scrub-pii` |
 | `app/Services/Observability/RateLimitReporter.php` | Sinal de teto de requisição estourado, no canal `throttle` |
 | `app/Services/Observability/OperatorAlerter.php` | Alerta ao operador de situação que exige ação manual: `error` no log e e-mail |
 | `app/Enums/OperatorAlertType.php` | Os tipos de alerta, com título e janela anti-repetição |
@@ -105,16 +107,20 @@ Isso não cobre o que a **própria aplicação** põe no corpo da requisição, 
 numa mensagem de erro — e é ali que mora o risco real, porque este sistema guarda prontuário. Daí um
 filtro próprio, e não o padrão do SDK.
 
-A regra vive sozinha no `PiiScrubber` justamente para valer nos dois destinos: o que deixa de ir ao
-APM não pode continuar indo ao log. Ela tem duas barreiras:
+A regra vive sozinha no `PiiScrubber` justamente para valer em todos os destinos: o que deixa de ir ao
+APM não pode continuar indo ao log nem ao `failed_jobs`. Ela tem duas barreiras:
 
 1. **por chave** — o conjunto do `PiiScrubber::SENSITIVE_KEYS`, comparado por prefixo contra a chave
    inteira e contra cada token dela, o que alcança `dadosCliente.email`, `X-Auth-Token` e o plural
    das variações. É a barreira primária: um nome próprio não casa com padrão nenhum, só com a chave;
 2. **por texto** — a rede para mensagem livre, onde não existe chave para inspecionar ("O e-mail X
    já está em uso"): e-mail, CPF, CNPJ e telefone pontuados, endereço IP, os bindings interpolados
-   pela `QueryException` e as linhas `DETAIL`/`CONTEXT`/`HINT` do Postgres, que entregam o valor
-   conflitante de um índice único.
+   pela `QueryException` e o bloco `DETAIL`/`CONTEXT`/`HINT` do Postgres, que entrega o valor
+   conflitante de um índice único ou a linha recusada. O bloco é redigido da primeira linha que
+   começa com um desses rótulos até o fim do texto, e não só nessa linha: o Postgres imprime o valor
+   com as quebras de linha cruas (uma observação de três linhas sai em três linhas), e o que vem
+   depois do rótulo na mensagem dele é sempre detalhe. O preço é que, num texto em que a mensagem do
+   banco vem no meio, o que vem depois dela também sai redigido.
 
 O reconhecimento de endereço IP tem um recorte deliberado, e ele existe porque `Classe::método` do
 PHP é indistinguível de IPv6 comprimido: `db::` e `e::add` validam como endereço, então uma regra
@@ -168,6 +174,51 @@ Onde a regra é aplicada:
 |---|---|
 | APM: evento, transação, breadcrumb e log | `before_send`, `before_send_transaction`, `before_breadcrumb` e `before_send_log`, todos no `SentryScrubber` |
 | Linha de log | `ScrubPiiFromLogRecord` como processor do canal **e** no handler, via o tap `AttachPiiScrubToHandlers` |
+| Coluna `exception` do `failed_jobs` | `PiiScrubbingFailedJobProvider`, registrado com `extend('queue.failer')` no `AppServiceProvider`; as linhas anteriores a ele, pelo `failed-jobs:scrub-pii` |
+
+**Os frames do stack trace no Sentry.** O `before_send` esvazia os `vars` de cada frame, tanto do
+stack trace de cada exceção quanto do stack trace do próprio evento: são os argumentos da chamada, e
+nenhum valor deles sai, nem filtrado. Filtrar não bastaria, porque um `runQueryCallback` leva os
+bindings numa lista posicional e um nome ou uma observação não casam com padrão nenhum. Ficam a
+função, o arquivo e a linha de cada frame. Em produção os `vars` já chegam vazios, porque a imagem
+usa o `php.ini-production`, com `zend.exception_ignore_args = On`; o `SentryScrubber` dá o mesmo
+resultado com qualquer `php.ini`.
+
+**A exceção no `failed_jobs`.** O provider do Laravel grava `(string) $exception`, que traz o SQL
+interpolado, o bloco `DETAIL` com o valor e, com `zend.exception_ignore_args` desligado, os
+argumentos de cada frame. O decorador monta no lugar o mesmo formato a partir da própria exceção,
+pelo `PiiScrubber::throwableReport()`: percorre a cadeia (`getPrevious()`, impressa como
+`Next ...`) e, em cada exceção, passa a classe e a mensagem pelo `text()`, recoloca depois o
+` in arquivo:linha` dela e reduz cada linha do stack trace à chamada sem argumentos
+(`Classe->metodo()`, nunca `Classe->metodo('Mariana Teix...', Array)`). O nome da chamada vai até o
+primeiro `(` fora de chaves, o que cobre método, função com namespace, `{closure:...}` e
+`class@anonymous`. A redução falha fechada: linha de trace que não tem o formato de frame do PHP
+sai inteira como `[filtrado]`, e frame cujo nome não se reconhece mantém o arquivo e a linha, com a
+chamada como `[filtrado]`. Montar exceção por exceção é o que mantém o trace e a origem: o `text()`
+corta tudo o que vem depois de `, SQL: ` e redige o bloco `DETAIL` até o fim, e aplicado ao texto
+inteiro levaria junto a origem, o trace e as exceções seguintes da cadeia. Ficam a classe, o
+SQLSTATE, o nome da constraint ou da coluna, a origem, os frames e, nas colunas que o decorador não
+toca, `uuid`, `connection`, `queue` e `payload`. O que a barreira de texto não reconhece numa
+mensagem continua nela: uma exceção cuja mensagem cita um nome próprio (`Unknown or bad timezone
+(Mariana Teixeira)`) sai com ele, porque não há chave nem padrão que o identifique.
+
+O mesmo trace sem argumentos vai ao log: a chave `trace` da exceção descrita pelo
+`ScrubPiiFromLogRecord` passa pela mesma redução antes do `text()`.
+
+O `failed-jobs:scrub-pii`, chamado a cada publicação pelo `deploy.sh` ([deploy](../deploy.md), seção
+14.4), aplica às linhas antigas o `PiiScrubber::exceptionReport()`, que faz o mesmo sobre o texto já
+gravado: separa a cadeia e o trace, tira o ` in arquivo:linha` do fim do cabeçalho antes do `text()`
+e o recoloca depois, e usa as mesmas funções de cabeçalho e de linha de trace. Por isso o que o
+decorador grava é ponto fixo do comando (rodá-lo sobre uma linha nova não muda nada), e a linha
+antiga filtrada fica igual à que o decorador teria gravado. O comando atualiza só a coluna
+`exception` e só da linha cujo texto muda, não apaga nada e tem `--dry-run`, que só conta. Sobre
+texto ele não tem a exceção, e por isso tem um limite conhecido: separa a cadeia em `\n\nNext ` e a
+mensagem do trace em `\nStack trace:\n`, e um valor gravado que contenha um desses marcadores
+desloca a separação. O trecho seguinte passa pelo `text()` como cabeçalho ou pela redução como linha
+de trace, que falha fechada, mas sem o corte do SQL que estava antes do marcador.
+
+O payload das linhas antigas fica como foi gravado; o dos jobs com dado pessoal passou a ser cifrado
+([documento 7](07-lgpd-privacidade.md), "Jobs que falham").
 
 **O filtro entra duas vezes na linha de log de propósito.** Como processor ele vem antes do
 `PsrLogMessageProcessor`, para o `{placeholder}` interpolado já sair filtrado — depois da
