@@ -55,10 +55,10 @@ Todos os jobs ficam de fora em PR de rascunho (`github.event.pull_request.draft 
 
 ### O nome `Tests + Coverage` é check obrigatório
 
-A proteção da `develop` e da `main` exige `Tests + Coverage` e `Lint (Pint)` pelo nome. Renomear um
-desses jobs travaria todo merge à espera de um check que ninguém mais reporta. Por isso o nome
-`Tests + Coverage` ficou com o agregador, e a spec entrou no `Lint (Pint)` sem renomeá-lo. As fatias
-**não** são obrigatórias: quem garante que elas passaram é o agregador.
+A proteção da `develop` e da `main` exige `Lint (Pint)`, `Tests + Coverage` e `SonarCloud Analysis`
+pelo nome. Renomear um desses jobs travaria todo merge à espera de um check que ninguém mais
+reporta. Por isso o nome `Tests + Coverage` ficou com o agregador, e a spec entrou no `Lint (Pint)`
+sem renomeá-lo. As fatias **não** são obrigatórias: quem garante que elas passaram é o agregador.
 
 ### O agregador e o job pulado
 
