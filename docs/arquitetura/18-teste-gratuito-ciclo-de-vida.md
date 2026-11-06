@@ -470,7 +470,9 @@ A eliminação apaga o que é da clínica. Cinco coisas ficam, de propósito ou 
 - **Os payloads de `failed_jobs`.** Job que esgotou as tentativas guarda a notificação serializada,
   com nome da clínica e destinatário. O `ProcessClinicRegistration`, que leva o cadastro público
   para a fila, guarda o que o formulário recebeu: nome da clínica, nome e e-mail de quem será o
-  owner e o IP do aceite. A eliminação não toca nessa tabela.
+  owner e o IP do aceite. Ele e as notificações com dado pessoal ou token vão cifrados, legíveis só
+  com a `APP_KEY`; as linhas gravadas antes da cifra continuam em claro
+  ([documento 7](07-lgpd-privacidade.md), "Jobs que falham"). A eliminação não toca nessa tabela.
 
 A intenção de cadastro (`clinic_registration_intents`) não está na lista porque não sobrevive à
 clínica: a confirmação copia o aceite dos termos (versão, data e IP) para `clinics.terms_version`,

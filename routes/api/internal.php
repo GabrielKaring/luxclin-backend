@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\Internal\EvaluationUnitsController;
 use App\Http\Controllers\Api\Internal\FeatureSnapshotController;
 use App\Http\Controllers\Api\Internal\ProcedurePropensityController;
 use App\Http\Controllers\Api\Internal\ProcedureSequenceController;
@@ -36,4 +37,7 @@ Route::prefix('feature-store')
 
         Route::get('/procedure-sequences', [ProcedureSequenceController::class, 'show'])
             ->name('internal.feature-store.sequences');
+
+        Route::get('/evaluation-units', [EvaluationUnitsController::class, 'show'])
+            ->name('internal.feature-store.evaluation-units');
     });

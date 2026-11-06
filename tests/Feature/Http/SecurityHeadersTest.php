@@ -11,8 +11,6 @@ use Spatie\Permission\PermissionRegistrar;
 
 uses(RefreshDatabase::class);
 
-const SECURITY_HSTS = 'max-age=31536000; includeSubDomains';
-
 function assertSecurityHeaders(TestResponse $response): TestResponse
 {
     return $response
@@ -58,23 +56,11 @@ describe('cabeçalhos em toda resposta da API', function (): void {
     });
 });
 
-describe('Strict-Transport-Security', function (): void {
-    it('sai em requisição https', function (): void {
-        $this->getJson('https://localhost/api/v1/me')
-            ->assertHeader('Strict-Transport-Security', SECURITY_HSTS);
-    });
+it('não emite Strict-Transport-Security pela aplicação em requisição https da API, que o recebe só do nginx', function (): void {
+    Passport::actingAs(securityAuthenticatedUser());
 
-    it('não sai em http com X-Forwarded-Proto https vindo do proxy confiável', function (): void {
-        $proxy = collect((array) config('app.trusted_proxies'))
-            ->first(fn ($address): bool => filter_var($address, FILTER_VALIDATE_IP) !== false);
-
-        expect($proxy)->not->toBeNull();
-
-        $this->withServerVariables(['REMOTE_ADDR' => $proxy])
-            ->withHeaders(['X-Forwarded-Proto' => 'https'])
-            ->getJson('http://localhost/api/v1/me')
-            ->assertHeaderMissing('Strict-Transport-Security');
-    });
+    assertSecurityHeaders($this->getJson('https://localhost/api/v1/me')->assertOk())
+        ->assertHeaderMissing('Strict-Transport-Security');
 });
 
 it('não aplica os cabeçalhos fora do prefixo da API', function (string $uri): void {

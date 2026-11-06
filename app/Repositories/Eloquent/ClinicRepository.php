@@ -37,6 +37,11 @@ class ClinicRepository implements ClinicRepositoryInterface
         return Clinic::query()->orderBy('name')->orderBy('id')->get();
     }
 
+    public function withAppointmentReminderOn(): Collection
+    {
+        return Clinic::query()->where('notify_appointment_reminder', true)->orderBy('id')->get();
+    }
+
     public function findByDocument(string $document): ?Clinic
     {
         return Clinic::query()->where('document', $document)->first();

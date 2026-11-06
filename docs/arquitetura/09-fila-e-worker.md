@@ -1,6 +1,6 @@
 # 9. Fila e worker: execução e supervisão na VPS
 
-Este documento é a decisão de referência sobre **como o consumidor da fila roda em staging e
+Este documento é a decisão de referência sobre **como o consumidor da fila roda em
 produção e quem garante que ele continua rodando**. Ele existe para que o provisionamento
 (LUX-99) e a troca do driver para Redis (LUX-194) sejam executados sem reabrir escolhas.
 
@@ -525,7 +525,7 @@ nunca na VPS.
 ## Decisão 5: leitura do log de falha de entrega
 
 Em container o log precisa sair pelo stdout/stderr, não para arquivo dentro do container, que
-desaparece a cada recriação. Em staging e produção (decisão de 01/10/2026, que substituiu o
+desaparece a cada recriação. Em produção (decisão de 01/10/2026, que substituiu o
 `LOG_STACK=stderr` original deste documento):
 
 ```dotenv

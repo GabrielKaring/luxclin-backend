@@ -10,6 +10,7 @@ use App\Enums\PlanModule;
 use App\Exceptions\ClinicNotFoundException;
 use App\Exceptions\ClinicOutsideFeatureStoreException;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
+use App\Repositories\Contracts\FeatureSnapshotRepositoryInterface;
 use App\Services\Billing\EntitlementService;
 use App\Services\Clinic\ClinicAccessService;
 use Carbon\CarbonImmutable;
@@ -23,15 +24,31 @@ class FeatureStoreBuildService
         private readonly FeatureMaterializationService $materialization,
         private readonly EntitlementService $entitlements,
         private readonly ClinicAccessService $access,
+        private readonly FeatureSnapshotRepositoryInterface $snapshots,
     ) {}
 
-    public function buildForDate(CarbonImmutable $featureDate, ?string $clinicId = null): FeatureStoreBuildData
-    {
+    /**
+     * Com `$staleOnly`, só materializa a clínica cuja data vigente até `$featureDate` foi gravada
+     * numa `feature_version` diferente da atual; as outras, inclusive a que nunca foi materializada,
+     * voltam em `skippedClinicIds`.
+     */
+    public function buildForDate(
+        CarbonImmutable $featureDate,
+        ?string $clinicId = null,
+        bool $staleOnly = false,
+    ): FeatureStoreBuildData {
         $threshold = (float) config('ml.min_completeness');
         $minHistoryDays = (int) config('ml.min_history_days');
         $outcomes = [];
+        $skipped = [];
 
         foreach ($this->resolveClinics($clinicId) as $id) {
+            if ($staleOnly && ! $this->isStale($id, $featureDate)) {
+                $skipped[] = $id;
+
+                continue;
+            }
+
             $measure = $this->materialization->materializeForClinic($id, $featureDate, $minHistoryDays);
 
             $outcomes[$id] = $measure;
@@ -39,7 +56,15 @@ class FeatureStoreBuildService
             $this->report($id, $featureDate, $measure, $threshold);
         }
 
-        return new FeatureStoreBuildData($featureDate, $threshold, $outcomes);
+        return new FeatureStoreBuildData($featureDate, $threshold, $outcomes, $skipped);
+    }
+
+    private function isStale(string $clinicId, CarbonImmutable $featureDate): bool
+    {
+        $vigent = $this->snapshots->vigentDate($clinicId, $featureDate);
+
+        return $vigent !== null
+            && $this->snapshots->versionOn($clinicId, $vigent) !== (string) config('ml.feature_version');
     }
 
     /**

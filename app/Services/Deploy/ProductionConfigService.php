@@ -34,6 +34,7 @@ class ProductionConfigService
             ProductionConfigKey::AppKey => blank($this->config->get('app.key')),
             ProductionConfigKey::AppDebug => (bool) $this->config->get('app.debug'),
             ProductionConfigKey::ClinicalDisk => $this->clinicalDiskDriver() !== 's3',
+            ProductionConfigKey::DbConnection => $this->config->get('database.default') !== 'pgsql',
             ProductionConfigKey::QueueConnection => $this->config->get('queue.default') !== 'redis',
             ProductionConfigKey::MailMailer => $this->config->get('mail.default') !== 'resend',
             ProductionConfigKey::TrustedProxies => $this->trustsAnyProxy(),

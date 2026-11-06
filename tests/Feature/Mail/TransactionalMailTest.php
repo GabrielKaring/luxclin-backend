@@ -50,7 +50,7 @@ it('enfileira o convite de usuário em vez de enviá-lo durante a requisição',
     Queue::assertPushed(SendQueuedNotifications::class);
 });
 
-// ─── Caminho de envio de staging/produção continua utilizável ─────────────────
+// ─── Caminho de envio de produção continua utilizável ─────────────────────────
 
 it('resolve o mailer do provedor externo a partir da chave de API configurada', function (): void {
     config(['services.resend.key' => 'chave-de-teste']);

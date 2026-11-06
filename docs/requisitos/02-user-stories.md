@@ -98,7 +98,9 @@ cada papel, **para** que cada pessoa veja e faça só o que lhe cabe na clínica
 
 **Critérios de aceite**
 
-1. O gestor convida um usuário por e-mail, com papel; o convidado define a própria senha pelo link.
+1. O gestor convida um usuário por e-mail, com papel; o e-mail diz a clínica e o papel, e o convidado
+   define a própria senha pelo link. O convite de quem ainda não ativou a conta pode ser reenviado, e o
+   link anterior deixa de valer.
 2. Os papéis administrador, profissional e recepcionista vêm com permissões padrão e podem ser ajustados
    pela clínica numa matriz; o owner é fixo com todas as permissões.
 3. Cada permissão concedida ou revogada fica registrada com autor e data.
@@ -106,6 +108,10 @@ cada papel, **para** que cada pessoa veja e faça só o que lhe cabe na clínica
 5. O gestor registra a função, o registro profissional e os procedimentos de cada profissional, e as
    ausências que bloqueiam a agenda dele.
 6. Desativar um profissional devolve para revisão os agendamentos futuros dele, com o motivo.
+7. Quem atende é quem tem perfil profissional, qualquer que seja o papel; convidar ou promover alguém a
+   profissional pela equipe cria o perfil, e o cadastro de profissional escolhe o papel da conta.
+8. O membro já desativado pode ser excluído: sai da equipe e da agenda, perde o acesso, e o histórico
+   continua com o nome dele.
 
 **Status:** Entregue.
 
@@ -119,7 +125,9 @@ cada papel, **para** que cada pessoa veja e faça só o que lhe cabe na clínica
 | 29/07/2026 | Especificadas as permissões configuráveis por papel |
 | 01/10/2026 | Tela de profissionais, atributos do profissional e ausências |
 | 06/10/2026 | Matriz de permissões configurável por clínica, com trilha |
-| Concluída em | 06/10/2026 |
+| 21/10/2026 | Quem atende decidido pelo perfil profissional; papel escolhido no cadastro de profissional; convite e promoção pela equipe criam o perfil; listagem só com a equipe |
+| 22/10/2026 | Convite com a clínica e o papel, reenvio do convite e exclusão de membro inativo |
+| Concluída em | 22/10/2026 |
 
 ---
 
@@ -194,12 +202,16 @@ pacientes, **para** atender com o histórico e os cuidados de cada um à mão.
 
 **Critérios de aceite**
 
-1. Pacientes são cadastrados, editados, excluídos e buscados por nome, telefone ou CPF.
+1. Pacientes são cadastrados, editados, inativados e buscados por nome, telefone ou CPF; o paciente
+   inativo, sem agendamento pela frente nem solicitação LGPD pendente, pode ser excluído, e o histórico
+   continua com o nome dele.
 2. A identidade completa só aparece para quem tem a permissão de vê-la.
 3. A ficha mostra o resumo (atendimentos, "paciente desde"), o histórico de agendamentos, os alertas
    clínicos, as notas e os documentos.
 4. O paciente pode ser marcado como VIP.
 5. O prontuário do paciente é exportado em PDF, com limite de exportações.
+6. Quem tem a permissão exporta a lista de pacientes em CSV; o arquivo é gerado na fila, o aviso de
+   pronto chega em tempo real, e o pedido vale 24 horas, inclusive com a clínica bloqueada.
 
 **Status:** Entregue.
 
@@ -212,7 +224,9 @@ pacientes, **para** atender com o histórico e os cuidados de cada um à mão.
 | 16/07/2026 | Busca de pacientes no prontuário corrigida |
 | 24/09/2026 | Dados da ficha do paciente: alertas, notas, documentos e resumo |
 | 25/09/2026 | Números, VIP, "paciente desde" e exportação em PDF na ficha |
-| Concluída em | 25/09/2026 |
+| 22/10/2026 | Exclusão de paciente inativo |
+| 26/10/2026 | Exportação da lista de pacientes em CSV com aviso em tempo real |
+| Concluída em | 26/10/2026 |
 
 ---
 
@@ -235,6 +249,10 @@ equipamentos estão livres, **para** nunca marcar dois atendimentos no mesmo rec
    tem a chegada registrada ou a falta marcada.
 7. Toda mudança, inclusive procedimento, sala e preço, fica na trilha de auditoria.
 8. A cobertura de testes do módulo é de pelo menos 90%.
+9. O profissional lista e abre só os próprios agendamentos, e o preço só aparece para quem gere a agenda
+   ou vê o financeiro.
+10. Os atendimentos iniciados e não finalizados há mais de uma hora são listados para quem registra o
+    prontuário.
 
 **Status:** Entregue.
 
@@ -251,7 +269,8 @@ equipamentos estão livres, **para** nunca marcar dois atendimentos no mesmo rec
 | 20/08/2026 | Agendamentos em revisão identificados na agenda e revisão encerrada nas transições que a resolvem |
 | 28/08/2026 | Trilha de auditoria completa, com procedimento, sala e preço |
 | 07/10/2026 | Reserva de múltiplos equipamentos e resolução de recursos no portal |
-| Concluída em | 07/10/2026 |
+| 21/10/2026 | Profissional lista e abre a própria agenda; preço só para quem gere a agenda ou vê o financeiro; lista de atendimentos iniciados e não finalizados |
+| Concluída em | 21/10/2026 |
 
 ---
 
@@ -262,9 +281,10 @@ as sessões anteriores, **para** acompanhar o resultado do tratamento com segura
 
 **Critérios de aceite**
 
-1. O prontuário nasce em rascunho, vinculado a um atendimento, e não pode haver dois para o mesmo
-   atendimento.
-2. O rascunho é editável; finalizado, o prontuário fica imutável e só aceita adendos.
+1. O prontuário nasce em rascunho, vinculado a um atendimento, mesmo antes da evolução, e não pode haver
+   dois para o mesmo atendimento.
+2. O rascunho é editável; finalizar exige a evolução e conclui o atendimento, e o prontuário finalizado
+   fica imutável e só aceita adendos.
 3. Os produtos aplicados têm sugestão a partir do vocabulário da própria clínica.
 4. Fotos de antes e depois são anexadas e servidas por link temporário.
 5. A linha do tempo mostra o conteúdo clínico de cada sessão, e duas fotos podem ser comparadas lado a
@@ -285,7 +305,8 @@ as sessões anteriores, **para** acompanhar o resultado do tratamento com segura
 | 03/08/2026 | Linha do tempo e comparação lado a lado na tela; prontuário duplicado impedido |
 | 04/08/2026 | Conteúdo clínico das sessões anteriores na linha do tempo |
 | 13/08/2026 | Vocabulário de produtos aplicados da clínica |
-| Concluída em | 13/08/2026 |
+| 21/10/2026 | Rascunho aberto sem a evolução, evolução obrigatória ao finalizar, e edição e finalização sob trava |
+| Concluída em | 21/10/2026 |
 
 ---
 
@@ -297,11 +318,15 @@ gestor, quero executar esses pedidos, **para** que a clínica cumpra a LGPD.
 **Critérios de aceite**
 
 1. O cliente pede, pelo portal, a exportação ou a exclusão e acompanha o andamento.
-2. O gestor vê as solicitações de cada paciente e executa a exportação.
+2. O gestor vê as solicitações de cada paciente, com a origem, o canal e quem registrou e executou, e
+   executa a exportação. O pedido que chega por fora do sistema é registrado pela clínica em nome do
+   paciente, com o canal.
 3. A exclusão anonimiza o titular, preserva o prontuário exigido por lei e não grava os dados pessoais
    antigos no histórico de alterações.
 4. Pedido e execução funcionam mesmo com o teste gratuito vencido e com a assinatura suspensa, cancelada
    ou bloqueada.
+5. Só existe uma solicitação pendente por tipo e paciente; a segunda é recusada com `RESOURCE_CONFLICT`.
+6. A anonimização apaga também a observação das solicitações do titular.
 
 **Status:** Entregue.
 
@@ -313,7 +338,9 @@ gestor, quero executar esses pedidos, **para** que a clínica cumpra a LGPD.
 | 23/07/2026 | Exportação e exclusão na API; solicitação no portal e execução no painel |
 | 01/10/2026 | Anonimização do titular sem os dados pessoais antigos no histórico de alterações |
 | 13/10/2026 | Direitos do titular fora dos portões de leitura e de escrita da assinatura |
-| Concluída em | 13/10/2026 |
+| 21/10/2026 | Clínica registra a solicitação em nome do paciente, com o canal |
+| 22/10/2026 | Recusa da solicitação pendente duplicada, observação apagada na anonimização e visão da clínica na listagem |
+| Concluída em | 22/10/2026 |
 
 ---
 
@@ -332,6 +359,8 @@ quero ver o que tenho a receber.
 4. O painel mostra resumo, receita diária, por procedimento e por profissional.
 5. O relatório financeiro é exportado em CSV e em PDF, também para clínica sem comissão.
 6. A cobertura de testes do módulo é de pelo menos 90%.
+7. O detalhe do agendamento diz se finalizar o prontuário vai lançar comissão, e a finalização devolve a
+   comissão lançada.
 
 **Status:** Entregue.
 
@@ -347,7 +376,8 @@ quero ver o que tenho a receber.
 | 18/08/2026 | Painel financeiro do administrador |
 | 20/08/2026 | Exportação do relatório financeiro em CSV |
 | 02/10/2026 | Extrato de comissões e relatório financeiro em PDF |
-| Concluída em | 02/10/2026 |
+| 26/10/2026 | Comissão prevista no detalhe do agendamento e devolvida ao finalizar o prontuário |
+| Concluída em | 26/10/2026 |
 
 ---
 
@@ -388,10 +418,12 @@ profissional, quero ver o meu dia, **para** decidir rápido sem montar relatóri
 
 **Critérios de aceite**
 
-1. O painel do gestor mostra receita, ocupação e comparação com o período anterior.
+1. O painel do gestor mostra receita, ocupação e comparação com o período anterior, as faltas do mês com
+   o valor perdido e os conflitos de agenda evitados no mês; os valores em reais só aparecem para quem vê
+   o financeiro.
 2. O painel lista a atividade recente da agenda, com quem fez cada ação.
 3. O profissional vê os atendimentos do dia por status, os próximos e os procedimentos concluídos no
-   período.
+   período, e a comissão do dia e a do mês quando a clínica trabalha com comissão.
 
 **Status:** Entregue.
 
@@ -402,7 +434,9 @@ profissional, quero ver o meu dia, **para** decidir rápido sem montar relatóri
 | 09/04/2026 | Criada: dashboard administrativo |
 | 28/08/2026 | Listagem de profissionais e dados do painel na API |
 | 01/09/2026 | Dashboard administrativo |
-| Concluída em | 01/09/2026 |
+| 23/10/2026 | Conflitos de agenda evitados no mês |
+| 27/10/2026 | Comissão do dia e do mês no painel do profissional; faltas do mês em reais e faturamento do dia em valor decimal exato no painel do gestor |
+| Concluída em | 27/10/2026 |
 
 ---
 
@@ -415,8 +449,8 @@ um paciente, **para** planejar a oferta e o atendimento com base no histórico d
 
 1. As features são materializadas diariamente, só de pacientes com consentimento e sem usar dado posterior
    à data de referência.
-2. O serviço de análise lê as features, o agregado de propensão e as sequências por rotas internas
-   protegidas por token de serviço.
+2. O serviço de análise lê as features, o agregado de propensão, as sequências e as unidades de avaliação
+   pseudonimizadas por rotas internas protegidas por token de serviço.
 3. A tela de análise mostra a recomendação por faixa etária e a recomendação para um paciente, calculadas
    pelo serviço de análise preditiva (`luxclin-ml-service`) a pedido da API.
 4. Faixa etária sem dados suficientes é sinalizada como de baixa confiança, e não como recomendação.
@@ -437,7 +471,10 @@ um paciente, **para** planejar a oferta e o atendimento com base no histórico d
 | 23/09/2026 | Sequências de procedimento materializadas; próximos procedimentos por coorte no serviço de análise |
 | 29/09/2026 | Painel de recomendação de procedimentos por faixa etária |
 | 09/10/2026 | Próximos procedimentos por faixa etária e por paciente, na API e na tela |
-| Concluída em | 09/10/2026 |
+| 04/11/2026 | Unidades de avaliação pseudonimizadas para a avaliação offline; faixa etária de cada sugestão do próximo procedimento |
+| 05/11/2026 | Nova contagem das sequências de procedimento e rematerialização das features na publicação |
+| 06/11/2026 | Próximos procedimentos por paciente pelo modelo treinado por clínica, quando o serviço de ML o serve, com recuo para o modelo de regras |
+| Concluída em | 05/11/2026 |
 
 ---
 
@@ -452,6 +489,10 @@ entrada e com a cara do Luxclin, **para** confiar na mensagem e concluir o que e
 2. Todos seguem a identidade visual do Luxclin.
 3. Devolução e reclamação informadas pelo provedor suspendem o envio para o endereço.
 4. Ambiente de desenvolvimento não consegue enviar por provedor real.
+5. Com o lembrete ligado pela clínica, a paciente com atendimento pendente amanhã recebe o lembrete na
+   véspera, e a agenda mostra se ele saiu ou por que não saiu; o volume respeita um orçamento diário e
+   mensal, que nunca barra os e-mails do sistema.
+6. Com a confirmação ligada, a paciente confirma a presença pelo link do lembrete, sem login.
 
 **Status:** Entregue.
 
@@ -463,7 +504,8 @@ entrada e com a cara do Luxclin, **para** confiar na mensagem e concluir o que e
 | 19/08/2026 | E-mail transacional pelo provedor dedicado |
 | 08/09/2026 | Identidade visual dos e-mails e defesa contra devolução |
 | 21/09/2026 | Envio a partir de ambiente de desenvolvimento bloqueado |
-| Concluída em | 21/09/2026 |
+| 29/10/2026 | Lembrete e confirmação de presença por e-mail na véspera |
+| Concluída em | 29/10/2026 |
 
 ---
 
@@ -474,8 +516,9 @@ precisar, **para** continuar usando o Luxclin depois do teste sem depender da op
 
 **Critérios de aceite**
 
-1. O owner vê os planos à venda, com os módulos e os preços mensal e anual, e o plano recomendado no fim
-   do teste. Só o owner gerencia a assinatura; os outros papéis veem quem é o responsável.
+1. O owner vê os planos à venda (Essencial, Profissional e Premium), com os módulos e os preços mensal
+   e anual, e o plano recomendado no fim do teste. Só o owner gerencia a assinatura; os outros papéis
+   veem quem é o responsável.
 2. A assinatura é paga com cartão no checkout do gateway e só vale depois que o gateway confirma o
    pagamento, pelo webhook, pela verificação na volta do checkout ou pela reconciliação diária.
 3. A clínica usa só os módulos pagos do seu plano: fora do plano, a rota responde `PLAN_UPGRADE_REQUIRED`.
@@ -500,4 +543,5 @@ precisar, **para** continuar usando o Luxclin depois do teste sem depender da op
 | 04/08/2026 | Criada: checkout com assinatura, especificado com o provisionamento por convite |
 | 13/10/2026 | Planos por clínica, assinatura manual pelo operador, plano no perfil e régua de acesso com os portões de leitura e escrita; telas de planos, retorno do checkout, minha assinatura, troca e cancelamento |
 | 14/10/2026 | Checkout no gateway, webhook confirmado no gateway, módulos por plano, renovação, falha de cobrança, troca de plano, cancelamento, reativação, reconciliação diária e e-mails com recibo; regularização na tela |
-| Concluída em | 14/10/2026 |
+| 27/10/2026 | Premium à venda e catálogo de preços novo, sincronizado com o gateway na própria publicação |
+| Concluída em | 27/10/2026 |

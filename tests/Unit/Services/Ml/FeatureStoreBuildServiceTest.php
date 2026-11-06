@@ -6,6 +6,7 @@ use App\DTOs\Ml\FeatureCompletenessData;
 use App\Enums\ClinicAccessStatus;
 use App\Models\Clinic;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
+use App\Repositories\Contracts\FeatureSnapshotRepositoryInterface;
 use App\Services\Billing\EntitlementService;
 use App\Services\Clinic\ClinicAccess;
 use App\Services\Clinic\ClinicAccessService;
@@ -41,7 +42,13 @@ beforeEach(function (): void {
     $this->materialization = Mockery::mock(FeatureMaterializationService::class);
     $entitlements = Mockery::mock(EntitlementService::class);
     $access = Mockery::mock(ClinicAccessService::class);
-    $this->service = new FeatureStoreBuildService($this->clinics, $this->materialization, $entitlements, $access);
+    $this->service = new FeatureStoreBuildService(
+        $this->clinics,
+        $this->materialization,
+        $entitlements,
+        $access,
+        Mockery::mock(FeatureSnapshotRepositoryInterface::class),
+    );
 
     $this->clinics->shouldReceive('find')->andReturn(new Clinic);
     $entitlements->shouldReceive('hasModule')->andReturnTrue();

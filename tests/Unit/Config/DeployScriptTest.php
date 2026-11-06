@@ -20,8 +20,9 @@ const FAKE_DOCKER = <<<'BASH'
 # config no ar não contiver a linha FAKE_BROKEN_CONFIG. O login grava a credencial no DOCKER_CONFIG em
 # vigor (o padrão é ~/.docker), o logout a apaga, e o pull só passa com credencial no DOCKER_CONFIG dele.
 # Com FAKE_HOLD_PULL, o pull grava o pid de quem o chamou e só termina quando o arquivo release aparece.
-# O run só conhece o migrate, o billing:catalog-sync e o nginx -t, que não lê o template: só passa ou
-# reprova pelo FAKE_FAIL. O up do nginx não muda a tag nem a config no ar.
+# O run só conhece o migrate, o billing:catalog-sync, o failed-jobs:scrub-pii, o ml:build-features --stale-only
+# e o nginx -t, que não lê o template: só passa ou reprova pelo FAKE_FAIL. O up do nginx não muda a tag nem a
+# config no ar.
 env_tag() { awk -v key="$FAKE_TAG_KEY" 'index($0, key "=") == 1 { v = substr($0, length(key) + 2) } END { print v }' .env; }
 effective=${!FAKE_TAG_KEY:-$(env_tag)}
 credentials=${DOCKER_CONFIG:-$HOME/.docker}/config.json
@@ -42,6 +43,8 @@ case "$*" in
         [[ ${FAKE_FAIL:-} == pull || ! -s $credentials ]] && exit 1; exit 0 ;;
     'compose run '*' app migrate') [[ ${FAKE_FAIL:-} != migrate ]]; exit ;;
     'compose run '*' app php artisan billing:catalog-sync') [[ ${FAKE_FAIL:-} != catalog-sync ]]; exit ;;
+    'compose run '*' app php artisan failed-jobs:scrub-pii') [[ ${FAKE_FAIL:-} != scrub-pii ]]; exit ;;
+    'compose run '*' app php artisan ml:build-features --stale-only') [[ ${FAKE_FAIL:-} != ml-stale ]]; exit ;;
     'compose run '*' nginx nginx -t') [[ ${FAKE_FAIL:-} != nginx-t ]]; exit ;;
     'compose up '*' --force-recreate '*' nginx') [[ ${FAKE_FAIL:-} != nginx-up ]]; exit ;;
     'compose up'*) printf '%s' "$effective" > "$FAKE_DIR/running"; cp "$FAKE_CONFIG_FILE" "$FAKE_DIR/running-config"; exit 0 ;;
@@ -126,6 +129,11 @@ function catalogSyncCalls(string $fake): array
     return array_values(array_filter(fakeDockerCalls($fake), fn (string $call): bool => str_contains($call, 'billing:catalog-sync')));
 }
 
+function staleFeatureCalls(string $fake): array
+{
+    return array_values(array_filter(fakeDockerCalls($fake), fn (string $call): bool => str_contains($call, 'ml:build-features')));
+}
+
 function runWriteEnv(string $vps, string $file, string $stdin): ProcessResult
 {
     return Process::input($stdin)->run(['bash', "{$vps}/deploy/write-env.sh", $file]);
@@ -202,7 +210,7 @@ describe('deploy.sh', function (): void {
         '--registry-user sem token na entrada' => [['backend', 'new-sha', '--registry-user', 'bot'], ''],
     ]);
 
-    it('publica o backend: login de uso único, pull, migrate e catalog-sync na tag nova com o .env ainda na anterior, depois grava tag e release, recria app, worker e reverb sem dependências e, sem carimbo, confere e recria o nginx e grava o carimbo', function (): void {
+    it('publica o backend: login de uso único, pull, migrate e catalog-sync na tag nova com o .env ainda na anterior, depois grava tag e release, recria app, worker e reverb sem dependências, passado o health rematerializa a feature store desatualizada na tag nova e, sem carimbo, confere e recria o nginx e grava o carimbo', function (): void {
         $result = runDeploy($this->vps, $this->fake, ['backend', 'new-sha', '--registry-user', 'bot'], stdin: 'ghcr-token');
         $calls = fakeDockerCalls($this->fake);
         $commands = array_map(fn (string $call): string => strstr($call, '|', true), $calls);
@@ -214,16 +222,21 @@ describe('deploy.sh', function (): void {
                 'logout ghcr.io',
                 'compose run --rm --no-deps -T app migrate',
                 'compose run --rm --no-deps -T app php artisan billing:catalog-sync',
+                'compose run --rm --no-deps -T app php artisan failed-jobs:scrub-pii',
                 'compose up -d --no-deps app worker reverb',
                 'compose exec -T nginx curl -sS -o /dev/null -w %{http_code} --max-time 5 http://127.0.0.1:8080/api/health',
+                'compose run --rm --no-deps -T app php artisan ml:build-features --stale-only',
                 'compose run --rm --no-deps -T nginx nginx -t',
                 'compose up -d --no-deps --force-recreate --wait nginx',
             ])
             ->and(File::get("{$this->fake}/login-stdin"))->toBe('ghcr-token')
+            ->and($result->output())->not->toContain('::warning')
             ->and($calls[1])->toContain('|effective=new-sha|env_file=old-sha|')
             ->and($calls[3])->toContain('|effective=new-sha|env_file=old-sha|')
             ->and($calls[4])->toContain('|effective=new-sha|env_file=old-sha|')
-            ->and($calls[5])->toContain('|effective=new-sha|env_file=new-sha|')
+            ->and($calls[5])->toContain('|effective=new-sha|env_file=old-sha|')
+            ->and($calls[6])->toContain('|effective=new-sha|env_file=new-sha|')
+            ->and($calls[8])->toContain('|effective=new-sha|env_file=new-sha|')
             ->and(trim(File::get("{$this->vps}/.nginx-config.sha256")))->not->toBe('')
             ->and(array_filter($calls, fn (string $call): bool => ! str_starts_with($call, 'log')))
             ->each->toEndWith('|compose_file=docker-compose.prod.yml')
@@ -314,6 +327,7 @@ describe('deploy.sh', function (): void {
             ->and(deployEnvValue($this->vps, 'SENTRY_RELEASE'))->toBe('old-sha')
             ->and(catalogSyncCalls($this->fake))->toHaveCount(1)
             ->and(catalogSyncCalls($this->fake)[0])->toContain('|effective=bad-sha|')
+            ->and(staleFeatureCalls($this->fake))->toBe([])
             ->and(nginxRecreationCommands($this->fake))->toBe([])
             ->and(file_exists("{$this->vps}/.nginx-config.sha256"))->toBeFalse();
     })->with([
@@ -422,6 +436,30 @@ describe('deploy.sh', function (): void {
             ->and(glob("{$this->vps}/.env.*"))->toBe([]);
     });
 
+    it('com o failed-jobs:scrub-pii falhando, avisa no stdout e no log e publica a tag nova com saída 0', function (): void {
+        $result = runDeploy($this->vps, $this->fake, ['backend', 'new-sha'], ['FAKE_FAIL' => 'scrub-pii']);
+
+        expect($result->exitCode())->toBe(0)
+            ->and($result->output())->toContain('::warning title=failed_jobs::failed-jobs:scrub-pii falhou no deploy de new-sha')
+            ->and(File::get("{$this->vps}/deploy.log"))->toContain('AVISO: failed-jobs:scrub-pii falhou')
+            ->and(deployEnvValue($this->vps, 'BACKEND_TAG'))->toBe('new-sha')
+            ->and(File::get("{$this->fake}/running"))->toBe('new-sha')
+            ->and(glob("{$this->vps}/.env.*"))->toBe([]);
+    });
+
+    it('com o ml:build-features --stale-only falhando, avisa no stdout e no log, segue para o nginx e publica a tag nova com saída 0', function (): void {
+        $result = runDeploy($this->vps, $this->fake, ['backend', 'new-sha'], ['FAKE_FAIL' => 'ml-stale']);
+
+        expect($result->exitCode())->toBe(0)
+            ->and($result->output())->toContain('::warning title=Feature store::ml:build-features --stale-only falhou no deploy de new-sha')->toContain('docs/deploy.md, seção 14.4')
+            ->and(File::get("{$this->vps}/deploy.log"))->toContain('AVISO: ml:build-features --stale-only falhou')
+            ->toContain('se parou antes de gravar, o ML recusa')->toContain('se acusou completude abaixo do mínimo, a versão atual já foi gravada')
+            ->and(staleFeatureCalls($this->fake))->toHaveCount(1)
+            ->and(nginxRecreationCommands($this->fake))->toBe(['compose run --rm --no-deps -T nginx nginx -t', 'compose up -d --no-deps --force-recreate --wait nginx'])
+            ->and(deployEnvValue($this->vps, 'BACKEND_TAG'))->toBe('new-sha')
+            ->and(File::get("{$this->fake}/running"))->toBe('new-sha');
+    });
+
     it('na publicação seguinte, recria o nginx e troca o carimbo só quando a config do nginx mudou: :dataset', function (Closure $change, bool $recreated): void {
         runDeploy($this->vps, $this->fake, ['backend', 'new-sha']);
         $stamp = File::get("{$this->vps}/.nginx-config.sha256");
@@ -473,11 +511,12 @@ describe('deploy.sh', function (): void {
             ->and(File::get("{$this->vps}/deploy.log"))->toContain('nginx recriado e de pé, mas o carimbo');
     });
 
-    it('o deploy do web e o do ml não rodam o catalog-sync nem tocam no nginx: :dataset', function (string $service, string $tag): void {
+    it('o deploy do web e o do ml não rodam o catalog-sync nem a rematerialização da feature store, nem tocam no nginx: :dataset', function (string $service, string $tag): void {
         $result = runDeploy($this->vps, $this->fake, [$service, $tag], ['FAKE_HEALTHY_TAGS' => $tag]);
 
         expect($result->exitCode())->toBe(0)
             ->and(catalogSyncCalls($this->fake))->toBe([])
+            ->and(staleFeatureCalls($this->fake))->toBe([])
             ->and(nginxRecreationCommands($this->fake))->toBe([])
             ->and(file_exists("{$this->vps}/.nginx-config.sha256"))->toBeFalse();
     })->with([

@@ -27,6 +27,7 @@ readonly DOCKER_KEY_FINGERPRINT=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
 readonly SSHD_DROPIN=/etc/ssh/sshd_config.d/00-luxclin.conf
 readonly CRON_FILE=/etc/cron.d/luxclin
 readonly LOGROTATE_FILE=/etc/logrotate.d/luxclin
+readonly OVERCOMMIT_SYSCTL=/etc/sysctl.d/60-luxclin-overcommit.conf
 readonly BACKUP_REMOTE=luxclin-backup
 readonly APT_OPTS=(-q -o DPkg::Lock::Timeout=300)
 readonly LOCK_WAIT=300
@@ -199,6 +200,14 @@ setup_swap() {
     # Swap é para não matar processo num pico de memória, não para ser usado no dia a dia.
     printf 'vm.swappiness = 10\n' > /etc/sysctl.d/60-luxclin-swap.conf
     sysctl -q -p /etc/sysctl.d/60-luxclin-swap.conf
+}
+
+# Sem overcommit, o fork do Redis para gravar em disco (snapshot e reescrita do AOF) pode falhar com a
+# memória apertada.
+setup_overcommit() {
+    log "overcommit: vm.overcommit_memory = 1"
+    printf 'vm.overcommit_memory = 1\n' > "$OVERCOMMIT_SYSCTL"
+    sysctl -q -p "$OVERCOMMIT_SYSCTL"
 }
 
 ensure_user() {
@@ -541,6 +550,7 @@ main() {
     install_packages
     install_docker
     setup_swap
+    setup_overcommit
     setup_users
     harden_ssh
     setup_firewall

@@ -8,10 +8,11 @@ use App\Enums\ClinicRole;
 use App\Notifications\Concerns\LogsDeliveryFailure;
 use App\Notifications\Messages\LuxMailMessage;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
 
-class InviteUserNotification extends Notification implements ShouldQueue
+class InviteUserNotification extends Notification implements ShouldBeEncrypted, ShouldQueue
 {
     use LogsDeliveryFailure, Queueable;
 

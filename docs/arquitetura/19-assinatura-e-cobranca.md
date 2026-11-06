@@ -25,8 +25,8 @@ Os três estão à venda. O `PlanCode::isSellable` e a regra `PlanOnSale` contin
 que saia de venda: o checkout e a troca recusam esse plano com `422` em `details.plan`.
 
 - **`financial`**: comissões, relatórios financeiros, exportações financeiras, o extrato de comissões do
-  profissional, o faturamento do painel e a comissão do dia no painel do profissional
-  (`today.commission_amount`, nula sem o módulo).
+  profissional, o faturamento e o valor das faltas do mês no painel, e a comissão do dia e a do mês no
+  painel do profissional (`today.commission_amount` e `month.commission_amount`, nulas sem o módulo).
 - **`client_portal`**: o autocadastro público do portal e as rotas autenticadas do paciente (perfil,
   agenda, histórico). A LGPD do titular fica fora do módulo: os pedidos de privacidade não dependem de
   plano.
@@ -90,9 +90,9 @@ A chave governa **só os módulos**. A régua de acesso (seção seguinte) vale 
   o módulo quer dizer que a clínica o tem desde que nasceu. A marca impede que rascunhos antigos,
   finalizados depois de um upgrade, virem comissão de um período que não foi pago. O
   `CommissionService::tracksCommissionIn` é o predicado único de relatório, exportação e extrato. O
-  painel devolve `data.today.revenue` nulo sem o módulo. O cadastro do portal recusa a clínica sem
-  `client_portal` com a mesma mensagem da clínica sem escrita, o job que processa o cadastro confere de
-  novo, e a confirmação responde a recusa genérica dela. O `ml:build-features` só
+  painel devolve `data.today.revenue` e os dois `amount` de `data.month.no_show` nulos sem o módulo. O
+  cadastro do portal recusa a clínica sem `client_portal` com a mesma mensagem da clínica sem escrita, o
+  job que processa o cadastro confere de novo, e a confirmação responde a recusa genérica dela. O `ml:build-features` só
   materializa clínica com `predictive_analytics` e leitura liberada.
 - **Na saída.** O `/me` devolve `data.permissions` sem as permissões de módulo fora do plano. A matriz
   de `/settings/permissions` traz `available` e `required_plan` por módulo, e o PUT recusa com `422` em

@@ -13,7 +13,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * Coorte de quem fez o procedimento X numa clínica, numa data de corte e numa faixa etária
- * (ou no geral, com `age_band` nula), com as transições X→Y observadas no horizonte.
+ * (ou no geral, com `age_band` nula), com as transições X→Y de um dia de atendimento para o
+ * seguinte, a no máximo `horizon_days` dias.
  */
 class ProcedureSequence extends Model
 {

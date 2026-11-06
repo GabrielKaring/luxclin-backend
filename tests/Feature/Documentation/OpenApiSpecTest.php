@@ -142,3 +142,27 @@ describe('objeto que pode vir null na resposta documentada', function (): void {
         'checkout pendente depois do cancelamento' => ['/api/v1/billing/subscription/cancel', 'post', 'pending_checkout'],
     ]);
 });
+
+describe('exemplos de versão do modelo no próximo procedimento por paciente', function (): void {
+    it('documenta um exemplo 200 do modelo de regras e outro do modelo treinado, com lift nulo e a frase do treinado', function (): void {
+        $schema = openApiSpec()['paths']['/api/v1/analytics/next-procedure/clients/{client_id}']['get']['responses'][200]['content']['application/json']['schema'];
+        $examples = array_column($schema['oneOf'] ?? [], 'example');
+        $byVersion = array_column(array_column($examples, 'data'), null, 'model_version');
+        $trained = array_values(array_filter(
+            $byVersion,
+            fn (array $data): bool => preg_match('/^trained-next-procedure-0\.4\.0\+[0-9a-f]{8}$/', $data['model_version']) === 1,
+        ));
+
+        expect($examples)->toHaveCount(2)
+            ->and($byVersion)->toHaveKey('age-band-sequence-0.3.0')
+            ->and($trained)->toHaveCount(1)
+            ->and($trained[0]['feature_version'])->toBe('v3')
+            ->and($trained[0]['suggestions'])->not->toBeEmpty();
+
+        foreach ($trained[0]['suggestions'] as $suggestion) {
+            expect($suggestion['lift'])->toBeNull()
+                ->and($suggestion['evidence']['summary'])->toStartWith('Modelo treinado com ')
+                ->and($suggestion['evidence']['summary'])->toContain(' retornos desta clínica;');
+        }
+    });
+});

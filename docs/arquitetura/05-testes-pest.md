@@ -20,6 +20,12 @@ final — banco limpo e isolado sem custo de recriação. O banco é o PostgreSQ
 comportamentos como `FOR UPDATE` (documento 6) e tipos do Postgres não têm equivalente fiel no
 SQLite, e testar contra um banco diferente do de produção valida o sistema errado.
 
+O usuário do banco de teste é **superusuário** do Postgres: o Sail e o CI o criam como
+`POSTGRES_USER` da imagem (`sail`). Há teste que depende disso. O
+`EvaluationUnitsWithoutPlannerStatisticsTest` apaga as estatísticas do planner (`pg_statistic`,
+`pg_class`) dentro da transação; com um usuário comum, ele falha por permissão negada, não por
+desempenho (ver documento 16, "Por que o desfecho não depende das estatísticas do planner").
+
 ### Autenticação com `Passport::actingAs`
 
 ```php

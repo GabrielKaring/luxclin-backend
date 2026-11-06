@@ -68,6 +68,16 @@ function passthroughFeatureSnapshotRepository(FeatureSnapshotRepositoryInterface
             return $this->real->vigentDate($clinicId, $featureDate);
         }
 
+        public function versionOn(string $clinicId, CarbonImmutable $featureDate): ?string
+        {
+            return $this->real->versionOn($clinicId, $featureDate);
+        }
+
+        public function onDate(string $clinicId, CarbonImmutable $featureDate): LazyCollection
+        {
+            return $this->real->onDate($clinicId, $featureDate);
+        }
+
         public function upsertForDate(string $clinicId, CarbonImmutable $featureDate, array $rows): void
         {
             $this->real->upsertForDate($clinicId, $featureDate, $rows);

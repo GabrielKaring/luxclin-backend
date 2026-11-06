@@ -26,6 +26,7 @@ use Laravel\Passport\Passport;
 use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Support\PassportProxyClient;
+use Tests\Support\WeeklyScheduleFixtures;
 
 uses(RefreshDatabase::class);
 
@@ -122,7 +123,7 @@ function reuseClinicDataPayload(): array
 
 function reuseSettingsPayload(string $document): array
 {
-    return ['document' => $document, 'opening_time' => '08:00', 'closing_time' => '18:00'];
+    return ['document' => $document, 'business_hours' => WeeklyScheduleFixtures::grid()];
 }
 
 function reuseTrialTrail(Clinic $clinic): Collection

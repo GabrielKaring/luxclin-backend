@@ -12,10 +12,11 @@ use Illuminate\Support\Collection;
 use LogicException;
 
 /**
- * Monta, por faixa etária e no geral da clínica, quem fez X e o que fez depois dentro do
- * horizonte. Lê um bloco de clientes por vez e soma as contagens num `ProcedureSequenceTally`,
- * para que a memória não cresça com a clínica. Devolve contagens brutas: suprimir coorte pequena
- * é decisão do serviço de ML.
+ * Monta, por faixa etária e no geral da clínica, quem fez X num dia de atendimento e o que fez no
+ * dia de atendimento seguinte, com até `HORIZON_DAYS` entre os dois. Lê um bloco de clientes por
+ * vez e soma as contagens num `ProcedureSequenceTally`, para que a memória não cresça com a
+ * clínica. Devolve contagens brutas, sempre em pacientes distintas: suprimir coorte pequena é
+ * decisão do serviço de ML.
  */
 class ProcedureSequenceMaterializationService
 {
@@ -44,18 +45,9 @@ class ProcedureSequenceMaterializationService
         ]);
 
         $clientIds = $bands->keys()->all();
-        $observableUntil = $featureDate->subDays(self::HORIZON_DAYS)->toDateString();
 
-        $observable = fn (object $row): bool => $bands->has($row->client_id)
-            && CarbonImmutable::parse($row->first_done_at)->toDateString() <= $observableUntil;
-
-        $transitions = $this->source
-            ->procedureTransitions($clinicId, $featureDate, $clientIds, self::HORIZON_DAYS)
-            ->filter($observable);
-
-        $base = $this->source
-            ->firstAppointmentTransitions($clinicId, $featureDate, $clientIds, self::HORIZON_DAYS)
-            ->filter($observable);
+        $transitions = $this->source->procedureTransitions($clinicId, $featureDate, $clientIds, self::HORIZON_DAYS);
+        $base = $this->source->nextDayProcedures($clinicId, $featureDate, $clientIds, self::HORIZON_DAYS);
 
         foreach ($this->scopes($bands) as $scope => $band) {
             $inScope = fn (object $row): bool => $scope === self::GENERAL
@@ -122,13 +114,13 @@ class ProcedureSequenceMaterializationService
         $tally->addBase(
             $scope,
             $base->pluck('client_id')->unique()->count(),
-            $base->whereNotNull('next_procedure_id')->countBy('next_procedure_id')->all(),
+            $base->countBy('next_procedure_id')->all(),
         );
 
         foreach ($transitions->groupBy('procedure_id') as $procedureId => $cohort) {
             $tally->addCohort($scope, (string) $procedureId, $cohort->pluck('client_id')->unique()->count());
 
-            foreach ($cohort->whereNotNull('next_procedure_id') as $pair) {
+            foreach ($cohort as $pair) {
                 $tally->addPair($scope, (string) $procedureId, $pair->next_procedure_id, $pair->days_to_next);
             }
         }

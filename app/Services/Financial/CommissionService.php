@@ -18,6 +18,8 @@ use App\Repositories\Contracts\CommissionRepositoryInterface;
 use App\Services\Billing\EntitlementService;
 use App\Services\Clinic\ClinicProfile;
 use App\Support\DayPeriod;
+use App\Support\Money;
+use App\Support\MonthPeriod;
 use Carbon\CarbonInterface;
 use DomainException;
 use Illuminate\Support\Carbon;
@@ -151,14 +153,25 @@ class CommissionService
     // clínica não trabalha com comissão ou quem pergunta não vê a própria.
     public function ownAmountOn(User $actor, DayPeriod $day): ?string
     {
-        if (! $this->worksWithCommission($actor->clinic_id)
-            || ! $actor->can(PermissionName::FinancialViewOwnCommissions->value)) {
+        if (! $this->seesOwnCommission($actor)) {
             return null;
         }
 
-        $total = $this->commissions->sumAmountForProfessionalStartingBetween($actor->clinic_id, $actor->id, $day->start, $day->end());
+        return Money::decimal(
+            $this->commissions->sumAmountForProfessionalStartingBetween($actor->clinic_id, $actor->id, $day->start, $day->end())
+        );
+    }
 
-        return number_format($total, 2, '.', '');
+    // Comissões, abertas e pagas, de quem pergunta no período do mês: o mesmo recorte do extrato.
+    public function ownAmountForPeriod(User $actor, MonthPeriod $month): ?string
+    {
+        if (! $this->seesOwnCommission($actor)) {
+            return null;
+        }
+
+        return Money::decimal(
+            $this->commissions->sumAmountsForPeriod($actor->clinic_id, $month->value, $actor->id)['total']
+        );
     }
 
     public function calculate(CommissionType $type, float $commissionValue, float $price): float
@@ -219,6 +232,12 @@ class CommissionService
     {
         return $this->worksWithCommission($clinicId)
             || $this->commissions->existsForPeriod($clinicId, $period);
+    }
+
+    private function seesOwnCommission(User $actor): bool
+    {
+        return $this->worksWithCommission($actor->clinic_id)
+            && $actor->can(PermissionName::FinancialViewOwnCommissions->value);
     }
 
     private function worksWithCommission(string $clinicId): bool

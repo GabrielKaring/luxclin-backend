@@ -37,7 +37,7 @@ final class ProcedureSequenceTally
     }
 
     /**
-     * @param  array<string, int>  $nextCounts  pacientes distintas por procedimento feito depois
+     * @param  array<string, int>  $nextCounts  pacientes distintas por procedimento feito no dia de atendimento seguinte
      */
     public function addBase(string $scope, int $clients, array $nextCounts): void
     {
@@ -86,7 +86,7 @@ final class ProcedureSequenceTally
     }
 
     /**
-     * @return array<string, array<int, int>> histograma de dias por procedimento Y feito depois de X
+     * @return array<string, array<int, int>> histograma de dias por procedimento Y feito no dia de atendimento seguinte ao de X
      */
     public function nextDays(string $scope, string $procedureId): array
     {

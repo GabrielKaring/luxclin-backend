@@ -33,6 +33,10 @@ especificação ou foi entregue até aquela data.
 | 1.0 | 09/10/2026 | Cadastro público de clínica com teste gratuito; especificação consolidada no repositório |
 | 1.1 | 16/10/2026 | Especificação alinhada ao código depois da LUX-260 (autocadastro no portal, próximos procedimentos na tela e teto por usuário nas rotas de sessões), da LUX-200 (módulo 15, assinatura e cobrança, com os portões de plano e de acesso nos módulos afetados) e da LUX-99 (publicação na VPS, health, trava de configuração e backup) |
 | 1.2 | 16/10/2026 | Serviço de análise preditiva (`luxclin-ml-service`, FastAPI) descrito como parte do sistema: as rotas dele que calculam cada recomendação no módulo 13 e os requisitos não funcionais já entregues por ele (RNF-26 a RNF-30); o RNF-21 passa a cobrir os três repositórios |
+| 1.3 | 05/11/2026 | Especificação alinhada ao código entregue desde a 1.2: perfil profissional decidindo quem atende, reenvio de convite e exclusão de membro inativo e de paciente inativo; exportação da lista de pacientes em CSV com aviso em tempo real; agenda própria do profissional, preço por permissão e atendimentos não finalizados; prontuário aberto antes da evolução; solicitação LGPD registrada pela clínica e recusa da pendente duplicada; comissão prevista e lançada na finalização; faltas do mês em reais, comissão do dia e do mês e conflitos evitados nos painéis; lembrete e confirmação de presença por e-mail na véspera; Premium à venda; barreira de isolamento do usuário, monitor de cron e produção publicada desde 19/10/2026 |
+| 1.4 | 05/11/2026 | RNF-09 estendido ao registro de jobs que falharam e aos frames do stack trace no Sentry, que saem sem argumentos: exceção gravada sem os valores do SQL, sem o bloco de detalhe do banco nem os argumentos do trace, filtro das linhas antigas a cada publicação e payload cifrado nos jobs e nas notificações com dado pessoal ou token; RNF-25 com o filtro no deploy |
+| 1.5 | 05/11/2026 | RNF-31: a rota interna das unidades de avaliação responde sem depender das estatísticas do planner do PostgreSQL, e o histórico sintético do ML deixa de rodar `ANALYZE` depois da carga |
+| 1.6 | 06/11/2026 | RF-13.05: a rota de próximos procedimentos por paciente repassa a versão do modelo treinado por clínica quando o serviço de ML a serve, com recuo para o modelo de regras |
 
 ## 1. Introdução
 
@@ -51,8 +55,8 @@ O Luxclin é um sistema de gestão para clínicas de estética, oferecido como s
 - assinatura e cobrança: planos, checkout, módulos pagos por plano e régua de acesso por pagamento;
 - equipe, papéis e permissões configuráveis por clínica;
 - salas, equipamentos e procedimentos;
-- pacientes e a ficha do paciente;
-- agenda com validação simultânea de profissional, sala e equipamentos;
+- pacientes, a ficha do paciente e a exportação da lista de pacientes;
+- agenda com validação simultânea de profissional, sala e equipamentos, e lembrete e confirmação de presença por e-mail;
 - prontuário digital com fotos, linha do tempo e comparação antes e depois;
 - privacidade e direitos do titular (LGPD);
 - comissões e relatórios financeiros;
@@ -120,28 +124,28 @@ móvel nativo e integração com agendas externas.
 |---|---|---|
 | 01. Cadastro da clínica, teste gratuito e onboarding | 10 | US-01 |
 | 02. Autenticação e sessão | 11 | US-02 |
-| 03. Equipe, papéis e permissões | 7 | US-03 |
+| 03. Equipe, papéis e permissões | 10 | US-03 |
 | 04. Recursos e procedimentos | 6 | US-04 |
 | 05. Configurações da clínica | 5 | US-05 |
-| 06. Pacientes | 9 | US-06 |
-| 07. Agendamento | 9 | US-07 |
+| 06. Pacientes | 10 | US-06 |
+| 07. Agendamento | 11 | US-07 |
 | 08. Prontuário digital | 8 | US-08 |
-| 09. Privacidade e LGPD | 4 | US-09 |
-| 10. Financeiro e comissões | 6 | US-10 |
+| 09. Privacidade e LGPD | 6 | US-09 |
+| 10. Financeiro e comissões | 7 | US-10 |
 | 11. Portal do cliente | 6 | US-11 |
-| 12. Dashboard e métricas | 3 | US-12 |
+| 12. Dashboard e métricas | 4 | US-12 |
 | 13. Análise preditiva | 5 | US-13 |
-| 14. Comunicação por e-mail | 4 | US-14 |
+| 14. Comunicação por e-mail | 6 | US-14 |
 | 15. Assinatura e cobrança | 13 | US-15 |
-| **Total** | **106** | **15** |
+| **Total** | **118** | **15** |
 
 Situação das user stories: 15 Entregue.
 
-Requisitos não funcionais: 30, em [03-requisitos-nao-funcionais.md](03-requisitos-nao-funcionais.md): 28
-Entregue e 2 Em andamento (RNF-05, IP real do cliente provado na produção publicada; e RNF-25, primeira
-publicação na VPS e destino do backup).
+Requisitos não funcionais: 31, em [03-requisitos-nao-funcionais.md](03-requisitos-nao-funcionais.md): 29
+Entregue e 2 Em andamento (RNF-05, IP real do cliente provado na produção publicada; e RNF-25, destino
+do backup ligado e restauração provada na VPS).
 
-Situação dos RF: 106 Entregue.
+Situação dos RF: 118 Entregue.
 
 ## 4. Matriz de rastreabilidade US ↔ RF
 
@@ -152,18 +156,18 @@ um RF pode aparecer em mais de uma quando a história o exercita.
 |---|---|
 | US-01 Cadastrar a clínica e começar a usar | RF-01.01, RF-01.02, RF-01.03, RF-01.04, RF-01.05, RF-01.06, RF-01.07, RF-01.08, RF-01.09, RF-01.10, RF-14.01 |
 | US-02 Entrar e manter a sessão com segurança | RF-02.01, RF-02.02, RF-02.03, RF-02.04, RF-02.05, RF-02.06, RF-02.07, RF-02.08, RF-02.09, RF-02.10, RF-02.11 |
-| US-03 Montar a equipe e definir o que cada um pode fazer | RF-03.01, RF-03.02, RF-03.03, RF-03.04, RF-03.05, RF-03.06, RF-03.07, RF-02.05 |
+| US-03 Montar a equipe e definir o que cada um pode fazer | RF-03.01, RF-03.02, RF-03.03, RF-03.04, RF-03.05, RF-03.06, RF-03.07, RF-03.08, RF-03.09, RF-03.10, RF-02.05 |
 | US-04 Cadastrar salas, equipamentos e procedimentos | RF-04.01, RF-04.02, RF-04.03, RF-04.04, RF-04.05, RF-04.06 |
 | US-05 Configurar o funcionamento da clínica | RF-05.01, RF-05.02, RF-05.03, RF-05.04, RF-05.05 |
-| US-06 Cadastrar e acompanhar pacientes | RF-06.01, RF-06.02, RF-06.03, RF-06.04, RF-06.05, RF-06.06, RF-06.07, RF-06.08, RF-06.09 |
-| US-07 Agendar sem conflito de recursos | RF-07.01, RF-07.02, RF-07.03, RF-07.04, RF-07.05, RF-07.06, RF-07.07, RF-07.08, RF-07.09, RF-03.07, RF-04.05 |
+| US-06 Cadastrar e acompanhar pacientes | RF-06.01, RF-06.02, RF-06.03, RF-06.04, RF-06.05, RF-06.06, RF-06.07, RF-06.08, RF-06.09, RF-06.10 |
+| US-07 Agendar sem conflito de recursos | RF-07.01, RF-07.02, RF-07.03, RF-07.04, RF-07.05, RF-07.06, RF-07.07, RF-07.08, RF-07.09, RF-07.10, RF-07.11, RF-03.07, RF-04.05 |
 | US-08 Registrar o atendimento no prontuário | RF-08.01, RF-08.02, RF-08.03, RF-08.04, RF-08.05, RF-08.06, RF-08.07, RF-08.08 |
-| US-09 Atender os direitos do titular | RF-09.01, RF-09.02, RF-09.03, RF-09.04 |
-| US-10 Calcular comissões e acompanhar o faturamento | RF-10.01, RF-10.02, RF-10.03, RF-10.04, RF-10.05, RF-10.06, RF-05.05 |
+| US-09 Atender os direitos do titular | RF-09.01, RF-09.02, RF-09.03, RF-09.04, RF-09.05, RF-09.06 |
+| US-10 Calcular comissões e acompanhar o faturamento | RF-10.01, RF-10.02, RF-10.03, RF-10.04, RF-10.05, RF-10.06, RF-10.07, RF-05.05 |
 | US-11 Agendar pelo portal do cliente | RF-11.01, RF-11.02, RF-11.03, RF-11.04, RF-11.05, RF-11.06 |
-| US-12 Acompanhar o dia da clínica no painel | RF-12.01, RF-12.02, RF-12.03 |
+| US-12 Acompanhar o dia da clínica no painel | RF-12.01, RF-12.02, RF-12.03, RF-12.04 |
 | US-13 Receber recomendação de procedimentos | RF-13.01, RF-13.02, RF-13.03, RF-13.04, RF-13.05 |
-| US-14 Receber e-mails confiáveis do sistema | RF-14.01, RF-14.02, RF-14.03, RF-14.04 |
+| US-14 Receber e-mails confiáveis do sistema | RF-14.01, RF-14.02, RF-14.03, RF-14.04, RF-14.05, RF-14.06 |
 | US-15 Assinar um plano e manter a clínica em dia | RF-15.01, RF-15.02, RF-15.03, RF-15.04, RF-15.05, RF-15.06, RF-15.07, RF-15.08, RF-15.09, RF-15.10, RF-15.11, RF-15.12, RF-15.13, RF-01.09, RF-02.10, RF-09.04 |
 
 Leitura inversa, do RF para a história: o prefixo do RF indica o módulo, e o módulo `MM` corresponde à

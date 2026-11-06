@@ -2,13 +2,18 @@
 
 declare(strict_types=1);
 
+use App\Enums\Weekday;
 use App\Models\Clinic;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Laravel\Passport\Passport;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\WeeklyScheduleFixtures;
 
 uses(RefreshDatabase::class);
+
+const SINGLE_WINDOW_REFUSAL = 'A janela única não é mais aceita: envie o horário de funcionamento por dia em business_hours.';
 
 beforeEach(function (): void {
     $this->clinic = Clinic::factory()->create();
@@ -25,16 +30,17 @@ beforeEach(function (): void {
 // ─── GET /api/v1/clinic/settings — feliz ─────────────────────────────────────
 
 describe('GET /api/v1/clinic/settings', function (): void {
-    it('retorna 200 com a configuração da própria clínica para admin', function (): void {
+    it('retorna 200 com a configuração da própria clínica para admin, sem a janela única de topo', function (): void {
         Passport::actingAs($this->admin);
 
         $this->getJson('/api/v1/clinic/settings')
             ->assertOk()
             ->assertJsonPath('data.id', $this->clinic->id)
             ->assertJsonPath('data.timezone', 'America/Sao_Paulo')
-            ->assertJsonPath('data.opening_time', '08:00')
-            ->assertJsonPath('data.closing_time', '18:00')
-            ->assertJsonPath('data.uses_commission', true);
+            ->assertJsonPath('data.uses_commission', true)
+            ->assertJsonPath('data.business_hours.1.opening_time', '08:00')
+            ->assertJsonMissingPath('data.opening_time')
+            ->assertJsonMissingPath('data.closing_time');
     });
 
     it('retorna a configuração da clínica do ator, nunca de outra clínica', function (): void {
@@ -56,25 +62,23 @@ describe('GET /api/v1/clinic/settings', function (): void {
 // ─── PUT /api/v1/clinic/settings — feliz ─────────────────────────────────────
 
 describe('PUT /api/v1/clinic/settings — feliz', function (): void {
-    it('admin altera abertura, fechamento e fuso → 200, persistido e refletido', function (): void {
+    it('admin altera a grade e o fuso → 200, persistido e refletido', function (): void {
         Passport::actingAs($this->admin);
 
         $this->putJson('/api/v1/clinic/settings', [
             'timezone' => 'America/Manaus',
-            'opening_time' => '09:00',
-            'closing_time' => '19:00',
+            'business_hours' => WeeklyScheduleFixtures::grid([], '09:00', '19:00'),
         ])
             ->assertOk()
             ->assertJsonPath('data.id', $this->clinic->id)
             ->assertJsonPath('data.timezone', 'America/Manaus')
-            ->assertJsonPath('data.opening_time', '09:00')
-            ->assertJsonPath('data.closing_time', '19:00');
+            ->assertJsonPath('data.business_hours.1.opening_time', '09:00')
+            ->assertJsonPath('data.business_hours.1.closing_time', '19:00')
+            ->assertJsonMissingPath('data.opening_time');
 
         $this->assertDatabaseHas('clinics', [
             'id' => $this->clinic->id,
             'timezone' => 'America/Manaus',
-            'opening_time' => '09:00:00',
-            'closing_time' => '19:00:00',
         ]);
     });
 
@@ -84,13 +88,10 @@ describe('PUT /api/v1/clinic/settings — feliz', function (): void {
         Passport::actingAs($this->admin);
 
         $this->putJson('/api/v1/clinic/settings', [
-            'opening_time' => '09:00',
-            'closing_time' => '17:00',
+            'business_hours' => WeeklyScheduleFixtures::grid(),
         ])
             ->assertOk()
-            ->assertJsonPath('data.timezone', 'America/Manaus')
-            ->assertJsonPath('data.opening_time', '09:00')
-            ->assertJsonPath('data.closing_time', '17:00');
+            ->assertJsonPath('data.timezone', 'America/Manaus');
 
         $this->assertDatabaseHas('clinics', [
             'id' => $this->clinic->id,
@@ -107,8 +108,7 @@ describe('PUT /api/v1/clinic/settings — validação', function (): void {
 
         $this->putJson('/api/v1/clinic/settings', [
             'timezone' => 'Foo/Bar',
-            'opening_time' => '08:00',
-            'closing_time' => '18:00',
+            'business_hours' => WeeklyScheduleFixtures::grid(),
         ])
             ->assertUnprocessable()
             ->assertJsonPath('error', true)
@@ -116,38 +116,68 @@ describe('PUT /api/v1/clinic/settings — validação', function (): void {
             ->assertJsonPath('details.timezone', ['O campo fuso horário deve ser um fuso horário válido.']);
     });
 
-    it('rejeita opening_time igual ao closing_time', function (): void {
+    it('rejeita o PUT sem a grade semanal, que é obrigatória', function (): void {
         Passport::actingAs($this->admin);
 
-        $this->putJson('/api/v1/clinic/settings', [
-            'opening_time' => '10:00',
-            'closing_time' => '10:00',
-        ])
+        $this->putJson('/api/v1/clinic/settings', ['timezone' => 'America/Manaus'])
             ->assertUnprocessable()
             ->assertJsonPath('code', 'VALIDATION_ERROR')
-            ->assertJsonPath('details.closing_time', ['O horário de fechamento deve ser posterior ao de abertura.']);
+            ->assertJsonPath('details.business_hours', ['O campo grade de funcionamento é obrigatório.']);
+
+        expect($this->clinic->fresh()->timezone)->toBe('America/Sao_Paulo');
     });
 
-    it('rejeita minuto fora da granularidade de 30 min (08:15)', function (): void {
+    it('recusa a janela única de topo apontando para business_hours, sem gravar nada', function (array $payload, array $refusedFields): void {
         Passport::actingAs($this->admin);
 
-        $this->putJson('/api/v1/clinic/settings', [
-            'opening_time' => '08:15',
-            'closing_time' => '18:00',
-        ])
+        $response = $this->putJson('/api/v1/clinic/settings', ['timezone' => 'America/Manaus', ...$payload])
             ->assertUnprocessable()
-            ->assertJsonPath('code', 'VALIDATION_ERROR')
-            ->assertJsonPath('details.opening_time', ['O horário deve estar em intervalos de 30 minutos (ex.: 08:00 ou 08:30).']);
-    });
+            ->assertJsonPath('code', 'VALIDATION_ERROR');
 
-    it('rejeita ausência dos horários obrigatórios', function (): void {
+        foreach ($refusedFields as $field) {
+            $response->assertJsonPath("details.{$field}", [SINGLE_WINDOW_REFUSAL]);
+        }
+
+        $monday = DB::table('clinic_business_hours')
+            ->where('clinic_id', $this->clinic->id)
+            ->where('weekday', Weekday::Monday->value)
+            ->first();
+
+        expect($monday->opening_time)->toBe('08:00:00')
+            ->and($this->clinic->fresh()->timezone)->toBe('America/Sao_Paulo')
+            ->and(substr((string) $this->clinic->fresh()->opening_time, 0, 5))->toBe('08:00');
+    })->with([
+        'com a grade no corpo' => [
+            ['opening_time' => '10:00', 'closing_time' => '16:00', 'business_hours' => WeeklyScheduleFixtures::grid([], '10:00', '16:00')],
+            ['opening_time', 'closing_time'],
+        ],
+        'sem a grade' => [
+            ['opening_time' => '10:00', 'closing_time' => '16:00'],
+            ['opening_time', 'closing_time'],
+        ],
+        'só a abertura, com a grade' => [
+            ['opening_time' => '10:00', 'business_hours' => WeeklyScheduleFixtures::grid([], '10:00', '16:00')],
+            ['opening_time'],
+        ],
+        'abertura nula, com a grade' => [
+            ['opening_time' => null, 'business_hours' => WeeklyScheduleFixtures::grid([], '10:00', '16:00')],
+            ['opening_time'],
+        ],
+        'abertura vazia, com a grade' => [
+            ['opening_time' => '', 'business_hours' => WeeklyScheduleFixtures::grid([], '10:00', '16:00')],
+            ['opening_time'],
+        ],
+    ]);
+
+    it('recusa a falta da grade e a janela única de topo na mesma resposta', function (): void {
         Passport::actingAs($this->admin);
 
-        $this->putJson('/api/v1/clinic/settings', [])
+        $this->putJson('/api/v1/clinic/settings', ['timezone' => 'America/Manaus', 'closing_time' => '16:00'])
             ->assertUnprocessable()
-            ->assertJsonPath('code', 'VALIDATION_ERROR')
-            ->assertJsonPath('details.opening_time', ['O campo horário de abertura é obrigatório quando grade de funcionamento não é enviado.'])
-            ->assertJsonPath('details.closing_time', ['O campo horário de fechamento é obrigatório quando grade de funcionamento não é enviado.']);
+            ->assertJsonPath('details.business_hours', ['O campo grade de funcionamento é obrigatório.'])
+            ->assertJsonPath('details.closing_time', [SINGLE_WINDOW_REFUSAL]);
+
+        expect($this->clinic->fresh()->timezone)->toBe('America/Sao_Paulo');
     });
 });
 
@@ -160,8 +190,7 @@ describe('Uso de comissão da clínica', function (): void {
         Passport::actingAs($this->admin);
 
         $this->putJson('/api/v1/clinic/settings', [
-            'opening_time' => '08:00',
-            'closing_time' => '18:00',
+            'business_hours' => WeeklyScheduleFixtures::grid(),
             'uses_commission' => false,
         ])
             ->assertOk()
@@ -177,8 +206,7 @@ describe('Uso de comissão da clínica', function (): void {
             ->assertJsonPath('data.uses_commission', false);
 
         $this->putJson('/api/v1/clinic/settings', [
-            'opening_time' => '08:00',
-            'closing_time' => '18:00',
+            'business_hours' => WeeklyScheduleFixtures::grid(),
             'uses_commission' => true,
         ])
             ->assertOk()
@@ -196,8 +224,7 @@ describe('Uso de comissão da clínica', function (): void {
         // `0` é aceito pela regra boolean; o que o contrato promete devolver,
         // em qualquer caso, é `false`.
         $this->putJson('/api/v1/clinic/settings', [
-            'opening_time' => '08:00',
-            'closing_time' => '18:00',
+            'business_hours' => WeeklyScheduleFixtures::grid(),
             'uses_commission' => 0,
         ])
             ->assertOk()
@@ -210,12 +237,10 @@ describe('Uso de comissão da clínica', function (): void {
         Passport::actingAs($this->admin);
 
         $this->putJson('/api/v1/clinic/settings', [
-            'opening_time' => '09:00',
-            'closing_time' => '17:00',
+            'business_hours' => WeeklyScheduleFixtures::grid(),
         ])
             ->assertOk()
-            ->assertJsonPath('data.uses_commission', false)
-            ->assertJsonPath('data.opening_time', '09:00');
+            ->assertJsonPath('data.uses_commission', false);
 
         $this->assertDatabaseHas('clinics', [
             'id' => $this->clinic->id,
@@ -238,8 +263,7 @@ describe('Isolamento entre clínicas', function (): void {
 
         $this->putJson('/api/v1/clinic/settings', [
             'timezone' => 'Europe/Lisbon',
-            'opening_time' => '09:00',
-            'closing_time' => '19:00',
+            'business_hours' => WeeklyScheduleFixtures::grid(),
         ])
             ->assertOk()
             ->assertJsonPath('data.id', $this->clinic->id);
@@ -248,8 +272,6 @@ describe('Isolamento entre clínicas', function (): void {
         $this->assertDatabaseHas('clinics', [
             'id' => $this->clinic->id,
             'timezone' => 'Europe/Lisbon',
-            'opening_time' => '09:00:00',
-            'closing_time' => '19:00:00',
         ]);
 
         // Clínica B inalterada — não há id no path/body, o service resolve pelo ator.
@@ -260,4 +282,103 @@ describe('Isolamento entre clínicas', function (): void {
             'closing_time' => '12:00:00',
         ]);
     });
+});
+
+describe('Avisos de agendamento ao paciente', function (): void {
+    it('devolve os avisos da clínica nova como booleanos, com lembrete e confirmação desligados e a revisão de agenda ligada', function (): void {
+        Passport::actingAs($this->admin);
+
+        $this->getJson('/api/v1/clinic/settings')
+            ->assertOk()
+            ->assertJsonPath('data.notifications.appointment_reminder', false)
+            ->assertJsonPath('data.notifications.appointment_confirmation', false)
+            ->assertJsonPath('data.notifications.schedule_review', true);
+    });
+
+    it('quem gerencia a clínica liga lembrete e confirmação pelo PUT, e a resposta, o banco e o GET devolvem o salvo como booleano', function (): void {
+        Passport::actingAs($this->admin);
+
+        $this->putJson('/api/v1/clinic/settings', [
+            'business_hours' => WeeklyScheduleFixtures::grid(),
+            'notifications' => [
+                'appointment_reminder' => 1,
+                'appointment_confirmation' => '1',
+                'schedule_review' => 0,
+            ],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.notifications.appointment_reminder', true)
+            ->assertJsonPath('data.notifications.appointment_confirmation', true)
+            ->assertJsonPath('data.notifications.schedule_review', false);
+
+        $this->assertDatabaseHas('clinics', [
+            'id' => $this->clinic->id,
+            'notify_appointment_reminder' => true,
+            'notify_appointment_confirmation' => true,
+            'notify_schedule_review' => false,
+        ]);
+
+        $this->getJson('/api/v1/clinic/settings')
+            ->assertOk()
+            ->assertJsonPath('data.notifications.appointment_reminder', true)
+            ->assertJsonPath('data.notifications.appointment_confirmation', true)
+            ->assertJsonPath('data.notifications.schedule_review', false);
+    });
+
+    it('recusa com 403 FORBIDDEN o PUT dos avisos de quem não tem settings.manage-clinic e mantém os avisos gravados', function (?string $role): void {
+        $member = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+
+        if ($role !== null) {
+            $member->assignRole($role);
+        }
+
+        Passport::actingAs($member);
+
+        $this->putJson('/api/v1/clinic/settings', [
+            'business_hours' => WeeklyScheduleFixtures::grid(),
+            'notifications' => [
+                'appointment_reminder' => true,
+                'appointment_confirmation' => true,
+                'schedule_review' => true,
+            ],
+        ])
+            ->assertForbidden()
+            ->assertJsonPath('code', 'FORBIDDEN');
+
+        $this->assertDatabaseHas('clinics', [
+            'id' => $this->clinic->id,
+            'notify_appointment_reminder' => false,
+            'notify_appointment_confirmation' => false,
+        ]);
+    })->with([
+        'só com settings.view-clinic' => ['receptionist'],
+        'sem papel' => [null],
+    ]);
+
+    it('recusa com 422 o aviso que não é booleano ou que falta no grupo, sem gravar nenhum deles', function (array $notifications, string $field): void {
+        Passport::actingAs($this->admin);
+
+        $this->putJson('/api/v1/clinic/settings', [
+            'business_hours' => WeeklyScheduleFixtures::grid(),
+            'notifications' => $notifications,
+        ])
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'VALIDATION_ERROR')
+            ->assertJsonStructure(['details' => [$field]]);
+
+        $this->assertDatabaseHas('clinics', [
+            'id' => $this->clinic->id,
+            'notify_appointment_reminder' => false,
+            'notify_appointment_confirmation' => false,
+        ]);
+    })->with([
+        'texto no lugar de booleano' => [
+            ['appointment_reminder' => 'sim', 'appointment_confirmation' => true, 'schedule_review' => true],
+            'notifications.appointment_reminder',
+        ],
+        'confirmação ausente do grupo' => [
+            ['appointment_reminder' => true, 'schedule_review' => true],
+            'notifications.appointment_confirmation',
+        ],
+    ]);
 });

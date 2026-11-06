@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Listeners\CountSentMail;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
 use App\OAuth\Grants\ClinicOnboardingGrant;
 use App\Policies\ProfessionalPolicy;
 use App\Repositories\Contracts\AppointmentActivityRepositoryInterface;
+use App\Repositories\Contracts\AppointmentReminderRepositoryInterface;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\BillingAuditRepositoryInterface;
 use App\Repositories\Contracts\BillingCheckoutRepositoryInterface;
@@ -33,10 +35,12 @@ use App\Repositories\Contracts\CommissionRepositoryInterface;
 use App\Repositories\Contracts\ConflictBlockedEventRepositoryInterface;
 use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
 use App\Repositories\Contracts\EquipmentRepositoryInterface;
+use App\Repositories\Contracts\FailedJobRepositoryInterface;
 use App\Repositories\Contracts\FeatureSnapshotRepositoryInterface;
 use App\Repositories\Contracts\FeatureSourceRepositoryInterface;
 use App\Repositories\Contracts\InvitationTokenRepositoryInterface;
 use App\Repositories\Contracts\LoginAuditLogRepositoryInterface;
+use App\Repositories\Contracts\MailUsageRepositoryInterface;
 use App\Repositories\Contracts\MaintenanceWindowRepositoryInterface;
 use App\Repositories\Contracts\MedicalRecordAuditRepositoryInterface;
 use App\Repositories\Contracts\PendingFileDeletionRepositoryInterface;
@@ -57,6 +61,7 @@ use App\Repositories\Contracts\TrialFingerprintRepositoryInterface;
 use App\Repositories\Contracts\UndeliverableAddressRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Repositories\Eloquent\AppointmentActivityRepository;
+use App\Repositories\Eloquent\AppointmentReminderRepository;
 use App\Repositories\Eloquent\AppointmentRepository;
 use App\Repositories\Eloquent\BillingAuditRepository;
 use App\Repositories\Eloquent\BillingCheckoutRepository;
@@ -81,10 +86,12 @@ use App\Repositories\Eloquent\CommissionRepository;
 use App\Repositories\Eloquent\ConflictBlockedEventRepository;
 use App\Repositories\Eloquent\DataSubjectRequestRepository;
 use App\Repositories\Eloquent\EquipmentRepository;
+use App\Repositories\Eloquent\FailedJobRepository;
 use App\Repositories\Eloquent\FeatureSnapshotRepository;
 use App\Repositories\Eloquent\FeatureSourceRepository;
 use App\Repositories\Eloquent\InvitationTokenRepository;
 use App\Repositories\Eloquent\LoginAuditLogRepository;
+use App\Repositories\Eloquent\MailUsageRepository;
 use App\Repositories\Eloquent\MaintenanceWindowRepository;
 use App\Repositories\Eloquent\MedicalRecordAuditRepository;
 use App\Repositories\Eloquent\PendingFileDeletionRepository;
@@ -114,6 +121,7 @@ use App\Services\Billing\Contracts\PaymentGatewayInterface;
 use App\Services\Billing\EntitlementService;
 use App\Services\Mail\Contracts\MxResolverInterface;
 use App\Services\Mail\DnsMxResolver;
+use App\Services\Observability\PiiScrubbingFailedJobProvider;
 use App\Services\Pdf\Contracts\PdfRendererInterface;
 use App\Services\Pdf\DompdfRenderer;
 use App\Services\Queue\WorkerHeartbeatService;
@@ -122,6 +130,9 @@ use App\Support\Email;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
+use Illuminate\Mail\Events\MessageSent;
+use Illuminate\Queue\Failed\FailedJobProviderInterface;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
@@ -146,6 +157,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(ProcedureRepositoryInterface::class, ProcedureRepository::class);
         $this->app->bind(AppointmentRepositoryInterface::class, AppointmentRepository::class);
         $this->app->bind(AppointmentActivityRepositoryInterface::class, AppointmentActivityRepository::class);
+        $this->app->bind(AppointmentReminderRepositoryInterface::class, AppointmentReminderRepository::class);
         $this->app->bind(ConflictBlockedEventRepositoryInterface::class, ConflictBlockedEventRepository::class);
         $this->app->bind(UserRepositoryInterface::class, UserRepository::class);
         $this->app->bind(RoleRepositoryInterface::class, RoleRepository::class);
@@ -183,6 +195,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(FeatureSourceRepositoryInterface::class, FeatureSourceRepository::class);
         $this->app->bind(ProcedureSequenceRepositoryInterface::class, ProcedureSequenceRepository::class);
         $this->app->bind(SetupGuideRepositoryInterface::class, SetupGuideRepository::class);
+        $this->app->bind(MailUsageRepositoryInterface::class, MailUsageRepository::class);
+        $this->app->bind(FailedJobRepositoryInterface::class, FailedJobRepository::class);
 
         $this->app->bind(MxResolverInterface::class, DnsMxResolver::class);
         $this->app->bind(PdfRendererInterface::class, DompdfRenderer::class);
@@ -192,6 +206,8 @@ class AppServiceProvider extends ServiceProvider
 
         $this->app->singleton(WorkerHeartbeatService::class);
         $this->app->scoped(EntitlementService::class);
+
+        $this->app->extend('queue.failer', fn (FailedJobProviderInterface $failer): PiiScrubbingFailedJobProvider => new PiiScrubbingFailedJobProvider($failer));
     }
 
     public function boot(): void
@@ -226,6 +242,7 @@ class AppServiceProvider extends ServiceProvider
         $this->definePasswordPolicy();
         $this->defineAbilities();
         $this->recordWorkerHeartbeat();
+        $this->countSentMail();
         $this->forgetPlanModulesOnWrite();
     }
 
@@ -241,6 +258,11 @@ class AppServiceProvider extends ServiceProvider
     {
         TrustProxies::at((array) config('app.trusted_proxies'));
         TrustProxies::withHeaders(Request::HEADER_X_FORWARDED_FOR);
+    }
+
+    private function countSentMail(): void
+    {
+        Event::listen(MessageSent::class, CountSentMail::class);
     }
 
     private function recordWorkerHeartbeat(): void

@@ -108,67 +108,130 @@ class FeatureSourceRepository implements FeatureSourceRepositoryInterface
         array $clientIds,
         int $horizonDays,
     ): Collection {
-        $anchors = $this->completedUpTo($clinicId, $featureDate, $clientIds)
-            ->groupBy('appointments.client_id', 'appointments.procedure_id')
-            ->select(['appointments.client_id', 'appointments.procedure_id'])
-            ->selectRaw('min(appointments.starts_at) as first_done_at');
+        $procedures = $this->completedProceduresByDay($clinicId, $featureDate, $clientIds);
 
-        return $this->nextProceduresAfter($anchors, $clinicId, $featureDate, $clientIds, $horizonDays)
-            ->addSelect('anchor.procedure_id')
-            ->selectRaw('min(next.starts_at::date - anchor.first_done_at::date) as days_to_next')
-            ->groupBy('anchor.procedure_id')
+        return $this->dayTransitions($clinicId, $featureDate, $clientIds, $horizonDays)
+            ->joinSub($procedures, 'anchor', function (JoinClause $join): void {
+                $join->on('anchor.client_id', '=', 'transition.client_id')
+                    ->on('anchor.day', '=', 'transition.day');
+            })
+            ->joinSub($procedures, 'next', function (JoinClause $join): void {
+                $join->on('next.client_id', '=', 'transition.client_id')
+                    ->on('next.day', '=', 'transition.next_day');
+            })
+            ->groupBy('transition.client_id', 'anchor.procedure_id', 'next.procedure_id')
+            ->select(['transition.client_id', 'anchor.procedure_id', 'next.procedure_id as next_procedure_id'])
+            ->selectRaw('(array_agg(transition.next_day - transition.day order by transition.day desc))[1] as days_to_next')
             ->get()
             ->map(fn (object $row): object => (object) [
                 'client_id' => $row->client_id,
                 'procedure_id' => $row->procedure_id,
-                'first_done_at' => $row->first_done_at,
                 'next_procedure_id' => $row->next_procedure_id,
-                'days_to_next' => $row->days_to_next === null ? null : (int) $row->days_to_next,
+                'days_to_next' => (int) $row->days_to_next,
             ]);
     }
 
-    public function firstAppointmentTransitions(
+    public function nextDayProcedures(
         string $clinicId,
         CarbonImmutable $featureDate,
         array $clientIds,
         int $horizonDays,
     ): Collection {
-        $anchors = $this->completedUpTo($clinicId, $featureDate, $clientIds)
-            ->groupBy('appointments.client_id')
-            ->select('appointments.client_id')
-            ->selectRaw('min(appointments.starts_at) as first_done_at');
-
-        return $this->nextProceduresAfter($anchors, $clinicId, $featureDate, $clientIds, $horizonDays)
+        return $this->dayTransitions($clinicId, $featureDate, $clientIds, $horizonDays)
+            ->joinSub(
+                $this->completedProceduresByDay($clinicId, $featureDate, $clientIds),
+                'next',
+                function (JoinClause $join): void {
+                    $join->on('next.client_id', '=', 'transition.client_id')
+                        ->on('next.day', '=', 'transition.next_day');
+                },
+            )
+            ->distinct()
+            ->select(['transition.client_id', 'next.procedure_id as next_procedure_id'])
             ->get()
             ->map(fn (object $row): object => (object) [
                 'client_id' => $row->client_id,
-                'first_done_at' => $row->first_done_at,
                 'next_procedure_id' => $row->next_procedure_id,
             ]);
     }
 
+    public function firstReturnProcedures(
+        string $clinicId,
+        CarbonImmutable $featureDate,
+        array $clientIds,
+        int $horizonDays,
+    ): Collection {
+        $cut = $this->cut($featureDate);
+
+        $visits = Appointment::query()
+            ->where('appointments.clinic_id', $clinicId)
+            ->whereIn('appointments.client_id', $clientIds)
+            ->where('appointments.status', AppointmentStatus::Completed->value)
+            ->where('appointments.starts_at', '<', $featureDate->addDays($horizonDays + 1)->startOfDay())
+            ->select(['appointments.client_id', 'appointments.procedure_id', 'appointments.starts_at'])
+            ->selectRaw('appointments.starts_at::date as return_day')
+            ->selectRaw(
+                'bool_or(appointments.starts_at <= ?) over (partition by appointments.client_id) as has_history',
+                [$cut],
+            )
+            ->selectRaw(
+                'min(appointments.starts_at::date) filter (where appointments.starts_at > ?) over (partition by appointments.client_id) as first_day',
+                [$cut],
+            );
+
+        return DB::query()
+            ->fromSub($visits, 'outcome')
+            ->where('outcome.starts_at', '>', $cut)
+            ->where('outcome.has_history', true)
+            ->whereColumn('outcome.return_day', 'outcome.first_day')
+            ->distinct()
+            ->select(['outcome.client_id', 'outcome.procedure_id'])
+            ->orderBy('outcome.client_id')
+            ->orderBy('outcome.procedure_id')
+            ->get()
+            ->map(fn (object $row): object => (object) [
+                'client_id' => $row->client_id,
+                'procedure_id' => $row->procedure_id,
+            ]);
+    }
+
     /**
+     * Cada dia de atendimento concluído da cliente ligado ao dia seguinte dela, até o corte, com no
+     * máximo `$horizonDays` entre os dois.
+     *
      * @param  list<string>  $clientIds
      */
-    private function nextProceduresAfter(
-        Builder $anchors,
+    private function dayTransitions(
         string $clinicId,
         CarbonImmutable $featureDate,
         array $clientIds,
         int $horizonDays,
     ): QueryBuilder {
-        $completed = $this->completedUpTo($clinicId, $featureDate, $clientIds)
-            ->select(['appointments.client_id', 'appointments.procedure_id', 'appointments.starts_at']);
+        $days = $this->completedUpTo($clinicId, $featureDate, $clientIds)
+            ->distinct()
+            ->select('appointments.client_id')
+            ->selectRaw('appointments.starts_at::date as day');
+
+        $sequence = DB::query()
+            ->fromSub($days, 'visit')
+            ->select(['visit.client_id', 'visit.day'])
+            ->selectRaw('lead(visit.day) over (partition by visit.client_id order by visit.day) as next_day');
 
         return DB::query()
-            ->fromSub($anchors, 'anchor')
-            ->leftJoinSub($completed, 'next', function (JoinClause $join) use ($horizonDays): void {
-                $join->on('next.client_id', '=', 'anchor.client_id')
-                    ->on('next.starts_at', '>', 'anchor.first_done_at')
-                    ->whereRaw('next.starts_at::date - anchor.first_done_at::date <= ?', [$horizonDays]);
-            })
-            ->groupBy('anchor.client_id', 'anchor.first_done_at', 'next.procedure_id')
-            ->select(['anchor.client_id', 'anchor.first_done_at', 'next.procedure_id as next_procedure_id']);
+            ->fromSub($sequence, 'transition')
+            ->whereNotNull('transition.next_day')
+            ->whereRaw('transition.next_day - transition.day <= ?', [$horizonDays]);
+    }
+
+    /**
+     * @param  list<string>  $clientIds
+     */
+    private function completedProceduresByDay(string $clinicId, CarbonImmutable $featureDate, array $clientIds): Builder
+    {
+        return $this->completedUpTo($clinicId, $featureDate, $clientIds)
+            ->distinct()
+            ->select(['appointments.client_id', 'appointments.procedure_id'])
+            ->selectRaw('appointments.starts_at::date as day');
     }
 
     /**

@@ -134,8 +134,8 @@ class AppointmentService
         $this->reservation->lockProfessionalAndRooms($professionalId, $roomIds);
 
         if ($preferred) {
-            $this->assertAssignable($procedure, $professionalId);
-        } elseif (! $this->assignment->isActive($professionalId)) {
+            $this->assertAssignable($clinicId, $procedure, $professionalId);
+        } elseif (! $this->assignment->isActive($clinicId, $professionalId)) {
             throw new ProfessionalUnavailableException(ValidationException::withMessages([
                 'professional_id' => ['O profissional está inativo.'],
             ]));
@@ -207,9 +207,9 @@ class AppointmentService
     /**
      * @throws ValidationException
      */
-    private function assertAssignable(Procedure $procedure, string $professionalId): void
+    private function assertAssignable(string $clinicId, Procedure $procedure, string $professionalId): void
     {
-        $this->assignment->assertActive($professionalId);
+        $this->assignment->assertActive($clinicId, $professionalId);
 
         if (! $this->procedures->hasProfessional($procedure, $professionalId)) {
             throw ValidationException::withMessages([

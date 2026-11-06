@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repositories\Contracts;
 
 use App\DTOs\Portal\ClientAppointmentFilters;
+use App\Enums\AppointmentStatus;
 use App\Models\Appointment;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -37,6 +38,8 @@ interface AppointmentRepositoryInterface
 
     public function findForClinic(string $clinicId, string $id, bool $lock = false): ?Appointment;
 
+    public function findForClinicIgnoringViewer(string $clinicId, string $id, bool $lock = false): ?Appointment;
+
     public function findForClientForUpdate(string $clientId, string $id): ?Appointment;
 
     public function listForClient(string $clientId, ClientAppointmentFilters $filters): LengthAwarePaginator;
@@ -48,6 +51,8 @@ interface AppointmentRepositoryInterface
     public function activeBetween(string $clinicId, CarbonInterface $from, CarbonInterface $to): Collection;
 
     public function openStartingAfter(string $clinicId, CarbonInterface $moment): Collection;
+
+    public function pendingStartingBetween(string $clinicId, CarbonInterface $from, CarbonInterface $to): Collection;
 
     public function lockStillOpen(string $clinicId, array $ids): Collection;
 
@@ -72,6 +77,11 @@ interface AppointmentRepositoryInterface
     public function sumCompletedPriceByDayBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, string $timezone, ?string $professionalId = null): array;
 
     public function countByStatusBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): array;
+
+    /**
+     * @return array{count: int, amount: float}
+     */
+    public function countAndSumPriceWithStatusBetween(string $clinicId, AppointmentStatus $status, CarbonInterface $from, CarbonInterface $until): array;
 
     public function sumCompletedPriceByProcedureBetween(string $clinicId, CarbonInterface $from, CarbonInterface $until, ?string $professionalId = null): array;
 

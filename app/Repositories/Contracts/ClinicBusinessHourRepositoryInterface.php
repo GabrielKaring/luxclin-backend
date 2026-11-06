@@ -40,10 +40,9 @@ interface ClinicBusinessHourRepositoryInterface
     /**
      * Aplica uma janela única aos dias atendidos da grade.
      *
-     * É o que mantém a tela da janela padrão dizendo a verdade enquanto ela não
-     * é substituída pela da grade: quem a edita espera que o horário passe a
-     * valer, e não que vire um número decorativo. Dia não atendido não é tocado
-     * — continua fechado e sem janela.
+     * É o passo de preferências do onboarding: a janela escolhida ali passa a
+     * valer na grade. Dia não atendido não é tocado — continua fechado e sem
+     * janela.
      */
     public function applyWindowForClinic(string $clinicId, string $openingTime, string $closingTime): void;
 }

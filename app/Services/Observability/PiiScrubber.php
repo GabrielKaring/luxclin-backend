@@ -77,7 +77,17 @@ final class PiiScrubber
 
     private const SQL_MARKER = ', SQL: ';
 
-    private const DB_DETAIL_LINES = '/^(DETAIL|CONTEXT|HINT):.*$/im';
+    private const DB_DETAIL_BLOCK = '/^(DETAIL|CONTEXT|HINT):.*/ims';
+
+    private const CHAINED_EXCEPTION = "\n\nNext ";
+
+    private const STACK_TRACE = "\nStack trace:\n";
+
+    private const EXCEPTION_ORIGIN = '/^(.*) in ([^\n]+:\d+)$/s';
+
+    private const TRACE_FRAME = '/^(#\d+ (?:[^\n]*?\(\d+\)|\[internal function\]): )(.+)$/s';
+
+    private const TRACE_END = '/^#\d+ \{main\}$/';
 
     private const TEXT_PATTERNS = [
         '/[\w.+\-\x80-\xff]+@[\w\-\x80-\xff]+\.[\w.\-\x80-\xff]{2,}/i',
@@ -116,10 +126,35 @@ final class PiiScrubber
     public static function text(string $value): string
     {
         $value = self::cutSqlBindings($value);
-        $value = preg_replace(self::DB_DETAIL_LINES, '$1: '.self::REDACTED, $value) ?? self::REDACTED;
+        $value = preg_replace(self::DB_DETAIL_BLOCK, '$1: '.self::REDACTED, $value) ?? self::REDACTED;
         $value = preg_replace(self::TEXT_PATTERNS, self::REDACTED, $value) ?? self::REDACTED;
 
         return IpRedactor::redact($value);
+    }
+
+    public static function exceptionReport(string $report): string
+    {
+        return implode(self::CHAINED_EXCEPTION, array_map(
+            self::chainedException(...),
+            explode(self::CHAINED_EXCEPTION, $report),
+        ));
+    }
+
+    public static function throwableReport(Throwable $exception): string
+    {
+        $entries = [];
+
+        for ($current = $exception; $current !== null; $current = $current->getPrevious()) {
+            $message = $current->getMessage();
+
+            array_unshift($entries, self::exceptionEntry(
+                $current::class.($message === '' ? '' : ': '.$message),
+                $current->getFile().':'.$current->getLine(),
+                $current->getTraceAsString(),
+            ));
+        }
+
+        return implode(self::CHAINED_EXCEPTION, $entries);
     }
 
     public static function nullableText(?string $value): ?string
@@ -222,7 +257,7 @@ final class PiiScrubber
             'class' => $exception::class,
             'message' => $exception->getMessage(),
             'origin' => $exception->getFile().':'.$exception->getLine(),
-            'trace' => $exception->getTraceAsString(),
+            'trace' => self::trace($exception->getTraceAsString()),
             ...($previous === null ? [] : ['previous' => $previous]),
         ]);
     }
@@ -346,6 +381,63 @@ final class PiiScrubber
         $scrubbed = self::values($params);
 
         return $scrubbed === $params ? $queryString : http_build_query($scrubbed);
+    }
+
+    private static function chainedException(string $exception): string
+    {
+        [$header, $trace] = array_pad(explode(self::STACK_TRACE, $exception, 2), 2, null);
+
+        if (preg_match(self::EXCEPTION_ORIGIN, $header, $parts) !== 1) {
+            return self::exceptionEntry($header, null, $trace);
+        }
+
+        return self::exceptionEntry($parts[1], $parts[2], $trace);
+    }
+
+    private static function exceptionEntry(string $heading, ?string $origin, ?string $trace): string
+    {
+        $entry = self::text($heading).($origin === null ? '' : ' in '.$origin);
+
+        return $trace === null ? $entry : $entry.self::STACK_TRACE.self::trace($trace);
+    }
+
+    private static function trace(string $trace): string
+    {
+        return implode("\n", array_map(self::traceLine(...), explode("\n", $trace)));
+    }
+
+    private static function traceLine(string $line): string
+    {
+        if (preg_match(self::TRACE_END, $line) === 1) {
+            return $line;
+        }
+
+        if (preg_match(self::TRACE_FRAME, $line, $parts) !== 1) {
+            return self::REDACTED;
+        }
+
+        $name = self::callName($parts[2]);
+
+        return $name === null ? $parts[1].self::REDACTED : self::text($parts[1].$name.'()');
+    }
+
+    private static function callName(string $call): ?string
+    {
+        $depth = 0;
+
+        foreach (str_split($call) as $offset => $character) {
+            $depth += match ($character) {
+                '{' => 1,
+                '}' => -1,
+                default => 0,
+            };
+
+            if ($character === '(' && $depth === 0) {
+                return $offset === 0 ? null : substr($call, 0, $offset);
+            }
+        }
+
+        return null;
     }
 
     private static function cutSqlBindings(string $value): string

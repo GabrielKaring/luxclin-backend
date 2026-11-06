@@ -14,7 +14,7 @@ O sistema não manda e-mail de campanha. Os e-mails são de quatro tipos:
 - **o alerta ao operador** ([documento 15](15-observabilidade.md)).
 
 Os de cobrança e do teste estão nos documentos [19](19-assinatura-e-cobranca.md), seção "E-mails", e
-[18](18-teste-gratuito-ciclo-de-vida.md). Todos são `ShouldQueue`, saem pelo Resend em staging e
+[18](18-teste-gratuito-ciclo-de-vida.md). Todos são `ShouldQueue`, saem pelo Resend em
 produção, e pelo Mailpit no ambiente local.
 
 Este documento cobre três coisas que andam juntas: **como o e-mail se parece**, **o que impede o
@@ -56,6 +56,11 @@ Duas chaves de `config('mail.brand')` variam por ambiente e por isso saem da con
 view. O endereço de suporte fica no **subcopy**, no convite a responder o e-mail; no rodapé fica só
 a linha legal, e só quando preenchida. O nome da marca e o aviso de e-mail transacional estão na
 própria view, porque não variam.
+
+O e-mail enviado em nome de uma clínica (`LuxMailMessage::clinicFooter()`, hoje só o lembrete de
+atendimento) troca o aviso de e-mail transacional pelo rodapé da clínica e **não** traz o convite a
+escrever para o suporte: quem recebe é a paciente, e a dúvida dela é com a clínica. O subcopy só
+aparece nele quando há botão. Ver o [documento 21](21-lembrete-e-confirmacao-por-email.md), "O rodapé".
 
 ## A entregabilidade: por que insistir custa caro
 
@@ -300,7 +305,7 @@ procedimento existe para que o próximo não repita:
 1. **Em desenvolvimento, o e-mail morre no Mailpit.** É o que o `.env.example` já traz
    (`MAIL_MAILER=smtp`, `MAIL_HOST=mailpit`), e a inspeção é na porta do dashboard do Mailpit,
    `http://localhost:8025` por padrão, ou a que estiver em `FORWARD_MAILPIT_DASHBOARD_PORT`. Chave
-   real do provedor vive só em staging e produção, em secret, e nunca no `.env` da máquina.
+   real do provedor vive só em produção, em secret, e nunca no `.env` da máquina.
 2. **Confira o `.env` da máquina antes do smoke**, e não o `.env.example`. O que produziu o
    incidente foi justamente um `.env` local com `MAIL_MAILER=resend` e chave real: o exemplo estava
    certo e o arquivo de verdade, que é o que vale, não estava. `MAIL_MAILER` e `RESEND_API_KEY` são

@@ -18,6 +18,7 @@ function useSafeProductionConfig(array $overrides = []): void
 {
     config(array_merge([
         'app.env' => 'production',
+        'database.default' => 'pgsql',
         'app.debug' => false,
         'app.key' => SAFE_PRODUCTION_APP_KEY,
         'clinical.disk' => 'clinical',
@@ -36,6 +37,7 @@ function useSafeProductionConfig(array $overrides = []): void
 function allUnsafeProductionOverrides(): array
 {
     return [
+        'database.default' => 'sqlite',
         'app.debug' => true,
         'app.key' => '',
         'clinical.disk' => 'local',
@@ -61,6 +63,7 @@ it('recusa a subida em produção nomeando a chave insegura sem revelar o valor'
         ->and($output)->not->toContain($leakedValue)
         ->and($output)->not->toContain(SAFE_PRODUCTION_APP_KEY);
 })->with([
+    'DB_CONNECTION sqlite' => [['database.default' => 'sqlite'], 'DB_CONNECTION', 'sqlite'],
     'APP_DEBUG ligado' => [['app.debug' => true], 'APP_DEBUG', 'true'],
     'CLINICAL_DISK no disco local' => [['clinical.disk' => 'local'], 'CLINICAL_DISK', 'local'],
     'CLINICAL_DISK no disco public' => [['clinical.disk' => 'public'], 'CLINICAL_DISK', 'public'],
@@ -85,6 +88,7 @@ it('lista todas as chaves inseguras de uma vez em vez de parar na primeira', fun
     $output = Artisan::output();
 
     expect($exitCode)->toBe(1)
+        ->and($output)->toMatch('/^\s*ERROR\s+DB_CONNECTION\b/m')
         ->and($output)->toMatch('/^\s*ERROR\s+APP_DEBUG\b/m')
         ->and($output)->toMatch('/^\s*ERROR\s+APP_KEY\b/m')
         ->and($output)->toMatch('/^\s*ERROR\s+CLINICAL_DISK\b/m')
