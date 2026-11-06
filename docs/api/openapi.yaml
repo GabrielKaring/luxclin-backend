@@ -1834,7 +1834,7 @@ paths:
     get:
       summary: 'Próximos procedimentos por paciente'
       operationId: prximosProcedimentosPorPaciente
-      description: 'Procedimentos que a coorte da paciente costuma fazer depois do último procedimento dela, com as datas esperadas e window_status (upcoming, open ou overdue) em relação à data de corte. age_band de cada sugestão é a faixa da coorte que a sustenta, nula quando ela vem do geral da clínica, e low_confidence fica verdadeiro quando ao menos uma vem do geral. last_procedure é nulo sem histórico, e então suggestions vem vazia; abaixo da idade mínima (below_minimum_age), suggestions também vem vazia'
+      description: 'Procedimentos que a coorte da paciente costuma fazer depois do último procedimento dela, com as datas esperadas e window_status (upcoming, open ou overdue) em relação à data de corte. age_band de cada sugestão é a faixa da coorte que a sustenta, nula quando ela vem do geral da clínica, e low_confidence fica verdadeiro quando ao menos uma vem do geral. last_procedure é nulo sem histórico, e então suggestions vem vazia; abaixo da idade mínima (below_minimum_age), suggestions também vem vazia. model_version é age-band-sequence-0.3.0 (modelo de regras) ou trained-next-procedure-0.4.0+<sha8>, que só vem quando o serviço de ML serve o modelo treinado; o sha8 identifica o artefato da clínica e muda a cada retreino. Com o modelo treinado, lift vem nulo e confidence é a probabilidade prevista'
       parameters: []
       responses:
         200:
@@ -1842,93 +1842,25 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                example:
-                  data:
-                    client_id: 01900000-0000-7000-8000-000000000010
-                    feature_date: '2026-09-27'
-                    feature_version: v3
-                    model_version: age-band-sequence-0.3.0
-                    age_band: 25-34
-                    missing_age: false
-                    below_minimum_age: false
-                    low_confidence: true
-                    last_procedure:
-                      procedure_id: 01900000-0000-7000-8000-000000000020
-                      procedure_name: 'Limpeza de pele'
-                      days_since: 25
-                    suggestions:
-                      -
-                        procedure_id: 01900000-0000-7000-8000-000000000021
-                        procedure_name: Peeling
-                        confidence: 0.4167
-                        lift: 1.6
-                        expected_from: '2026-09-24'
-                        expected_on: '2026-10-03'
-                        expected_to: '2026-10-18'
-                        window_status: open
-                        age_band: 25-34
-                        evidence:
-                          share_percent: 41.7
-                          sample_size: 24
-                          summary: 'De 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica e voltaram, 41.7% fizeram Peeling no atendimento seguinte, em cerca de 31 dias.'
-                      -
-                        procedure_id: 01900000-0000-7000-8000-000000000022
-                        procedure_name: Microagulhamento
-                        confidence: 0.2
-                        lift: 1.3
-                        expected_from: '2026-10-12'
-                        expected_on: '2026-10-27'
-                        expected_to: '2026-11-11'
-                        window_status: upcoming
-                        age_band: null
-                        evidence:
-                          share_percent: 20
-                          sample_size: 120
-                          summary: 'De 120 pacientes atendidas que fizeram Limpeza de pele nesta clínica e voltaram, 20.0% fizeram Microagulhamento no atendimento seguinte, em cerca de 55 dias.'
-                properties:
-                  data:
+                oneOf:
+                  -
+                    description: 'modelo de regras, padrão'
                     type: object
-                    properties:
-                      client_id:
-                        type: string
-                        example: 01900000-0000-7000-8000-000000000010
-                      feature_date:
-                        type: string
-                        example: '2026-09-27'
-                      feature_version:
-                        type: string
-                        example: v3
-                      model_version:
-                        type: string
-                        example: age-band-sequence-0.3.0
-                      age_band:
-                        type: string
-                        example: 25-34
-                      missing_age:
-                        type: boolean
-                        example: false
-                      below_minimum_age:
-                        type: boolean
-                        example: false
-                      low_confidence:
-                        type: boolean
-                        example: true
-                      last_procedure:
-                        type: object
-                        properties:
-                          procedure_id:
-                            type: string
-                            example: 01900000-0000-7000-8000-000000000020
-                          procedure_name:
-                            type: string
-                            example: 'Limpeza de pele'
-                          days_since:
-                            type: integer
-                            example: 25
-                      suggestions:
-                        type: array
-                        example:
+                    example:
+                      data:
+                        client_id: 01900000-0000-7000-8000-000000000010
+                        feature_date: '2026-09-27'
+                        feature_version: v3
+                        model_version: age-band-sequence-0.3.0
+                        age_band: 25-34
+                        missing_age: false
+                        below_minimum_age: false
+                        low_confidence: true
+                        last_procedure:
+                          procedure_id: 01900000-0000-7000-8000-000000000020
+                          procedure_name: 'Limpeza de pele'
+                          days_since: 25
+                        suggestions:
                           -
                             procedure_id: 01900000-0000-7000-8000-000000000021
                             procedure_name: Peeling
@@ -1957,48 +1889,258 @@ paths:
                               share_percent: 20
                               sample_size: 120
                               summary: 'De 120 pacientes atendidas que fizeram Limpeza de pele nesta clínica e voltaram, 20.0% fizeram Microagulhamento no atendimento seguinte, em cerca de 55 dias.'
-                        items:
-                          type: object
-                          properties:
-                            procedure_id:
-                              type: string
-                              example: 01900000-0000-7000-8000-000000000021
-                            procedure_name:
-                              type: string
-                              example: Peeling
-                            confidence:
-                              type: number
-                              example: 0.4167
-                            lift:
-                              type: number
-                              example: 1.6
-                            expected_from:
-                              type: string
-                              example: '2026-09-24'
-                            expected_on:
-                              type: string
-                              example: '2026-10-03'
-                            expected_to:
-                              type: string
-                              example: '2026-10-18'
-                            window_status:
-                              type: string
-                              example: open
-                            age_band:
-                              type: string
-                              example: 25-34
-                            evidence:
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          client_id:
+                            type: string
+                            example: 01900000-0000-7000-8000-000000000010
+                          feature_date:
+                            type: string
+                            example: '2026-09-27'
+                          feature_version:
+                            type: string
+                            example: v3
+                          model_version:
+                            type: string
+                            example: age-band-sequence-0.3.0
+                          age_band:
+                            type: string
+                            example: 25-34
+                          missing_age:
+                            type: boolean
+                            example: false
+                          below_minimum_age:
+                            type: boolean
+                            example: false
+                          low_confidence:
+                            type: boolean
+                            example: true
+                          last_procedure:
+                            type: object
+                            properties:
+                              procedure_id:
+                                type: string
+                                example: 01900000-0000-7000-8000-000000000020
+                              procedure_name:
+                                type: string
+                                example: 'Limpeza de pele'
+                              days_since:
+                                type: integer
+                                example: 25
+                          suggestions:
+                            type: array
+                            example:
+                              -
+                                procedure_id: 01900000-0000-7000-8000-000000000021
+                                procedure_name: Peeling
+                                confidence: 0.4167
+                                lift: 1.6
+                                expected_from: '2026-09-24'
+                                expected_on: '2026-10-03'
+                                expected_to: '2026-10-18'
+                                window_status: open
+                                age_band: 25-34
+                                evidence:
+                                  share_percent: 41.7
+                                  sample_size: 24
+                                  summary: 'De 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica e voltaram, 41.7% fizeram Peeling no atendimento seguinte, em cerca de 31 dias.'
+                              -
+                                procedure_id: 01900000-0000-7000-8000-000000000022
+                                procedure_name: Microagulhamento
+                                confidence: 0.2
+                                lift: 1.3
+                                expected_from: '2026-10-12'
+                                expected_on: '2026-10-27'
+                                expected_to: '2026-11-11'
+                                window_status: upcoming
+                                age_band: null
+                                evidence:
+                                  share_percent: 20
+                                  sample_size: 120
+                                  summary: 'De 120 pacientes atendidas que fizeram Limpeza de pele nesta clínica e voltaram, 20.0% fizeram Microagulhamento no atendimento seguinte, em cerca de 55 dias.'
+                            items:
                               type: object
                               properties:
-                                share_percent:
-                                  type: number
-                                  example: 41.7
-                                sample_size:
-                                  type: integer
-                                  example: 24
-                                summary:
+                                procedure_id:
                                   type: string
-                                  example: 'De 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica e voltaram, 41.7% fizeram Peeling no atendimento seguinte, em cerca de 31 dias.'
+                                  example: 01900000-0000-7000-8000-000000000021
+                                procedure_name:
+                                  type: string
+                                  example: Peeling
+                                confidence:
+                                  type: number
+                                  example: 0.4167
+                                lift:
+                                  type: number
+                                  example: 1.6
+                                  description: 'Lift da regra que sustenta a sugestão; nulo com o modelo treinado'
+                                  nullable: true
+                                expected_from:
+                                  type: string
+                                  example: '2026-09-24'
+                                expected_on:
+                                  type: string
+                                  example: '2026-10-03'
+                                expected_to:
+                                  type: string
+                                  example: '2026-10-18'
+                                window_status:
+                                  type: string
+                                  example: open
+                                age_band:
+                                  type: string
+                                  example: 25-34
+                                evidence:
+                                  type: object
+                                  properties:
+                                    share_percent:
+                                      type: number
+                                      example: 41.7
+                                    sample_size:
+                                      type: integer
+                                      example: 24
+                                    summary:
+                                      type: string
+                                      example: 'De 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica e voltaram, 41.7% fizeram Peeling no atendimento seguinte, em cerca de 31 dias.'
+                            required:
+                              - lift
+                  -
+                    description: 'modelo treinado'
+                    type: object
+                    example:
+                      data:
+                        client_id: 01900000-0000-7000-8000-000000000010
+                        feature_date: '2026-09-27'
+                        feature_version: v3
+                        model_version: trained-next-procedure-0.4.0+3f9a1c7e
+                        age_band: 25-34
+                        missing_age: false
+                        below_minimum_age: false
+                        low_confidence: false
+                        last_procedure:
+                          procedure_id: 01900000-0000-7000-8000-000000000020
+                          procedure_name: 'Limpeza de pele'
+                          days_since: 25
+                        suggestions:
+                          -
+                            procedure_id: 01900000-0000-7000-8000-000000000021
+                            procedure_name: Peeling
+                            confidence: 0.6731
+                            lift: null
+                            expected_from: '2026-09-24'
+                            expected_on: '2026-10-03'
+                            expected_to: '2026-10-18'
+                            window_status: open
+                            age_band: 25-34
+                            evidence:
+                              share_percent: 41.7
+                              sample_size: 24
+                              summary: 'Modelo treinado com 18 retornos desta clínica; de 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica e voltaram, 41.7% fizeram Peeling no atendimento seguinte, em cerca de 31 dias.'
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          client_id:
+                            type: string
+                            example: 01900000-0000-7000-8000-000000000010
+                          feature_date:
+                            type: string
+                            example: '2026-09-27'
+                          feature_version:
+                            type: string
+                            example: v3
+                          model_version:
+                            type: string
+                            example: trained-next-procedure-0.4.0+3f9a1c7e
+                          age_band:
+                            type: string
+                            example: 25-34
+                          missing_age:
+                            type: boolean
+                            example: false
+                          below_minimum_age:
+                            type: boolean
+                            example: false
+                          low_confidence:
+                            type: boolean
+                            example: false
+                          last_procedure:
+                            type: object
+                            properties:
+                              procedure_id:
+                                type: string
+                                example: 01900000-0000-7000-8000-000000000020
+                              procedure_name:
+                                type: string
+                                example: 'Limpeza de pele'
+                              days_since:
+                                type: integer
+                                example: 25
+                          suggestions:
+                            type: array
+                            example:
+                              -
+                                procedure_id: 01900000-0000-7000-8000-000000000021
+                                procedure_name: Peeling
+                                confidence: 0.6731
+                                lift: null
+                                expected_from: '2026-09-24'
+                                expected_on: '2026-10-03'
+                                expected_to: '2026-10-18'
+                                window_status: open
+                                age_band: 25-34
+                                evidence:
+                                  share_percent: 41.7
+                                  sample_size: 24
+                                  summary: 'Modelo treinado com 18 retornos desta clínica; de 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica e voltaram, 41.7% fizeram Peeling no atendimento seguinte, em cerca de 31 dias.'
+                            items:
+                              type: object
+                              properties:
+                                procedure_id:
+                                  type: string
+                                  example: 01900000-0000-7000-8000-000000000021
+                                procedure_name:
+                                  type: string
+                                  example: Peeling
+                                confidence:
+                                  type: number
+                                  example: 0.6731
+                                lift:
+                                  type: number
+                                  example: null
+                                  description: 'Lift da regra que sustenta a sugestão; nulo com o modelo treinado'
+                                  nullable: true
+                                expected_from:
+                                  type: string
+                                  example: '2026-09-24'
+                                expected_on:
+                                  type: string
+                                  example: '2026-10-03'
+                                expected_to:
+                                  type: string
+                                  example: '2026-10-18'
+                                window_status:
+                                  type: string
+                                  example: open
+                                age_band:
+                                  type: string
+                                  example: 25-34
+                                evidence:
+                                  type: object
+                                  properties:
+                                    share_percent:
+                                      type: number
+                                      example: 41.7
+                                    sample_size:
+                                      type: integer
+                                      example: 24
+                                    summary:
+                                      type: string
+                                      example: 'Modelo treinado com 18 retornos desta clínica; de 24 pacientes de 25-34 anos que fizeram Limpeza de pele nesta clínica e voltaram, 41.7% fizeram Peeling no atendimento seguinte, em cerca de 31 dias.'
+                            required:
+                              - lift
         403:
           description: ''
           content:
