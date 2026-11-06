@@ -22,7 +22,7 @@ Ela precisa estar acessível sem clonar nem rodar este projeto, e é isso que es
 | Arquivo | Papel |
 |---|---|
 | `config/scribe.php` | `type => 'static'`, saída em `docs/api`, chamada viva desligada, gerador extra da spec |
-| `app/Support/Scribe/NullObjectResponseFields.php` | Gerador que corrige o tipo do objeto que sai `null` no exemplo (seção "O gerador próprio") |
+| `app/Support/Scribe/NullObjectResponseFields.php` | Gerador que corrige o tipo do campo que sai `null` no exemplo (seção "O gerador próprio") |
 | `docs/api/openapi.yaml` | A spec, único artefato versionado |
 | `.gitignore` | Allow-list: `/docs/api/*` com exceção da spec |
 | `.github/workflows/ci.yml`, job `lint` (`Lint (Pint)`) | Depois do Pint, dois gates: falha se a spec estiver atrasada e se for inválida |
@@ -118,8 +118,10 @@ todos eles a cada rota nova; a decisão foi documentá-las aqui, num lugar só.
 O Scribe tipa cada campo da resposta pelo valor do exemplo. Campo de objeto que sai `null` no exemplo,
 como o `scheduled_change` da assinatura e do `/me`, ia para a spec como `type: string`, mesmo com o
 `#[ResponseField]` dizendo `object`. O `App\Support\Scribe\NullObjectResponseFields`, registrado em
-`openapi.generators` do `config/scribe.php`, percorre o schema de cada resposta e põe `type: object` no
-campo cujo exemplo é `null` e cujo `#[ResponseField]` declara `object`.
+`openapi.generators` do `config/scribe.php`, percorre o schema de cada resposta, inclusive os itens de
+lista, e põe no campo cujo exemplo é `null` o tipo que o `#[ResponseField]` declara (`object`, `number`,
+`integer`, `boolean` ou `array`). O caminho de um campo dentro de lista não leva `[]`: o `lift` de cada
+sugestão do próximo procedimento por paciente é `data.suggestions.lift`.
 
 Ele estende o `OpenApiGenerator` do Scribe e lê estruturas internas dele: o array do `pathItem` e o
 `responseFields` do `OutputEndpointData`, indexado pelo caminho do campo com ponto. Nada disso é API

@@ -7,10 +7,12 @@ namespace App\Support\Scribe;
 use Knuckles\Camel\Output\OutputEndpointData;
 use Knuckles\Scribe\Writing\OpenApiSpecGenerators\OpenApiGenerator;
 
-// O Scribe tipa o campo da resposta pelo exemplo, e o objeto que sai null nele vira string: vale o tipo
-// object declarado no #[ResponseField].
+// O Scribe tipa o campo da resposta pelo exemplo, e o campo que sai null nele vira string: vale o tipo
+// declarado no #[ResponseField], também dentro dos itens de lista.
 class NullObjectResponseFields extends OpenApiGenerator
 {
+    private const DECLARABLE_TYPES = ['object', 'number', 'integer', 'boolean', 'array'];
+
     public function pathItem(array $pathItem, array $groupedEndpoints, OutputEndpointData $endpoint): array
     {
         foreach ($pathItem['responses'] ?? [] as $status => $response) {
@@ -34,8 +36,14 @@ class NullObjectResponseFields extends OpenApiGenerator
             $schema['properties'][$name] = $this->typed($property, $endpoint, ltrim("{$path}.{$name}", '.'));
         }
 
-        if (array_key_exists('example', $schema) && $schema['example'] === null && ($endpoint->responseFields[$path]->type ?? null) === 'object') {
-            $schema['type'] = 'object';
+        if (isset($schema['items'])) {
+            $schema['items'] = $this->typed($schema['items'], $endpoint, $path);
+        }
+
+        $declared = $endpoint->responseFields[$path]->type ?? null;
+
+        if (array_key_exists('example', $schema) && $schema['example'] === null && in_array($declared, self::DECLARABLE_TYPES, true)) {
+            $schema['type'] = $declared;
         }
 
         return $schema;

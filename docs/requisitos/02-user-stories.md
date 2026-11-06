@@ -473,6 +473,7 @@ um paciente, **para** planejar a oferta e o atendimento com base no histórico d
 | 09/10/2026 | Próximos procedimentos por faixa etária e por paciente, na API e na tela |
 | 04/11/2026 | Unidades de avaliação pseudonimizadas para a avaliação offline; faixa etária de cada sugestão do próximo procedimento |
 | 05/11/2026 | Nova contagem das sequências de procedimento e rematerialização das features na publicação |
+| 06/11/2026 | Próximos procedimentos por paciente pelo modelo treinado por clínica, quando o serviço de ML o serve, com recuo para o modelo de regras |
 | Concluída em | 05/11/2026 |
 
 ---

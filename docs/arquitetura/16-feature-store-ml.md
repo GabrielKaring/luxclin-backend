@@ -1119,6 +1119,11 @@ sem recalcular nada. O que a API confere é a forma:
   com `age_band` nulo em cada sugestão, para o deploy não depender da ordem entre a API e o ML.
   Qualquer outra faixa, inclusive uma faixa válida diferente da de topo ou uma faixa com o topo nulo,
   é corpo fora do contrato, `503`.
+- Ainda na rota por paciente, `model_version` vem `trained-next-procedure-0.4.0+<sha8>` quando o ML
+  serve o modelo treinado da clínica: o sha8 identifica o artefato e muda a cada retreino, `lift` vem
+  nulo e `confidence` é a probabilidade prevista. Sem modelo treinado, o ML recua para a
+  `age-band-sequence-0.3.0`. A API só repassa e não valida o formato da versão, para o deploy não
+  depender da versão do ML. A rota por coorte continua na `age-band-sequence-0.3.0`.
 - A `evidence` das duas é a mesma da propensão (`share_percent`, `sample_size`, `summary`).
 
 O `404` do ML nas duas quer dizer que a clínica não tem sequência para o procedimento, nem na faixa
