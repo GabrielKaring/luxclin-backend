@@ -300,6 +300,53 @@ describe('GET /api/v1/analytics/next-procedure/clients/{client}', function (): v
             ->assertJsonPath('data.suggestions.1.age_band', null);
     });
 
+    it('repassa intactos a versão, a probabilidade, o lift nulo e a frase do modelo treinado', function (string $modelVersion): void {
+        $member = propensityMember('admin');
+        $patient = nextProcedurePatientOf($member);
+        $summary = 'Modelo treinado com 18 retornos desta clínica; Peeling costuma vir em cerca de 30 dias.';
+        $suggestion = mlPatientNextProcedureBody($patient->id)['suggestions'][0];
+        Http::fake(['ml.test/*' => Http::response(mlPatientNextProcedureBody($patient->id, [
+            'feature_version' => 'v3',
+            'model_version' => $modelVersion,
+            'suggestions' => [
+                array_replace($suggestion, [
+                    'confidence' => 0.6731,
+                    'lift' => null,
+                    'evidence' => array_replace(nextProcedureEvidence(), ['summary' => $summary]),
+                ]),
+            ],
+        ]))]);
+        Passport::actingAs($member);
+
+        $this->getJson('/api/v1/analytics/next-procedure/clients/'.$patient->id)
+            ->assertOk()
+            ->assertJsonPath('data.feature_version', 'v3')
+            ->assertJsonPath('data.model_version', $modelVersion)
+            ->assertJsonPath('data.suggestions.0.confidence', 0.6731)
+            ->assertJsonPath('data.suggestions.0.lift', null)
+            ->assertJsonPath('data.suggestions.0.evidence.summary', $summary);
+    })->with([
+        'treinado em uma clínica' => ['trained-next-procedure-0.4.0+3f9a1c7e'],
+        'retreinado com outro artefato' => ['trained-next-procedure-0.4.0+0b4d92aa'],
+    ]);
+
+    it('continua aceitando as versões do modelo de regras', function (string $modelVersion): void {
+        $member = propensityMember('admin');
+        $patient = nextProcedurePatientOf($member);
+        Http::fake(['ml.test/*' => Http::response(mlPatientNextProcedureBody($patient->id, [
+            'model_version' => $modelVersion,
+        ]))]);
+        Passport::actingAs($member);
+
+        $this->getJson('/api/v1/analytics/next-procedure/clients/'.$patient->id)
+            ->assertOk()
+            ->assertJsonPath('data.model_version', $modelVersion);
+    })->with([
+        'age-band-sequence-0.3.0',
+        'age-band-sequence-0.2.0',
+        'age-band-sequence-0.1.0',
+    ]);
+
     it('responde NOT_FOUND sem chamar o ML quando o id não é paciente da clínica', function (Closure $target): void {
         $member = propensityMember('admin');
         $clientId = $target($member);
