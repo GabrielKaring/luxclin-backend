@@ -19,12 +19,14 @@ use Knuckles\Scribe\Attributes\ResponseField;
 #[Group('Analytics', 'Recomendação de procedimentos: as faixas etárias que a recebem, a propensão e os próximos procedimentos calculados pelo serviço de ML')]
 class NextProcedureController extends Controller
 {
+    private const EXAMPLE_AGE_BAND = '25-34';
+
     private const PATIENT_EXAMPLE = [
         'client_id' => '01900000-0000-7000-8000-000000000010',
         'feature_date' => '2026-09-27',
         'feature_version' => 'v3',
         'model_version' => 'age-band-sequence-0.3.0',
-        'age_band' => '25-34',
+        'age_band' => self::EXAMPLE_AGE_BAND,
         'missing_age' => false,
         'below_minimum_age' => false,
         'low_confidence' => true,
@@ -43,7 +45,7 @@ class NextProcedureController extends Controller
                 'expected_on' => '2026-10-03',
                 'expected_to' => '2026-10-18',
                 'window_status' => 'open',
-                'age_band' => '25-34',
+                'age_band' => self::EXAMPLE_AGE_BAND,
                 'evidence' => [
                     'share_percent' => 41.7,
                     'sample_size' => 24,
@@ -77,7 +79,7 @@ class NextProcedureController extends Controller
     #[Response(['data' => [
         'procedure_id' => '01900000-0000-7000-8000-000000000020',
         'procedure_name' => 'Limpeza de pele',
-        'age_band' => '25-34',
+        'age_band' => self::EXAMPLE_AGE_BAND,
         'feature_date' => '2026-09-27',
         'feature_version' => 'v3',
         'model_version' => 'age-band-sequence-0.3.0',
