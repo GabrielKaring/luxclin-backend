@@ -83,7 +83,11 @@ O TDD é **ligável por repositório** desde 05/11/2026 (versão 2.10.0 do plugi
 
 Desligado, o QA escreve os testes nos gates, depois do código, sempre a partir dos critérios e não do código, e o checkpoint vai num commit só.
 
-Até a versão 2.10.0, o ritual só tinha o segundo modo: o QA escrevia os testes depois do código. A posição final do projeto sobre o TDD está pendente, em discussão em 06/11/2026. O exemplo de teste antes do código no histórico é o PR #137, abaixo. Ele mostra a prática, não a trava: o commit dos testes (13:15) é anterior à versão do plugin que passou a conferir essa ordem (13:24 do mesmo dia).
+Até a versão 2.10.0, o ritual só tinha o segundo modo: o QA escrevia os testes depois do código.
+
+**Posição do projeto.** Em 09/11/2026, a professora aceitou o projeto como foi desenvolvido, fora do TDD estrito. A prática do projeto é o teste escrito a partir dos critérios de aceite, no mesmo ciclo da implementação, com review e QA por checkpoint e um commit por checkpoint. O TDD ligável do plugin existe, mas não é a prática adotada.
+
+O PR #137, abaixo, é um exemplo pontual de teste antes do código no histórico. Ele mostra a prática, não a trava: o commit dos testes (13:15) é anterior à versão do plugin que passou a conferir essa ordem (13:24 do mesmo dia).
 
 ## Evidências
 
