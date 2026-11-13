@@ -26,6 +26,8 @@ enum ProductionConfigKey: string
 
     case ReverbCredentials = 'REVERB_APP_KEY/REVERB_APP_SECRET';
 
+    case AbacatePayDevMode = 'ABACATEPAY_DEV_MODE';
+
     public function requirement(): string
     {
         return match ($this) {
@@ -39,6 +41,7 @@ enum ProductionConfigKey: string
             self::TrialFingerprintKey => 'precisa estar preenchida e ser diferente da APP_KEY',
             self::PassportKeys => 'precisam estar as duas preenchidas',
             self::ReverbCredentials => 'precisam estar as duas preenchidas com BROADCAST_CONNECTION=reverb',
+            self::AbacatePayDevMode => 'precisa ficar sem valor ou false em produção',
         };
     }
 }

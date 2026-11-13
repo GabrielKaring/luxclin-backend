@@ -37,6 +37,7 @@ especificação ou foi entregue até aquela data.
 | 1.4 | 05/11/2026 | RNF-09 estendido ao registro de jobs que falharam e aos frames do stack trace no Sentry, que saem sem argumentos: exceção gravada sem os valores do SQL, sem o bloco de detalhe do banco nem os argumentos do trace, filtro das linhas antigas a cada publicação e payload cifrado nos jobs e nas notificações com dado pessoal ou token; RNF-25 com o filtro no deploy |
 | 1.5 | 05/11/2026 | RNF-31: a rota interna das unidades de avaliação responde sem depender das estatísticas do planner do PostgreSQL, e o histórico sintético do ML deixa de rodar `ANALYZE` depois da carga |
 | 1.6 | 06/11/2026 | RF-13.05: a rota de próximos procedimentos por paciente repassa a versão do modelo treinado por clínica quando o serviço de ML a serve, com recuo para o modelo de regras |
+| 1.7 | 13/11/2026 | RNF-25: a trava de configuração de produção recusa o gateway de pagamento em Dev Mode (LUX-330) |
 
 ## 1. Introdução
 
