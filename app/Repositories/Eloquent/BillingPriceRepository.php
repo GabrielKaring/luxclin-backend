@@ -28,6 +28,11 @@ class BillingPriceRepository implements BillingPriceRepositoryInterface
             ->first();
     }
 
+    public function findByGatewayProduct(string $productId): ?BillingPrice
+    {
+        return BillingPrice::query()->where('gateway_product_id', $productId)->first();
+    }
+
     public function activeWithoutGatewayProduct(): Collection
     {
         return BillingPrice::query()

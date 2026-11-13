@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Billing\AbacatePay;
 
+use App\DTOs\Billing\GatewayPlanChange;
 use App\DTOs\Billing\SyncHint;
 use App\Enums\AbacatePayEvent;
 use App\Enums\OperatorAlertType;
@@ -12,6 +13,7 @@ use App\Enums\WebhookEventStatus;
 use App\Models\BillingWebhookEvent;
 use App\Repositories\Contracts\BillingPaymentRepositoryInterface;
 use App\Repositories\Contracts\BillingWebhookEventRepositoryInterface;
+use App\Services\Billing\GatewayPlanChangeConfirmationService;
 use App\Services\Billing\SubscriptionCancellationSyncService;
 use App\Services\Billing\SubscriptionLifecycleService;
 use App\Services\Billing\SubscriptionPaymentFailureService;
@@ -40,6 +42,7 @@ class AbacatePayWebhookService
         private readonly SubscriptionLifecycleService $lifecycle,
         private readonly SubscriptionPaymentFailureService $paymentFailures,
         private readonly SubscriptionCancellationSyncService $cancellations,
+        private readonly GatewayPlanChangeConfirmationService $planChanges,
         private readonly BillingPaymentRepositoryInterface $payments,
         private readonly OperatorAlerter $alerter,
     ) {}
@@ -168,6 +171,13 @@ class AbacatePayWebhookService
                 $subscriptionId,
                 $this->stringOf($event['data']['subscription']['cancelledDueTo'] ?? null, self::REASON_LIMIT),
             )->webhookStatus(),
+            AbacatePayEvent::SubscriptionPlanChanged => $this->planChanges->confirm(new GatewayPlanChange(
+                $subscriptionId,
+                $this->pendingUpdateIdOf($event),
+                $this->stringOf($event['data']['changeSource'] ?? null, self::REASON_LIMIT),
+                $this->stringOf($event['data']['status'] ?? null, self::REASON_LIMIT),
+                $this->stringOf($event['data']['productId'] ?? null, self::ID_LIMIT),
+            ))->webhookStatus(),
             AbacatePayEvent::CheckoutRefunded,
             AbacatePayEvent::CheckoutDisputed => $this->reportReversal($type, $checkoutId),
         };
@@ -183,6 +193,7 @@ class AbacatePayWebhookService
             AbacatePayEvent::SubscriptionRenewed => ['checkout' => $checkoutId, 'subscription' => $this->idOf($event, 'subscription')],
             AbacatePayEvent::SubscriptionPaymentFailed,
             AbacatePayEvent::SubscriptionCancelled => ['subscription' => $this->idOf($event, 'subscription')],
+            AbacatePayEvent::SubscriptionPlanChanged => ['subscription' => $this->idOf($event, 'subscription'), 'pendingUpdateId' => $this->pendingUpdateIdOf($event)],
         };
 
         return array_keys(array_filter($required, fn (?string $id): bool => $id === null));
@@ -228,6 +239,11 @@ class AbacatePayWebhookService
     private function finish(BillingWebhookEvent $inbox, WebhookEventStatus $status): WebhookEventStatus
     {
         return $this->events->finish($inbox, $status)->status;
+    }
+
+    private function pendingUpdateIdOf(array $event): ?string
+    {
+        return $this->stringOf($event['data']['pendingUpdateId'] ?? null, self::ID_LIMIT);
     }
 
     private function idOf(array $event, string $object): ?string

@@ -18,6 +18,7 @@ it('não aponta violação alguma fora de produção, mesmo com todas as chaves 
         'trial.fingerprint_key' => '',
         'passport.private_key' => '',
         'passport.public_key' => '',
+        'services.abacatepay.dev_mode' => true,
     ]);
 
     expect(app(ProductionConfigService::class)->violations())->toBe([]);
@@ -36,6 +37,7 @@ it('aponta em produção só as chaves inseguras, deixando de fora as seguras', 
         'trial.fingerprint_key' => 'base64:chave-de-app',
         'passport.private_key' => '-----BEGIN PRIVATE KEY-----',
         'passport.public_key' => '-----BEGIN PUBLIC KEY-----',
+        'services.abacatepay.dev_mode' => false,
     ]);
 
     expect(app(ProductionConfigService::class)->violations())
@@ -55,3 +57,17 @@ it('aponta DB_CONNECTION em produção quando o banco não é pgsql', function (
 
     expect($violatedKeys)->toContain('DB_CONNECTION');
 })->with(['sqlite', 'mysql']);
+
+it('aponta ABACATEPAY_DEV_MODE em produção quando o gateway está no modo de desenvolvimento', function (): void {
+    config([
+        'app.env' => 'production',
+        'services.abacatepay.dev_mode' => true,
+    ]);
+
+    $violatedKeys = array_map(
+        fn (ProductionConfigKey $key): string => $key->value,
+        app(ProductionConfigService::class)->violations(),
+    );
+
+    expect($violatedKeys)->toContain('ABACATEPAY_DEV_MODE');
+});

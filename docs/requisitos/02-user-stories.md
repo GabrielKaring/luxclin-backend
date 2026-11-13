@@ -544,4 +544,5 @@ precisar, **para** continuar usando o Luxclin depois do teste sem depender da op
 | 13/10/2026 | Planos por clínica, assinatura manual pelo operador, plano no perfil e régua de acesso com os portões de leitura e escrita; telas de planos, retorno do checkout, minha assinatura, troca e cancelamento |
 | 14/10/2026 | Checkout no gateway, webhook confirmado no gateway, módulos por plano, renovação, falha de cobrança, troca de plano, cancelamento, reativação, reconciliação diária e e-mails com recibo; regularização na tela |
 | 27/10/2026 | Premium à venda e catálogo de preços novo, sincronizado com o gateway na própria publicação |
+| 13/11/2026 | Troca de plano registrada no gateway conferida contra a pedida pela clínica: a que confere vai para a trilha `billing`, a divergente ou desconhecida alerta o operador, sem mudar a assinatura; a publicação recusa o gateway em Dev Mode em produção |
 | Concluída em | 27/10/2026 |
