@@ -31,6 +31,7 @@ function useSafeProductionConfig(array $overrides = []): void
         'broadcasting.default' => 'reverb',
         'broadcasting.connections.reverb.key' => SAFE_REVERB_APP_KEY,
         'broadcasting.connections.reverb.secret' => SAFE_REVERB_APP_SECRET,
+        'services.abacatepay.dev_mode' => false,
     ], $overrides));
 }
 
@@ -49,6 +50,7 @@ function allUnsafeProductionOverrides(): array
         'passport.public_key' => '',
         'broadcasting.connections.reverb.key' => '',
         'broadcasting.connections.reverb.secret' => '',
+        'services.abacatepay.dev_mode' => true,
     ];
 }
 
@@ -79,6 +81,7 @@ it('recusa a subida em produção nomeando a chave insegura sem revelar o valor'
     'PASSPORT_PRIVATE_KEY e PASSPORT_PUBLIC_KEY vazias' => [['passport.private_key' => '', 'passport.public_key' => ''], 'PASSPORT_PRIVATE_KEY/PASSPORT_PUBLIC_KEY', 'BEGIN'],
     'REVERB_APP_KEY vazia com BROADCAST_CONNECTION=reverb' => [['broadcasting.connections.reverb.key' => ''], 'REVERB_APP_KEY/REVERB_APP_SECRET', SAFE_REVERB_APP_SECRET],
     'REVERB_APP_SECRET vazio com BROADCAST_CONNECTION=reverb' => [['broadcasting.connections.reverb.secret' => ''], 'REVERB_APP_KEY/REVERB_APP_SECRET', SAFE_REVERB_APP_KEY],
+    'ABACATEPAY_DEV_MODE ligado' => [['services.abacatepay.dev_mode' => true], 'ABACATEPAY_DEV_MODE', 'true'],
 ]);
 
 it('lista todas as chaves inseguras de uma vez em vez de parar na primeira', function (): void {
@@ -97,7 +100,8 @@ it('lista todas as chaves inseguras de uma vez em vez de parar na primeira', fun
         ->and($output)->toMatch('/^\s*ERROR\s+TRUSTED_PROXIES\b/m')
         ->and($output)->toMatch('/^\s*ERROR\s+TRIAL_FINGERPRINT_KEY\b/m')
         ->and($output)->toMatch('/^\s*ERROR\s+PASSPORT_PRIVATE_KEY\/PASSPORT_PUBLIC_KEY\b/m')
-        ->and($output)->toMatch('/^\s*ERROR\s+REVERB_APP_KEY\/REVERB_APP_SECRET\b/m');
+        ->and($output)->toMatch('/^\s*ERROR\s+REVERB_APP_KEY\/REVERB_APP_SECRET\b/m')
+        ->and($output)->toMatch('/^\s*ERROR\s+ABACATEPAY_DEV_MODE\b/m');
 });
 
 it('deixa subir com a configuração de produção segura e fora de produção mesmo com configuração insegura', function (array $overrides): void {

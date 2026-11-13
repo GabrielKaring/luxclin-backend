@@ -253,12 +253,13 @@ ar não cala o alerta: na dúvida, ele sai. O contexto não leva dado pessoal: i
 | `payment_webhook_refused` | Cinco ou mais recusas do webhook por segredo ou assinatura inválidos em 15 minutos | 1 h |
 | `payment_rejected` | Pagamento ou renovação que o gateway não confirma como esperado (cliente, valor ou produto) | 24 h |
 | `unexpected_subscription` | Assinatura que não devia existir (segunda do mesmo checkout, checkout descartado pago, duplicada): cancelada, conferir reembolso | 24 h |
-| `unmatched_payment` | Pagamento sem checkout nem clínica correspondente, inclusive de clínica eliminada | 24 h |
+| `unmatched_payment` | Pagamento sem checkout nem clínica correspondente, inclusive de clínica eliminada, ou troca de plano registrada no gateway numa assinatura que nenhuma clínica tem | 24 h |
 | `unexpected_renewal` | Renovação cobrada de assinatura cancelada ou substituída | 24 h |
 | `payment_reversed` | Reembolso ou contestação recebidos do gateway, ou estorno registrado que só marcou o pagamento | 24 h |
 | `subscription_diverged` | Assinatura no gateway diverge da local (cliente, valor, cancelamento, renovação que não se identifica), inclusive a falha de cobrança que o gateway não confirma | 24 h |
 | `upgrade_charge_unapplied` | Cobrança avulsa de upgrade paga e não aplicada: conferir reembolso | 24 h |
 | `gateway_plan_change_failed` | Troca de plano não registrada no gateway a tempo da renovação | 24 h |
+| `gateway_plan_change_diverged` | Troca de plano registrada no gateway que não confere com a pedida pela clínica (feita fora da API, pedido desconhecido ou produto de outro plano ou ciclo) | 24 h |
 | `replaced_subscription_not_canceled` | Assinatura substituída (regularização ou troca para o anual) não cancelada no gateway depois das tentativas | 24 h |
 | `clinic_notice_undelivered` | Aviso por e-mail à clínica sem destinatário | 24 h |
 | `clinic_notice_abandoned` | Aviso por e-mail à clínica abandonado depois das novas tentativas | 24 h |

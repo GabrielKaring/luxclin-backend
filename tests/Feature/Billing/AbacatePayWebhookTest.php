@@ -2,12 +2,15 @@
 
 declare(strict_types=1);
 
+use App\Enums\BillingActivity;
 use App\Enums\CheckoutPurpose;
 use App\Enums\ClinicAccessStatus;
+use App\Enums\OperatorAlertType;
 use App\Enums\PlanCode;
 use App\Enums\SubscriptionSource;
 use App\Exceptions\PaymentGatewayUnavailableException;
 use App\Jobs\CancelUnexpectedSubscription;
+use App\Jobs\RequestGatewayPlanChange;
 use App\Models\Appointment;
 use App\Models\BillingCheckout;
 use App\Models\BillingPayment;
@@ -25,6 +28,7 @@ use Carbon\CarbonImmutable;
 use Database\Seeders\BillingPriceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Notification;
@@ -624,7 +628,7 @@ it('ignora com 200 sem consultar o gateway o evento de outro ambiente e os tipos
 })->with([
     'Dev Mode diferente do ambiente' => [fn (): string => webhookEvent('subscription.completed', devMode: false)],
     'subscription.trial_started' => [fn (): string => webhookFixture('11-11-subscription.trial_started.json')],
-    'subscription.plan_changed' => [fn (): string => webhookFixture('14-1-subscription.plan_changed.json')],
+    'subscription.plan_changed de outro ambiente' => [fn (): string => str_replace('"devMode":true', '"devMode":false', webhookFixture('14-1-subscription.plan_changed.json'))],
 ]);
 
 describe('assinatura inesperada', function (): void {
@@ -735,4 +739,174 @@ it('apaga o corpo dos eventos do webhook recebidos há mais de 90 dias e mantém
     expect($old->fresh()->payload)->toBeNull()
         ->and($old->fresh()->status->value)->toBe('processed')
         ->and($recent->fresh()->payload)->not->toBeNull();
+});
+
+const WEBHOOK_PLAN_CHANGE_TARGET = 'luxclin-profissional-mensal-v2';
+
+function webhookPriceProduct(string $externalId): string
+{
+    return (string) BillingPrice::query()->where('external_id', $externalId)->sole()->gateway_product_id;
+}
+
+function webhookPlanChangeRequested(Clinic $clinic, string $gatewaySubscriptionId): string
+{
+    $essencial = BillingPrice::query()->where('external_id', 'luxclin-essencial-mensal-v2')->sole();
+    $subscription = ClinicSubscription::factory()->gateway()->create([
+        'clinic_id' => $clinic->id,
+        'plan' => PlanCode::Essencial,
+        'billing_price_id' => $essencial->id,
+        'amount_cents' => $essencial->amount_cents,
+        'gateway_subscription_id' => $gatewaySubscriptionId,
+        'gateway_plan_change_price_id' => BillingPrice::query()->where('external_id', WEBHOOK_PLAN_CHANGE_TARGET)->sole()->id,
+    ]);
+
+    app()->call([new RequestGatewayPlanChange($subscription->id), 'handle']);
+
+    return (string) $subscription->fresh()->gateway_plan_change_id;
+}
+
+function webhookPlanChanged(string $subscriptionId, string $pendingUpdateId, string $productId, array $data = []): string
+{
+    $event = json_decode(webhookFixture('14-1-subscription.plan_changed.json'), true);
+    $event['id'] = 'log_'.fake()->unique()->bothify('????????????????????????');
+    $event['data']['subscription']['id'] = $subscriptionId;
+    $event['data']['pendingUpdateId'] = $pendingUpdateId;
+    $event['data']['productId'] = $productId;
+    $event['data']['items'][0]['productId'] = $productId;
+
+    foreach ($data as $key => $value) {
+        if ($value === null) {
+            unset($event['data'][$key]);
+        } else {
+            $event['data'][$key] = $value;
+        }
+    }
+
+    return json_encode($event, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+}
+
+function webhookPlanChangeConfirmations(): Collection
+{
+    return Activity::query()
+        ->where('log_name', 'billing')
+        ->where('description', BillingActivity::GatewayPlanChangeConfirmed->value)
+        ->get();
+}
+
+function webhookPlanChangeFootprint(Clinic $clinic): array
+{
+    return [
+        'clinica' => Clinic::query()->findOrFail($clinic->id)->getAttributes(),
+        'assinaturas' => ClinicSubscription::query()->where('clinic_id', $clinic->id)->orderBy('id')->get()->map->getAttributes()->all(),
+    ];
+}
+
+describe('troca de plano registrada no gateway', function (): void {
+    it('registra na trilha da clínica a troca que o Luxclin pediu, com o status recebido, sem consultar o gateway nem mudar a assinatura, uma vez só mesmo com a reentrega', function (Closure $meanwhile, string $status): void {
+        $clinic = Clinic::factory()->create();
+        $pendingUpdateId = webhookPlanChangeRequested($clinic, WEBHOOK_SUBSCRIPTION);
+        $meanwhile($clinic);
+        $before = webhookPlanChangeFootprint($clinic);
+        $gatewayCalls = count(FakeAbacatePay::calls());
+        $body = webhookPlanChanged(WEBHOOK_SUBSCRIPTION, $pendingUpdateId, webhookPriceProduct(WEBHOOK_PLAN_CHANGE_TARGET), ['status' => $status]);
+
+        webhookPost($body)->assertOk()->assertExactJson(['received' => true, 'status' => 'processed']);
+        webhookPost($body)->assertOk()->assertExactJson(['received' => true, 'status' => 'processed']);
+
+        $confirmations = webhookPlanChangeConfirmations();
+
+        expect($confirmations)->toHaveCount(1)
+            ->and($confirmations[0]->subject_id)->toBe($clinic->id)
+            ->and($confirmations[0]->properties->all())->toMatchArray([
+                'pending_update_id' => $pendingUpdateId,
+                'change_source' => 'API_CHANGE_PLAN',
+                'status' => $status,
+                'product_id' => webhookPriceProduct(WEBHOOK_PLAN_CHANGE_TARGET),
+            ])
+            ->and(webhookPlanChangeFootprint($clinic))->toBe($before)
+            ->and(FakeAbacatePay::calls())->toHaveCount($gatewayCalls)
+            ->and(webhookAlerts(($this->log)()))->toBe([]);
+    })->with([
+        'troca ainda pendente na assinatura' => [fn (Clinic $clinic) => null, 'PENDING'],
+        'depois de a renovação aplicar a troca e limpar o pedido da assinatura' => [function (Clinic $clinic): void {
+            $target = BillingPrice::query()->where('external_id', WEBHOOK_PLAN_CHANGE_TARGET)->sole();
+
+            ClinicSubscription::query()->where('clinic_id', $clinic->id)->update([
+                'plan' => $target->plan,
+                'interval' => $target->interval,
+                'billing_price_id' => $target->id,
+                'amount_cents' => $target->amount_cents,
+                'gateway_plan_change_id' => null,
+                'gateway_plan_change_price_id' => null,
+            ]);
+        }, 'PENDING'],
+        'status que o Luxclin ainda não conhece' => [fn (Clinic $clinic) => null, 'APPLIED'],
+    ]);
+
+    it('recusa com 200 rejected e alerta o operador a troca que não confere com a pedida, sem mudar a assinatura nem registrar a troca', function (Closure $mutate): void {
+        $clinic = Clinic::factory()->create();
+        $pendingUpdateId = webhookPlanChangeRequested($clinic, WEBHOOK_SUBSCRIPTION);
+        $before = webhookPlanChangeFootprint($clinic);
+
+        webhookPost(webhookPlanChanged(WEBHOOK_SUBSCRIPTION, ...$mutate($pendingUpdateId)))
+            ->assertOk()
+            ->assertExactJson(['received' => true, 'status' => 'rejected']);
+
+        expect(webhookAlerts(($this->log)()))->toBe([OperatorAlertType::GatewayPlanChangeDiverged->value])
+            ->and(webhookPlanChangeConfirmations())->toHaveCount(0)
+            ->and(webhookPlanChangeFootprint($clinic))->toBe($before);
+    })->with([
+        'troca feita por fora da API' => [fn (string $pendingUpdateId): array => [$pendingUpdateId, webhookPriceProduct(WEBHOOK_PLAN_CHANGE_TARGET), ['changeSource' => 'DASHBOARD_CHANGE_PLAN']]],
+        'pedido de troca que o Luxclin não fez' => [fn (string $pendingUpdateId): array => ['subu_nuncaPedidoPeloLuxclin00', webhookPriceProduct(WEBHOOK_PLAN_CHANGE_TARGET)]],
+        'produto de outro plano' => [fn (string $pendingUpdateId): array => [$pendingUpdateId, webhookPriceProduct('luxclin-premium-mensal-v1')]],
+        'produto de outro ciclo' => [fn (string $pendingUpdateId): array => [$pendingUpdateId, webhookPriceProduct('luxclin-profissional-anual-v2')]],
+        'produto fora do catálogo' => [fn (string $pendingUpdateId): array => [$pendingUpdateId, 'prod_foraDoCatalogoDoLuxclin0']],
+    ]);
+
+    it('recusa e alerta a troca que outra clínica pediu chegando na assinatura desta, sem registrar em nenhuma das duas', function (): void {
+        $requester = Clinic::factory()->create();
+        $other = Clinic::factory()->create();
+        $foreignUpdateId = webhookPlanChangeRequested($requester, WEBHOOK_SUBSCRIPTION);
+        webhookPlanChangeRequested($other, 'subs_daOutraClinicaDoWebhook00');
+        $before = webhookPlanChangeFootprint($other);
+
+        webhookPost(webhookPlanChanged('subs_daOutraClinicaDoWebhook00', $foreignUpdateId, webhookPriceProduct(WEBHOOK_PLAN_CHANGE_TARGET)))
+            ->assertOk()
+            ->assertExactJson(['received' => true, 'status' => 'rejected']);
+
+        expect(webhookAlerts(($this->log)()))->toBe([OperatorAlertType::GatewayPlanChangeDiverged->value])
+            ->and(webhookPlanChangeConfirmations())->toHaveCount(0)
+            ->and(webhookPlanChangeFootprint($other))->toBe($before);
+    });
+
+    it('responde 200 unmatched e alerta o operador a troca de uma assinatura que nenhuma clínica tem, sem pedir cancelamento nem consultar o gateway', function (): void {
+        $pendingUpdateId = webhookPlanChangeRequested(Clinic::factory()->create(), WEBHOOK_SUBSCRIPTION);
+        $gatewayCalls = count(FakeAbacatePay::calls());
+
+        webhookPost(webhookPlanChanged('subs_queNenhumaClinicaTem0000', $pendingUpdateId, webhookPriceProduct(WEBHOOK_PLAN_CHANGE_TARGET)))
+            ->assertOk()
+            ->assertExactJson(['received' => true, 'status' => 'unmatched']);
+
+        expect(webhookAlerts(($this->log)()))->toBe([OperatorAlertType::UnmatchedPayment->value])
+            ->and(FakeAbacatePay::calls())->toHaveCount($gatewayCalls)
+            ->and(webhookCanceledInGateway())->toBe([])
+            ->and(webhookPlanChangeConfirmations())->toHaveCount(0);
+    });
+
+    it('recusa com 200 rejected a troca sem o id da assinatura ou sem o id do pedido, sem registrar nada', function (array $missing): void {
+        $clinic = Clinic::factory()->create();
+        $pendingUpdateId = webhookPlanChangeRequested($clinic, WEBHOOK_SUBSCRIPTION);
+        $before = webhookPlanChangeFootprint($clinic);
+
+        webhookPost(webhookPlanChanged(WEBHOOK_SUBSCRIPTION, $pendingUpdateId, webhookPriceProduct(WEBHOOK_PLAN_CHANGE_TARGET), $missing))
+            ->assertOk()
+            ->assertExactJson(['received' => true, 'status' => 'rejected']);
+
+        expect(webhookPlanChangeConfirmations())->toHaveCount(0)
+            ->and(webhookPlanChangeFootprint($clinic))->toBe($before)
+            ->and(BillingWebhookEvent::query()->sole()->status->value)->toBe('rejected');
+    })->with([
+        'sem a assinatura' => [['subscription' => null]],
+        'sem o pedido de troca' => [['pendingUpdateId' => null]],
+    ]);
 });

@@ -42,6 +42,7 @@ class ProductionConfigService
             ProductionConfigKey::PassportKeys => blank($this->config->get('passport.private_key'))
                 || blank($this->config->get('passport.public_key')),
             ProductionConfigKey::ReverbCredentials => $this->reverbCredentialsMissing(),
+            ProductionConfigKey::AbacatePayDevMode => $this->config->get('services.abacatepay.dev_mode') === true,
         };
     }
 
