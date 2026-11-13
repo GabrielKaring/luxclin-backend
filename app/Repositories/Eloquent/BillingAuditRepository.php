@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace App\Repositories\Eloquent;
 
+use App\DTOs\Billing\GatewayPlanChange;
+use App\DTOs\Billing\RequestedGatewayPlanChange;
 use App\Enums\ActivityLogName;
 use App\Enums\BillingActivity;
+use App\Enums\BillingInterval;
 use App\Enums\ClinicAccessStatus;
 use App\Enums\PaymentReversal;
 use App\Enums\PlanCode;
@@ -192,11 +195,41 @@ class BillingAuditRepository implements BillingAuditRepositoryInterface
         ]);
     }
 
+    public function gatewayPlanChangeRequest(string $clinicId, string $gatewayPlanChangeId): ?RequestedGatewayPlanChange
+    {
+        $request = $this->clinicActivities(BillingActivity::GatewayPlanChangeRequested, $clinicId)
+            ->where('properties->gateway_plan_change_id', $gatewayPlanChangeId)
+            ->latest('id')
+            ->first();
+
+        return $request === null ? null : new RequestedGatewayPlanChange(
+            $request->properties->get('gateway_subscription_id'),
+            PlanCode::from($request->properties->get('plan')),
+            BillingInterval::from($request->properties->get('interval')),
+        );
+    }
+
+    public function recordGatewayPlanChangeConfirmed(Clinic $clinic, ClinicSubscription $subscription, GatewayPlanChange $change): void
+    {
+        $this->record($clinic, BillingActivity::GatewayPlanChangeConfirmed, $subscription, [
+            'gateway_subscription_id' => $subscription->gateway_subscription_id,
+            'pending_update_id' => $change->pendingUpdateId,
+            'change_source' => $change->changeSource,
+            'status' => $change->status,
+            'product_id' => $change->productId,
+        ]);
+    }
+
     private function paymentFailures(string $clinicId): Builder
+    {
+        return $this->clinicActivities(BillingActivity::PaymentFailed, $clinicId);
+    }
+
+    private function clinicActivities(BillingActivity $activity, string $clinicId): Builder
     {
         return Activity::query()
             ->where('log_name', ActivityLogName::Billing->value)
-            ->where('description', BillingActivity::PaymentFailed->value)
+            ->where('description', $activity->value)
             ->where('subject_type', (new Clinic)->getMorphClass())
             ->where('subject_id', $clinicId);
     }

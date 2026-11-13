@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Repositories\Contracts;
 
+use App\DTOs\Billing\GatewayPlanChange;
+use App\DTOs\Billing\RequestedGatewayPlanChange;
 use App\Enums\ClinicAccessStatus;
 use App\Enums\PlanCode;
 use App\Models\BillingPayment;
@@ -46,4 +48,8 @@ interface BillingAuditRepositoryInterface
     public function recordScheduledPlanChangePostponed(Clinic $clinic, ClinicSubscription $subscription, ?CarbonInterface $previousChangeAt): void;
 
     public function recordGatewayPlanChangeRequested(Clinic $clinic, ClinicSubscription $subscription, BillingPrice $price): void;
+
+    public function gatewayPlanChangeRequest(string $clinicId, string $gatewayPlanChangeId): ?RequestedGatewayPlanChange;
+
+    public function recordGatewayPlanChangeConfirmed(Clinic $clinic, ClinicSubscription $subscription, GatewayPlanChange $change): void;
 }

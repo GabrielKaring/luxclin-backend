@@ -16,6 +16,8 @@ enum AbacatePayEvent: string
 
     case SubscriptionCancelled = 'subscription.cancelled';
 
+    case SubscriptionPlanChanged = 'subscription.plan_changed';
+
     case CheckoutRefunded = 'checkout.refunded';
 
     case CheckoutDisputed = 'checkout.disputed';

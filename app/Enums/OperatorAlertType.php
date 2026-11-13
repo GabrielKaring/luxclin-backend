@@ -28,6 +28,8 @@ enum OperatorAlertType: string
 
     case GatewayPlanChangeFailed = 'gateway_plan_change_failed';
 
+    case GatewayPlanChangeDiverged = 'gateway_plan_change_diverged';
+
     case ReplacedSubscriptionNotCanceled = 'replaced_subscription_not_canceled';
 
     case ClinicNoticeUndelivered = 'clinic_notice_undelivered';
@@ -48,6 +50,7 @@ enum OperatorAlertType: string
             self::SubscriptionDiverged => 'Assinatura no gateway diverge da local (cliente, valor ou cancelamento)',
             self::UpgradeChargeUnapplied => 'Cobrança avulsa de upgrade paga e não aplicada: conferir o reembolso',
             self::GatewayPlanChangeFailed => 'Troca de plano não registrada no gateway: a próxima renovação seria cobrada pelo plano anterior',
+            self::GatewayPlanChangeDiverged => 'Troca de plano registrada no gateway que não confere com a pedida pelo Luxclin (origem, pedido ou produto)',
             self::ReplacedSubscriptionNotCanceled => 'Assinatura substituída não foi cancelada no gateway: ela pode cobrar de novo',
             self::ClinicNoticeUndelivered => 'Aviso por e-mail à clínica sem destinatário: nenhum owner ou admin ativo recebe e-mail',
             self::ClinicNoticeAbandoned => 'Aviso por e-mail à clínica abandonado depois das novas tentativas',
@@ -67,6 +70,7 @@ enum OperatorAlertType: string
             self::SubscriptionDiverged,
             self::UpgradeChargeUnapplied,
             self::GatewayPlanChangeFailed,
+            self::GatewayPlanChangeDiverged,
             self::ReplacedSubscriptionNotCanceled,
             self::ClinicNoticeUndelivered,
             self::ClinicNoticeAbandoned => 24 * 60,

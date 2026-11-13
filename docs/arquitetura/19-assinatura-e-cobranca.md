@@ -325,9 +325,11 @@ segredo no access log dele é passo do deploy.
 Segredo pode vazar. Por isso **nenhum evento tem efeito sozinho**: o handler tira os ids do corpo
 (`bill_`, `subs_`, pagamento) e consulta o gateway antes de qualquer efeito. Pagamento e renovação são
 conferidos no checkout pago; cancelamento, na assinatura que não está mais ativa lá; a falha de cobrança,
-na assinatura (ver "Falha de cobrança"). Reembolso e contestação não têm efeito: só alertam. O `devMode` do evento e
+na assinatura (ver "Falha de cobrança"). Reembolso e contestação não têm efeito: só alertam. A troca de
+plano registrada no gateway (`subscription.plan_changed`) também não tem efeito: é conferida contra o
+pedido que o Luxclin fez e só vai para a trilha (ver "A troca registrada no gateway"). O `devMode` do evento e
 o de toda resposta do gateway são conferidos contra o ambiente (`ABACATEPAY_DEV_MODE`, que sem valor é
-`true` fora de produção).
+`true` fora de produção); em produção, o `deploy:check-config` recusa `ABACATEPAY_DEV_MODE=true`.
 
 ### Respostas
 
@@ -342,7 +344,8 @@ o de toda resposta do gateway são conferidos contra o ambiente (`ABACATEPAY_DEV
 | Evento sem o id que o tipo exige | `200 rejected` + `warning` |
 | Gateway ainda não confirma (`PENDING`), fora do ar ou com resposta fora do contrato | `503`: o gateway reentrega |
 | Gateway contradiz o evento (outro cliente, outro valor, outro produto) | `200 rejected` + alerta |
-| Checkout ou assinatura desconhecidos, ou clínica que não existe mais | `200 unmatched`, cancelamento no gateway quando há assinatura ativa, + alerta |
+| Checkout ou assinatura desconhecidos, ou clínica que não existe mais | `200 unmatched`, cancelamento no gateway quando há assinatura ativa, + alerta. No `subscription.plan_changed`, só o alerta |
+| `subscription.plan_changed` que não confere com a troca pedida | `200 rejected` + alerta |
 | `checkout.refunded` ou `checkout.disputed` | `200 ignored` + alerta para o operador registrar com o comando |
 | Erro interno | `500` |
 
@@ -372,6 +375,7 @@ uma vez por `bill_` (e por pagamento, quando o evento traz o id dele).
 | `subscription.renewed` | `SubscriptionLifecycleService::renew` |
 | `subscription.payment_failed` | `SubscriptionPaymentFailureService::recordPaymentFailure`: confirma a assinatura no gateway; então registra a falha na trilha e manda o e-mail de falha, uma vez por período |
 | `subscription.cancelled` | `SubscriptionCancellationSyncService::syncCancellation`: confirma no gateway que a assinatura não está ativa e grava `canceled_at` e o motivo informado |
+| `subscription.plan_changed` | `GatewayPlanChangeConfirmationService::confirm`: confere a troca contra o pedido da clínica e só registra na trilha (`gateway_plan_change_confirmed`), sem consultar o gateway nem mudar a assinatura |
 | `checkout.refunded`, `checkout.disputed` | Só alerta: o estorno é registrado pelo operador |
 
 ### A ativação
@@ -578,6 +582,29 @@ Recusas com `409`: outra troca já agendada, troca já registrada no gateway ou 
 que ainda não passou por uma renovação, e qualquer troca com a cobrança da renovação vencida e ainda não
 confirmada pelo gateway (até o fim da janela de retentativas).
 
+### A troca registrada no gateway
+
+Cada `change-plan` aceito gera um `subscription.plan_changed` com o `subu_` do pedido
+(`data.pendingUpdateId`), a origem (`changeSource`), o produto novo (`productId`) e o status da troca
+(`PENDING` no único evento real capturado). O evento não aplica nada: quem aplica o plano novo é a
+renovação. O `GatewayPlanChangeConfirmationService` só confere, nesta ordem:
+
+1. sem `data.subscription.id` ou sem `data.pendingUpdateId`: `200 rejected`;
+2. assinatura que nenhuma clínica tem: `200 unmatched` e alerta `unmatched_payment`, sem cancelar nada
+   no gateway. A janela do alerta é pelo `subu_`, para não engolir o da renovação paga da mesma
+   assinatura;
+3. origem diferente de `API_CHANGE_PLAN`, `subu_` sem trilha `gateway_plan_change_requested` da clínica
+   dona da assinatura, pedido feito para outra assinatura dela (a antiga, depois de uma regularização),
+   ou produto cujo preço no catálogo não tem o plano e o ciclo dessa trilha:
+   `200 rejected` e alerta `gateway_plan_change_diverged`, sem trilha;
+4. o resto: `200 processed` e trilha `gateway_plan_change_confirmed` com `pending_update_id`,
+   `change_source`, `status` recebido e `product_id`. Status diferente de `PENDING` é registrado do
+   mesmo jeito.
+
+O pedido é procurado na trilha, não na coluna `gateway_plan_change_id` da assinatura, porque a
+renovação limpa a coluna justamente quando a troca é aplicada. Nada muda no acesso, no plano nem na
+assinatura, e o gateway não é consultado: a troca pendente não aparece na leitura da assinatura lá.
+
 ## Cancelamento e reativação
 
 `POST /billing/subscription/cancel {reason, comment}`. O `reason` é obrigatório e de lista fechada
@@ -715,7 +742,7 @@ subject. As descrições são o enum `BillingActivity`: `access_changed`, `found
 `subscription_activated`, `subscription_renewed`, `payment_failed`, `subscription_canceled`,
 `cancellation_requested`, `payment_refunded`, `payment_charged_back`, `plan_upgraded`,
 `plan_change_scheduled`, `scheduled_plan_change_undone`, `scheduled_plan_change_applied`,
-`scheduled_plan_change_postponed` e `gateway_plan_change_requested`. As propriedades levam status,
+`scheduled_plan_change_postponed`, `gateway_plan_change_requested` e `gateway_plan_change_confirmed`. As propriedades levam status,
 plano, ids do gateway, valores e datas; o único dado de pessoa nelas é o id de quem pediu o
 cancelamento.
 
@@ -731,6 +758,11 @@ cancelamento.
   página de eventos de assinatura da documentação da AbacatePay, não um evento recebido de verdade. O
   `payment_failed` é aceito com e sem o objeto `payment`, porque a documentação se contradiz: dele só são
   lidos `data.subscription.id`, `retryNumber` e `installmentId`.
+- **Evento da troca aplicada nunca visto.** Do `subscription.plan_changed` só foi capturado o da troca
+  pedida (`status = PENDING`). Status novo é registrado na trilha sem efeito; se o evento da aplicação
+  vier com outro `pendingUpdateId` que não o `subu_` do pedido, cai na divergência e alerta o operador,
+  que é o sinal de que o formato precisa ser revisto. O `newAmount` do evento não é lido: no evento
+  capturado ele vem em escala diferente do `amount` da assinatura.
 
 - **Checkout pendente apagado no gateway e não aqui.** Ver "O descarte de checkout e o webhook
   concorrente": se o gateway recusar o segundo delete, a clínica fica com o checkout em 503 até o
@@ -749,7 +781,8 @@ cancelamento.
   a renovação vem pelo preço antigo: aceita, com a troca empurrada para o ciclo seguinte e alerta. O
   upgrade pago cuja troca não chegou ao gateway tem a renovação recusada, com alerta.
 - **`change-plan` registrado no gateway e commit local falho.** A troca fica pendente lá (`subu_`) sem
-  o id aqui, e o próximo pedido acumula outra.
+  o id aqui, e o próximo pedido acumula outra. O `subscription.plan_changed` dela chega sem trilha de
+  pedido e é recusado com alerta, que é o aviso de que há uma troca órfã no gateway.
 - **Checkout avulso descartado continua no gateway.** O descarte da cobrança da diferença do upgrade é
   só local: apagá-la no gateway não foi validado. Paga depois, ela não aplica nada e o operador é
   alertado para reembolsar.

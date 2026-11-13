@@ -35,4 +35,6 @@ enum BillingActivity: string
     case ScheduledPlanChangePostponed = 'scheduled_plan_change_postponed';
 
     case GatewayPlanChangeRequested = 'gateway_plan_change_requested';
+
+    case GatewayPlanChangeConfirmed = 'gateway_plan_change_confirmed';
 }
