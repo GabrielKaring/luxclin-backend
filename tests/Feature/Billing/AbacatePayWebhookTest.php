@@ -785,12 +785,11 @@ function webhookPlanChanged(string $subscriptionId, string $pendingUpdateId, str
     return json_encode($event, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
 }
 
-function webhookPlanChangeConfirmations(?Clinic $clinic = null): Collection
+function webhookPlanChangeConfirmations(): Collection
 {
     return Activity::query()
         ->where('log_name', 'billing')
         ->where('description', BillingActivity::GatewayPlanChangeConfirmed->value)
-        ->when($clinic !== null, fn ($query) => $query->where('subject_id', $clinic->id))
         ->get();
 }
 

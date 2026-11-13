@@ -105,3 +105,25 @@ it('recusa e alerta a troca pedida para a assinatura antiga da clínica chegando
         ->and(($this->alerts)())->toBe([OperatorAlertType::GatewayPlanChangeDiverged->value])
         ->and(Activity::query()->where('description', BillingActivity::GatewayPlanChangeConfirmed->value)->count())->toBe(0);
 });
+
+it('responde unmatched e alerta o operador a troca pedida e conferida de uma clínica já excluída, sem registrar a troca nem chamar o gateway', function (): void {
+    $clinic = Clinic::factory()->create();
+    $essencial = BillingPrice::query()->where('external_id', 'luxclin-essencial-mensal-v2')->sole();
+    $subscription = ClinicSubscription::factory()->gateway()->create([
+        'clinic_id' => $clinic->id,
+        'plan' => PlanCode::Essencial,
+        'billing_price_id' => $essencial->id,
+        'amount_cents' => $essencial->amount_cents,
+        'gateway_subscription_id' => 'subs_daClinicaExcluida0000000',
+        'gateway_plan_change_price_id' => $this->target->id,
+    ]);
+    app()->call([new RequestGatewayPlanChange($subscription->id), 'handle']);
+    $request = (string) $subscription->fresh()->gateway_plan_change_id;
+    $clinic->delete();
+    $gatewayCalls = count(FakeAbacatePay::calls());
+
+    expect(($this->planChanged)('subs_daClinicaExcluida0000000', $request))->toBe('unmatched')
+        ->and(($this->alerts)())->toBe([OperatorAlertType::UnmatchedPayment->value])
+        ->and(Activity::query()->where('description', BillingActivity::GatewayPlanChangeConfirmed->value)->count())->toBe(0)
+        ->and(FakeAbacatePay::calls())->toHaveCount($gatewayCalls);
+});
