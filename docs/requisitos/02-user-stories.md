@@ -213,7 +213,8 @@ pacientes, **para** atender com o histórico e os cuidados de cada um à mão.
 1. Pacientes são cadastrados, editados, inativados e buscados por nome, telefone ou CPF; inativar
    encerra as sessões do paciente no portal; o paciente
    inativo, sem agendamento pela frente nem solicitação LGPD pendente, pode ser excluído, e o histórico
-   continua com o nome dele.
+   continua com o nome dele; o CPF do paciente excluído pode ser usado numa ficha nova, e o do inativo
+   não.
 2. A identidade completa só aparece para quem tem a permissão de vê-la, e quem vê o CPF mascarado só
    acha o paciente por CPF digitando os 11 dígitos.
 3. A ficha mostra o resumo (atendimentos, "paciente desde"), o histórico de agendamentos, os alertas
@@ -239,6 +240,7 @@ pacientes, **para** atender com o histórico e os cuidados de cada um à mão.
 | 26/10/2026 | Exportação da lista de pacientes em CSV com aviso em tempo real |
 | 16/11/2026 | Inativar o paciente encerra as sessões dele no portal |
 | 16/11/2026 | Busca por CPF exato para quem vê o CPF mascarado; notas, documentos e PDF do prontuário pela regra clínica |
+| 16/11/2026 | Excluir o paciente libera o CPF para uma ficha nova; o inativo continua ocupando |
 | Concluída em | 26/10/2026 |
 
 ---
@@ -424,6 +426,7 @@ depender do horário de atendimento da recepção.
 | 25/08/2026 | Aviso de procedimento repetido |
 | 09/10/2026 | Autocadastro do cliente pelo link da clínica com confirmação por e-mail, na API e na tela |
 | 16/11/2026 | Cadastro com CPF de ficha existente vira pedido de vínculo que a equipe aprova ou recusa, na API |
+| 16/11/2026 | Com uma ficha excluída e uma ativa com o mesmo CPF, o pedido de vínculo vai para a ativa |
 | Concluída em | 09/10/2026 |
 
 ---

@@ -752,7 +752,7 @@ flowchart TD
     B6 -->|Não| R(["422 em token<br/>recusa única"])
     B6 -->|Sim| C{"CPF já existe<br/>nesta clínica?"}
     C -->|Sim, ativa, sem e-mail e sem senha| D["Pedido de vínculo pendente<br/>senha só em hash · ficha intocada<br/>apaga a intenção"]
-    C -->|Sim, com acesso, inativa ou removida| R
+    C -->|Sim, com acesso, inativa ou só a removida| R
     C -->|Não| E["Cria usuário<br/>e-mail verificado · assignRole('client')<br/>apaga a intenção"]
     D --> D1(["202 pending_approval<br/>sem sessão"])
     D1 --> P["Equipe com patients.edit<br/>GET /portal-link-requests"]

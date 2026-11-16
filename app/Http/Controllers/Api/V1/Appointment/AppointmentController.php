@@ -145,6 +145,7 @@ class AppointmentController extends Controller
     #[Response(self::PROFESSIONAL_INACTIVE, status: 422)]
     #[Response(self::PROFESSIONAL_ABSENT, status: 422)]
     #[Response(self::RESOURCE_BUSY, status: 409)]
+    #[Response(['error' => true, 'code' => 'NOT_FOUND', 'message' => 'Recurso não encontrado.'], status: 404, description: 'Agendamento inexistente, de outra clínica, ou identificador que não é UUID.')]
     public function update(UpdateAppointmentRequest $request, string $id): JsonResponse
     {
         $appointment = $this->scheduling->update($request->user(), $id, $request->validated());

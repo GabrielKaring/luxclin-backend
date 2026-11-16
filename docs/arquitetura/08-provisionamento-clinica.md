@@ -389,7 +389,9 @@ A tela `/register/patient/confirm?token=` manda `token`, `password` e `password_
 3. confere de novo a clínica, pela mesma regra do formulário: cadastro concluído, escrita liberada e o
    módulo do portal no plano;
 4. procura a ficha com o CPF da intenção na mesma clínica, lida com trava
-   (`findByCpfAndClinicForUpdate`), e segue por um de dois caminhos;
+   (`findByCpfAndClinicForUpdate`), e segue por um de dois caminhos. A ficha excluída libera o CPF, então
+   a clínica pode ter uma ficha excluída e uma não excluída com o mesmo CPF: a leitura prefere a não
+   excluída, e só devolve a excluída quando ela é a única;
 5. apaga a intenção, nos dois caminhos: o link vale uma vez só.
 
 **Sem ficha, a conta nasce.** O usuário é criado com nome, e-mail, CPF e telefone da intenção, o e-mail
@@ -417,8 +419,8 @@ vindo de cadastros diferentes: se o segundo substituísse ou barrasse o primeiro
 bloquearia ou sobrescreveria o pedido da paciente real.
 
 **A recusa é uma só.** Token inexistente, vencido ou já usado, CPF cuja ficha já tem acesso, está
-inativa ou foi removida, endereço que ganhou conta entre o cadastro e a confirmação e clínica que deixou
-de aceitar cadastro respondem o mesmo `422` `VALIDATION_ERROR`, em `token`: `Não foi possível concluir o
+inativa ou foi removida (sem outra ficha não removida com o mesmo CPF), endereço que ganhou conta entre o
+cadastro e a confirmação e clínica que deixou de aceitar cadastro respondem o mesmo `422` `VALIDATION_ERROR`, em `token`: `Não foi possível concluir o
 cadastro com este link. Faça o cadastro de novo ou procure a clínica.` Nesses casos nenhum pedido é
 criado e a intenção fica. O link é tudo o que a pessoa apresenta, e dizer qual parte falhou contaria o
 estado da ficha. Só chega a essa resposta quem controla a caixa que recebeu o link, e sob o limiter
@@ -431,7 +433,8 @@ recebem a recusa.
 **A confirmação espera a aprovação em curso.** A ficha lida com `FOR UPDATE` é a mesma linha que a
 aprovação trava: a confirmação que chega durante uma aprovação da mesma ficha espera o commit e, ao ler,
 encontra o e-mail já gravado e recebe a recusa. Sem ficha, ou com o mesmo endereço em clínicas
-diferentes, quem decide é o índice único (`users.email`, ou `clinic_id` e `cpf`): a violação de
+diferentes, quem decide é o índice único (`users.email`, ou `clinic_id` e `cpf` entre as fichas não
+excluídas): a violação de
 unicidade de quem chega depois vira a mesma recusa, e não um `500`.
 
 ### O pedido de vínculo

@@ -12,4 +12,9 @@ class MailMarkdown
 
         return (string) preg_replace('/([\\\\`*_\[\]|])/', '\\\\$1', $singleLine);
     }
+
+    public static function unescape(string $text): string
+    {
+        return (string) preg_replace('/\\\\([\\\\`*_\[\]|])/', '$1', $text);
+    }
 }

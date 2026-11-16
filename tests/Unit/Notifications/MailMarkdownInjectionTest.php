@@ -8,6 +8,7 @@ use App\Notifications\EmailChangeRequestedNotification;
 use App\Notifications\InviteUserNotification;
 use App\Notifications\OperatorAlertNotification;
 use App\Notifications\TrialDeletionWarningNotification;
+use Illuminate\Mail\Markdown;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Carbon;
 
@@ -37,3 +38,12 @@ it('mostra como texto, sem link nem imagem, o Markdown digitado em nome que entr
     'link' => '[regularize aqui](https://evil.example/pagar)',
     'imagem' => '![x](https://evil.example/p.png)',
 ]);
+
+it('mostra no texto puro do e-mail o nome como foi digitado, sem as barras do escape', function (): void {
+    $mail = (new InviteUserNotification('tok', 'convidada@luxclin.app.br', 'joao_silva *admin*', 'Clínica Bela Pele', ClinicRole::Receptionist))->toMail();
+
+    $text = (string) app(Markdown::class)->renderText($mail->markdown, $mail->data());
+
+    expect($text)->toContain('joao_silva *admin*')
+        ->and($text)->not->toContain('\\');
+});

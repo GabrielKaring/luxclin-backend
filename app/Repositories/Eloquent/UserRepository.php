@@ -233,6 +233,7 @@ class UserRepository implements UserRepositoryInterface
         return User::withTrashed()
             ->where('cpf', $cpf)
             ->where('clinic_id', $clinicId)
+            ->orderByRaw('deleted_at IS NOT NULL')
             ->lockForUpdate()
             ->first();
     }

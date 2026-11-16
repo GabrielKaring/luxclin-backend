@@ -68,7 +68,10 @@ As linhas do corpo (`line()`) são Markdown. Um valor que alguém digitou e que 
 tratamento vira link ou imagem no e-mail: um nome de clínica `[regularize aqui](https://...)` sai
 como link clicável, com a marca do Luxclin em volta. Por isso todo valor digitado passa por
 `App\Support\MailMarkdown::escape()` antes de entrar numa linha, que junta as quebras de linha e
-escapa os caracteres de Markdown sem apagar nada: o texto aparece literal.
+escapa os caracteres de Markdown sem apagar nada: o texto aparece literal. A versão em texto puro não
+passa pelo Markdown, então o layout de texto (`resources/views/vendor/mail/text/message.blade.php`)
+desfaz o escape no corpo com `MailMarkdown::unescape()`: nas duas versões o texto sai como foi digitado,
+sem as barras.
 
 Hoje escapam: o nome da clínica em todas as notificações que o citam (as do teste e da assinatura
 pelo `ClinicNoticeNotification::clinic()`, e convite de equipe, convite de onboarding, confirmação

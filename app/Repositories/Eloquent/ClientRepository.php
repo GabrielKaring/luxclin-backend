@@ -124,7 +124,6 @@ class ClientRepository implements ClientRepositoryInterface
     public function cpfExistsInClinic(string $cpf, string $clinicId, ?string $exceptId = null): bool
     {
         return User::query()
-            ->withTrashed()
             ->where('clinic_id', $clinicId)
             ->where('cpf', $cpf)
             ->when($exceptId, fn ($q) => $q->where('id', '!=', $exceptId))

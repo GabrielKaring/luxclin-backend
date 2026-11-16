@@ -706,6 +706,26 @@ paths:
                   data:
                     type: array
                     example: []
+        404:
+          description: 'Agendamento inexistente, de outra clínica, ou identificador que não é UUID.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
         409:
           description: ''
           content:
@@ -6028,7 +6048,7 @@ paths:
     delete:
       summary: 'Excluir paciente'
       operationId: excluirPaciente
-      description: 'Exclusão lógica do paciente já inativado, sem agendamento pendente ou confirmado pela frente e sem solicitação LGPD pendente: ele sai de Clientes, da agenda e dos seletores, não entra mais no portal (o login responde INVALID_CREDENTIALS) e tem as sessões e os links pendentes revogados. Agendamentos, prontuário e comissões continuam com o nome dele. O e-mail e o CPF continuam ocupados: recadastrar responde 422 no e-mail e 409 no CPF. Paciente de outra clínica, inexistente ou que não é cliente responde 404'
+      description: 'Exclusão lógica do paciente já inativado, sem agendamento pendente ou confirmado pela frente e sem solicitação LGPD pendente: ele sai de Clientes, da agenda e dos seletores, não entra mais no portal (o login responde INVALID_CREDENTIALS) e tem as sessões e os links pendentes revogados. Agendamentos, prontuário e comissões continuam com o nome dele. O e-mail continua ocupado: recadastrar com ele responde 422. O CPF fica livre para uma ficha nova na clínica, que nasce sem o histórico da excluída. Paciente de outra clínica, inexistente ou que não é cliente responde 404'
       parameters: []
       responses:
         204:
@@ -10269,7 +10289,7 @@ paths:
                   example: maria.souza@email.com
                 cpf:
                   type: string
-                  description: 'CPF do cliente (formato 000.000.000-00). Só é conferido na confirmação: com ficha da recepção nesta clínica, ativa, não removida e ainda sem e-mail e sem senha, o cadastro vira um pedido de vínculo que a equipe aprova ou recusa, e a ficha só ganha acesso na aprovação. O campo value não pode ter mais de 14 caracteres.'
+                  description: 'CPF do cliente (formato 000.000.000-00). Só é conferido na confirmação: com ficha da recepção nesta clínica, ativa, não removida e ainda sem e-mail e sem senha, o cadastro vira um pedido de vínculo que a equipe aprova ou recusa, e a ficha só ganha acesso na aprovação. Com uma ficha removida e outra não removida com o mesmo CPF, vale a não removida; a confirmação é recusada quando a ficha removida é a única com o CPF na clínica. O campo value não pode ter mais de 14 caracteres.'
                   example: 529.982.247-25
                 phone:
                   type: string
@@ -10362,7 +10382,7 @@ paths:
                         type: string
                         example: 'Recebemos seu cadastro. A clínica vai conferir seus dados e liberar o acesso ao portal; avisaremos por e-mail.'
         422:
-          description: 'Recusa única para token inexistente, vencido ou já usado, CPF cuja ficha já tem acesso ao portal, está inativa ou foi removida, e-mail que ganhou conta depois do cadastro e clínica que deixou de aceitar cadastro. Senha fora da política responde em details.password.'
+          description: 'Recusa única para token inexistente, vencido ou já usado, CPF cuja ficha já tem acesso ao portal ou está inativa, CPF cuja única ficha na clínica foi removida (havendo uma não removida, vale ela), e-mail que ganhou conta depois do cadastro e clínica que deixou de aceitar cadastro. Senha fora da política responde em details.password.'
           content:
             application/json:
               schema:

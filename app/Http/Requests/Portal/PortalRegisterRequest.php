@@ -39,7 +39,7 @@ class PortalRegisterRequest extends FormRequest
                 'example' => 'maria.souza@email.com',
             ],
             'cpf' => [
-                'description' => 'CPF do cliente (formato 000.000.000-00). Só é conferido na confirmação: com ficha da recepção nesta clínica, ativa, não removida e ainda sem e-mail e sem senha, o cadastro vira um pedido de vínculo que a equipe aprova ou recusa, e a ficha só ganha acesso na aprovação.',
+                'description' => 'CPF do cliente (formato 000.000.000-00). Só é conferido na confirmação: com ficha da recepção nesta clínica, ativa, não removida e ainda sem e-mail e sem senha, o cadastro vira um pedido de vínculo que a equipe aprova ou recusa, e a ficha só ganha acesso na aprovação. Com uma ficha removida e outra não removida com o mesmo CPF, vale a não removida; a confirmação é recusada quando a ficha removida é a única com o CPF na clínica.',
                 'example' => '529.982.247-25',
             ],
             'phone' => [

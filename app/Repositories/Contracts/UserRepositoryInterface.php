@@ -73,6 +73,9 @@ interface UserRepositoryInterface extends ScopedByClinic
 
     public function hasRoleInClinic(string $userId, string $clinicId, array $roles): bool;
 
+    /**
+     * Lê travada; a ficha removida só volta quando não há outra com o CPF.
+     */
     public function findByCpfAndClinicForUpdate(string $cpf, string $clinicId): ?User;
 
     /**
