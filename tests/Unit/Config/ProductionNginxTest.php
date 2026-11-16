@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use Symfony\Component\Yaml\Yaml;
+
 function nginxTemplate(): string
 {
     return file_get_contents(base_path('docker/nginx/templates/default.conf.template'));
@@ -377,4 +379,63 @@ it('aplica o log sem query ao webhook em toda porta pública do host da API e no
 
     expect($default80)->toHaveCount(1)
         ->and(nginxDirectives($default80[0]['body'], 'access_log'))->not->toBeEmpty()->each->toEndWith(' webhook');
+});
+
+function nginxServersListeningOn(string $port): array
+{
+    return array_values(array_filter(
+        nginxBlocks(nginxTemplate(), 'server'),
+        fn (array $server): bool => preg_match('/^(\S+:)?'.$port.'(\s|$)/', (string) nginxDirective($server['body'], 'listen')) === 1,
+    ));
+}
+
+it('no listener interno 8080 só entrega ao php a API versionada, a interna e o health, e devolve 404 ao resto', function (): void {
+    $internal = nginxServersListeningOn('8080');
+
+    expect($internal)->toHaveCount(1);
+
+    $handling = [];
+    foreach (['/api/v1/auth/login', '/api/internal/feature-store/clients/abc', '/api/health', '/up', '/oauth/token', '/api/webhooks/abacatepay', '/', '/api/healthx', '/api/v1x/auth/login'] as $path) {
+        $location = trim((string) nginxLocationServing($internal[0]['body'], $path));
+        $handling[$path] = match (true) {
+            $location === 'return 404;' => '404',
+            str_contains($location, 'include snippets/laravel-fastcgi.conf;') && ! str_contains($location, 'return') => 'php',
+            default => $location,
+        };
+    }
+
+    expect($handling)->toBe([
+        '/api/v1/auth/login' => 'php',
+        '/api/internal/feature-store/clients/abc' => 'php',
+        '/api/health' => 'php',
+        '/up' => '404',
+        '/oauth/token' => '404',
+        '/api/webhooks/abacatepay' => '404',
+        '/' => '404',
+        '/api/healthx' => '404',
+        '/api/v1x/auth/login' => '404',
+    ]);
+});
+
+it('repassa ao ML, num listener 8001 que só a rede backend alcança, a requisição de app e worker', function (): void {
+    $compose = Yaml::parseFile(base_path('docker-compose.prod.yml'));
+    $address = $compose['services']['nginx']['networks']['backend']['ipv4_address'] ?? null;
+    $backendSubnet = $compose['networks']['backend']['ipam']['config'][0]['subnet'] ?? null;
+    $servers = nginxServersListeningOn('8001');
+
+    expect($address)->not->toBeNull()
+        ->and($servers)->toHaveCount(1);
+
+    $listen = nginxDirective($servers[0]['body'], 'listen');
+    $boundToBackend = $listen === "{$address}:8001";
+    $filteredToBackend = $listen === '8001'
+        && nginxDirectives($servers[0]['body'], 'allow') === [$backendSubnet]
+        && nginxDirectives($servers[0]['body'], 'deny') === ['all'];
+
+    $location = nginxLocationServing($servers[0]['body'], '/predict');
+    $upstream = nginxDirective((string) $location, 'proxy_pass');
+    preg_match('/^\s*set\s+'.preg_quote((string) $upstream, '/').'\s+([^;]+);/m', (string) $location, $target);
+
+    expect($boundToBackend || $filteredToBackend)->toBeTrue()
+        ->and($target[1] ?? null)->toBe('http://ml:8001');
 });

@@ -336,3 +336,11 @@ test('a fatia publica no resumo os 30 arquivos mais lentos do log TeamCity dos t
         ->toContain(' '.$teamcity[1])
         ->toEndWith('>> "$GITHUB_STEP_SUMMARY"');
 });
+
+test('fixa toda action externa do CI pelo SHA de 40 hex do commit, com a tag em comentário: :dataset', function (string $file) {
+    preg_match_all('/^\s*(?:-\s*)?uses:\s*(.+?)\s*$/m', file_get_contents(base_path($file)), $matches);
+    $external = array_values(array_filter($matches[1], fn (string $uses): bool => ! str_starts_with($uses, './')));
+
+    expect($external)->not->toBeEmpty()
+        ->each->toMatch('/^[\w.-]+\/[\w.\/-]+@[0-9a-f]{40}\s+#\s*v\d[\w.-]*$/');
+})->with(['.github/workflows/ci.yml', '.github/actions/setup-backend/action.yml']);

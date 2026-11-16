@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Dotenv\Dotenv;
+use Symfony\Component\HttpFoundation\IpUtils;
 use Symfony\Component\Yaml\Yaml;
 
 function productionCompose(): array
@@ -13,6 +14,23 @@ function productionCompose(): array
 function productionFpmPool(): array
 {
     return parse_ini_file(base_path('docker/prod/php-fpm.conf'));
+}
+
+/**
+ * @return list<string>
+ */
+function productionServiceNetworks(array $service): array
+{
+    $networks = $service['networks'] ?? [];
+    $names = array_is_list($networks) ? $networks : array_keys($networks);
+    sort($names);
+
+    return $names;
+}
+
+function productionNginxBackendAddress(): ?string
+{
+    return productionCompose()['services']['nginx']['networks']['backend']['ipv4_address'] ?? null;
 }
 
 it('publica portas só no nginx, e só a 80 e a 443', function (): void {
@@ -35,7 +53,7 @@ it('limita a memória de app, worker, reverb, pgsql e redis aos tetos do orçame
     expect($limits)->toBe(['app' => '512M', 'worker' => '192M', 'reverb' => '128M', 'pgsql' => '512M', 'redis' => '128M']);
 });
 
-it('roda o reverb no papel reverb da imagem do app, na rede interna, escutando onde a aplicação publica', function (): void {
+it('roda o reverb no papel reverb da imagem do app, na rede backend, escutando onde a aplicação publica', function (): void {
     $services = productionCompose()['services'];
     $env = Dotenv::parse(file_get_contents(base_path('.env.production.example')));
 
@@ -43,7 +61,7 @@ it('roda o reverb no papel reverb da imagem do app, na rede interna, escutando o
 
     expect($services['reverb']['command'])->toBe('reverb')
         ->and($services['reverb']['image'])->toBe($services['app']['image'])
-        ->and($services['reverb']['networks'])->toBe(['internal'])
+        ->and(productionServiceNetworks($services['reverb']))->toBe(['backend'])
         ->and($match[1] ?? null)->toBe('0.0.0.0')
         ->and([$env['REVERB_HOST'] ?? null, $env['REVERB_PORT'] ?? null, $env['REVERB_SCHEME'] ?? null])->toBe(['reverb', $match[2] ?? null, 'http']);
 });
@@ -129,3 +147,51 @@ it('monta cada template do nginx por arquivo, para que um template apagado do re
         expect($volumes)->toContain("./docker/nginx/templates/{$template}:/etc/nginx/templates/{$template}:ro");
     }
 });
+
+it('deixa na rede internal só a borda (nginx, web e ml) e põe nginx, app, worker, reverb, pgsql e redis na rede backend', function (): void {
+    $services = productionCompose()['services'];
+
+    $membership = array_map(fn (array $service): array => productionServiceNetworks($service), array_diff_key($services, ['certbot' => true]));
+
+    expect($membership)->toEqualCanonicalizing([
+        'nginx' => ['backend', 'internal'],
+        'app' => ['backend'],
+        'worker' => ['backend'],
+        'reverb' => ['backend'],
+        'pgsql' => ['backend'],
+        'redis' => ['backend'],
+        'web' => ['internal'],
+        'ml' => ['internal'],
+    ]);
+});
+
+it('mantém a sub-rede da internal, da qual sai o TRUSTED_PROXIES, e abre a backend em 10.74.0.0/24', function (): void {
+    $networks = productionCompose()['networks'];
+
+    expect($networks['internal']['ipam']['config'][0]['subnet'] ?? null)->toBe('10.73.0.0/24')
+        ->and($networks['backend']['ipam']['config'][0]['subnet'] ?? null)->toBe('10.74.0.0/24');
+});
+
+it('fixa o endereço do nginx na rede backend dentro da sub-rede e fora da faixa que o Docker distribui, para que outro container nunca o receba', function (): void {
+    $backend = productionCompose()['networks']['backend']['ipam']['config'][0] ?? [];
+    $address = productionNginxBackendAddress();
+
+    expect($address)->not->toBeNull()
+        ->and($backend)->toHaveKey('subnet')
+        ->and(IpUtils::checkIp($address, $backend['subnet']))->toBeTrue()
+        ->and($backend)->toHaveKey('ip_range')
+        ->and(IpUtils::checkIp($address, $backend['ip_range']))->toBeFalse()
+        ->and($address)->not->toBe($backend['gateway'] ?? null);
+});
+
+it('aceita conexão FastCGI no php-fpm só do endereço fixo do nginx, sem deixar de repassar as variáveis do container', function (): void {
+    $pool = parse_ini_file(base_path('docker/prod/php-fpm.conf'), false, INI_SCANNER_RAW);
+
+    expect(productionNginxBackendAddress())->not->toBeNull()
+        ->and($pool['listen.allowed_clients'] ?? null)->toBe(productionNginxBackendAddress())
+        ->and($pool['clear_env'] ?? null)->toBe('no');
+});
+
+it('faz app e worker chamarem o ML pelo nginx da rede backend, sobrescrevendo o ML_SERVICE_URL do .env: :dataset', function (string $service): void {
+    expect(productionCompose()['services'][$service]['environment']['ML_SERVICE_URL'] ?? null)->toBe('http://nginx:8001');
+})->with(['app', 'worker']);
