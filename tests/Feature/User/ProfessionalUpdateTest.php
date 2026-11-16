@@ -261,3 +261,39 @@ describe('PUT /api/v1/professionals/{id} — alvo inexistente para quem edita', 
         'id que não é uuid' => [fn ($test) => '123'],
     ]);
 });
+
+describe('PUT /api/v1/professionals/{id} — quem gere profissionais sem gerir usuários nem ser owner', function (): void {
+    beforeEach(function (): void {
+        $this->teamManager = updateMember($this->clinic, 'receptionist');
+        $this->teamManager->givePermissionTo('professionals.manage');
+    });
+
+    it('responde 403 a quem renomeia o owner, sem alterar o alvo', function (): void {
+        $owner = User::factory()->professional($this->clinic, ClinicRole::Owner)->create(['is_active' => true, 'name' => 'Olga Dias']);
+
+        Passport::actingAs($this->teamManager);
+
+        $this->putJson("/api/v1/professionals/{$owner->id}", updatePayload())
+            ->assertForbidden()
+            ->assertJsonPath('code', 'FORBIDDEN');
+
+        expect($owner->fresh()->name)->toBe('Olga Dias');
+    });
+
+    it('recusa com 422 a desativação do último admin ativo, mantendo-o ativo', function (Closure $body): void {
+        $this->admin->update(['is_active' => false]);
+        $lastAdmin = User::factory()->professional($this->clinic, ClinicRole::Admin)->create(['is_active' => true]);
+
+        Passport::actingAs($this->teamManager);
+
+        $this->putJson("/api/v1/professionals/{$lastAdmin->id}", $body())
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'VALIDATION_ERROR')
+            ->assertJsonPath('details.is_active', ['A clínica deve ter ao menos 1 admin ativo.']);
+
+        expect($lastAdmin->fresh()->is_active)->toBeTrue();
+    })->with([
+        'corpo só com o status' => [fn (): array => ['is_active' => false]],
+        'corpo completo' => [fn (): array => updatePayload(['is_active' => false])],
+    ]);
+});

@@ -7,11 +7,13 @@ use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Procedure;
 use App\Models\User;
+use App\Services\Pdf\Contracts\PdfRendererInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Laravel\Passport\Passport;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\FakePdfRenderer;
 
 uses(RefreshDatabase::class);
 
@@ -199,6 +201,24 @@ it('GET /api/v1/clients busca por nome, por CPF e por telefone ignorando a másc
         ->and($byCpf->json('data.0.full_name'))->toBe('João Lima')
         ->and($byPhone->json('data'))->toHaveCount(1)
         ->and($byPhone->json('data.0.full_name'))->toBe('Maria Souza');
+});
+
+it('GET /api/v1/clients só acha pelo CPF completo quem vê o CPF mascarado, e mantém a busca parcial por CPF para quem vê a identidade inteira', function (): void {
+    $patient = makeClient($this->clinic->id, ['name' => 'Maria Souza', 'cpf' => '52998224725', 'phone' => '48999990000']);
+    attendClient($this->clinic->id, $this->professional->id, $patient->id);
+
+    Passport::actingAs($this->professional);
+
+    $ids = fn (string $search): array => array_column($this->getJson('/api/v1/clients?search='.$search)->assertOk()->json('data'), 'id');
+
+    expect($ids('29982247'))->toBe([])
+        ->and($ids('52998224725'))->toBe([$patient->id])
+        ->and($ids('Souza'))->toBe([$patient->id])
+        ->and($ids('99999'))->toBe([$patient->id]);
+
+    Passport::actingAs($this->receptionist);
+
+    expect($ids('29982247'))->toBe([$patient->id]);
 });
 
 it('GET /api/v1/clients filtra apenas inativos', function (): void {
@@ -598,4 +618,34 @@ it('nega com 403 a lista e a ficha a quem tem só medical-records.full-access, s
 
     $this->getJson('/api/v1/clients')->assertForbidden()->assertJsonPath('code', 'FORBIDDEN');
     $this->getJson("/api/v1/clients/{$client->id}")->assertForbidden()->assertJsonPath('code', 'FORBIDDEN');
+});
+
+describe('papel com patients.view e medical-records.view, sem medical-records.full-access', function (): void {
+    beforeEach(function (): void {
+        $this->app->instance(PdfRendererInterface::class, new FakePdfRenderer);
+
+        Role::query()->where('clinic_id', $this->clinic->id)->where('name', 'receptionist')->sole()
+            ->givePermissionTo('medical-records.view');
+
+        $this->clinicalReader = $this->receptionist->fresh();
+    });
+
+    it('responde 404 ao conteúdo clínico do paciente que ele não atendeu e entrega o do paciente atendido', function (string $resource): void {
+        $attended = makeClient($this->clinic->id, ['cpf' => '52998224725']);
+        attendClient($this->clinic->id, $this->clinicalReader->id, $attended->id);
+        $notAttended = makeClient($this->clinic->id, ['cpf' => '11144477735']);
+        attendClient($this->clinic->id, $this->professional->id, $notAttended->id);
+
+        Passport::actingAs($this->clinicalReader);
+
+        $this->getJson("/api/v1/clients/{$notAttended->id}/{$resource}")
+            ->assertNotFound()
+            ->assertJsonPath('code', 'NOT_FOUND');
+
+        $this->getJson("/api/v1/clients/{$attended->id}/{$resource}")->assertOk();
+    })->with([
+        'PDF do prontuário' => ['medical-record.pdf'],
+        'anotações clínicas' => ['notes'],
+        'documentos' => ['documents'],
+    ]);
 });
