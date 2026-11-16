@@ -27,8 +27,8 @@ que saia de venda: o checkout e a troca recusam esse plano com `422` em `details
 - **`financial`**: comissões, relatórios financeiros, exportações financeiras, o extrato de comissões do
   profissional, o faturamento e o valor das faltas do mês no painel, e a comissão do dia e a do mês no
   painel do profissional (`today.commission_amount` e `month.commission_amount`, nulas sem o módulo).
-- **`client_portal`**: o autocadastro público do portal e as rotas autenticadas do paciente (perfil,
-  agenda, histórico). A LGPD do titular fica fora do módulo: os pedidos de privacidade não dependem de
+- **`client_portal`**: o autocadastro público do portal, as rotas autenticadas do paciente (perfil,
+  agenda, histórico) e a fila de pedidos de vínculo do portal da equipe (`/portal-link-requests`). A LGPD do titular fica fora do módulo: os pedidos de privacidade não dependem de
   plano.
 - **`predictive_analytics`**: `/analytics` e a materialização da feature store (`ml:build-features`).
 

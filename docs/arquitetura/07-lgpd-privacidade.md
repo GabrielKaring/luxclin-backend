@@ -67,6 +67,10 @@ qualquer reformulação contratual, deixaria o produto **menos** conforme, não 
   limpo (ver "O que o histórico de auditoria guarda").
 - **Também é apagada:** a observação (`notes`) de todas as solicitações LGPD do titular, na linha e
   no log. A prova de que o pedido foi atendido fica com a origem, o canal, quem registrou e as datas.
+- **Também são apagados:** os pedidos de vínculo do portal com a ficha do titular
+  (`portal_link_requests`), pendentes ou decididos. Eles guardam o nome, o e-mail e o telefone
+  informados no cadastro do portal, e o pendente guarda também o hash da senha escolhida; o log deles
+  é expurgado (ver "O que o histórico de auditoria guarda").
 
 Registrar o momento da anonimização serve como comprovação de que o pedido foi atendido e evita
 que a mesma pessoa seja processada duas vezes.
@@ -119,8 +123,8 @@ O processo tem dois passos, de propósito:
 
 Ao executar, os registros no banco mudam de uma vez só (ou tudo, ou nada): as fotos e os documentos
 são removidos, o prontuário é preservado, os dados pessoais do cliente são substituídos, o log é
-expurgado, a observação das solicitações do titular é apagada, as sessões dele são revogadas e o
-pedido é marcado como concluído, guardando quem executou. Se qualquer etapa falhar,
+expurgado, a observação das solicitações do titular é apagada, os pedidos de vínculo do portal com a
+ficha dele são apagados, as sessões dele são revogadas e o pedido é marcado como concluído, guardando quem executou. Se qualquer etapa falhar,
 nada fica pela metade — não dá para acabar com os dados pessoais apagados mas as fotos ainda no
 lugar, nem o contrário.
 
@@ -145,8 +149,9 @@ deixaria a pessoa reconhecível pelo log.
 - **O histórico é expurgado, não apagado.** Na mesma transação, os logs ligados ao titular perdem
   as chaves com PII: do User, `name`, `email`, `pending_email`, `cpf`, `phone`, `birth_date`,
   `gender`, `guardian_name` e `guardian_cpf`; do documento, o `name`; da anotação, o `content`; do alerta,
-  a `description`; da solicitação LGPD, o `notes`; da foto, o `original_name`; do agendamento, o
-  `cancellation_reason`. O documento, a anotação, o alerta e a solicitação LGPD são ligados ao
+  a `description`; da solicitação LGPD, o `notes`; do pedido de vínculo do portal, o `name`, o
+  `email` e o `phone`; da foto, o `original_name`; do agendamento, o `cancellation_reason`. O
+  documento, a anotação, o alerta, a solicitação LGPD e o pedido de vínculo são ligados ao
   titular pelo `client_id` do log `created` ou `deleted` deles, e daí todos os logs do mesmo
   registro são expurgados, inclusive os `updated` que não gravam o `client_id`. A foto é ligada pelo
   `clinical_record_id`, inclusive a de prontuário excluído. O agendamento é ligado pelo `client_id`
@@ -165,12 +170,15 @@ deixaria a pessoa reconhecível pelo log.
   agendamento entrou no expurgo depois e foi aplicado aos já anonimizados pela
   `2026_10_02_000001_expunge_cancellation_reason_from_activity_log_of_anonymized_subjects`, que
   reexecuta o expurgo inteiro. As duas não têm volta.
+- **O pedido de vínculo é apagado antes do expurgo.** A remoção grava um log `deleted` com o
+  `client_id`, que liga o pedido ao titular, e o expurgo tira dele e dos logs anteriores do mesmo
+  pedido o `name`, o `email` e o `phone`.
 - **A observação da solicitação é apagada antes do expurgo.** A anonimização anula o `notes` das
   solicitações do titular e só depois expurga o log: o `updated` dessa anulação grava o valor antigo
   em `old.notes`, e é o expurgo que o tira dali. Na ordem inversa, o valor antigo sobraria no log.
 
 **Atenção:** atributo novo com PII no log do User, do documento, da anotação, do alerta, da
-solicitação LGPD, da foto ou do agendamento precisa entrar nas listas do `PrivacyAuditRepository` e no teste do expurgo. Sem
+solicitação LGPD, do pedido de vínculo, da foto ou do agendamento precisa entrar nas listas do `PrivacyAuditRepository` e no teste do expurgo. Sem
 isso, ele volta a ficar no log depois da anonimização.
 
 ## Quais campos cada model manda para o histórico
@@ -204,6 +212,7 @@ Os models que seguem com `logOnly()`:
 | `ClientDocument` | o mesmo da foto, por `disk` e `path` |
 | `ClinicalRecordAddendum` | `notes` é texto clínico que o expurgo não alcança. A exceção do prontuário não vale aqui: o adendo não muda depois de criado, então não há alteração a registrar, e o texto já fica guardado no próprio adendo |
 | `ProfessionalAbsence` | `reason` é texto livre que pode trazer dado de saúde do profissional ("licença médica") |
+| `PortalLinkRequest` | `password_hash` é credencial: é o hash da senha que a paciente escolheu no cadastro do portal, copiado para a ficha na aprovação e anulado no pedido assim que ele é decidido (aprovado, recusado ou recusado junto com a aprovação de outro pedido da mesma ficha). `name`, `email` e `phone` são logados porque o expurgo da anonimização os alcança |
 
 Os equipamentos reservados pelo agendamento não são coluna do `Appointment`, então o `logOnly()` não
 os alcança. O `AppointmentRepository`, único que grava `appointment_equipment`, registra uma entrada
@@ -320,6 +329,12 @@ então a eliminação da clínica a leva junto; a que vence sem confirmação é
 `ProcessPortalRegistration`, que leva o CPF, é cifrado na fila (`ShouldBeEncrypted`), então o que
 sobra em `failed_jobs` não é legível sem a `APP_KEY`.
 
+O pedido de vínculo do portal (`portal_link_requests`) é alcançado pela eliminação: tem `clinic_id` e
+`client_id` com chave estrangeira em cascata, e o histórico dele está na lista de models da clínica
+que a eliminação apaga (`ClinicPurgeRepository::LOGGED_CLINIC_MODELS`). Pedido pendente não expira,
+então fica até a equipe decidir, a paciente ser anonimizada ou a clínica ser eliminada. O e-mail de
+acesso liberado (`PortalAccessApprovedNotification`) é cifrado na fila.
+
 ## Jobs que falham
 
 Job que esgota as tentativas deixa no `failed_jobs` o payload serializado e a exceção. Os dois
@@ -332,8 +347,8 @@ levavam dado pessoal, e cada um tem a sua barreira:
   `ClinicRegistrationConfirmationNotification`, `PortalRegistrationConfirmationNotification`,
   `PasswordResetNotification`, `LoginLockedNotification`, `EmailChangeConfirmationNotification`,
   `EmailChangeRequestedNotification`, `ClinicRegistrationAccountExistsNotification`,
-  `PortalRegistrationAccountExistsNotification`, `PasswordChangedNotification`,
-  `TrialDeletionWarningNotification` e `OperatorAlertNotification`. O token de redefinição de senha,
+  `PortalRegistrationAccountExistsNotification`, `PortalAccessApprovedNotification`,
+  `PasswordChangedNotification`, `TrialDeletionWarningNotification` e `OperatorAlertNotification`. O token de redefinição de senha,
   de convite ou de confirmação é credencial, e legível no `failed_jobs` daria acesso à conta enquanto
   não vence. O `QueuedNotificationEncryptionArchitectureTest` reprova notificação enfileirada com
   propriedade de destinatário, e-mail ou token sem a cifra. Ficam sem cifra os jobs e as notificações

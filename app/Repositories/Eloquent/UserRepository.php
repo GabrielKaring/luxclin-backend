@@ -166,7 +166,7 @@ class UserRepository implements UserRepositoryInterface
 
     public function lockInClinicAndRefresh(string $clinicId, User $user): void
     {
-        User::query()->where('clinic_id', $clinicId)->whereKey($user->id)->lock('for no key update')->get(['id']);
+        User::query()->where('clinic_id', $clinicId)->whereKey($user->id)->orderBy('id')->lock('for no key update')->get(['id']);
 
         $user->refresh();
     }
@@ -233,6 +233,15 @@ class UserRepository implements UserRepositoryInterface
         return User::withTrashed()
             ->where('cpf', $cpf)
             ->where('clinic_id', $clinicId)
+            ->lockForUpdate()
+            ->first();
+    }
+
+    public function findInClinicWithTrashedForUpdate(string $clinicId, string $id): ?User
+    {
+        return User::withTrashed()
+            ->where('clinic_id', $clinicId)
+            ->whereKey($id)
             ->lockForUpdate()
             ->first();
     }

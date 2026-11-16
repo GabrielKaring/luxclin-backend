@@ -263,7 +263,10 @@ sem o módulo não usa a permissão, qualquer que seja o papel:
 
 - **Na rota**, o `plan.module:<módulo>` roda antes do `permission:` e responde
   `403 PLAN_UPGRADE_REQUIRED`, com `module` e `required_plan`. O `RouteAuthorizationArchitectureTest`
-  reprova rota com permissão de módulo pago, ou rota autenticada do portal, sem ele.
+  reprova rota com permissão de módulo pago, ou rota autenticada do portal, sem ele. Rota de equipe
+  que só existe com o módulo, mas usa permissão comum, declara o `plan.module:` na própria rota: é o
+  caso da fila de pedidos de vínculo do portal (`/portal-link-requests`, `patients.edit`), que fica
+  atrás do `plan.module:client_portal`.
 - **No código**, o `User::hasPermissionTo` nega a permissão de módulo fora do plano, então
   `$user->can()` também a nega.
 - **No `/me`**, `data.permissions` vem sem ela.

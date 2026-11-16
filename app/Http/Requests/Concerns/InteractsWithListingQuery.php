@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Concerns;
 
-use App\Enums\PageSize;
 use Illuminate\Validation\Rule;
 
 /**
@@ -12,6 +11,8 @@ use Illuminate\Validation\Rule;
  */
 trait InteractsWithListingQuery
 {
+    use InteractsWithPageSize;
+
     /**
      * Normaliza o filtro `active` em booleano de três estados (true/false/null).
      */
@@ -24,11 +25,6 @@ trait InteractsWithListingQuery
         };
     }
 
-    public function perPage(): int
-    {
-        return $this->enum('per_page', PageSize::class)?->value ?? PageSize::DEFAULT;
-    }
-
     /**
      * @return array<string, mixed>
      */
@@ -37,13 +33,13 @@ trait InteractsWithListingQuery
         return [
             'search' => ['nullable', 'string', 'max:255'],
             'active' => ['nullable', Rule::in(['true', 'false', '1', '0'])],
-            'per_page' => ['bail', 'nullable', 'integer', Rule::enum(PageSize::class)],
+            ...$this->pageSizeRules(),
         ];
     }
 
     /**
-     * Sem exemplo fixo o Scribe sorteia um valor do `Rule::in` e do `Rule::enum`
-     * a cada geração, e a spec versionada deixaria de sair igual em toda máquina.
+     * Sem exemplo fixo o Scribe sorteia um valor do `Rule::in` a cada geração, e a spec versionada
+     * deixaria de sair igual em toda máquina.
      *
      * @return array<string, array<string, mixed>>
      */
@@ -58,10 +54,7 @@ trait InteractsWithListingQuery
                 'description' => 'Filtra por ativo: true, false, 1 ou 0.',
                 'example' => 'true',
             ],
-            'per_page' => [
-                'description' => 'Itens por página: 10, 25, 50 ou 100. Ausente, 15.',
-                'example' => PageSize::TwentyFive->value,
-            ],
+            ...$this->pageSizeQueryParameters(),
         ];
     }
 }

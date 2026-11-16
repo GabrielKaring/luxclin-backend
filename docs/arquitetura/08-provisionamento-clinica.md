@@ -359,8 +359,8 @@ O critério é o da seção "O formulário não diz quem já é cliente", aplica
   sem conta recebe o `PortalRegistrationConfirmationNotification`, com o nome da clínica e o link. Os
   dois passam pelo `DeliverabilityGuard::notifyAddress`: endereço bloqueado não recebe nenhum deles.
 - **O CPF não é consultado no formulário.** Ele vai para a intenção em dígitos e só é conferido na
-  confirmação, onde a ficha da recepção com aquele CPF é vinculada. Recusar aqui uma ficha que já tem
-  acesso diria a qualquer um que aquele CPF é paciente da clínica.
+  confirmação, onde o CPF com ficha da recepção vira pedido de vínculo. Recusar aqui uma ficha que já
+  tem acesso diria a qualquer um que aquele CPF é paciente da clínica.
 
 ### O que continua respondendo 422
 
@@ -388,36 +388,90 @@ A tela `/register/patient/confirm?token=` manda `token`, `password` e `password_
 2. confere de novo que o endereço não tem conta (`emailExistsIncludingTrashed`);
 3. confere de novo a clínica, pela mesma regra do formulário: cadastro concluído, escrita liberada e o
    módulo do portal no plano;
-4. vincula a ficha da recepção com o CPF da intenção na mesma clínica, lida com trava
-   (`findByCpfAndClinicForUpdate`), se ela não tem e-mail nem senha, está ativa e não foi removida;
-   sem ficha, cria o usuário com nome, e-mail, CPF e telefone da intenção.
-   Na ficha vinculada, o nome é o da recepção, e o telefone da intenção só substitui o da ficha quando
-   foi informado;
-5. marca o e-mail como verificado, porque abrir o link é a prova de que a caixa é de quem se cadastrou;
-6. atribui o papel `client` com o team da clínica e apaga a intenção.
+4. procura a ficha com o CPF da intenção na mesma clínica, lida com trava
+   (`findByCpfAndClinicForUpdate`), e segue por um de dois caminhos;
+5. apaga a intenção, nos dois caminhos: o link vale uma vez só.
 
-Depois do commit, a escrita de senha vai para a trilha (`password.changed`, origem `portal_register`) e
-a sessão é aberta pelo `AuthService::login`. A resposta é `201` com `{"data": {"user": ..., ...tokens}}`,
-no formato do login. A trilha fica fora da transação porque uma falha dela não pode desfazer a conta.
+**Sem ficha, a conta nasce.** O usuário é criado com nome, e-mail, CPF e telefone da intenção, o e-mail
+é marcado como verificado, porque abrir o link é a prova de que a caixa é de quem se cadastrou, e ganha
+o papel `client` com o team da clínica. Depois do commit, a escrita de senha vai para a trilha
+(`password.changed`, origem `portal_register`) e a sessão é aberta pelo `AuthService::login`. A resposta
+é `201` com `{"data": {"user": ..., ...tokens}}`, no formato do login. A trilha fica fora da transação
+porque uma falha dela não pode desfazer a conta.
 
-**A recusa é uma só.** Token inexistente, vencido ou já usado, CPF cuja ficha já tem acesso, endereço
-que ganhou conta entre o cadastro e a confirmação e clínica que deixou de aceitar cadastro respondem o
-mesmo `422` `VALIDATION_ERROR`, em `token`: `Não foi possível concluir o cadastro com este link. Faça o
-cadastro de novo ou procure a clínica.` O link é tudo o que a pessoa apresenta, e dizer qual parte
-falhou contaria se aquele CPF é paciente da clínica. Só chega a essa resposta quem controla a caixa que
-recebeu o link, e sob o limiter `credential-exchange`, o mesmo do `/auth/set-password`, que conta por
-token e por IP.
+**Com ficha que aceita vínculo, a ficha não muda.** Ficha ativa, não removida e ainda sem e-mail e sem
+senha não é mais vinculada na confirmação: o pentest de 13/11/2026 mostrou que bastava saber o CPF de uma
+paciente para tomar a ficha dela, com o prontuário, cadastrando-se no portal com outro e-mail. O
+cadastro vira um **pedido de vínculo** (`portal_link_requests`, seção "O pedido de vínculo"), com nome,
+e-mail e telefone da intenção, o telefone como veio, e a senha guardada só em hash (cast `hashed` do
+`PortalLinkRequest`). Nenhuma sessão é aberta. A resposta é `202`:
+
+```json
+{"data": {"status": "pending_approval", "message": "Recebemos seu cadastro. A clínica vai conferir seus dados e liberar o acesso ao portal; avisaremos por e-mail."}}
+```
+
+A diferença entre o `201` e o `202` conta a quem controla a caixa que o CPF digitado tem ficha na
+clínica. É aceita: só chega aqui quem abriu o link no próprio e-mail, sob o limiter da confirmação, e a
+ficha continua fechada até a equipe conferir. Mais de um pedido pendente para a mesma ficha é aceito,
+vindo de cadastros diferentes: se o segundo substituísse ou barrasse o primeiro, quem chegasse antes
+bloquearia ou sobrescreveria o pedido da paciente real.
+
+**A recusa é uma só.** Token inexistente, vencido ou já usado, CPF cuja ficha já tem acesso, está
+inativa ou foi removida, endereço que ganhou conta entre o cadastro e a confirmação e clínica que deixou
+de aceitar cadastro respondem o mesmo `422` `VALIDATION_ERROR`, em `token`: `Não foi possível concluir o
+cadastro com este link. Faça o cadastro de novo ou procure a clínica.` Nesses casos nenhum pedido é
+criado e a intenção fica. O link é tudo o que a pessoa apresenta, e dizer qual parte falhou contaria o
+estado da ficha. Só chega a essa resposta quem controla a caixa que recebeu o link, e sob o limiter
+`credential-exchange`, o mesmo do `/auth/set-password`, que conta por token e por IP.
 
 **Confirmar duas vezes cria uma conta só.** A trava da intenção serializa as confirmações do mesmo
-link: a primeira cria a conta e apaga a intenção, e as outras não acham mais a intenção e recebem a
-recusa.
+link: a primeira cria a conta, ou o pedido, e apaga a intenção, e as outras não acham mais a intenção e
+recebem a recusa.
 
-**Links diferentes que disputam a mesma conta também terminam em uma só.** Duas intenções da mesma
-clínica com o mesmo CPF não se travam pela intenção, então a ficha é lida com `FOR UPDATE`: a segunda
-confirmação espera a primeira terminar e, ao ler, encontra o e-mail já gravado e recebe a recusa, em vez
-de sobrescrever o e-mail e a senha de quem acabou de reivindicar a ficha. Sem ficha, ou com o mesmo
-endereço em clínicas diferentes, quem decide é o índice único (`users.email`, ou `clinic_id` e `cpf`):
-a violação de unicidade de quem chega depois vira a mesma recusa, e não um `500`.
+**A confirmação espera a aprovação em curso.** A ficha lida com `FOR UPDATE` é a mesma linha que a
+aprovação trava: a confirmação que chega durante uma aprovação da mesma ficha espera o commit e, ao ler,
+encontra o e-mail já gravado e recebe a recusa. Sem ficha, ou com o mesmo endereço em clínicas
+diferentes, quem decide é o índice único (`users.email`, ou `clinic_id` e `cpf`): a violação de
+unicidade de quem chega depois vira a mesma recusa, e não um `500`.
+
+### O pedido de vínculo
+
+A equipe decide os pedidos por três rotas em `routes/api/clients.php`, atrás de `auth:api`,
+`throttle:authenticated`, `onboarding.completed`, `clinic.readable` e `clinic.writable` (que só barra
+as escritas), do módulo `client_portal` do plano (`PLAN_UPGRADE_REQUIRED` antes da permissão) e de
+`patients.edit` (`FORBIDDEN`). Por padrão a permissão vem com owner, admin e recepção.
+
+- **`GET /api/v1/portal-link-requests?status=`** lista os pedidos da clínica, paginados, do mais antigo
+  para o mais recente; `status` é `pending` (padrão), `approved` ou `rejected`. Cada item traz o que a
+  pessoa informou no portal (`name`, `email`, `phone`), a ficha (`client.id`, `client.name` e
+  `client.cpf`, completo para quem tem `patients.view-identity` e parcial para os demais, como no
+  `ClientResource`) e a decisão (`decided_at`, `decided_by_name`). O hash da senha nunca sai.
+- **`POST /api/v1/portal-link-requests/{id}/approve`**: o `PortalLinkRequestService::approve` trava a
+  ficha antes de tudo (`findInClinicWithTrashedForUpdate`) e, depois, o pedido, e reconfere os dois sob
+  a trava. Grava na ficha o e-mail do pedido, o hash da senha em `users.password` (o cast `hashed` não
+  refaz o hash de um valor já em hash, então a paciente entra com a senha que escolheu no cadastro) e o
+  telefone, quando veio; marca o e-mail como verificado e dá o papel `client`. O pedido fica `approved`,
+  com `decided_by` e `decided_at`, e os outros pendentes da mesma ficha ficam `rejected`. O hash da
+  senha é anulado no pedido aprovado e em cada recusado, porque decidido o pedido ele não serve mais.
+  Depois do commit, a escrita de senha vai para a trilha (`password.changed`, origem
+  `portal_link_approved`, primeiro acesso, com a ficha como titular e quem aprovou como autor) e a
+  paciente recebe o `PortalAccessApprovedNotification`, em fila e cifrado, no e-mail do pedido. Responde
+  `200` com o pedido.
+- **`POST /api/v1/portal-link-requests/{id}/reject`** marca o pedido como `rejected` e anula o hash da
+  senha dele, sem tocar a ficha e sem e-mail. Os outros pendentes da ficha continuam pendentes.
+
+Os conflitos respondem `409` `RESOURCE_CONFLICT`, sem mudar nada: `Este pedido já foi decidido.` (aprovar
+ou recusar pedido que não está mais pendente), `A ficha já tem acesso ao portal.` (aprovar quando a ficha
+ganhou e-mail ou senha, foi desativada ou removida) e `O e-mail deste pedido já está em uso.` (o e-mail
+ganhou conta depois do cadastro; quem decide é o índice único de `users.email`). Pedido de outra clínica
+responde `404`.
+
+**Duas aprovações da mesma ficha terminam em uma.** As duas travam a mesma linha de `users`; a segunda
+espera, relê o pedido já recusado pela primeira e recebe o `409`. A recusa trava só o pedido, então
+aprovar e recusar ao mesmo tempo não se travam em ciclo.
+
+**Fica para depois:** a equipe não recebe e-mail quando chega pedido, só vê a fila no painel; e o pedido
+pendente não expira, fica na fila até alguém decidir.
 
 ### Repetição, abuso e descarte
 

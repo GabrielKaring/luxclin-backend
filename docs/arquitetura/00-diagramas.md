@@ -751,12 +751,19 @@ flowchart TD
     B5 --> B6{"Intenção no prazo, e-mail ainda sem conta<br/>e clínica aceitando cadastro?"}
     B6 -->|Não| R(["422 em token<br/>recusa única"])
     B6 -->|Sim| C{"CPF já existe<br/>nesta clínica?"}
-    C -->|Sim, sem acesso| D["Atualiza e-mail, senha e telefone<br/>paciente já cadastrado<br/>pela recepção assume a conta"]
-    C -->|Sim, com acesso| R
-    C -->|Não| E["Cria usuário"]
-    D --> F["assignRole('client')<br/>se ainda não tem"]
-    E --> F
-    F --> G["Login automático<br/>via AuthService"]
+    C -->|Sim, ativa, sem e-mail e sem senha| D["Pedido de vínculo pendente<br/>senha só em hash · ficha intocada<br/>apaga a intenção"]
+    C -->|Sim, com acesso, inativa ou removida| R
+    C -->|Não| E["Cria usuário<br/>e-mail verificado · assignRole('client')<br/>apaga a intenção"]
+    D --> D1(["202 pending_approval<br/>sem sessão"])
+    D1 --> P["Equipe com patients.edit<br/>GET /portal-link-requests"]
+    P --> P1{"Decisão"}
+    P1 -->|"POST /{id}/reject"| P2(["rejected · hash anulado<br/>ficha intocada, sem e-mail"])
+    P1 -->|"POST /{id}/approve"| P3{"Sob a trava da ficha:<br/>pedido pendente, ficha ainda<br/>aceita vínculo, e-mail livre?"}
+    P3 -->|Não| P4(["409 RESOURCE_CONFLICT<br/>nada muda"])
+    P3 -->|Sim| P5["Ficha recebe e-mail, hash da senha<br/>e telefone · e-mail verificado<br/>assignRole('client')<br/>outros pendentes da ficha: rejected<br/>hash anulado nos pedidos decididos"]
+    P5 --> P6(["E-mail de acesso liberado<br/>paciente entra pelo login<br/>com a senha do cadastro"])
+    P6 --> H
+    E --> G["Login automático<br/>via AuthService · 201"]
     G --> H(["Portal /portal<br/>role: client"])
 
     H --> I["GET /portal/appointments<br/>só os próprios"]
@@ -765,7 +772,9 @@ flowchart TD
     H --> L["/portal/privacy<br/>solicitações LGPD"]
 
     classDef ok fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef bad fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
     class H ok
+    class P4 bad
 ```
 
 ## 2.9 LGPD — solicitações do titular

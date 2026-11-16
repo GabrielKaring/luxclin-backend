@@ -405,7 +405,9 @@ depender do horário de atendimento da recepção.
 4. O cliente vê os próximos agendamentos e o histórico e cancela um agendamento.
 5. O cliente consulta e edita o próprio perfil.
 6. O cliente cria a própria conta pelo link da clínica, e a conta só nasce depois da confirmação por
-   e-mail; pedido não confirmado no prazo é apagado.
+   e-mail; pedido não confirmado no prazo é apagado. Quando o CPF já tem ficha na clínica, a
+   confirmação não abre a conta: vira um pedido de vínculo, e o acesso só é liberado quando a equipe
+   aprova, com aviso por e-mail.
 
 **Status:** Entregue.
 
@@ -418,6 +420,7 @@ depender do horário de atendimento da recepção.
 | 19/08/2026 | Aplicação web do portal; procedimentos agendáveis, disponibilidade e recusa de procedimento não liberado online |
 | 25/08/2026 | Aviso de procedimento repetido |
 | 09/10/2026 | Autocadastro do cliente pelo link da clínica com confirmação por e-mail, na API e na tela |
+| 16/11/2026 | Cadastro com CPF de ficha existente vira pedido de vínculo que a equipe aprova ou recusa, na API |
 | Concluída em | 09/10/2026 |
 
 ---

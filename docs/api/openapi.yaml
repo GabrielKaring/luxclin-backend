@@ -6140,6 +6140,534 @@ paths:
         required: true
         schema:
           type: string
+  /api/v1/portal-link-requests:
+    get:
+      summary: 'Listar pedidos de vínculo do portal'
+      operationId: listarPedidosDeVnculoDoPortal
+      description: 'Cadastros do portal cujo CPF bateu com uma ficha da clínica que ainda não tem acesso. A ficha só ganha e-mail e senha quando alguém aprova o pedido; até lá, a paciente não entra. Mais de um pedido pendente para a mesma ficha é possível, e a equipe escolhe qual aprovar. Lista paginada, do mais antigo para o mais recente, só com os pedidos da própria clínica. name, email e phone são os informados no cadastro do portal; client traz a ficha, com o CPF completo para quem tem patients.view-identity e parcial para os demais. Pedido pendente não expira. Datas em ISO 8601 UTC'
+      parameters:
+        -
+          in: query
+          name: status
+          description: 'Situação dos pedidos: pending, approved ou rejected. Ausente, pending.'
+          example: pending
+          required: false
+          schema:
+            type: string
+            description: 'Situação dos pedidos: pending, approved ou rejected. Ausente, pending.'
+            example: pending
+            enum:
+              - pending
+              - approved
+              - rejected
+            nullable: true
+        -
+          in: query
+          name: per_page
+          description: 'Itens por página: 10, 25, 50 ou 100. Ausente, 15.'
+          example: 25
+          required: false
+          schema:
+            type: integer
+            description: 'Itens por página: 10, 25, 50 ou 100. Ausente, 15.'
+            example: 25
+            enum:
+              - 10
+              - 25
+              - 50
+              - 100
+            nullable: true
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    -
+                      id: 019a8c2e-4b1f-7c3d-9e5a-6f7b8c9d0e1f
+                      status: pending
+                      name: 'Maria Souza'
+                      email: maria.souza@email.com
+                      phone: '(11) 98765-4321'
+                      client:
+                        id: 01a0d8d9-f71d-700c-a452-b58c820d3a2c
+                        name: 'Maria de Souza'
+                        cpf: '***.456.789-**'
+                      created_at: '2026-11-16T12:00:00.000000Z'
+                      decided_at: null
+                      decided_by_name: null
+                  links:
+                    first: 'http://localhost/api/v1/portal-link-requests?page=1'
+                    last: 'http://localhost/api/v1/portal-link-requests?page=1'
+                    prev: null
+                    next: null
+                  meta:
+                    current_page: 1
+                    from: 1
+                    last_page: 1
+                    links:
+                      -
+                        url: null
+                        label: '&laquo; Previous'
+                        page: null
+                        active: false
+                      -
+                        url: 'http://localhost/api/v1/portal-link-requests?page=1'
+                        label: '1'
+                        page: 1
+                        active: true
+                      -
+                        url: null
+                        label: 'Next &raquo;'
+                        page: null
+                        active: false
+                    path: 'http://localhost/api/v1/portal-link-requests'
+                    per_page: 15
+                    to: 1
+                    total: 1
+                properties:
+                  data:
+                    type: array
+                    example:
+                      -
+                        id: 019a8c2e-4b1f-7c3d-9e5a-6f7b8c9d0e1f
+                        status: pending
+                        name: 'Maria Souza'
+                        email: maria.souza@email.com
+                        phone: '(11) 98765-4321'
+                        client:
+                          id: 01a0d8d9-f71d-700c-a452-b58c820d3a2c
+                          name: 'Maria de Souza'
+                          cpf: '***.456.789-**'
+                        created_at: '2026-11-16T12:00:00.000000Z'
+                        decided_at: null
+                        decided_by_name: null
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          example: 019a8c2e-4b1f-7c3d-9e5a-6f7b8c9d0e1f
+                        status:
+                          type: string
+                          example: pending
+                        name:
+                          type: string
+                          example: 'Maria Souza'
+                        email:
+                          type: string
+                          example: maria.souza@email.com
+                        phone:
+                          type: string
+                          example: '(11) 98765-4321'
+                          description: 'Telefone informado no cadastro do portal; null quando não veio'
+                          nullable: true
+                        client:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              example: 01a0d8d9-f71d-700c-a452-b58c820d3a2c
+                            name:
+                              type: string
+                              example: 'Maria de Souza'
+                            cpf:
+                              type: string
+                              example: '***.456.789-**'
+                        created_at:
+                          type: string
+                          example: '2026-11-16T12:00:00.000000Z'
+                        decided_at:
+                          type: string
+                          example: null
+                          description: 'Quando o pedido foi aprovado ou recusado; null enquanto pendente'
+                          nullable: true
+                        decided_by_name:
+                          type: string
+                          example: null
+                          description: 'Quem aprovou ou recusou; null enquanto pendente'
+                          nullable: true
+                    required:
+                      - phone
+                      - decided_at
+                      - decided_by_name
+                  links:
+                    type: object
+                    properties:
+                      first:
+                        type: string
+                        example: 'http://localhost/api/v1/portal-link-requests?page=1'
+                      last:
+                        type: string
+                        example: 'http://localhost/api/v1/portal-link-requests?page=1'
+                      prev:
+                        type: string
+                        example: null
+                        nullable: true
+                      next:
+                        type: string
+                        example: null
+                        nullable: true
+                  meta:
+                    type: object
+                    properties:
+                      current_page:
+                        type: integer
+                        example: 1
+                      from:
+                        type: integer
+                        example: 1
+                      last_page:
+                        type: integer
+                        example: 1
+                      links:
+                        type: array
+                        example:
+                          -
+                            url: null
+                            label: '&laquo; Previous'
+                            page: null
+                            active: false
+                          -
+                            url: 'http://localhost/api/v1/portal-link-requests?page=1'
+                            label: '1'
+                            page: 1
+                            active: true
+                          -
+                            url: null
+                            label: 'Next &raquo;'
+                            page: null
+                            active: false
+                        items:
+                          type: object
+                          properties:
+                            url:
+                              type: string
+                              example: null
+                              nullable: true
+                            label:
+                              type: string
+                              example: '&laquo; Previous'
+                            page:
+                              type: string
+                              example: null
+                              nullable: true
+                            active:
+                              type: boolean
+                              example: false
+                      path:
+                        type: string
+                        example: 'http://localhost/api/v1/portal-link-requests'
+                      per_page:
+                        type: integer
+                        example: 15
+                      to:
+                        type: integer
+                        example: 1
+                      total:
+                        type: integer
+                        example: 1
+        403:
+          description: 'Sem patients.edit.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+      tags:
+        - Clientes
+  '/api/v1/portal-link-requests/{id}/approve':
+    post:
+      summary: 'Aprovar pedido de vínculo do portal'
+      operationId: aprovarPedidoDeVnculoDoPortal
+      description: 'Libera o portal na ficha: grava nela o e-mail, a senha escolhida no cadastro e o telefone do pedido (quando veio), marca o e-mail como verificado e dá o papel client. Os outros pedidos pendentes da mesma ficha ficam recusados. A paciente recebe o e-mail de acesso liberado e entra com a senha que definiu no cadastro'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    status: approved
+                    decided_at: '2026-11-16T12:30:00.000000Z'
+                    decided_by_name: 'Ana Administradora'
+                    id: 019a8c2e-4b1f-7c3d-9e5a-6f7b8c9d0e1f
+                    name: 'Maria Souza'
+                    email: maria.souza@email.com
+                    phone: '(11) 98765-4321'
+                    client:
+                      id: 01a0d8d9-f71d-700c-a452-b58c820d3a2c
+                      name: 'Maria de Souza'
+                      cpf: '***.456.789-**'
+                    created_at: '2026-11-16T12:00:00.000000Z'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      status:
+                        type: string
+                        example: approved
+                      decided_at:
+                        type: string
+                        example: '2026-11-16T12:30:00.000000Z'
+                      decided_by_name:
+                        type: string
+                        example: 'Ana Administradora'
+                      id:
+                        type: string
+                        example: 019a8c2e-4b1f-7c3d-9e5a-6f7b8c9d0e1f
+                      name:
+                        type: string
+                        example: 'Maria Souza'
+                      email:
+                        type: string
+                        example: maria.souza@email.com
+                      phone:
+                        type: string
+                        example: '(11) 98765-4321'
+                      client:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: 01a0d8d9-f71d-700c-a452-b58c820d3a2c
+                          name:
+                            type: string
+                            example: 'Maria de Souza'
+                          cpf:
+                            type: string
+                            example: '***.456.789-**'
+                      created_at:
+                        type: string
+                        example: '2026-11-16T12:00:00.000000Z'
+        403:
+          description: 'Sem patients.edit.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        404:
+          description: 'Pedido que não existe ou que é de outra clínica.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+        409:
+          description: 'O pedido já foi aprovado ou recusado. A ficha que deixou de aceitar vínculo (ganhou e-mail ou senha, foi desativada ou removida) responde "A ficha já tem acesso ao portal.", e o e-mail do pedido que ganhou conta depois do cadastro responde "O e-mail deste pedido já está em uso."; nos três casos, nada muda.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                  message: 'Este pedido já foi decidido.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+                  message:
+                    type: string
+                    example: 'Este pedido já foi decidido.'
+      tags:
+        - Clientes
+    parameters:
+      -
+        in: path
+        name: id
+        description: 'Id do pedido de vínculo'
+        example: 019a8c2e-4b1f-7c3d-9e5a-6f7b8c9d0e1f
+        required: true
+        schema:
+          type: string
+  '/api/v1/portal-link-requests/{id}/reject':
+    post:
+      summary: 'Recusar pedido de vínculo do portal'
+      operationId: recusarPedidoDeVnculoDoPortal
+      description: 'Marca o pedido como recusado. A ficha não muda e a paciente não recebe e-mail; os outros pedidos pendentes da mesma ficha continuam pendentes'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    status: rejected
+                    decided_at: '2026-11-16T12:30:00.000000Z'
+                    decided_by_name: 'Ana Administradora'
+                    id: 019a8c2e-4b1f-7c3d-9e5a-6f7b8c9d0e1f
+                    name: 'Maria Souza'
+                    email: maria.souza@email.com
+                    phone: '(11) 98765-4321'
+                    client:
+                      id: 01a0d8d9-f71d-700c-a452-b58c820d3a2c
+                      name: 'Maria de Souza'
+                      cpf: '***.456.789-**'
+                    created_at: '2026-11-16T12:00:00.000000Z'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      status:
+                        type: string
+                        example: rejected
+                      decided_at:
+                        type: string
+                        example: '2026-11-16T12:30:00.000000Z'
+                      decided_by_name:
+                        type: string
+                        example: 'Ana Administradora'
+                      id:
+                        type: string
+                        example: 019a8c2e-4b1f-7c3d-9e5a-6f7b8c9d0e1f
+                      name:
+                        type: string
+                        example: 'Maria Souza'
+                      email:
+                        type: string
+                        example: maria.souza@email.com
+                      phone:
+                        type: string
+                        example: '(11) 98765-4321'
+                      client:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: 01a0d8d9-f71d-700c-a452-b58c820d3a2c
+                          name:
+                            type: string
+                            example: 'Maria de Souza'
+                          cpf:
+                            type: string
+                            example: '***.456.789-**'
+                      created_at:
+                        type: string
+                        example: '2026-11-16T12:00:00.000000Z'
+        403:
+          description: 'Sem patients.edit.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        404:
+          description: 'Pedido que não existe ou que é de outra clínica.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+        409:
+          description: 'O pedido já foi aprovado ou recusado; nada muda.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                  message: 'Este pedido já foi decidido.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+                  message:
+                    type: string
+                    example: 'Este pedido já foi decidido.'
+      tags:
+        - Clientes
+    parameters:
+      -
+        in: path
+        name: id
+        description: 'Id do pedido de vínculo'
+        example: 019a8c2e-4b1f-7c3d-9e5a-6f7b8c9d0e1f
+        required: true
+        schema:
+          type: string
   /api/v1/clinic/settings:
     get:
       summary: 'Consultar configuração'
@@ -9663,7 +10191,7 @@ paths:
                   example: maria.souza@email.com
                 cpf:
                   type: string
-                  description: 'CPF do cliente (formato 000.000.000-00). Só é conferido na confirmação: ficha da recepção sem e-mail e sem senha com este CPF na clínica é vinculada ali. O campo value não pode ter mais de 14 caracteres.'
+                  description: 'CPF do cliente (formato 000.000.000-00). Só é conferido na confirmação: com ficha da recepção nesta clínica, ativa e ainda sem e-mail e sem senha, o cadastro vira um pedido de vínculo que a equipe aprova ou recusa, e a ficha só ganha acesso na aprovação. O campo value não pode ter mais de 14 caracteres.'
                   example: 529.982.247-25
                 phone:
                   type: string
@@ -9684,7 +10212,7 @@ paths:
     post:
       summary: 'Confirmar registro do cliente'
       operationId: confirmarRegistroDoCliente
-      description: 'Troca o token do link de confirmação pela conta do cliente, com a senha definida aqui, e abre a sessão. Ficha da recepção na mesma clínica, com o CPF informado no cadastro e ainda sem e-mail e sem senha, é vinculada; sem ficha, a conta é criada. O link vale uma vez só.'
+      description: 'Troca o token do link de confirmação pela conta do cliente, com a senha definida aqui. Sem ficha na clínica com o CPF informado no cadastro, a conta é criada e a sessão é aberta (201). Com ficha da recepção na mesma clínica, ativa, não removida e ainda sem e-mail e sem senha, a ficha não muda: o cadastro vira um pedido de vínculo que a equipe aprova ou recusa, e a resposta é 202, sem sessão; a senha definida aqui vale depois da aprovação, avisada por e-mail. Mais de um pedido pendente para a mesma ficha é aceito. O link vale uma vez só, nos dois casos.'
       parameters: []
       responses:
         201:
@@ -9735,8 +10263,28 @@ paths:
                       refresh_token_expires_in:
                         type: integer
                         example: 604800
+        202:
+          description: 'O CPF tem ficha na clínica: o pedido de vínculo aguarda a aprovação da equipe, sem sessão.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    status: pending_approval
+                    message: 'Recebemos seu cadastro. A clínica vai conferir seus dados e liberar o acesso ao portal; avisaremos por e-mail.'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      status:
+                        type: string
+                        example: pending_approval
+                      message:
+                        type: string
+                        example: 'Recebemos seu cadastro. A clínica vai conferir seus dados e liberar o acesso ao portal; avisaremos por e-mail.'
         422:
-          description: 'Recusa única para token inexistente, vencido ou já usado, CPF cuja ficha já tem acesso ao portal, e-mail que ganhou conta depois do cadastro e clínica que deixou de aceitar cadastro. Senha fora da política responde em details.password.'
+          description: 'Recusa única para token inexistente, vencido ou já usado, CPF cuja ficha já tem acesso ao portal, está inativa ou foi removida, e-mail que ganhou conta depois do cadastro e clínica que deixou de aceitar cadastro. Senha fora da política responde em details.password.'
           content:
             application/json:
               schema:
