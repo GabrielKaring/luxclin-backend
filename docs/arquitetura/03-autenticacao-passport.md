@@ -338,7 +338,11 @@ São três camadas, da mais grossa para a mais fina, e cada uma existe porque a 
    o 15º abre 240s e o 20º abre 480s — e o 20º erro cai por volta dos 420s de espera acumulada, dentro
    da janela de 900s. Enquanto a espera corre, a tentativa é recusada com `429` antes de ser contada,
    então errar durante a espera não acelera nada. E-mail inexistente e senha errada contam igual e
-   respondem igual: distinguir os dois entregaria quais e-mails existem.
+   respondem igual: distinguir os dois entregaria quais e-mails existem. Respondem também no mesmo
+   tempo: `User::findForPassport` faz uma conferência de senha de fachada (`Hash::check` contra um
+   hash descartável, gerado uma vez com o custo do bcrypt configurado e guardado no cache) quando o
+   e-mail não tem conta, e `validateForPassportPasswordGrant` confere a senha antes do `is_active`,
+   então a conta inativa paga a mesma conferência que a senha errada.
 
    A espera é do par e-mail e IP para que quem conhece um e-mail não faça o titular esperar errando a
    senha de propósito: o titular entra por outro IP. Contra o ataque espalhado por muitos IPs há um
@@ -370,6 +374,11 @@ travamento. As recusas que acontecem **antes** da contagem não geram linha — 
 o 429 da espera vigente e o 401 da conta já travada — porque nelas nada de novo aconteceu além de
 repetir o que a linha anterior já registrou. A gravação é best-effort: falha ao gravar loga warning e
 não derruba o login, a espera nem o travamento.
+
+A troca de senha autenticada (`POST /api/v1/auth/change-password`) confere a senha atual e por isso
+também é alvo de tentativa em série com um token roubado: o limiter `password-change` a limita a 5
+por minuto e 10 por hora por usuário, com `429 TOO_MANY_REQUESTS` e `Retry-After`, além do teto
+`authenticated`.
 
 ## `email_verified_at` e a troca de e-mail
 

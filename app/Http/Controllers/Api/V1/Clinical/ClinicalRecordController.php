@@ -51,6 +51,7 @@ class ClinicalRecordController extends Controller
     #[Endpoint('Criar prontuário', 'Registra a evolução clínica de um atendimento (in_progress ou completed)')]
     #[Response(['data' => []], status: 201)]
     #[Response(['error' => true, 'code' => 'RESOURCE_CONFLICT'], status: 409)]
+    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['skin_observations' => ['O campo skin observations deve ser uma lista.']]], status: 422, description: 'skin_observations ou applied_products que não é lista (objeto com chaves) ou passa de 50 itens')]
     public function store(StoreClinicalRecordRequest $request, Appointment $appointment): JsonResponse
     {
         $record = $this->service->createForAppointment($request->user(), $appointment, $request->validated());
@@ -60,6 +61,7 @@ class ClinicalRecordController extends Controller
 
     #[Endpoint('Atualizar prontuário', 'Atualiza a evolução clínica de um prontuário em rascunho (finalizado é imutável)')]
     #[Response(['data' => []], status: 200)]
+    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['skin_observations' => ['O campo skin observations deve ser uma lista.']]], status: 422, description: 'skin_observations ou applied_products que não é lista (objeto com chaves) ou passa de 50 itens')]
     public function update(UpdateClinicalRecordRequest $request, ClinicalRecord $record): JsonResponse
     {
         $updated = $this->service->update($request->user(), $record->id, $request->validated());

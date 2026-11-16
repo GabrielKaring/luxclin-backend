@@ -62,6 +62,26 @@ atendimento) troca o aviso de e-mail transacional pelo rodapé da clínica e **n
 escrever para o suporte: quem recebe é a paciente, e a dúvida dela é com a clínica. O subcopy só
 aparece nele quando há botão. Ver o [documento 21](21-lembrete-e-confirmacao-por-email.md), "O rodapé".
 
+### Texto digitado no corpo do e-mail
+
+As linhas do corpo (`line()`) são Markdown. Um valor que alguém digitou e que entra nelas sem
+tratamento vira link ou imagem no e-mail: um nome de clínica `[regularize aqui](https://...)` sai
+como link clicável, com a marca do Luxclin em volta. Por isso todo valor digitado passa por
+`App\Support\MailMarkdown::escape()` antes de entrar numa linha, que junta as quebras de linha e
+escapa os caracteres de Markdown sem apagar nada: o texto aparece literal.
+
+Hoje escapam: o nome da clínica em todas as notificações que o citam (as do teste e da assinatura
+pelo `ClinicNoticeNotification::clinic()`, e convite de equipe, convite de onboarding, confirmação
+do cadastro da clínica, aviso de eliminação do teste, confirmação do portal, acesso aprovado e
+lembrete direto pelo `escape`); o nome de quem convidou, no convite; o e-mail pedido, no alerta de
+troca de e-mail; a descrição e os valores do contexto, no alerta ao operador.
+
+A caixa de destaque (`highlight()`) também é Markdown, porque a view a imprime dentro do corpo: hoje
+ela só leva texto fixo e datas, e texto digitado que entrar nela passa pelo mesmo `escape`. Assunto e
+resumo (`preheader()`) ficam fora do Markdown: o resumo sai pelo escape do Blade, no layout. Notificação
+nova que leve texto digitado ao corpo segue a mesma regra; o teste que trava isso por notificação está
+em `tests/Unit/Notifications/MailMarkdownInjectionTest.php`.
+
 ## A entregabilidade: por que insistir custa caro
 
 Endereço digitado errado num convite vira devolução. Devolução acumulada queima a reputação do

@@ -7,6 +7,7 @@ namespace App\Notifications;
 use App\Enums\ClinicRole;
 use App\Notifications\Concerns\LogsDeliveryFailure;
 use App\Notifications\Messages\LuxMailMessage;
+use App\Support\MailMarkdown;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -40,7 +41,7 @@ class InviteUserNotification extends Notification implements ShouldBeEncrypted, 
             ->eyebrow('Convite de equipe')
             ->preheader('Ative sua conta no Luxclin pelo link do convite.')
             ->greeting('Olá!')
-            ->line("{$this->inviterName} convidou você para a {$this->clinicName} no Luxclin, como {$this->role->label()}.")
+            ->line(MailMarkdown::escape($this->inviterName).' convidou você para a '.MailMarkdown::escape($this->clinicName)." no Luxclin, como {$this->role->label()}.")
             ->line('Clique no botão abaixo para definir sua senha e ativar sua conta. O link expira em 48 horas.')
             ->action('Ativar minha conta', $url)
             ->highlight('Se você não esperava este convite, ignore este e-mail.')

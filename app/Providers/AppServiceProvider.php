@@ -231,6 +231,7 @@ class AppServiceProvider extends ServiceProvider
         $this->limitOnboardingResend();
         $this->limitPasswordReset();
         $this->limitEmailChange();
+        $this->limitPasswordChange();
         $this->limitInviteResend();
         $this->limitMailWebhook();
         $this->limitPortalRegister();
@@ -330,6 +331,14 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('email-change', fn (Request $request): array => [
             Limit::perMinute(5)->by($request->ip()),
             Limit::perHour(3)->by(self::userKey($request, 'email-change')),
+        ]);
+    }
+
+    private function limitPasswordChange(): void
+    {
+        RateLimiter::for('password-change', fn (Request $request): array => [
+            Limit::perMinute(5)->by(self::userKey($request, 'password-change:minute')),
+            Limit::perHour(10)->by(self::userKey($request, 'password-change:hour')),
         ]);
     }
 

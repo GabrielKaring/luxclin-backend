@@ -188,7 +188,7 @@ paths:
         in: path
         name: procedure
         description: 'The procedure.'
-        example: architecto
+        example: BcECdBDA-CdED-bFEA-CbCE-BcCdeBfbbebc
         required: true
         schema:
           type: string
@@ -233,7 +233,7 @@ paths:
         in: path
         name: procedure
         description: 'The procedure.'
-        example: architecto
+        example: BcECdBDA-CdED-bFEA-CbCE-BcCdeBfbbebc
         required: true
         schema:
           type: string
@@ -896,7 +896,7 @@ paths:
         in: path
         name: id
         description: 'The ID of the appointment.'
-        example: architecto
+        example: BcECdBDA-CdED-bFEA-CbCE-BcCdeBfbbebc
         required: true
         schema:
           type: string
@@ -939,7 +939,7 @@ paths:
         in: path
         name: id
         description: 'The ID of the appointment.'
-        example: architecto
+        example: BcECdBDA-CdED-bFEA-CbCE-BcCdeBfbbebc
         required: true
         schema:
           type: string
@@ -969,7 +969,7 @@ paths:
         in: path
         name: id
         description: 'The ID of the appointment.'
-        example: architecto
+        example: BcECdBDA-CdED-bFEA-CbCE-BcCdeBfbbebc
         required: true
         schema:
           type: string
@@ -1019,7 +1019,7 @@ paths:
         in: path
         name: id
         description: 'The ID of the appointment.'
-        example: architecto
+        example: BcECdBDA-CdED-bFEA-CbCE-BcCdeBfbbebc
         required: true
         schema:
           type: string
@@ -4502,6 +4502,26 @@ paths:
                           - 'A senha informada está incorreta.'
                         items:
                           type: string
+        429:
+          description: 'Teto de 5 tentativas por minuto e 10 por hora por usuário. O cabeçalho Retry-After diz quantos segundos esperar.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
       tags:
         - Autenticação
       requestBody:
@@ -9933,7 +9953,7 @@ paths:
     put:
       summary: 'Atualizar permissões do papel'
       operationId: atualizarPermissesDoPapel
-      description: 'Substitui o conjunto inteiro de permissões do papel na clínica do usuário autenticado; lista vazia deixa o papel sem permissão. Vale a partir da próxima requisição de quem tem o papel. Cada permissão concedida ou revogada fica registrada na trilha de auditoria. O owner não é editável, e papel fora dos quatro de equipe, inclusive o client, não existe nesta rota. Módulo fora do plano da clínica fica congelado: conceder permissão dele responde 422, e a que o papel já tinha continua gravada mesmo ausente da lista'
+      description: 'Substitui o conjunto inteiro de permissões do papel na clínica do usuário autenticado; lista vazia deixa o papel sem permissão. Vale a partir da próxima requisição de quem tem o papel. Cada permissão concedida ou revogada fica registrada na trilha de auditoria. O owner não é editável, e papel fora dos quatro de equipe, inclusive o client, não existe nesta rota. Módulo fora do plano da clínica fica congelado: conceder permissão dele responde 422, e a que o papel já tinha continua gravada mesmo ausente da lista. Quem edita só concede e revoga permissão que ele mesmo tem: conceder uma que não tem responde 422 na posição do item, e revogar uma que não tem responde 422 em permissions; manter no papel a que ele não tem é permitido. Com 422 nada é gravado'
       parameters: []
       responses:
         200:
@@ -10070,6 +10090,64 @@ paths:
                               - 'A permissão informada é de um módulo que não faz parte do plano da clínica.'
                             items:
                               type: string
+                  -
+                    description: 'concessão de permissão que quem edita não tem'
+                    type: object
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        permissions.2:
+                          - 'Só é possível conceder uma permissão que você também tem.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          permissions.2:
+                            type: array
+                            example:
+                              - 'Só é possível conceder uma permissão que você também tem.'
+                            items:
+                              type: string
+                  -
+                    description: 'revogação de permissão que quem edita não tem'
+                    type: object
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        permissions:
+                          - 'Só é possível revogar uma permissão que você também tem.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          permissions:
+                            type: array
+                            example:
+                              - 'Só é possível revogar uma permissão que você também tem.'
+                            items:
+                              type: string
       tags:
         - 'Permissões da Equipe'
       requestBody:
@@ -10191,7 +10269,7 @@ paths:
                   example: maria.souza@email.com
                 cpf:
                   type: string
-                  description: 'CPF do cliente (formato 000.000.000-00). Só é conferido na confirmação: com ficha da recepção nesta clínica, ativa e ainda sem e-mail e sem senha, o cadastro vira um pedido de vínculo que a equipe aprova ou recusa, e a ficha só ganha acesso na aprovação. O campo value não pode ter mais de 14 caracteres.'
+                  description: 'CPF do cliente (formato 000.000.000-00). Só é conferido na confirmação: com ficha da recepção nesta clínica, ativa, não removida e ainda sem e-mail e sem senha, o cadastro vira um pedido de vínculo que a equipe aprova ou recusa, e a ficha só ganha acesso na aprovação. O campo value não pode ter mais de 14 caracteres.'
                   example: 529.982.247-25
                 phone:
                   type: string
@@ -10792,7 +10870,7 @@ paths:
         in: path
         name: id
         description: 'The ID of the appointment.'
-        example: architecto
+        example: BcECdBDA-CdED-bFEA-CbCE-BcCdeBfbbebc
         required: true
         schema:
           type: string
@@ -12206,6 +12284,26 @@ paths:
                   message:
                     type: string
                     example: 'Acesso negado.'
+        429:
+          description: 'Teto de 50 convites por dia por clínica, somados este cadastro e o de usuários; nada é criado. O cabeçalho Retry-After diz quantos segundos esperar.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
       tags:
         - Profissionais
       requestBody:
@@ -12955,6 +13053,38 @@ paths:
                   code:
                     type: string
                     example: RESOURCE_CONFLICT
+        422:
+          description: 'skin_observations ou applied_products que não é lista (objeto com chaves) ou passa de 50 itens'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    skin_observations:
+                      - 'O campo skin observations deve ser uma lista.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      skin_observations:
+                        type: array
+                        example:
+                          - 'O campo skin observations deve ser uma lista.'
+                        items:
+                          type: string
       tags:
         - Prontuário
       requestBody:
@@ -13346,6 +13476,38 @@ paths:
                   data:
                     type: array
                     example: []
+        422:
+          description: 'skin_observations ou applied_products que não é lista (objeto com chaves) ou passa de 50 itens'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    skin_observations:
+                      - 'O campo skin observations deve ser uma lista.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      skin_observations:
+                        type: array
+                        example:
+                          - 'O campo skin observations deve ser uma lista.'
+                        items:
+                          type: string
       tags:
         - Prontuário
       requestBody:
@@ -14656,6 +14818,26 @@ paths:
                           - 'A função é obrigatória.'
                         items:
                           type: string
+        429:
+          description: 'Teto de 50 convites por dia por clínica, somados este cadastro e o de profissionais; nada é criado. O cabeçalho Retry-After diz quantos segundos esperar.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
       tags:
         - Usuários
       requestBody:

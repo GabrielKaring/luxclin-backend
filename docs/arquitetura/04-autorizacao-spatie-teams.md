@@ -249,6 +249,13 @@ conjunto inteiro de um papel. As duas exigem `settings.manage-team`.
   então papel fora dos quatro, inclusive `client`, não casa com a rota e responde 404 antes da
   autenticação. O 403 do owner sai no Service, depois do FormRequest: owner com corpo inválido
   responde 422.
+- **Quem edita só mexe no que tem.** Conceder ao papel uma permissão que o editor não tem responde
+  `422` em `details.permissions.N`, na posição do item; revogar do papel uma permissão que o editor
+  não tem responde `422` em `details.permissions`. Manter no papel o que o editor não tem é
+  permitido, então reenviar o conjunto atual sempre passa. Com `422`, nada é gravado nem vai para a
+  trilha. A regra é do `PermissionMatrixService` e pergunta `$actor->can()`; o owner tem a matriz
+  inteira e não é afetado. Sem ela, um admin a quem a clínica tirou uma permissão a devolveria a si
+  mesmo concedendo-a ao próprio papel.
 - **Vale na próxima requisição.** O cache do Spatie tem chave global. O `RoleRepository` o limpa
   com `DB::afterCommit`, tanto na troca de conjunto quanto no provisionamento: limpar dentro da
   transação deixaria outra requisição recarregar o cache com o estado anterior ao commit.
@@ -325,6 +332,11 @@ Bearer token
   → HasTenantScope filtra as queries por clinic_id          [documento 2]
   → Policy (regra fina por recurso, quando aplicável)
 ```
+
+Os três portões de clínica (`onboarding.completed`, `clinic.readable`/`clinic.writable` e
+`plan.module:`) falham fechado como o `HasTenantScope`: usuário autenticado sem `clinic_id` recebe
+`403 FORBIDDEN` no próprio portão (`App\Http\Middleware\Concerns\ResolvesUserClinic`), em vez de
+atravessá-lo por não haver clínica a conferir. Requisição sem usuário segue como antes.
 
 Autenticação diz **quem é**; o team diz **em qual clínica**; a permissão e a Policy dizem **o que pode**;
 o tenant scope garante **sobre quais dados**.

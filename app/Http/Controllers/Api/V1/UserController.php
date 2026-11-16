@@ -70,6 +70,7 @@ class UserController extends Controller
     #[Response(['data' => self::EXAMPLE], status: 201)]
     #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => self::INVALID_DATA, 'details' => ['job_title' => ['A função é obrigatória.']]], status: 422, description: 'role professional, ou owner com is_professional, sem job_title; nada é criado')]
     #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => self::ACCESS_DENIED], status: 403, description: 'convite de owner por quem não é owner')]
+    #[Response(['error' => true, 'code' => 'TOO_MANY_REQUESTS', 'message' => 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'], status: 429, description: 'Teto de 50 convites por dia por clínica, somados este cadastro e o de profissionais; nada é criado. O cabeçalho Retry-After diz quantos segundos esperar.')]
     #[ResponseField('data.is_professional', 'boolean', self::IS_PROFESSIONAL_DESCRIPTION)]
     #[BodyParam('job_title', 'string', 'Função exibida na equipe (até 80 caracteres). Obrigatória com role professional, ou owner com is_professional verdadeiro; ignorada nos outros casos.', required: false, example: 'Biomédica esteta')]
     public function store(CreateUserRequest $request): JsonResponse

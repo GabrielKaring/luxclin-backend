@@ -61,7 +61,8 @@ paciente com conta no portal, e `essencial` caso contrário. Fora do teste ele �
 
 Ligada, cada clínica usa só os módulos do plano efetivo. Desligada, toda clínica tem os três. Ela vem
 da `BILLING_ENFORCE_MODULES`; ausente, vazia ou com valor que não é booleano, a chave liga só com
-`APP_ENV=production`. Esquecer a variável no servidor não libera módulo pago.
+`APP_ENV=production`. Esquecer a variável no servidor não libera módulo pago, e declará-la `false` em produção
+também não: a trava `deploy:check-config` recusa subir o container (`docs/deploy.md`, seção 14.2).
 
 A chave governa **só os módulos**. A régua de acesso (seção seguinte) vale com ela ligada ou desligada.
 

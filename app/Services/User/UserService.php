@@ -35,6 +35,7 @@ class UserService
         private readonly MailConfigurationGuard $mailConfiguration,
         private readonly AccountDeletion $accountDeletion,
         private readonly TokenRepositoryInterface $tokens,
+        private readonly InviteSendLimiter $inviteLimiter,
     ) {}
 
     public function list(User $admin, ?string $search = null): LengthAwarePaginator
@@ -60,6 +61,7 @@ class UserService
         }
 
         $this->assertDeliverable($email);
+        $this->inviteLimiter->consume($admin->clinic_id);
 
         app(PermissionRegistrar::class)->setPermissionsTeamId($admin->clinic_id);
         $clinicRole = ClinicRole::from($role);

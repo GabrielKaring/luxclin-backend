@@ -89,6 +89,7 @@ recuperar o acesso quando esqueço a senha, **para** usar o sistema sem interrup
 | 02/09/2026 | Limpeza dos tokens revogados e expirados; troca de rota com acesso vencido renova uma vez só |
 | 07/10/2026 | Troca de e-mail com confirmação no endereço novo |
 | 16/11/2026 | Espera do login contada por e-mail e IP, com teto mais alto por e-mail; conta inativa não usa nem renova token |
+| 16/11/2026 | Login de e-mail sem conta ou de conta inativa no mesmo tempo da senha errada; troca de senha limitada por usuário |
 | Concluída em | 07/10/2026 |
 
 ---
@@ -133,6 +134,7 @@ cada papel, **para** que cada pessoa veja e faça só o que lhe cabe na clínica
 | 22/10/2026 | Convite com a clínica e o papel, reenvio do convite e exclusão de membro inativo |
 | 16/11/2026 | Desativar usuário ou profissional encerra todas as sessões dele |
 | 16/11/2026 | Editar o owner pelos profissionais, inclusive as ausências dele, exige gerir usuários; o último admin ativo não é desativado nem rebaixado, nem por operações simultâneas |
+| 16/11/2026 | Quem edita a matriz só concede ou revoga permissão que tem; teto de 50 convites por dia por clínica |
 | Concluída em | 22/10/2026 |
 
 ---
@@ -317,6 +319,7 @@ as sessões anteriores, **para** acompanhar o resultado do tratamento com segura
 | 04/08/2026 | Conteúdo clínico das sessões anteriores na linha do tempo |
 | 13/08/2026 | Vocabulário de produtos aplicados da clínica |
 | 21/10/2026 | Rascunho aberto sem a evolução, evolução obrigatória ao finalizar, e edição e finalização sob trava |
+| 16/11/2026 | Produtos aplicados e observações de pele limitados a listas de até 50 itens |
 | Concluída em | 21/10/2026 |
 
 ---
@@ -519,6 +522,7 @@ entrada e com a cara do Luxclin, **para** confiar na mensagem e concluir o que e
 | 08/09/2026 | Identidade visual dos e-mails e defesa contra devolução |
 | 21/09/2026 | Envio a partir de ambiente de desenvolvimento bloqueado |
 | 29/10/2026 | Lembrete e confirmação de presença por e-mail na véspera |
+| 16/11/2026 | Nome e texto digitados entram no e-mail como texto, sem virar link nem imagem |
 | Concluída em | 29/10/2026 |
 
 ---

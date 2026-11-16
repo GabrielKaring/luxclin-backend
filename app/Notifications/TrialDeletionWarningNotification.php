@@ -6,6 +6,7 @@ namespace App\Notifications;
 
 use App\Notifications\Concerns\LogsDeliveryFailure;
 use App\Notifications\Messages\LuxMailMessage;
+use App\Support\MailMarkdown;
 use Carbon\CarbonInterface;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
@@ -42,7 +43,7 @@ class TrialDeletionWarningNotification extends Notification implements ShouldBeE
             ->eyebrow('Teste gratuito encerrado')
             ->preheader("Exporte o que precisa guardar ou assine o Luxclin antes de {$date}.")
             ->greeting('Olá!')
-            ->line("O teste gratuito da {$this->clinicName} terminou e a conta não foi assinada.")
+            ->line('O teste gratuito da '.MailMarkdown::escape($this->clinicName).' terminou e a conta não foi assinada.')
             ->line("Em {$date}, todos os dados da clínica serão eliminados de forma definitiva: agenda, clientes, prontuários, fotos, documentos e financeiro. Depois disso não será possível recuperá-los.")
             ->line('Até lá, o acesso continua liberado para consulta e exportação. Exporte agora o que precisa guardar: o prontuário de cada cliente em PDF e os relatórios financeiro e de comissões.')
             ->action('Acessar o Luxclin', self::loginUrl())
