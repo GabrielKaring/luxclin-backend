@@ -129,7 +129,7 @@ it('impõe a espera também a e-mail que não existe no banco', function (): voi
         ->assertJsonPath('code', 'TOO_MANY_REQUESTS');
 });
 
-// ─── Escopo da espera: conta, não origem ──────────────────────────────────────
+// ─── Escopo da espera: conta e origem ─────────────────────────────────────────
 
 it('não barra o login de outra conta enquanto uma espera está aberta', function (): void {
     waitTestUser('outra@luxclin.app.br');
@@ -140,17 +140,40 @@ it('não barra o login de outra conta enquanto uma espera está aberta', functio
     attemptLogin('outra@luxclin.app.br', LOGIN_WAIT_PASSWORD)->assertOk();
 });
 
-it('mantém a espera da conta mesmo quando a tentativa vem de outro IP', function (): void {
-    for ($i = 0; $i < 5; $i++) {
+it('faz esperar o IP que errou a senha cinco vezes e deixa a mesma conta entrar por outro IP', function (): void {
+    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.10']);
+    exhaustAttempts('vitima@luxclin.app.br');
+
+    attemptLogin('vitima@luxclin.app.br', LOGIN_WAIT_PASSWORD)
+        ->assertStatus(429)
+        ->assertJsonPath('code', 'TOO_MANY_REQUESTS');
+
+    $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.7']);
+
+    attemptLogin('vitima@luxclin.app.br', LOGIN_WAIT_PASSWORD)
+        ->assertOk()
+        ->assertJsonStructure(['data' => ['access_token', 'refresh_token']]);
+});
+
+it('faz a conta esperar em qualquer IP depois de cinquenta erros espalhados por IPs dentro da janela', function (): void {
+    test()->freezeTime();
+
+    for ($i = 1; $i <= 50; $i++) {
         $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.$i]);
-        attemptLogin('vitima@luxclin.app.br');
+
+        attemptLogin('vitima@luxclin.app.br')
+            ->assertUnauthorized()
+            ->assertJsonPath('code', 'INVALID_CREDENTIALS');
+
+        test()->travel(3)->seconds();
     }
 
     $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.7']);
 
-    attemptLogin('vitima@luxclin.app.br')
+    attemptLogin('vitima@luxclin.app.br', LOGIN_WAIT_PASSWORD)
         ->assertStatus(429)
-        ->assertJsonPath('code', 'TOO_MANY_REQUESTS');
+        ->assertJsonPath('code', 'TOO_MANY_REQUESTS')
+        ->assertJsonMissingPath('data');
 });
 
 it('conta na mesma conta os erros escritos com caixa diferente no e-mail', function (): void {
