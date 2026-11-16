@@ -341,6 +341,7 @@ describe('privacidade', function (): void {
 
     it('não grava o hash da senha do pedido no histórico de atividades', function (): void {
         $pedido = portalLinkRequest($this->record);
+        $hash = (string) DB::table('portal_link_requests')->where('id', $pedido->id)->value('password_hash');
 
         Passport::actingAs($this->admin);
         $this->postJson(PORTAL_LINK_ENDPOINT."/{$pedido->id}/approve")->assertOk();
@@ -354,6 +355,7 @@ describe('privacidade', function (): void {
 
         expect($historico)->not->toBe('')
             ->and($historico)->not->toContain('password_hash')
-            ->and($historico)->not->toContain((string) DB::table('portal_link_requests')->where('id', $pedido->id)->value('password_hash'));
+            ->and($hash)->not->toBe('')
+            ->and($historico)->not->toContain($hash);
     });
 });
