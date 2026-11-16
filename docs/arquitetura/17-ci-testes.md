@@ -79,11 +79,18 @@ As duas metades são necessárias:
 O `Lint (Pint)` roda, em ordem:
 
 1. `./vendor/bin/pint --test --parallel --cache-file=.pint.cache`;
-2. `.env`, `key:generate` e `scribe:generate` com sqlite em memória e `APP_LOCALE=pt_BR`;
-3. o gate de deriva do `docs/api/openapi.yaml` e o `@redocly/cli@2.51.2 lint`;
-4. o upload do artefato `api-docs`, com `if: always()`.
+2. `composer audit --no-dev --locked --ignore-severity=low --ignore-severity=medium`;
+3. `.env`, `key:generate` e `scribe:generate` com sqlite em memória e `APP_LOCALE=pt_BR`;
+4. o gate de deriva do `docs/api/openapi.yaml` e o `@redocly/cli@2.51.2 lint`;
+5. o upload do artefato `api-docs`, com `if: always()`.
 
-Os passos da spec têm `if: ${{ !cancelled() && steps.install.outcome == 'success' }}` (e o gate e o
+**Audit das dependências.** O passo 2 lê o `composer.lock` (`--locked`), não o `vendor/`, e olha só as
+dependências de produção (`--no-dev`). Reprova o job em alerta high ou critical e, pelo padrão do
+`composer audit`, também em alerta sem severidade declarada e em pacote abandonado; low e medium só
+aparecem como ignorados na saída. Alerta sem versão corrigida, ou que só fecha com major novo, não é
+silenciado no workflow: entra em `config.audit.ignore` do `composer.json`, com o motivo. É o RNF-32.
+
+O audit e os passos da spec têm `if: ${{ !cancelled() && steps.install.outcome == 'success' }}` (e o gate e o
 linter dependem do `scribe:generate`). Assim, um Pint vermelho não esconde a deriva da spec: o job
 mostra os dois resultados na mesma rodada. O que a spec cobra e por que ela é gerada assim está no
 [documento 14](14-documentacao-da-api.md).

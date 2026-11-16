@@ -49,7 +49,7 @@ No fim da tarefa, uma rodada final de review lê o diff inteiro da branch, e a c
 
 O humano faz o push e decide quando abrir o PR para a `develop`; o assistente abre o PR e redige a descrição quando ele pede, e o merge é sempre do humano. No PR, o CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml)) roda:
 
-- `Lint (Pint)`: estilo do código e a spec da API, que não pode estar atrasada em relação ao código;
+- `Lint (Pint)`: estilo do código, alerta de segurança high ou critical nas dependências de produção e a spec da API, que não pode estar atrasada em relação ao código;
 - `Tests: shard 1/1` e `Tests + Coverage`: a suíte inteira com cobertura e os pisos de 80% no projeto e 90% nos recortes de agendamento e financeiro;
 - `SonarCloud Analysis`: análise estática e cobertura no SonarCloud, só em PR.
 

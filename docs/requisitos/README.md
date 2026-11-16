@@ -44,6 +44,7 @@ especificação ou foi entregue até aquela data.
 | 1.11 | 16/11/2026 | RF-14.01: nome e texto digitados entram no e-mail como texto; RF-02.06 e RF-03.01: troca de senha limitada por usuário e convites limitados a 50 por dia por clínica; RF-02.07: login de e-mail sem conta ou de conta inativa no mesmo tempo da senha errada; RF-03.03: quem edita a matriz só concede ou revoga permissão que tem; RF-08.04: listas do prontuário com até 50 itens; RNF-03, RNF-07, RNF-11 e RNF-25: tetos por conta, identificador não-UUID com `NOT_FOUND`, portões de clínica recusando usuário sem clínica, trava de configuração exigindo os módulos por plano e imagem que só sobe com `APP_ENV=production` |
 | 1.12 | 16/11/2026 | RF-06.01: excluir o paciente libera o CPF para uma ficha nova na clínica, e o paciente inativo continua ocupando o CPF; RF-11.01: o cadastro do portal com CPF de ficha ativa e de ficha excluída vira pedido de vínculo para a ativa, e a recusa continua quando a excluída é a única; RF-14.01: a versão em texto puro do e-mail mostra o texto digitado sem as barras do escape |
 | 1.13 | 16/11/2026 | RNF-01: sem as rotas `oauth/*` do Passport; RNF-03: o teto das rotas internas da feature store conta só a requisição com token válido; RNF-18: portas do ambiente de desenvolvimento só no loopback; RNF-25: rede de borda separada da rede do backend, php-fpm aceitando só o nginx, listener interno restrito à API versionada, à interna e ao health, publicação que sobe a pilha inteira quando o compose muda e actions fixadas por SHA |
+| 1.14 | 16/11/2026 | RNF-32: o CI audita as dependências PHP de produção pelo `composer.lock` e reprova alerta de severidade alta, crítica ou sem severidade e pacote abandonado; Laravel, Symfony, Guzzle, CommonMark, phpseclib, sodium_compat e Flysystem atualizados até o audit sair limpo |
 
 ## 1. Introdução
 
@@ -148,7 +149,7 @@ móvel nativo e integração com agendas externas.
 
 Situação das user stories: 15 Entregue.
 
-Requisitos não funcionais: 31, em [03-requisitos-nao-funcionais.md](03-requisitos-nao-funcionais.md): 29
+Requisitos não funcionais: 32, em [03-requisitos-nao-funcionais.md](03-requisitos-nao-funcionais.md): 30
 Entregue e 2 Em andamento (RNF-05, IP real do cliente provado na produção publicada; e RNF-25, destino
 do backup ligado e restauração provada na VPS).
 

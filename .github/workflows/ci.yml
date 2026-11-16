@@ -59,6 +59,11 @@ jobs:
       - name: Run Pint (lint)
         run: ./vendor/bin/pint --test --parallel --cache-file=.pint.cache
 
+      # Alerta sem severidade e pacote abandonado também reprovam: é o padrão do composer audit.
+      - name: Audit production dependencies
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: composer audit --no-dev --locked --ignore-severity=low --ignore-severity=medium
+
       - name: Copy .env
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: cp .env.example .env

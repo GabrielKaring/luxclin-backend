@@ -927,7 +927,7 @@ gitGraph
 
 ```mermaid
 flowchart TD
-    A(["PR para main/develop ou push na main<br/>concurrency: push novo no PR cancela<br/>a rodada anterior; a main nunca"]) --> B["Job: Lint (Pint)<br/>pint --test --parallel --cache-file<br/>spec: scribe:generate, deriva e redocly lint"]
+    A(["PR para main/develop ou push na main<br/>concurrency: push novo no PR cancela<br/>a rodada anterior; a main nunca"]) --> B["Job: Lint (Pint)<br/>pint --test --parallel --cache-file<br/>composer audit --no-dev --locked (high e critical)<br/>spec: scribe:generate, deriva e redocly lint"]
     A --> S["Job: Tests: shard 1/1<br/>shard.php plan e config da fatia<br/>(uma fatia só: o plano não depende de pesos)<br/>pest --parallel --processes=2<br/>--coverage-php e --log-teamcity"]
 
     S --> T["Job: Tests + Coverage (agregador)<br/>if: always(), exige needs.*.result == success<br/>shard.php verify: cada arquivo rodou uma vez<br/>phpcov merge → coverage.xml<br/>coverage.php check: 80 global,<br/>90 agendamento e 90 financeiro (--source)"]

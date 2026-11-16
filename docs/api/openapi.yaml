@@ -4088,7 +4088,7 @@ paths:
       operationId: refreshToken
       description: 'Renova o access token usando o refresh token'
       parameters: []
-      responses: {  }
+      responses: {}
       tags:
         - Autenticação
       requestBody:
@@ -5169,7 +5169,7 @@ paths:
       operationId: baixarExportaoDaListaDePacientes
       description: 'Entrega o CSV da exportação como anexo pacientes-AAAA-MM-DD.csv. Autorizado apenas pela assinatura da URL, com validade de 15 minutos; não aceita Bearer. Usada quando o disco não é S3, como em desenvolvimento'
       parameters: []
-      responses: {  }
+      responses: {}
       tags:
         - Clientes
       security: []
@@ -7602,7 +7602,7 @@ paths:
       operationId: servirDocumentoDoPaciente
       description: 'Entrega o binário do documento. Autorizado apenas pela assinatura da URL, com TTL curto; não aceita Bearer e não lista nada.'
       parameters: []
-      responses: {  }
+      responses: {}
       tags:
         - 'Documentos do paciente'
       security: []
@@ -9057,7 +9057,7 @@ paths:
       operationId: abrirConvite
       description: 'Troca o link do convite, ou o da confirmação do cadastro público, por uma sessão e informa o passo atual do cadastro. Na confirmação, cria antes a clínica em teste gratuito com o owner'
       parameters: []
-      responses: {  }
+      responses: {}
       tags:
         - Onboarding
       requestBody:
@@ -9080,7 +9080,7 @@ paths:
       operationId: reenviarConvite
       description: 'Emite um link novo para o owner cujo cadastro não foi concluído'
       parameters: []
-      responses: {  }
+      responses: {}
       tags:
         - Onboarding
       requestBody:
@@ -9103,7 +9103,7 @@ paths:
       operationId: definirSenhaDoOwner
       description: 'Primeiro passo do cadastro: a senha do owner'
       parameters: []
-      responses: {  }
+      responses: {}
       tags:
         - Onboarding
       requestBody:
@@ -9125,7 +9125,7 @@ paths:
       operationId: dadosDoOwner
       description: 'Segundo passo: nome, CPF e telefone de quem opera a clínica'
       parameters: []
-      responses: {  }
+      responses: {}
       tags:
         - Onboarding
       requestBody:
@@ -9157,7 +9157,7 @@ paths:
       operationId: dadosDaClnica
       description: 'Terceiro passo: razão social, CNPJ, telefone e endereço'
       parameters: []
-      responses: {  }
+      responses: {}
       tags:
         - Onboarding
       requestBody:
@@ -9224,7 +9224,7 @@ paths:
       operationId: preferncias
       description: 'Último passo: fuso, janela de funcionamento e remuneração por comissão'
       parameters: []
-      responses: {  }
+      responses: {}
       tags:
         - Onboarding
       requestBody:
@@ -13017,7 +13017,7 @@ paths:
       operationId: servirFotoClnica
       description: 'Entrega o binário da foto (original ou thumbnail). Autorizado apenas pela assinatura da URL, com TTL curto — não aceita Bearer e não lista nada.'
       parameters: []
-      responses: {  }
+      responses: {}
       tags:
         - Prontuário
       security: []
@@ -14578,7 +14578,7 @@ paths:
                       id: bill_3nd6qP0D6W1XT4S3pMWC2MeG
                     subscription:
                       id: subs_CG3AfeTHwpng5X6mGjhjRM3Q
-                  properties: {  }
+                  properties: {}
               required:
                 - id
                 - event
