@@ -609,7 +609,7 @@ describe('deploy.sh com a topologia do compose', function (): void {
         'sem carimbo' => [fn (string $vps) => File::delete("{$vps}/.compose-topology.sha256")],
     ]);
 
-    it('quando a pilha subida pela topologia nova reprova no health, volta app, worker e reverb à tag anterior, sai 6 e não grava o carimbo', function (): void {
+    it('quando a pilha subida pela topologia nova reprova no health, sobe a pilha inteira de novo na tag anterior, com --wait, sai 6 e não grava o carimbo', function (): void {
         $stamp = File::get("{$this->vps}/.compose-topology.sha256");
         File::append("{$this->vps}/docker-compose.prod.yml", "\n# rede nova\n");
 
@@ -619,7 +619,8 @@ describe('deploy.sh com a topologia do compose', function (): void {
         expect($result->exitCode())->toBe(6)
             ->and($ups)->toHaveCount(2)
             ->and(strstr($ups[0], '|', true))->toContain(' --wait')->not->toContain('--no-deps')
-            ->and($ups[1])->toStartWith('compose up -d --no-deps app worker reverb|')->toContain('|effective=old-sha|')
+            ->and(strstr($ups[1], '|', true))->toMatch('/^compose up -d( --[\w-]+)*$/')->toContain(' --wait')->not->toContain('--no-deps')
+            ->and($ups[1])->toContain('|effective=old-sha|')
             ->and(deployEnvValue($this->vps, 'BACKEND_TAG'))->toBe('old-sha')
             ->and(File::get("{$this->vps}/.compose-topology.sha256"))->toBe($stamp);
     });
