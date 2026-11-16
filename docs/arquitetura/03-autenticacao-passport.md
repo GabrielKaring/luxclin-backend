@@ -45,6 +45,17 @@ A solução do projeto chama o `AccessTokenController` do Passport **em memória
 requisição PSR-7 (`GuzzleHttp\Psr7\ServerRequest`) e invocando `issueToken()` diretamente. Sem
 rede, sem DNS, sem segundo ciclo de request — e o mesmo código do Passport processa o pedido.
 
+### As rotas `oauth/*` do Passport não existem
+
+O `AppServiceProvider::register()` chama `Passport::ignoreRoutes()`: o Passport não registra
+`oauth/token`, `oauth/token/refresh`, `oauth/authorize` nem `oauth/device*`, e `POST /oauth/token`
+responde `404 NOT_FOUND`. A troca de credencial por sessão passa só pela API versionada
+(`/api/v1/auth/*`, `/api/v1/onboarding/session` e `/api/v1/portal/register/confirm`), com os tetos
+de cada rota; o `issueToken()` em memória não depende de rota registrada. Com isso some também a
+chave `middleware` de `config/passport.php`, que só valia para o grupo dessas rotas. No nginx de
+produção, o listener interno 8080 também devolve `404` a qualquer caminho fora de `/api/v1/`,
+`/api/internal/` e `/api/health` ([`../deploy.md`](../deploy.md), seção 14.5).
+
 Pontos do fluxo no `AuthService`:
 
 - `OAuthServerException` e status ≠ 200 são convertidos em erro padronizado de credenciais
@@ -211,7 +222,7 @@ que as quatro têm é `expires_at`.
 
 `oauth_device_codes` também é varrida. Nenhum client do projeto tem `device_code` em `grant_types`,
 então na prática a tabela fica vazia — mas o grant **está ligado** no Passport, que o habilita por
-padrão e que nada aqui desliga, e as rotas `oauth/device*` estão registradas. Varrer a tabela desde
+padrão e que nada aqui desliga, ainda que as rotas `oauth/device*` não estejam registradas. Varrer a tabela desde
 já custa uma linha e não depende de alguém lembrar disso no dia em que o grant for usado.
 
 Linha com `expires_at` nulo nunca é candidata: ela não expira por definição.

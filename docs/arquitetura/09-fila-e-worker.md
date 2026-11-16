@@ -649,7 +649,8 @@ O que a LUX-99 entregou, item a item, com o caminho de cada um. A operação est
 2. **Redis e worker no `docker-compose.prod.yml`**, conforme a decisão 1: Redis **sem `ports`**, **com
    `requirepass`** interpolado da `REDIS_QUEUE_PASSWORD` (e o `-a` no healthcheck), AOF e volume
    `redis-data`; worker com a imagem do `app`, `command: worker`, `env_file: .env` e
-   `stop_grace_period: 70s`. Todos na rede `internal`.
+   `stop_grace_period: 70s`. Todos na rede `internal`, depois separada: hoje app, worker e Redis
+   ficam na rede `backend` ([`../deploy.md`](../deploy.md), seção 14.1).
 3. **Publicação** pelo `deploy/deploy.sh backend <tag>`: `pull`, `migrate --force` em container efêmero,
    `up -d --no-deps app worker`, espera do health e rollback de tag e config. Nenhum worker antigo
    sobrevive, e não há `artisan down`.

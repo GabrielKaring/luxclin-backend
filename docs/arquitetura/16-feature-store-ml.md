@@ -919,9 +919,12 @@ o bearer de serviço, **apaga o header `Authorization`** e reporta uma `OAuthSer
 chegaria vazio ao middleware que deveria conferi-lo, e cada leitura do serviço de ML viraria ruído no
 Sentry.
 
-O teto de requisições (`ML_INTERNAL_RATE_LIMIT_PER_MINUTE`, por tenant e por IP) vem **antes** da
-conferência do token, como no webhook do Resend: se o `401` não consumisse o balde, tentativa de
-adivinhação do segredo sairia de graça numa rota sem nenhum limite global atrás.
+O teto de requisições (`ML_INTERNAL_RATE_LIMIT_PER_MINUTE`, por tenant e por IP) vem **depois** da
+conferência do token: o `401` não consome balde. Com o teto na frente, uma rajada de token inválido
+com o `X-Tenant-Id` de uma clínica esgotava o balde dela e derrubava a leitura legítima do ML para
+essa clínica. A tentativa de adivinhar o segredo fica sem teto nesta camada; o que a contém é o
+alcance: a rota só é servida pelo listener 8080 do nginx, que não é publicado e que só se alcança de
+dentro da pilha, pelas redes `internal` e `backend` ([`../deploy.md`](../deploy.md), seção 14.5).
 
 ### Isolamento de tenant
 

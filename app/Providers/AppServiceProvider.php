@@ -151,6 +151,8 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        Passport::ignoreRoutes();
+
         $this->app->bind(ClientAlertRepositoryInterface::class, ClientAlertRepository::class);
         $this->app->bind(ClientNoteRepositoryInterface::class, ClientNoteRepository::class);
         $this->app->bind(ClientDocumentRepositoryInterface::class, ClientDocumentRepository::class);
