@@ -221,9 +221,16 @@ describe('aprovação', function (): void {
 
         app('auth')->forgetGuards();
 
-        $this->postJson('/api/v1/auth/login', ['email' => PORTAL_LINK_EMAIL, 'password' => PORTAL_LINK_PASSWORD])
+        $accessToken = $this->postJson('/api/v1/auth/login', ['email' => PORTAL_LINK_EMAIL, 'password' => PORTAL_LINK_PASSWORD])
             ->assertOk()
-            ->assertJsonPath('data.user.id', $this->record->id);
+            ->json('data.access_token');
+
+        app('auth')->forgetGuards();
+
+        $this->withToken($accessToken)
+            ->getJson('/api/v1/me')
+            ->assertOk()
+            ->assertJsonPath('data.id', $this->record->id);
     });
 });
 
