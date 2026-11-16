@@ -66,7 +66,8 @@ recuperar o acesso quando esqueço a senha, **para** usar o sistema sem interrup
    janela invalida a cadeia (`REFRESH_TOKEN_REUSED`).
 3. O botão de saída encerra a sessão; o usuário pode listar as sessões abertas e encerrar uma ou todas.
 4. "Esqueci minha senha" envia um link de 15 minutos, com intervalo mínimo entre pedidos.
-5. Tentativas de login em série são limitadas; acima do limiar de travamento, a conta trava e o desbloqueio
+5. Tentativas de login em série são limitadas por e-mail e IP, com um teto mais alto por e-mail somado
+   entre IPs, para que errar a senha de outro IP não faça o titular esperar; acima do limiar de travamento, a conta trava e o desbloqueio
    chega por e-mail. O travamento vem desligado por padrão e é ligado por configuração, porque depende de
    e-mail entregue.
 6. A troca de e-mail só é efetivada depois da confirmação no endereço novo.
@@ -87,6 +88,7 @@ recuperar o acesso quando esqueço a senha, **para** usar o sistema sem interrup
 | 27/08/2026 | Proteção do login contra tentativas em série |
 | 02/09/2026 | Limpeza dos tokens revogados e expirados; troca de rota com acesso vencido renova uma vez só |
 | 07/10/2026 | Troca de e-mail com confirmação no endereço novo |
+| 16/11/2026 | Espera do login contada por e-mail e IP, com teto mais alto por e-mail; conta inativa não usa nem renova token |
 | Concluída em | 07/10/2026 |
 
 ---
@@ -107,7 +109,8 @@ cada papel, **para** que cada pessoa veja e faça só o que lhe cabe na clínica
 4. Só o owner cria ou altera outro owner, e o papel de um owner não muda.
 5. O gestor registra a função, o registro profissional e os procedimentos de cada profissional, e as
    ausências que bloqueiam a agenda dele.
-6. Desativar um profissional devolve para revisão os agendamentos futuros dele, com o motivo.
+6. Desativar um usuário ou profissional encerra todas as sessões dele e devolve para revisão os
+   agendamentos futuros dele, com o motivo; reativar não devolve a sessão antiga.
 7. Quem atende é quem tem perfil profissional, qualquer que seja o papel; convidar ou promover alguém a
    profissional pela equipe cria o perfil, e o cadastro de profissional escolhe o papel da conta.
 8. O membro já desativado pode ser excluído: sai da equipe e da agenda, perde o acesso, e o histórico
@@ -127,6 +130,7 @@ cada papel, **para** que cada pessoa veja e faça só o que lhe cabe na clínica
 | 06/10/2026 | Matriz de permissões configurável por clínica, com trilha |
 | 21/10/2026 | Quem atende decidido pelo perfil profissional; papel escolhido no cadastro de profissional; convite e promoção pela equipe criam o perfil; listagem só com a equipe |
 | 22/10/2026 | Convite com a clínica e o papel, reenvio do convite e exclusão de membro inativo |
+| 16/11/2026 | Desativar usuário ou profissional encerra todas as sessões dele |
 | Concluída em | 22/10/2026 |
 
 ---
@@ -202,7 +206,8 @@ pacientes, **para** atender com o histórico e os cuidados de cada um à mão.
 
 **Critérios de aceite**
 
-1. Pacientes são cadastrados, editados, inativados e buscados por nome, telefone ou CPF; o paciente
+1. Pacientes são cadastrados, editados, inativados e buscados por nome, telefone ou CPF; inativar
+   encerra as sessões do paciente no portal; o paciente
    inativo, sem agendamento pela frente nem solicitação LGPD pendente, pode ser excluído, e o histórico
    continua com o nome dele.
 2. A identidade completa só aparece para quem tem a permissão de vê-la.
@@ -226,6 +231,7 @@ pacientes, **para** atender com o histórico e os cuidados de cada um à mão.
 | 25/09/2026 | Números, VIP, "paciente desde" e exportação em PDF na ficha |
 | 22/10/2026 | Exclusão de paciente inativo |
 | 26/10/2026 | Exportação da lista de pacientes em CSV com aviso em tempo real |
+| 16/11/2026 | Inativar o paciente encerra as sessões dele no portal |
 | Concluída em | 26/10/2026 |
 
 ---

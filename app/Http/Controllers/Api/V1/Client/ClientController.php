@@ -99,7 +99,7 @@ class ClientController extends Controller
         return response()->json(['data' => new ClientResource($updated)]);
     }
 
-    #[Endpoint('Inativar cliente', 'Inativa o cliente (is_active=false); não há exclusão definitiva')]
+    #[Endpoint('Inativar cliente', 'Inativa o cliente (is_active=false) e encerra todas as sessões dele no portal: o access token e o refresh token já emitidos deixam de valer. Não há exclusão definitiva')]
     #[Response([], status: 204)]
     public function destroy(Request $request, User $client): JsonResponse
     {

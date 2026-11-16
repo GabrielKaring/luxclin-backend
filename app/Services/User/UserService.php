@@ -9,6 +9,7 @@ use App\Exceptions\ResourceConflictException;
 use App\Models\User;
 use App\Notifications\InviteUserNotification;
 use App\Repositories\Contracts\PermissionAuditRepositoryInterface;
+use App\Repositories\Contracts\TokenRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Appointment\AppointmentReviewFlagging;
 use App\Services\Mail\DeliverabilityGuard;
@@ -31,6 +32,7 @@ class UserService
         private readonly InviteAuditLog $inviteAudit,
         private readonly MailConfigurationGuard $mailConfiguration,
         private readonly AccountDeletion $accountDeletion,
+        private readonly TokenRepositoryInterface $tokens,
     ) {}
 
     public function list(User $admin, ?string $search = null): LengthAwarePaginator
@@ -145,8 +147,8 @@ class UserService
     }
 
     /**
-     * Grava os atributos e o status; desativar manda os agendamentos futuros em aberto
-     * para revisão. Roda na transação de quem chama.
+     * Grava os atributos e o status; desativar encerra as sessões da conta e manda os
+     * agendamentos futuros em aberto para revisão. Roda na transação de quem chama.
      *
      * @param  array<string, mixed>  $attributes
      * @return int|null quantos foram para revisão, ou null quando a chamada não desativou
@@ -157,7 +159,13 @@ class UserService
 
         $this->users->update($user, [...$attributes, 'is_active' => $isActive]);
 
-        return $deactivating ? $this->reviewFlagging->flagForDeactivatedProfessional($user) : null;
+        if (! $deactivating) {
+            return null;
+        }
+
+        $this->tokens->revokeAllSessions($user->id);
+
+        return $this->reviewFlagging->flagForDeactivatedProfessional($user);
     }
 
     private function assertDeliverable(string $email): void

@@ -95,9 +95,9 @@ O processo tem dois passos, de propósito:
   titular anonimizado não entra mais no sistema: a anonimização desativa a conta, e o password
   grant recusa conta inativa (`User::validateForPassportPasswordGrant`); o e-mail vira um endereço
   `.invalid`; e, na mesma transação, todos os access e refresh tokens dele são revogados
-  (`TokenRepository::revokeAllSessions`, o mesmo da exclusão de conta). Sem essa revogação, o token
-  já emitido seguiria valendo até expirar e o refresh, que não confere `is_active`, renovaria a
-  sessão.
+  (`TokenRepository::revokeAllSessions`, o mesmo da exclusão de conta). A revogação é a primeira
+  barreira; atrás dela, o guard `api` não resolve conta inativa e a renovação recusa o refresh token
+  de conta inativa (documento 3, "Conta desativada não tem sessão").
 - **Pedido pendente segura a exclusão do paciente.** A exclusão lógica do paciente
   (`DELETE /clients/{client}/account`) é recusada com `409 RESOURCE_CONFLICT` ("O paciente tem
   solicitação LGPD pendente; atenda antes de excluir.") enquanto houver solicitação pendente dele,

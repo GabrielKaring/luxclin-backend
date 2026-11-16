@@ -5763,7 +5763,7 @@ paths:
     delete:
       summary: 'Inativar cliente'
       operationId: inativarCliente
-      description: 'Inativa o cliente (is_active=false); não há exclusão definitiva'
+      description: 'Inativa o cliente (is_active=false) e encerra todas as sessões dele no portal: o access token e o refresh token já emitidos deixam de valer. Não há exclusão definitiva'
       parameters: []
       responses:
         204:
@@ -11708,7 +11708,7 @@ paths:
     put:
       summary: 'Editar profissional'
       operationId: editarProfissional
-      description: 'Atualiza nome, função, registro, vínculos com procedimentos e status de quem atende na clínica, inclusive do próprio usuário. O e-mail não é editável. procedure_ids substitui os vínculos com procedimentos ativos (omitido remove todos) e preserva os vínculos com procedimentos inativos. is_active omitido mantém o status. Um corpo só com is_active muda apenas o status e preserva nome, função, registro e vínculos; com qualquer outro campo junto, a edição substitui todos os dados. Mudar o status do owner ou o próprio dá 403, e reenviar o status atual não conta como mudança. Desativar manda para revisão os agendamentos pendentes ou confirmados que ainda vão começar: voltam para pendente com o motivo em review_reason, e flagged_for_review diz quantos foram marcados. Reativar não os devolve. Usuário de outra clínica ou sem perfil profissional dá 404'
+      description: 'Atualiza nome, função, registro, vínculos com procedimentos e status de quem atende na clínica, inclusive do próprio usuário. O e-mail não é editável. procedure_ids substitui os vínculos com procedimentos ativos (omitido remove todos) e preserva os vínculos com procedimentos inativos. is_active omitido mantém o status. Um corpo só com is_active muda apenas o status e preserva nome, função, registro e vínculos; com qualquer outro campo junto, a edição substitui todos os dados. Mudar o status do owner ou o próprio dá 403, e reenviar o status atual não conta como mudança. Desativar encerra todas as sessões do usuário: o access token e o refresh token já emitidos deixam de valer, e reativar não os devolve. Desativar também manda para revisão os agendamentos pendentes ou confirmados que ainda vão começar: voltam para pendente com o motivo em review_reason, e flagged_for_review diz quantos foram marcados. Reativar não os devolve. Usuário de outra clínica ou sem perfil profissional dá 404'
       parameters: []
       responses:
         200:
@@ -14130,7 +14130,7 @@ paths:
     put:
       summary: 'Editar usuário'
       operationId: editarUsurio
-      description: 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário. Desativar manda para revisão os agendamentos pendentes ou confirmados do usuário que ainda vão começar: voltam para pendente com o motivo em review_reason. Reativar não os devolve. Com role professional, ou owner com is_professional verdadeiro, quem ainda não tem perfil profissional ganha o perfil (função e registro) e os vínculos com procedimentos na mesma transação, com as mesmas regras do cadastro de profissional; sem job_title responde 422 e nada é alterado. Quem já tem perfil não o tem alterado por aqui: job_title, council_registration e procedure_ids enviados são validados e ignorados. Com admin ou receptionist, esses campos e is_professional são ignorados sem validação. Rebaixar quem tem perfil mantém o perfil. O papel de um owner não pode ser alterado: enviar outro papel para um owner responde 403. Usuário de outra clínica ou cliente do portal responde 404'
+      description: 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário. Desativar encerra todas as sessões do usuário: o access token e o refresh token já emitidos deixam de valer, e reativar não os devolve. Desativar também manda para revisão os agendamentos pendentes ou confirmados do usuário que ainda vão começar: voltam para pendente com o motivo em review_reason. Reativar não os devolve. Com role professional, ou owner com is_professional verdadeiro, quem ainda não tem perfil profissional ganha o perfil (função e registro) e os vínculos com procedimentos na mesma transação, com as mesmas regras do cadastro de profissional; sem job_title responde 422 e nada é alterado. Quem já tem perfil não o tem alterado por aqui: job_title, council_registration e procedure_ids enviados são validados e ignorados. Com admin ou receptionist, esses campos e is_professional são ignorados sem validação. Rebaixar quem tem perfil mantém o perfil. O papel de um owner não pode ser alterado: enviar outro papel para um owner responde 403. Usuário de outra clínica ou cliente do portal responde 404'
       parameters: []
       responses:
         200:

@@ -7,6 +7,7 @@ namespace App\Providers;
 use App\Listeners\CountSentMail;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
+use App\OAuth\ActiveUserProvider;
 use App\OAuth\Grants\ClinicOnboardingGrant;
 use App\Policies\ProfessionalPolicy;
 use App\Repositories\Contracts\AppointmentActivityRepositoryInterface;
@@ -128,10 +129,12 @@ use App\Services\Queue\WorkerHeartbeatService;
 use App\Support\Credential;
 use App\Support\Email;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Queue\Failed\FailedJobProviderInterface;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
@@ -220,6 +223,7 @@ class AppServiceProvider extends ServiceProvider
 
         $this->trustBffProxy();
         $this->enableClinicOnboardingGrant();
+        $this->resolveOnlyActiveUsers();
         $this->limitLogin();
         $this->limitOnboardingResend();
         $this->limitPasswordReset();
@@ -535,6 +539,11 @@ class AppServiceProvider extends ServiceProvider
         $email = $request->input('email');
 
         return Email::fingerprint(is_string($email) ? $email : '');
+    }
+
+    private function resolveOnlyActiveUsers(): void
+    {
+        Auth::provider('active-eloquent', fn (Application $app, array $config): ActiveUserProvider => new ActiveUserProvider($app['hash'], $config['model']));
     }
 
     private function enableClinicOnboardingGrant(): void

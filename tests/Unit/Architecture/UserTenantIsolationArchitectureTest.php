@@ -40,6 +40,7 @@ const USER_ISOLATION_ALLOWED_CALLERS = [
     'app/Services/Appointment/AppointmentResourceReservation.php::lockProfessionalAndRooms->lockForUpdate' => 'trava profissional já conferido na clínica',
     'app/Services/Appointment/AppointmentReviewFlagging.php::flagOutsideSchedule->lockForNoKeyUpdate' => 'trava profissionais dos atendimentos da clínica',
     'app/Services/Appointment/AppointmentReviewFlagging.php::flagForDeactivatedProfessional->lockForNoKeyUpdate' => 'trava o profissional recebido como instância',
+    'app/Services/Auth/AuthService.php::rotate->find' => 'renovação: titular do refresh token',
     'app/Services/Auth/EmailChangeService.php::request->lockForUpdate' => 'troca de e-mail: o próprio usuário',
     'app/Services/Auth/EmailChangeService.php::resend->lockForUpdate' => 'troca de e-mail: o próprio usuário',
     'app/Services/Auth/EmailChangeService.php::resend->find' => 'troca de e-mail: o próprio usuário',

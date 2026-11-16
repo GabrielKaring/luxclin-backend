@@ -67,8 +67,9 @@ return [
     */
 
     'providers' => [
+        // O guard só resolve conta ativa: token de quem foi desativado deixa de autenticar.
         'users' => [
-            'driver' => 'eloquent',
+            'driver' => 'active-eloquent',
             'model' => env('AUTH_MODEL', User::class),
         ],
 
@@ -226,9 +227,12 @@ return [
     |--------------------------------------------------------------------------
     |
     | Duas camadas. A espera resolve o ataque real, que é volume: passando de
-    | `max_attempts` erros na janela, as tentativas são recusadas por um intervalo
-    | que dobra a cada nova espera, até `max_backoff_seconds`. O usuário legítimo
-    | volta sozinho depois de esperar.
+    | `max_attempts` erros na janela pelo mesmo e-mail e IP, as tentativas daquele
+    | IP são recusadas por um intervalo que dobra a cada nova espera, até
+    | `max_backoff_seconds`. O usuário legítimo volta sozinho depois de esperar,
+    | e quem erra de outro IP não o faz esperar. Contra o ataque espalhado por
+    | muitos IPs, `email_max_attempts` erros do mesmo e-mail na janela, somados
+    | entre IPs, abrem a espera da conta em qualquer IP.
     |
     | O travamento responde ao número de erros que já não parece esquecimento:
     | a conta deixa de autenticar e só volta definindo nova senha por e-mail. O
@@ -247,6 +251,7 @@ return [
         'max_backoff_seconds' => (int) env('AUTH_LOGIN_MAX_BACKOFF_SECONDS', 900),
         'lock_after_attempts' => (int) env('AUTH_LOGIN_LOCK_AFTER_ATTEMPTS', 20),
         'lock_enabled' => (bool) env('AUTH_LOGIN_LOCK_ENABLED', false),
+        'email_max_attempts' => (int) env('AUTH_LOGIN_EMAIL_MAX_ATTEMPTS', 50),
     ],
 
     /*

@@ -16,6 +16,7 @@ use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
+use App\Repositories\Contracts\TokenRepositoryInterface;
 use App\Services\Clinic\ClinicProfile;
 use App\Services\User\AccountDeletion;
 use App\Support\Cpf;
@@ -23,6 +24,7 @@ use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -37,6 +39,7 @@ class ClientService
         private readonly AppointmentRepositoryInterface $appointments,
         private readonly AccountDeletion $accountDeletion,
         private readonly DataSubjectRequestRepositoryInterface $dataSubjectRequests,
+        private readonly TokenRepositoryInterface $tokens,
     ) {}
 
     /** @return LengthAwarePaginator<int, ClientListItem> */
@@ -100,7 +103,13 @@ class ClientService
     {
         $this->ensureClientOfClinic($actor, $client);
 
-        return $this->clients->deactivate($client);
+        return DB::transaction(function () use ($client): User {
+            $deactivated = $this->clients->deactivate($client);
+
+            $this->tokens->revokeAllSessions($client->id);
+
+            return $deactivated;
+        });
     }
 
     public function deleteAccount(User $actor, User $client): void
