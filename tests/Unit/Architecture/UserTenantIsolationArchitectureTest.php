@@ -65,7 +65,6 @@ const USER_ISOLATION_ALLOWED_CALLERS = [
     'app/Services/Professional/ProfessionalAbsenceService.php::schedule->lockForUpdate' => 'trava o profissional já resolvido pelo binding',
     'app/Services/Professional/ProfessionalAbsenceService.php::reschedule->lockForUpdate' => 'trava o profissional já resolvido pelo binding',
     'app/Services/User/UserService.php::create->emailExistsIncludingTrashed' => 'e-mail único no sistema todo',
-    'app/Services/User/UserService.php::update->lockForNoKeyUpdate' => 'trava o usuário já resolvido pelo binding',
 ];
 
 interface UserIsolationFixtureRepository

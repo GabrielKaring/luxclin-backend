@@ -24,6 +24,8 @@ use Spatie\Permission\PermissionRegistrar;
 
 class UserService
 {
+    private const LAST_ADMIN_MESSAGE = 'A clínica deve ter ao menos 1 admin ativo.';
+
     public function __construct(
         private readonly UserRepositoryInterface $users,
         private readonly DeliverabilityGuard $deliverability,
@@ -125,10 +127,10 @@ class UserService
         app(PermissionRegistrar::class)->setPermissionsTeamId($admin->clinic_id);
 
         DB::transaction(function () use ($admin, $user, $name, $isActive, $role, $withinTransaction): void {
-            $this->users->lockForNoKeyUpdate([$user->id]);
+            $this->lockAndKeepAnActiveAdmin($user, $isActive, keepsAdminRole: ClinicRole::from($role)->keepsClinicAdministration());
             $previousRole = $user->load('roles')->getRoleNames()->first();
 
-            $this->updateWithActivation($user, ['name' => $name], $isActive);
+            $this->applyActivation($user, ['name' => $name], $isActive);
 
             $user->syncRoles([$role]);
 
@@ -154,8 +156,16 @@ class UserService
      */
     public function updateWithActivation(User $user, array $attributes, bool $isActive): ?int
     {
-        $this->assertNotLastAdmin($user, $isActive);
+        $this->lockAndKeepAnActiveAdmin($user, $isActive, keepsAdminRole: true);
 
+        return $this->applyActivation($user, $attributes, $isActive);
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function applyActivation(User $user, array $attributes, bool $isActive): ?int
+    {
         $deactivating = $user->is_active && ! $isActive;
 
         $this->users->update($user, [...$attributes, 'is_active' => $isActive]);
@@ -187,14 +197,24 @@ class UserService
         $invitee->notify(new InviteUserNotification($token, $invitee->email, $inviter->name, $inviter->clinic->name, $role));
     }
 
-    private function assertNotLastAdmin(User $user, bool $isActive): void
+    /**
+     * A linha do alvo é travada antes da trava de admins da clínica, em todo caminho, e a decisão
+     * usa o estado dela depois de travada: admin que outra requisição já desativou não conta.
+     */
+    private function lockAndKeepAnActiveAdmin(User $user, bool $isActive, bool $keepsAdminRole): void
     {
-        if ($isActive || ! $user->hasRole('admin') || ! $user->is_active) {
+        $this->users->lockInClinicAndRefresh($user->clinic_id, $user);
+
+        $losesAdmin = $user->is_active && $user->hasRole(ClinicRole::Admin->value) && (! $isActive || ! $keepsAdminRole);
+
+        if (! $losesAdmin) {
             return;
         }
 
+        $this->users->lockActiveAdminsForTransaction($user->clinic_id);
+
         if ($this->users->countActiveAdmins($user->clinic_id) <= 1) {
-            throw ValidationException::withMessages(['is_active' => 'A clínica deve ter ao menos 1 admin ativo.']);
+            throw ValidationException::withMessages([$isActive ? 'role' : 'is_active' => self::LAST_ADMIN_MESSAGE]);
         }
     }
 }

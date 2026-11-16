@@ -103,11 +103,28 @@ não é aceito). Papel diferente de `professional` dá acesso de equipe, por iss
 O `PUT /professionals/{id}` segue a mesma divisa. Editar o owner, nos dados ou nas ausências (que
 passam pelo mesmo gate `update-professional`), é gerir a conta de quem responde pela clínica, e a
 `ProfessionalPolicy::update` exige `users.manage` para isso: sem ela, 403 `FORBIDDEN`, sem gravar.
-Mudar o status do owner continua proibido a todos. Desativar o último admin ativo da clínica é
-recusado com 422 `VALIDATION_ERROR` em `is_active` ("A clínica deve ter ao menos 1 admin ativo."),
-pelo `PUT /professionals/{id}` (com o corpo só de status ou com o corpo completo) e pelo
-`PUT /users/{id}`: a checagem mora no `UserService::updateWithActivation`, por onde passam as duas
-rotas.
+Mudar o status do owner continua proibido a todos.
+
+**O último admin ativo.** A clínica não fica sem admin ativo. Perder o admin é ser desativado, pelo
+`PUT /professionals/{id}` (corpo só de status ou completo) ou pelo `PUT /users/{id}`, ou ser rebaixado
+pelo `PUT /users/{id}` para `receptionist` ou `professional`, mantendo-se ativo. Promover a `owner` não
+conta, porque o owner tem a matriz inteira: o papel que mantém a administração é decidido pelo
+`ClinicRole::keepsClinicAdministration()`. Se o alvo é o único admin ativo, a resposta é 422
+`VALIDATION_ERROR` com "A clínica deve ter ao menos 1 admin ativo." em `is_active` (desativação) ou em
+`role` (rebaixamento), sem gravar nada. A regra é
+uma só, no `UserService` (`lockAndKeepAnActiveAdmin`), chamada pelo `update` e pelo
+`updateWithActivation`, por onde passam as duas rotas. A ordem das travas é a mesma nos três caminhos,
+o que evita deadlock entre eles:
+
+1. a linha do alvo (`UserRepository::lockInClinicAndRefresh`), relida depois de travada: o admin que
+   outra requisição já desativou depois de ser lido conta como inativo, e desativá-lo de novo é sem
+   efeito, sem 422;
+2. só quando a chamada tira o admin de alguém ativo, uma trava consultiva do PostgreSQL por clínica
+   (`UserRepository::lockActiveAdminsForTransaction`), até o fim da transação, e então a contagem.
+
+Com a segunda trava, duas operações simultâneas sobre os dois únicos admins (duas desativações, ou
+um rebaixamento e uma desativação) se enfileiram, e a segunda conta já sem a primeira e recebe o
+422. Sem ela, cada uma contava dois admins ativos antes de a outra gravar, e as duas passavam.
 
 **Consequência das permissões.** Os padrões do `receptionist` não trazem `medical-records.*` nem
 `financial.view-own-commissions`. A recepcionista que atende aparece na agenda, mas não abre o
@@ -148,7 +165,11 @@ não atendeu, como o de outra clínica. A regra vale para a leitura e para a esc
 documentos. Os papéis padrão não mudam: owner e admin têm `full-access`, o `professional` só via
 os atendidos e a recepção não tem `medical-records.*`. Os alertas ficam de fora de propósito: a
 rota deles aceita `patients.edit` para a recepção gerenciar o alerta, e seguem o alcance do
-cadastro.
+cadastro. A URL assinada do arquivo (`GET /clinical/documents/{document}`) também fica fora: ela só é
+emitida pela listagem e pelo envio de documentos, que passam pela regra, e vale pela assinatura. O
+cadastro (`ClientService`) e o conteúdo clínico usam as mesmas duas checagens do `ClinicalAccess`
+(paciente da clínica e paciente atendido) e diferem só no que amplia o alcance: `patients.view` ou
+`full-access` no cadastro, só `full-access` no clínico.
 
 ## Rota decide por permissão, não por papel
 

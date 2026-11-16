@@ -108,8 +108,8 @@ cada papel, **para** que cada pessoa veja e faça só o que lhe cabe na clínica
 3. Cada permissão concedida ou revogada fica registrada com autor e data.
 4. Só o owner cria ou altera outro owner, e o papel de um owner não muda.
 5. O gestor registra a função, o registro profissional e os procedimentos de cada profissional, e as
-   ausências que bloqueiam a agenda dele. Editar o owner exige também gerir usuários, e o último admin
-   ativo não é desativado.
+   ausências que bloqueiam a agenda dele. Editar o owner, inclusive as ausências dele, exige também gerir
+   usuários, e o último admin ativo não é desativado nem rebaixado a recepcionista ou profissional.
 6. Desativar um usuário ou profissional encerra todas as sessões dele e devolve para revisão os
    agendamentos futuros dele, com o motivo; reativar não devolve a sessão antiga.
 7. Quem atende é quem tem perfil profissional, qualquer que seja o papel; convidar ou promover alguém a
@@ -132,7 +132,7 @@ cada papel, **para** que cada pessoa veja e faça só o que lhe cabe na clínica
 | 21/10/2026 | Quem atende decidido pelo perfil profissional; papel escolhido no cadastro de profissional; convite e promoção pela equipe criam o perfil; listagem só com a equipe |
 | 22/10/2026 | Convite com a clínica e o papel, reenvio do convite e exclusão de membro inativo |
 | 16/11/2026 | Desativar usuário ou profissional encerra todas as sessões dele |
-| 16/11/2026 | Editar o owner pelos profissionais exige gerir usuários; o último admin ativo não é desativado por ali |
+| 16/11/2026 | Editar o owner pelos profissionais, inclusive as ausências dele, exige gerir usuários; o último admin ativo não é desativado nem rebaixado, nem por operações simultâneas |
 | Concluída em | 22/10/2026 |
 
 ---

@@ -25,6 +25,11 @@ interface UserRepositoryInterface extends ScopedByClinic
     #[WithoutClinic('Trava profissionais já localizados na clínica, para serializar a escrita da agenda e da equipe.')]
     public function lockForNoKeyUpdate(array $ids): void;
 
+    /**
+     * Trava a linha até o fim da transação e recarrega o modelo com o estado que ela tem agora.
+     */
+    public function lockInClinicAndRefresh(string $clinicId, User $user): void;
+
     #[WithoutClinic('Login, Passport, reset de senha e convite partem do e-mail, que é único no sistema todo.')]
     public function findByEmail(string $email): ?User;
 
@@ -56,6 +61,11 @@ interface UserRepositoryInterface extends ScopedByClinic
 
     #[WithoutClinic('Grava no registro do próprio usuário autenticado.')]
     public function markSetupTourCompleted(string $id, CarbonInterface $at): ?CarbonInterface;
+
+    /**
+     * Serializa, até o fim da transação, quem conta e desativa os admins ativos da clínica.
+     */
+    public function lockActiveAdminsForTransaction(string $clinicId): void;
 
     public function countActiveAdmins(string $clinicId): int;
 

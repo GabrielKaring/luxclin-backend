@@ -20,14 +20,25 @@ class ClinicalAccess
 
     public function ensureCanAccessClient(User $actor, User $client): void
     {
+        $this->ensureClientOfClinic($actor, $client);
+
+        if (! $this->hasFullAccess($actor)) {
+            $this->ensureAttended($actor, $client);
+        }
+    }
+
+    /**
+     * Paciente de outra clínica, ou usuário que não é paciente, é indistinguível do inexistente.
+     */
+    public function ensureClientOfClinic(User $actor, User $client): void
+    {
         if ($client->clinic_id !== $actor->clinic_id || ! $client->hasRole('client')) {
             throw new NotFoundHttpException;
         }
+    }
 
-        if ($this->hasFullAccess($actor)) {
-            return;
-        }
-
+    public function ensureAttended(User $actor, User $client): void
+    {
         if (! $this->records->professionalHasAttended($actor->id, $client->id)) {
             throw new NotFoundHttpException;
         }
