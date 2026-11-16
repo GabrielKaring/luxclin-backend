@@ -254,6 +254,17 @@ test('a spec é gerada, conferida contra a versionada e validada mesmo com o Pin
     }
 });
 
+test('o Lint audita as dependências de produção pelo composer.lock e reprova só em alerta high ou critical', function () {
+    [, $job] = ciJobByName('Lint (Pint)');
+
+    $audits = array_values(array_filter($job['steps'], fn (array $step): bool => str_contains($step['run'] ?? '', 'composer audit')));
+    preg_match_all('/--ignore-severity[= ](\S+)/', $audits[0]['run'] ?? '', $ignored);
+
+    expect($audits)->toHaveCount(1)
+        ->and($audits[0]['run'])->toContain('--no-dev')->toContain('--locked')
+        ->and($ignored[1])->toEqualCanonicalizing(['low', 'medium']);
+});
+
 test('nenhum passo do Lint tem continue-on-error, então qualquer falha reprova o job', function () {
     [, $job] = ciJobByName('Lint (Pint)');
 
