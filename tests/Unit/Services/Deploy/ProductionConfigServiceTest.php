@@ -19,6 +19,7 @@ it('não aponta violação alguma fora de produção, mesmo com todas as chaves 
         'passport.private_key' => '',
         'passport.public_key' => '',
         'services.abacatepay.dev_mode' => true,
+        'billing.enforce_modules' => false,
     ]);
 
     expect(app(ProductionConfigService::class)->violations())->toBe([]);
@@ -38,6 +39,7 @@ it('aponta em produção só as chaves inseguras, deixando de fora as seguras', 
         'passport.private_key' => '-----BEGIN PRIVATE KEY-----',
         'passport.public_key' => '-----BEGIN PUBLIC KEY-----',
         'services.abacatepay.dev_mode' => false,
+        'billing.enforce_modules' => true,
     ]);
 
     expect(app(ProductionConfigService::class)->violations())

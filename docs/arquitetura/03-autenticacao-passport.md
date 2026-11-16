@@ -45,6 +45,17 @@ A solução do projeto chama o `AccessTokenController` do Passport **em memória
 requisição PSR-7 (`GuzzleHttp\Psr7\ServerRequest`) e invocando `issueToken()` diretamente. Sem
 rede, sem DNS, sem segundo ciclo de request — e o mesmo código do Passport processa o pedido.
 
+### As rotas `oauth/*` do Passport não existem
+
+O `AppServiceProvider::register()` chama `Passport::ignoreRoutes()`: o Passport não registra
+`oauth/token`, `oauth/token/refresh`, `oauth/authorize` nem `oauth/device*`, e `POST /oauth/token`
+responde `404 NOT_FOUND`. A troca de credencial por sessão passa só pela API versionada
+(`/api/v1/auth/*`, `/api/v1/onboarding/session` e `/api/v1/portal/register/confirm`), com os tetos
+de cada rota; o `issueToken()` em memória não depende de rota registrada. Com isso some também a
+chave `middleware` de `config/passport.php`, que só valia para o grupo dessas rotas. No nginx de
+produção, o listener interno 8080 também devolve `404` a qualquer caminho fora de `/api/v1/`,
+`/api/internal/` e `/api/health` ([`../deploy.md`](../deploy.md), seção 14.5).
+
 Pontos do fluxo no `AuthService`:
 
 - `OAuthServerException` e status ≠ 200 são convertidos em erro padronizado de credenciais
@@ -211,7 +222,7 @@ que as quatro têm é `expires_at`.
 
 `oauth_device_codes` também é varrida. Nenhum client do projeto tem `device_code` em `grant_types`,
 então na prática a tabela fica vazia — mas o grant **está ligado** no Passport, que o habilita por
-padrão e que nada aqui desliga, e as rotas `oauth/device*` estão registradas. Varrer a tabela desde
+padrão e que nada aqui desliga, ainda que as rotas `oauth/device*` não estejam registradas. Varrer a tabela desde
 já custa uma linha e não depende de alguém lembrar disso no dia em que o grant for usado.
 
 Linha com `expires_at` nulo nunca é candidata: ela não expira por definição.
@@ -330,15 +341,30 @@ São três camadas, da mais grossa para a mais fina, e cada uma existe porque a 
    o corpo não traz `email` — hashear string vazia jogaria toda requisição malformada no mesmo balde,
    e enchê-lo barraria o login de contas sem relação nenhuma.
 
-2. **Espera crescente por conta** (`LoginThrottleService`) — a política de verdade. Conta erros dentro
-   de uma janela (`attempt_window_seconds`, 15 min); ao bater o limiar (`max_attempts`, 5) o contador
-   é zerado e uma espera é aberta. O intervalo dobra **a cada espera aberta**, não a cada erro:
-   começa em `initial_backoff_seconds` (60s) e vai até `max_backoff_seconds` (900s). Com os padrões,
-   o 5º erro abre 60s, o 10º abre 120s, o 15º abre 240s e o 20º abre 480s — e o 20º erro cai por volta
-   dos 420s de espera acumulada, dentro da janela de 900s. Enquanto a espera corre, a tentativa é
-   recusada com `429` antes de ser contada, então errar durante a espera não acelera nada.
-   E-mail inexistente e senha errada contam igual e respondem igual: distinguir os dois entregaria
-   quais e-mails existem.
+2. **Espera crescente por e-mail e IP** (`LoginThrottleService`) — a política de verdade. Conta os
+   erros de um e-mail vindos do mesmo IP dentro de uma janela (`attempt_window_seconds`, 15 min); ao
+   bater o limiar (`max_attempts`, 5) o contador é zerado e uma espera é aberta **para aquele IP**. O
+   intervalo dobra **a cada espera aberta**, não a cada erro: começa em `initial_backoff_seconds`
+   (60s) e vai até `max_backoff_seconds` (900s). Com os padrões, o 5º erro abre 60s, o 10º abre 120s,
+   o 15º abre 240s e o 20º abre 480s — e o 20º erro cai por volta dos 420s de espera acumulada, dentro
+   da janela de 900s. Enquanto a espera corre, a tentativa é recusada com `429` antes de ser contada,
+   então errar durante a espera não acelera nada. E-mail inexistente e senha errada contam igual e
+   respondem igual: distinguir os dois entregaria quais e-mails existem. Respondem também no mesmo
+   tempo: `User::findForPassport` faz uma conferência de senha de fachada (`Hash::check` contra um
+   hash descartável, gerado uma vez com o custo do bcrypt configurado e guardado no cache) quando o
+   e-mail não tem conta, e `validateForPassportPasswordGrant` confere a senha antes do `is_active`,
+   então a conta inativa paga a mesma conferência que a senha errada.
+
+   A espera é do par e-mail e IP para que quem conhece um e-mail não faça o titular esperar errando a
+   senha de propósito: o titular entra por outro IP. Contra o ataque espalhado por muitos IPs há um
+   teto só por e-mail, bem mais alto: `email_max_attempts` (50, `AUTH_LOGIN_EMAIL_MAX_ATTEMPTS`) erros
+   na mesma janela, somados entre todos os IPs, abrem a espera da conta em qualquer IP, com o mesmo
+   intervalo dobrando. O IP é o da requisição (`request()->ip()`): o `X-Forwarded-For` mandado pelo
+   BFF só vale quando vem de um proxy confiável (`TrustProxies`, `app.trusted_proxies`).
+
+   Login bem-sucedido, nova senha e desbloqueio limpam tudo daquele e-mail, em todos os IPs. Como o
+   cache não lista chaves, as chaves por IP levam uma geração do e-mail, e limpar troca a geração: as
+   chaves antigas ficam órfãs e expiram sozinhas.
 
 3. **Travamento da conta** (`LoginLockService`) — depois de `lock_after_attempts` (20) erros, grava
    `login_locked_at` e manda ao dono um link de contexto próprio (`InvitationContext::LOGIN_LOCK`)
@@ -359,6 +385,11 @@ travamento. As recusas que acontecem **antes** da contagem não geram linha — 
 o 429 da espera vigente e o 401 da conta já travada — porque nelas nada de novo aconteceu além de
 repetir o que a linha anterior já registrou. A gravação é best-effort: falha ao gravar loga warning e
 não derruba o login, a espera nem o travamento.
+
+A troca de senha autenticada (`POST /api/v1/auth/change-password`) confere a senha atual e por isso
+também é alvo de tentativa em série com um token roubado: o limiter `password-change` a limita a 5
+por minuto e 10 por hora por usuário, com `429 TOO_MANY_REQUESTS` e `Retry-After`, além do teto
+`authenticated`.
 
 ## `email_verified_at` e a troca de e-mail
 
@@ -410,7 +441,8 @@ A redefinição de senha derruba a troca pendente (descarta o token e limpa `pen
 aviso mandado ao endereço antigo orienta quem não pediu a troca a redefinir a senha, e o link já
 enviado ao endereço novo não pode sobreviver a isso.
 
-Das travas do login (seção anterior), só a espera e o contador de erros são chaveados pelo e-mail:
+Das travas do login (seção anterior), só a espera e o contador de erros são chaveados pelo e-mail
+(a espera de origem, pelo e-mail com o IP):
 depois da troca, o que se acumulou no endereço antigo não acompanha o novo. O travamento é da conta
 (`users.login_locked_at`) e continua depois da troca. Como a confirmação descarta o link de
 desbloqueio, a saída de uma conta travada é o `/forgot-password` pelo endereço novo: a redefinição
@@ -422,3 +454,22 @@ As rotas autenticadas usam `auth:api` (guard do Passport). O middleware valida o
 resolve `$request->user('api')` — que é exatamente o usuário que o `HasTenantScope` (documento 2)
 e o `SetPermissionTeamId` (documento 4) consultam. Autenticação, tenancy e autorização se
 encaixam nessa ordem.
+
+### Conta desativada não tem sessão
+
+O provider `users` usa o driver `active-eloquent` (`App\OAuth\ActiveUserProvider`, registrado no
+`AppServiceProvider`): o guard só resolve o dono do token se a conta estiver ativa. Token de conta
+inativa responde `401 UNAUTHENTICATED` em qualquer rota `auth:api`, mesmo sem revogação. A busca por
+credencial, usada pelos links de convite e de senha, continua a do Eloquent. O nome do provider
+continua `users` porque é ele que os clients do Passport declaram em `oauth_clients.provider`.
+
+A renovação confere a mesma coisa antes de chamar o grant: o id do dono vem de dentro do refresh
+token (`RefreshTokenPayload`), e conta inativa ou excluída recebe `401 INVALID_CREDENTIALS`, como o
+token revogado.
+
+Desativar revoga todas as sessões da conta (`TokenRepositoryInterface::revokeAllSessions`) na mesma
+transação da desativação, nos três caminhos: `PUT /users/{user}` e os dois do
+`PUT /professionals/{professional}`, pelo `UserService::updateWithActivation`, e
+`DELETE /clients/{client}`, pelo `ClientService::deactivate`, que derruba a sessão do portal. Se a
+revogação falha, a desativação é desfeita e a resposta é erro do servidor. Reativar não devolve
+token antigo: quem foi reativado entra de novo pelo login.

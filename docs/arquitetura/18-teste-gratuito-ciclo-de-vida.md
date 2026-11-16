@@ -381,6 +381,11 @@ e as duas tabelas têm chave estrangeira `restrict` para `clinics`. O checkout p
 cujo prazo já venceu é descartado pela rotina da assinatura (`billing:process`, às 04:15 UTC), e a
 eliminação acontece na execução seguinte ([documento 19](19-assinatura-e-cobranca.md)).
 
+Por isso o `ClinicPurgeRepository` não apaga nada de cobrança (`clinic_subscriptions`,
+`billing_payments`, checkouts), e isso não é lacuna: a clínica que tem alguma dessas linhas não passa
+pelo `ClinicTrialService::isDueForPurge`, e a chave estrangeira `restrict` recusaria a eliminação se
+passasse. O pentest de 13/11/2026 apontou a ausência; ficou registrada aqui, sem correção.
+
 Dentro de uma transação, com a clínica relida sob lock e a condição conferida de novo:
 
 1. **Coleta os arquivos.** Caminho e disco de `clinical_record_photos` (original e miniatura), de

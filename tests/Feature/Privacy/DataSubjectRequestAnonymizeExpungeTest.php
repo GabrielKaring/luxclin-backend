@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\AppointmentStatus;
 use App\Enums\DataSubjectRequestStatus;
+use App\Enums\PortalLinkRequestStatus;
 use App\Models\Appointment;
 use App\Models\ClientAlert;
 use App\Models\ClientDocument;
@@ -12,6 +13,7 @@ use App\Models\Clinic;
 use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordPhoto;
 use App\Models\DataSubjectRequest;
+use App\Models\PortalLinkRequest;
 use App\Models\Procedure;
 use App\Models\User;
 use App\Repositories\Contracts\PrivacyAuditRepositoryInterface;
@@ -538,5 +540,33 @@ describe('expurgo do texto livre de nota e alerta do titular', function (): void
 
         expect(array_column($before, 'event'))->toBe(['created', 'updated'])
             ->and(expungeRawRows([$record->id]))->toBe($before);
+    });
+});
+
+describe('expurgo dos pedidos de vínculo do portal do titular', function (): void {
+    it('remove o nome, o e-mail e o telefone informados no portal dos logs de criação, decisão e exclusão dos pedidos do titular, mantendo ficha e situação', function (): void {
+        $pedido = PortalLinkRequest::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'client_id' => $this->client->id,
+            'name' => 'Marcela Quintino do Portal',
+            'email' => 'marcela.portal@exemplo.com',
+            'phone' => '(11) 97777-6666',
+        ]);
+        $pedido->update(['status' => PortalLinkRequestStatus::Rejected, 'decided_by' => $this->admin->id, 'decided_at' => now()]);
+
+        expect(expungeLogsOf($pedido->getMorphClass(), $pedido->id)->firstWhere('event', 'created')->properties->toJson())->toContain('marcela.portal@exemplo.com');
+
+        Passport::actingAs($this->admin);
+
+        $this->postJson("/api/v1/privacy/requests/{$this->request->id}/anonymize")->assertOk();
+
+        $logs = expungeLogsOf($pedido->getMorphClass(), $pedido->id);
+        $properties = $logs->map(fn (Activity $log): string => $log->properties->toJson(JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES))->implode("\n");
+
+        expect($logs->pluck('event')->all())->toBe(['created', 'updated', 'deleted'])
+            ->and($properties)->not->toContain('Marcela Quintino do Portal')
+            ->and($properties)->not->toContain('marcela.portal@exemplo.com')
+            ->and($properties)->not->toContain('(11) 97777-6666')
+            ->and($logs->firstWhere('event', 'deleted')->properties['old'])->toMatchArray(['client_id' => $this->client->id, 'status' => PortalLinkRequestStatus::Rejected->value]);
     });
 });

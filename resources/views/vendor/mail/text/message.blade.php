@@ -1,7 +1,8 @@
 @props(['clinicFooter' => null])
+@use('App\Support\MailMarkdown')
 <x-mail::layout>
 {{-- Body --}}
-{{ $slot }}
+{!! MailMarkdown::unescape((string) $slot) !!}
 
 {{-- Subcopy --}}
 @if (isset($subcopy) || ! $clinicFooter)

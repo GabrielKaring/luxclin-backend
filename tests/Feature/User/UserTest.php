@@ -254,6 +254,27 @@ it('PUT /api/v1/users/{id} retorna 422 ao desativar único admin', function (): 
     ])->assertForbidden(); // admin não pode editar a si mesmo
 });
 
+it('PUT /api/v1/users/{id} recusa com 422 a desativação do último admin ativo pelo owner, mantendo-o ativo', function (): void {
+    $owner = User::factory()->create(['clinic_id' => $this->clinic->id, 'is_active' => true]);
+    $owner->assignRole('owner');
+
+    Passport::actingAs($owner);
+
+    $this->putJson("/api/v1/users/{$this->admin->id}", [
+        'name' => 'Nome Trocado',
+        'role' => 'admin',
+        'is_active' => false,
+    ])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonPath('details.is_active', ['A clínica deve ter ao menos 1 admin ativo.']);
+
+    $this->admin->refresh();
+
+    expect($this->admin->is_active)->toBeTrue()
+        ->and($this->admin->name)->not->toBe('Nome Trocado');
+});
+
 it('PUT /api/v1/users/{id} retorna 404 para usuário de outra clínica', function (): void {
     $otherClinic = Clinic::factory()->create();
     app(PermissionRegistrar::class)->setPermissionsTeamId($otherClinic->id);

@@ -35,7 +35,7 @@ class ClientController extends Controller
         private readonly ClientService $clientService,
     ) {}
 
-    #[Endpoint('Listar clientes', 'Retorna clientes da clínica com paginação, busca (nome, CPF, telefone) e filtro por ativo. Quem tem patients.view ou medical-records.full-access recebe a clínica inteira; quem tem medical-records.view sem nenhuma das duas, como o profissional por padrão, recebe apenas os pacientes que já atendeu, com agendamento em andamento ou concluído, com os mesmos filtros e a mesma forma de item. Cada item traz os dados cadastrais e mais três campos: completed_sessions e last_visit contam só os atendimentos concluídos (a quantidade e o início do mais recente; cancelado e excluído não contam). is_new é true quando o primeiro atendimento concluído começou nos últimos 30 dias, ou, sem nenhum concluído, quando o cadastro é dos últimos 30 dias; a janela conta dias corridos no fuso da clínica, com o 30º dia antes de hoje incluído. Datas em ISO 8601 UTC. O detalhe do cliente não traz esses campos')]
+    #[Endpoint('Listar clientes', 'Retorna clientes da clínica com paginação, busca (nome, CPF, telefone) e filtro por ativo. A busca é parcial no nome e no telefone; no CPF, é parcial para quem tem patients.view-identity e, para os demais, que veem o CPF parcial, só casa com os 11 dígitos exatos. Quem tem patients.view ou medical-records.full-access recebe a clínica inteira; quem tem medical-records.view sem nenhuma das duas, como o profissional por padrão, recebe apenas os pacientes que já atendeu, com agendamento em andamento ou concluído, com os mesmos filtros e a mesma forma de item. Cada item traz os dados cadastrais e mais três campos: completed_sessions e last_visit contam só os atendimentos concluídos (a quantidade e o início do mais recente; cancelado e excluído não contam). is_new é true quando o primeiro atendimento concluído começou nos últimos 30 dias, ou, sem nenhum concluído, quando o cadastro é dos últimos 30 dias; a janela conta dias corridos no fuso da clínica, com o 30º dia antes de hoje incluído. Datas em ISO 8601 UTC. O detalhe do cliente não traz esses campos')]
     #[Response(['data' => [[
         'id' => '01a0d8d9-f71d-700c-a452-b58c820d3a2c',
         'full_name' => 'Bia Tamoio',
@@ -99,7 +99,7 @@ class ClientController extends Controller
         return response()->json(['data' => new ClientResource($updated)]);
     }
 
-    #[Endpoint('Inativar cliente', 'Inativa o cliente (is_active=false); não há exclusão definitiva')]
+    #[Endpoint('Inativar cliente', 'Inativa o cliente (is_active=false) e encerra todas as sessões dele no portal: o access token e o refresh token já emitidos deixam de valer. Não há exclusão definitiva')]
     #[Response([], status: 204)]
     public function destroy(Request $request, User $client): JsonResponse
     {
@@ -108,7 +108,7 @@ class ClientController extends Controller
         return response()->json(null, 204);
     }
 
-    #[Endpoint('Excluir paciente', 'Exclusão lógica do paciente já inativado, sem agendamento pendente ou confirmado pela frente e sem solicitação LGPD pendente: ele sai de Clientes, da agenda e dos seletores, não entra mais no portal (o login responde INVALID_CREDENTIALS) e tem as sessões e os links pendentes revogados. Agendamentos, prontuário e comissões continuam com o nome dele. O e-mail e o CPF continuam ocupados: recadastrar responde 422 no e-mail e 409 no CPF. Paciente de outra clínica, inexistente ou que não é cliente responde 404')]
+    #[Endpoint('Excluir paciente', 'Exclusão lógica do paciente já inativado, sem agendamento pendente ou confirmado pela frente e sem solicitação LGPD pendente: ele sai de Clientes, da agenda e dos seletores, não entra mais no portal (o login responde INVALID_CREDENTIALS) e tem as sessões e os links pendentes revogados. Agendamentos, prontuário e comissões continuam com o nome dele. O e-mail continua ocupado: recadastrar com ele responde 422. O CPF fica livre para uma ficha nova na clínica, que nasce sem o histórico da excluída. Paciente de outra clínica, inexistente ou que não é cliente responde 404')]
     #[Response([], status: 204)]
     #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => self::ACCESS_DENIED], status: 403, description: 'sem patients.delete')]
     #[Response(['error' => true, 'code' => 'NOT_FOUND', 'message' => 'Recurso não encontrado.'], status: 404, description: 'paciente de outra clínica, inexistente ou alvo que não é cliente')]

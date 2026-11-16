@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\V1\Client\ClientDocumentController;
 use App\Http\Controllers\Api\V1\Client\ClientExportController;
 use App\Http\Controllers\Api\V1\Client\ClientNoteController;
 use App\Http\Controllers\Api\V1\Client\MedicalRecordExportController;
+use App\Http\Controllers\Api\V1\Client\PortalLinkRequestController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -25,6 +26,9 @@ use Illuminate\Support\Facades\Route;
 | abertos: são o caminho para levar os prontuários embora. A exportação da
 | lista de pacientes fica fora do clinic.readable e do clinic.writable pelo
 | mesmo motivo, e só mostra a cada um os pedidos que ele mesmo fez.
+| Os pedidos de vínculo do portal (cadastro cujo CPF bateu com uma ficha sem
+| acesso) são do módulo client_portal do plano, checado antes da permissão, e
+| quem edita pacientes os aprova ou recusa.
 |
 */
 
@@ -53,3 +57,8 @@ Route::delete('/clients/{client}/documents/{id}', [ClientDocumentController::cla
 Route::put('/clients/{client}', [ClientController::class, 'update'])->middleware('permission:patients.edit');
 Route::delete('/clients/{client}', [ClientController::class, 'destroy'])->middleware('permission:patients.delete');
 Route::delete('/clients/{client}/account', [ClientController::class, 'destroyAccount'])->middleware('permission:patients.delete');
+Route::middleware(['plan.module:client_portal', 'permission:patients.edit'])->group(function (): void {
+    Route::get('/portal-link-requests', [PortalLinkRequestController::class, 'index']);
+    Route::post('/portal-link-requests/{id}/approve', [PortalLinkRequestController::class, 'approve'])->whereUuid('id');
+    Route::post('/portal-link-requests/{id}/reject', [PortalLinkRequestController::class, 'reject'])->whereUuid('id');
+});

@@ -10,6 +10,7 @@ const LOGIN_THROTTLE_ENV_KEYS = [
     'max_backoff_seconds' => 'AUTH_LOGIN_MAX_BACKOFF_SECONDS',
     'lock_after_attempts' => 'AUTH_LOGIN_LOCK_AFTER_ATTEMPTS',
     'lock_enabled' => 'AUTH_LOGIN_LOCK_ENABLED',
+    'email_max_attempts' => 'AUTH_LOGIN_EMAIL_MAX_ATTEMPTS',
 ];
 
 /**
@@ -90,6 +91,10 @@ it('parte de cinco tentativas em janela de quinze minutos, com espera de um a qu
         ->and($config['max_backoff_seconds'])->toBe(900);
 });
 
+it('parte de cinquenta erros por e-mail, somados entre IPs, para fazer a conta esperar', function (): void {
+    expect(loginThrottleConfig()['email_max_attempts'])->toBe(50);
+});
+
 it('parte de vinte tentativas para travar a conta', function (): void {
     expect(loginThrottleConfig()['lock_after_attempts'])->toBe(20);
 });
@@ -106,6 +111,7 @@ it('expõe as chaves de contagem e espera como inteiro', function (string $confi
     'initial_backoff_seconds',
     'max_backoff_seconds',
     'lock_after_attempts',
+    'email_max_attempts',
 ]);
 
 it('expõe a chave de travamento como booleano, e não como string', function (): void {
@@ -118,6 +124,12 @@ it('mantém o limiar de travamento acima do limiar de espera', function (): void
     $config = loginThrottleConfig();
 
     expect($config['lock_after_attempts'])->toBeGreaterThan($config['max_attempts']);
+});
+
+it('mantém o teto por e-mail acima do limiar de espera por e-mail e IP', function (): void {
+    $config = loginThrottleConfig();
+
+    expect($config['email_max_attempts'])->toBeGreaterThan($config['max_attempts']);
 });
 
 it('mantém o teto da espera igual ou acima da espera inicial', function (): void {
@@ -136,6 +148,7 @@ it('lê cada limiar da variável de ambiente correspondente', function (string $
     'espera inicial' => ['initial_backoff_seconds', 'AUTH_LOGIN_INITIAL_BACKOFF_SECONDS'],
     'teto da espera' => ['max_backoff_seconds', 'AUTH_LOGIN_MAX_BACKOFF_SECONDS'],
     'tentativas antes do travamento' => ['lock_after_attempts', 'AUTH_LOGIN_LOCK_AFTER_ATTEMPTS'],
+    'erros por e-mail antes da espera' => ['email_max_attempts', 'AUTH_LOGIN_EMAIL_MAX_ATTEMPTS'],
 ]);
 
 it('converte o valor textual do ambiente em booleano estrito no travamento', function (string $envValue, bool $expected): void {
@@ -160,4 +173,5 @@ it('documenta no .env.example o mesmo default que a configuração aplica', func
     'teto da espera' => ['max_backoff_seconds', 'AUTH_LOGIN_MAX_BACKOFF_SECONDS'],
     'tentativas antes do travamento' => ['lock_after_attempts', 'AUTH_LOGIN_LOCK_AFTER_ATTEMPTS'],
     'travamento habilitado' => ['lock_enabled', 'AUTH_LOGIN_LOCK_ENABLED'],
+    'erros por e-mail antes da espera' => ['email_max_attempts', 'AUTH_LOGIN_EMAIL_MAX_ATTEMPTS'],
 ]);

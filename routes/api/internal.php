@@ -26,7 +26,7 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::prefix('feature-store')
-    ->middleware(['throttle:internal-feature-store', 'feature-store.token'])
+    ->middleware(['feature-store.token', 'throttle:internal-feature-store'])
     ->group(function (): void {
         Route::get('/clients/{client}', [FeatureSnapshotController::class, 'show'])
             ->whereUuid('client')

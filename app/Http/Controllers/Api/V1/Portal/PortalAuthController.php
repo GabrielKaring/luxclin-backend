@@ -18,6 +18,10 @@ use Knuckles\Scribe\Attributes\Unauthenticated;
 #[Group('Portal do Cliente', 'Endpoints do portal self-service do paciente')]
 class PortalAuthController extends Controller
 {
+    private const PENDING_APPROVAL_STATUS = 'pending_approval';
+
+    private const PENDING_APPROVAL_MESSAGE = 'Recebemos seu cadastro. A clínica vai conferir seus dados e liberar o acesso ao portal; avisaremos por e-mail.';
+
     public function __construct(
         private readonly PortalRegistrationService $registration,
     ) {}
@@ -42,10 +46,11 @@ class PortalAuthController extends Controller
         ], 202);
     }
 
-    #[Endpoint('Confirmar registro do cliente', 'Troca o token do link de confirmação pela conta do cliente, com a senha definida aqui, e abre a sessão. Ficha da recepção na mesma clínica, com o CPF informado no cadastro e ainda sem e-mail e sem senha, é vinculada; sem ficha, a conta é criada. O link vale uma vez só.')]
+    #[Endpoint('Confirmar registro do cliente', 'Troca o token do link de confirmação pela conta do cliente, com a senha definida aqui. Sem ficha na clínica com o CPF informado no cadastro, a conta é criada e a sessão é aberta (201). Com ficha da recepção na mesma clínica, ativa, não removida e ainda sem e-mail e sem senha, a ficha não muda: o cadastro vira um pedido de vínculo que a equipe aprova ou recusa, e a resposta é 202, sem sessão; a senha definida aqui vale depois da aprovação, avisada por e-mail. Mais de um pedido pendente para a mesma ficha é aceito. O link vale uma vez só, nos dois casos.')]
     #[Unauthenticated]
     #[Response(['data' => ['user' => ['id' => '01900000-0000-7000-8000-000000000002', 'name' => 'Maria Souza', 'email' => 'maria.souza@email.com'], 'token_type' => 'Bearer', 'expires_in' => 3600, 'access_token' => 'string', 'refresh_token' => 'string', 'refresh_token_expires_in' => 604800]], status: 201)]
-    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['token' => ['Não foi possível concluir o cadastro com este link. Faça o cadastro de novo ou procure a clínica.']]], status: 422, description: 'Recusa única para token inexistente, vencido ou já usado, CPF cuja ficha já tem acesso ao portal, e-mail que ganhou conta depois do cadastro e clínica que deixou de aceitar cadastro. Senha fora da política responde em details.password.')]
+    #[Response(['data' => ['status' => 'pending_approval', 'message' => self::PENDING_APPROVAL_MESSAGE]], status: 202, description: 'O CPF tem ficha na clínica: o pedido de vínculo aguarda a aprovação da equipe, sem sessão.')]
+    #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['token' => ['Não foi possível concluir o cadastro com este link. Faça o cadastro de novo ou procure a clínica.']]], status: 422, description: 'Recusa única para token inexistente, vencido ou já usado, CPF cuja ficha já tem acesso ao portal ou está inativa, CPF cuja única ficha na clínica foi removida (havendo uma não removida, vale ela), e-mail que ganhou conta depois do cadastro e clínica que deixou de aceitar cadastro. Senha fora da política responde em details.password.')]
     #[Response(['error' => true, 'code' => 'TOO_MANY_REQUESTS', 'message' => 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'], status: 429, description: 'Mesmo teto de troca de credencial do /auth/set-password, por token e por IP. O cabeçalho Retry-After diz quantos segundos esperar.')]
     public function confirm(PortalRegisterConfirmRequest $request): JsonResponse
     {
@@ -54,8 +59,14 @@ class PortalAuthController extends Controller
             $request->validated('password'),
         );
 
+        if ($result->awaitsApproval()) {
+            return response()->json([
+                'data' => ['status' => self::PENDING_APPROVAL_STATUS, 'message' => self::PENDING_APPROVAL_MESSAGE],
+            ], 202);
+        }
+
         return response()->json([
-            'data' => array_merge(['user' => new UserResource($result['user'])], $result['tokens']),
+            'data' => array_merge(['user' => new UserResource($result->user)], $result->tokens),
         ], 201);
     }
 }

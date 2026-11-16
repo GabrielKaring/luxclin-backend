@@ -3,6 +3,12 @@
 # A conferência roda sobre a configuração já em cache, que é a que a aplicação vai servir.
 set -eu
 
+# Fora de production a conferência abaixo não confere nada; a imagem só sobe como produção.
+if [ "${APP_ENV:-}" != "production" ]; then
+    echo "APP_ENV precisa ser production para subir esta imagem." >&2
+    exit 1
+fi
+
 php artisan config:cache
 php artisan deploy:check-config
 php artisan route:cache

@@ -27,8 +27,8 @@ que saia de venda: o checkout e a troca recusam esse plano com `422` em `details
 - **`financial`**: comissões, relatórios financeiros, exportações financeiras, o extrato de comissões do
   profissional, o faturamento e o valor das faltas do mês no painel, e a comissão do dia e a do mês no
   painel do profissional (`today.commission_amount` e `month.commission_amount`, nulas sem o módulo).
-- **`client_portal`**: o autocadastro público do portal e as rotas autenticadas do paciente (perfil,
-  agenda, histórico). A LGPD do titular fica fora do módulo: os pedidos de privacidade não dependem de
+- **`client_portal`**: o autocadastro público do portal, as rotas autenticadas do paciente (perfil,
+  agenda, histórico) e a fila de pedidos de vínculo do portal da equipe (`/portal-link-requests`). A LGPD do titular fica fora do módulo: os pedidos de privacidade não dependem de
   plano.
 - **`predictive_analytics`**: `/analytics` e a materialização da feature store (`ml:build-features`).
 
@@ -61,7 +61,8 @@ paciente com conta no portal, e `essencial` caso contrário. Fora do teste ele �
 
 Ligada, cada clínica usa só os módulos do plano efetivo. Desligada, toda clínica tem os três. Ela vem
 da `BILLING_ENFORCE_MODULES`; ausente, vazia ou com valor que não é booleano, a chave liga só com
-`APP_ENV=production`. Esquecer a variável no servidor não libera módulo pago.
+`APP_ENV=production`. Esquecer a variável no servidor não libera módulo pago, e declará-la `false` em produção
+também não: a trava `deploy:check-config` recusa subir o container (`docs/deploy.md`, seção 14.2).
 
 A chave governa **só os módulos**. A régua de acesso (seção seguinte) vale com ela ligada ou desligada.
 

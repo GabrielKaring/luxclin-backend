@@ -6,6 +6,7 @@ use App\Repositories\Contracts\LoginAuditLogRepositoryInterface;
 use App\Services\Auth\AuthService;
 use App\Services\Auth\LoginThrottleService;
 use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Response;
 use Laravel\Passport\Http\Controllers\AccessTokenController;
 use Mockery\MockInterface;
@@ -37,7 +38,13 @@ function refusedLogins(string $email, int $times = 5): void
 
 function waitOf(string $email): int
 {
-    return app(LoginThrottleService::class)->remainingWaitSeconds($email);
+    try {
+        app(LoginThrottleService::class)->ensureNotWaiting($email, (string) request()->ip());
+    } catch (ThrottleRequestsException $e) {
+        return (int) $e->getHeaders()['Retry-After'];
+    }
+
+    return 0;
 }
 
 beforeEach(function (): void {

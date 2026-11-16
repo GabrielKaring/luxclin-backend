@@ -247,6 +247,19 @@ it('devolve 404 ao editar agendamento de outra clínica', function (): void {
     ]);
 });
 
+it('devolve 404 NOT_FOUND, e não erro de servidor, ao editar com identificador que não é UUID', function (): void {
+    Passport::actingAs($this->receptionist);
+
+    $this->putJson('/api/v1/appointments/nao-e-uuid', [
+        'professional_id' => $this->professional->id,
+        'procedure_id' => $this->procedure->id,
+        'room_id' => $this->room->id,
+        'starts_at' => '2026-09-10T10:00:00',
+    ])
+        ->assertNotFound()
+        ->assertJsonPath('code', 'NOT_FOUND');
+});
+
 // ─── Status no reagendamento ─────────────────────────────────────────────────
 
 it('devolve o agendamento confirmado para pendente quando o horário muda e desloca o término', function (): void {

@@ -7,11 +7,13 @@ use App\Models\Appointment;
 use App\Models\Clinic;
 use App\Models\Procedure;
 use App\Models\User;
+use App\Services\Pdf\Contracts\PdfRendererInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Laravel\Passport\Passport;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\FakePdfRenderer;
 
 uses(RefreshDatabase::class);
 
@@ -201,6 +203,24 @@ it('GET /api/v1/clients busca por nome, por CPF e por telefone ignorando a másc
         ->and($byPhone->json('data.0.full_name'))->toBe('Maria Souza');
 });
 
+it('GET /api/v1/clients só acha pelo CPF completo quem vê o CPF mascarado, e mantém a busca parcial por CPF para quem vê a identidade inteira', function (): void {
+    $patient = makeClient($this->clinic->id, ['name' => 'Maria Souza', 'cpf' => '52998224725', 'phone' => '48999990000']);
+    attendClient($this->clinic->id, $this->professional->id, $patient->id);
+
+    Passport::actingAs($this->professional);
+
+    $ids = fn (string $search): array => array_column($this->getJson('/api/v1/clients?search='.$search)->assertOk()->json('data'), 'id');
+
+    expect($ids('29982247'))->toBe([])
+        ->and($ids('52998224725'))->toBe([$patient->id])
+        ->and($ids('Souza'))->toBe([$patient->id])
+        ->and($ids('99999'))->toBe([$patient->id]);
+
+    Passport::actingAs($this->receptionist);
+
+    expect($ids('29982247'))->toBe([$patient->id]);
+});
+
 it('GET /api/v1/clients filtra apenas inativos', function (): void {
     makeClient($this->clinic->id, ['name' => 'Ativo', 'cpf' => '52998224725', 'is_active' => true]);
     makeClient($this->clinic->id, ['name' => 'Inativo', 'cpf' => '11144477735', 'email' => null, 'is_active' => false]);
@@ -270,6 +290,64 @@ it('POST /api/v1/clients retorna 422 (não 500) para e-mail de cliente excluído
     ])
         ->assertStatus(422)
         ->assertJsonPath('details.email', ['Este e-mail já está em uso.']);
+});
+
+describe('CPF de cliente excluído', function (): void {
+    beforeEach(function (): void {
+        $this->deleted = makeClient($this->clinic->id, ['cpf' => '52998224725', 'is_active' => false]);
+
+        Passport::actingAs($this->admin);
+
+        $this->deleteJson("/api/v1/clients/{$this->deleted->id}/account")->assertNoContent();
+    });
+
+    it('POST /api/v1/clients cria uma ficha nova com o CPF de cliente excluído, sem reaproveitar a excluída', function (): void {
+        $response = $this->postJson('/api/v1/clients', [
+            'full_name' => 'Maria Recadastrada',
+            'cpf' => CPF_A,
+            'birth_date' => '1990-05-20',
+            'phone' => '48999990000',
+            'gender' => 'female',
+        ])->assertCreated();
+
+        $created = User::query()->findOrFail($response->json('data.id'));
+
+        expect($created->id)->not->toBe($this->deleted->id)
+            ->and($created->cpf)->toBe('52998224725')
+            ->and($created->clinic_id)->toBe($this->clinic->id)
+            ->and(User::withTrashed()->findOrFail($this->deleted->id)->trashed())->toBeTrue();
+    });
+
+    it('PUT /api/v1/clients/{id} troca o CPF de outro cliente para o de cliente excluído', function (): void {
+        $other = makeClient($this->clinic->id, ['cpf' => '11144477735']);
+
+        $this->putJson("/api/v1/clients/{$other->id}", [
+            'full_name' => 'Outra Cliente',
+            'cpf' => CPF_A,
+            'birth_date' => '1990-05-20',
+            'phone' => '48999990000',
+            'gender' => 'female',
+        ])->assertOk();
+
+        expect($other->fresh()->cpf)->toBe('52998224725');
+    });
+});
+
+it('POST /api/v1/clients retorna 409 para o CPF de cliente inativo da clínica', function (): void {
+    makeClient($this->clinic->id, ['cpf' => '52998224725', 'is_active' => false]);
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson('/api/v1/clients', [
+        'full_name' => 'Duplicado do Inativo',
+        'cpf' => CPF_A,
+        'birth_date' => '1990-05-20',
+        'phone' => '48999990000',
+        'gender' => 'female',
+    ])
+        ->assertStatus(409)
+        ->assertJsonPath('code', 'RESOURCE_CONFLICT')
+        ->assertJsonPath('message', 'Já existe um cliente com este CPF nesta clínica.');
 });
 
 it('POST /api/v1/clients retorna 422 para CPF inválido', function (): void {
@@ -598,4 +676,34 @@ it('nega com 403 a lista e a ficha a quem tem só medical-records.full-access, s
 
     $this->getJson('/api/v1/clients')->assertForbidden()->assertJsonPath('code', 'FORBIDDEN');
     $this->getJson("/api/v1/clients/{$client->id}")->assertForbidden()->assertJsonPath('code', 'FORBIDDEN');
+});
+
+describe('papel com patients.view e medical-records.view, sem medical-records.full-access', function (): void {
+    beforeEach(function (): void {
+        $this->app->instance(PdfRendererInterface::class, new FakePdfRenderer);
+
+        Role::query()->where('clinic_id', $this->clinic->id)->where('name', 'receptionist')->sole()
+            ->givePermissionTo('medical-records.view');
+
+        $this->clinicalReader = $this->receptionist->fresh();
+    });
+
+    it('responde 404 ao conteúdo clínico do paciente que ele não atendeu e entrega o do paciente atendido', function (string $resource): void {
+        $attended = makeClient($this->clinic->id, ['cpf' => '52998224725']);
+        attendClient($this->clinic->id, $this->clinicalReader->id, $attended->id);
+        $notAttended = makeClient($this->clinic->id, ['cpf' => '11144477735']);
+        attendClient($this->clinic->id, $this->professional->id, $notAttended->id);
+
+        Passport::actingAs($this->clinicalReader);
+
+        $this->getJson("/api/v1/clients/{$notAttended->id}/{$resource}")
+            ->assertNotFound()
+            ->assertJsonPath('code', 'NOT_FOUND');
+
+        $this->getJson("/api/v1/clients/{$attended->id}/{$resource}")->assertOk();
+    })->with([
+        'PDF do prontuário' => ['medical-record.pdf'],
+        'anotações clínicas' => ['notes'],
+        'documentos' => ['documents'],
+    ]);
 });

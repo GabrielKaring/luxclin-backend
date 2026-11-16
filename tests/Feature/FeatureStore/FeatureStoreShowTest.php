@@ -176,17 +176,22 @@ it('serializa values como objeto vazio, não como lista, quando não há feature
         ->not->toContain('"values":[]');
 });
 
-it('estoura o teto de leitura por minuto mesmo em rajada de token inválido', function (): void {
+it('conta no teto de leitura da clínica só a requisição com token válido, e a rajada de token inválido não esgota o balde dela', function (): void {
     config(['ml.internal_rate_limit_per_minute' => 2]);
 
-    $attempt = fn (): TestResponse => featureStoreShow($this->client->id, [
+    $invalid = fn (): TestResponse => featureStoreShow($this->client->id, [
         'X-Tenant-Id' => $this->clinic->id,
         'Authorization' => 'Bearer token-errado',
     ]);
+    $valid = fn (): TestResponse => featureStoreShow($this->client->id, ['X-Tenant-Id' => $this->clinic->id]);
 
-    $attempt()->assertUnauthorized();
-    $attempt()->assertUnauthorized();
+    $invalid()->assertUnauthorized();
+    $invalid()->assertUnauthorized();
+    $invalid()->assertUnauthorized();
 
-    $attempt()->assertStatus(429)
+    $valid()->assertNotFound();
+    $valid()->assertNotFound();
+
+    $valid()->assertStatus(429)
         ->assertJson(['error' => true, 'code' => 'TOO_MANY_REQUESTS']);
 });

@@ -140,12 +140,41 @@ server {
     }
 }
 
-# API inteira para a rede interna (Next e serviço de ML). A porta não é publicada no compose.
+# API para a rede de borda: a versionada para o Next, a interna para o serviço de ML e o health para o
+# deploy. A porta não é publicada no compose.
 server {
     listen 8080;
     server_name _;
 
-    location / {
+    location /api/v1/ {
         include snippets/laravel-fastcgi.conf;
+    }
+
+    location /api/internal/ {
+        include snippets/laravel-fastcgi.conf;
+    }
+
+    location = /api/health {
+        include snippets/laravel-fastcgi.conf;
+    }
+
+    location / {
+        return 404;
+    }
+}
+
+# Caminho de app e worker até o serviço de ML, que fica só na rede de borda. A porta não é publicada,
+# e o filtro recusa quem chega pela internal.
+server {
+    listen 8001;
+    server_name _;
+
+    allow 10.74.0.0/24;
+    deny all;
+
+    location / {
+        set $ml_upstream http://ml:8001;
+        proxy_pass $ml_upstream;
+        proxy_http_version 1.1;
     }
 }

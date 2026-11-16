@@ -100,7 +100,7 @@ API, não do servidor, e valem na hora.
 ## Produção
 
 - **Serviço `reverb`** no `docker-compose.prod.yml`: a mesma imagem do `app`, papel `reverb` do
-  entrypoint, `env_file: .env`, rede `internal`, sem porta publicada e limite de 128M. As travas
+  entrypoint, `env_file: .env`, rede `backend`, sem porta publicada e limite de 128M. As travas
   de configuração do entrypoint (`config:cache`, `deploy:check-config`) rodam antes dele também.
 - **Publicação:** o `deploy.sh backend` recria `app`, `worker` e `reverb` juntos. Recriar derruba as
   conexões abertas; o cliente reconecta, e o que se perdeu no intervalo a consulta HTTP devolve.

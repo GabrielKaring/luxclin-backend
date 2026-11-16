@@ -38,6 +38,13 @@ especificação ou foi entregue até aquela data.
 | 1.5 | 05/11/2026 | RNF-31: a rota interna das unidades de avaliação responde sem depender das estatísticas do planner do PostgreSQL, e o histórico sintético do ML deixa de rodar `ANALYZE` depois da carga |
 | 1.6 | 06/11/2026 | RF-13.05: a rota de próximos procedimentos por paciente repassa a versão do modelo treinado por clínica quando o serviço de ML a serve, com recuo para o modelo de regras |
 | 1.7 | 13/11/2026 | RNF-25: a trava de configuração de produção recusa o gateway de pagamento em Dev Mode; RF-15.05 e RF-15.13: o evento `subscription.plan_changed` do gateway é conferido contra a troca pedida pela clínica e só registrado na trilha `billing`, com alerta ao operador na divergência (LUX-330) |
+| 1.8 | 16/11/2026 | RF-02.07: espera do login contada por e-mail e IP, com teto mais alto só por e-mail (`AUTH_LOGIN_EMAIL_MAX_ATTEMPTS`); RF-03.07 e RF-06.01: desativar usuário, profissional ou paciente encerra todas as sessões dele, e conta inativa não usa nem renova token |
+| 1.9 | 16/11/2026 | RF-06.02: quem vê o CPF mascarado só acha o paciente por CPF completo; RF-06.06, RF-06.07 e RF-06.09: notas, documentos e PDF do prontuário só para quem tem acesso total ao prontuário ou atendeu o paciente; RF-03.05 e RF-03.06: editar o owner pelos profissionais, inclusive as ausências dele, exige `users.manage`, e o último admin ativo não é desativado nem rebaixado a recepcionista ou profissional (422 em `is_active` ou em `role`; promovê-lo a owner é permitido), nem por duas operações simultâneas; RF-06.07: a URL assinada do documento fica fora da regra clínica |
+| 1.10 | 16/11/2026 | RF-11.01: o cadastro do portal com CPF de ficha existente vira pedido de vínculo (`202`, sem sessão e sem tocar a ficha), que quem edita pacientes aprova, liberando a ficha com o e-mail e a senha do cadastro, ou recusa; RF-03.05: a desativação e o rebaixamento do último admin apontam também a edição do usuário (`PUT /users/{user}`) |
+| 1.11 | 16/11/2026 | RF-14.01: nome e texto digitados entram no e-mail como texto; RF-02.06 e RF-03.01: troca de senha limitada por usuário e convites limitados a 50 por dia por clínica; RF-02.07: login de e-mail sem conta ou de conta inativa no mesmo tempo da senha errada; RF-03.03: quem edita a matriz só concede ou revoga permissão que tem; RF-08.04: listas do prontuário com até 50 itens; RNF-03, RNF-07, RNF-11 e RNF-25: tetos por conta, identificador não-UUID com `NOT_FOUND`, portões de clínica recusando usuário sem clínica, trava de configuração exigindo os módulos por plano e imagem que só sobe com `APP_ENV=production` |
+| 1.12 | 16/11/2026 | RF-06.01: excluir o paciente libera o CPF para uma ficha nova na clínica, e o paciente inativo continua ocupando o CPF; RF-11.01: o cadastro do portal com CPF de ficha ativa e de ficha excluída vira pedido de vínculo para a ativa, e a recusa continua quando a excluída é a única; RF-14.01: a versão em texto puro do e-mail mostra o texto digitado sem as barras do escape |
+| 1.13 | 16/11/2026 | RNF-01: sem as rotas `oauth/*` do Passport; RNF-03: o teto das rotas internas da feature store conta só a requisição com token válido; RNF-18: portas do ambiente de desenvolvimento só no loopback; RNF-25: rede de borda separada da rede do backend, php-fpm aceitando só o nginx, listener interno restrito à API versionada, à interna e ao health, publicação que sobe a pilha inteira quando o compose muda e actions fixadas por SHA |
+| 1.14 | 16/11/2026 | RNF-32: o CI audita as dependências PHP de produção pelo `composer.lock` e reprova alerta de severidade alta, crítica ou sem severidade e pacote abandonado; Laravel, Symfony, Guzzle, CommonMark, phpseclib, sodium_compat e Flysystem atualizados até o audit sair limpo |
 
 ## 1. Introdução
 
@@ -142,7 +149,7 @@ móvel nativo e integração com agendas externas.
 
 Situação das user stories: 15 Entregue.
 
-Requisitos não funcionais: 31, em [03-requisitos-nao-funcionais.md](03-requisitos-nao-funcionais.md): 29
+Requisitos não funcionais: 32, em [03-requisitos-nao-funcionais.md](03-requisitos-nao-funcionais.md): 30
 Entregue e 2 Em andamento (RNF-05, IP real do cliente provado na produção publicada; e RNF-25, destino
 do backup ligado e restauração provada na VPS).
 

@@ -7,6 +7,7 @@ namespace App\Notifications;
 use App\Enums\OperatorAlertType;
 use App\Notifications\Concerns\LogsDeliveryFailure;
 use App\Notifications\Messages\LuxMailMessage;
+use App\Support\MailMarkdown;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -37,10 +38,10 @@ class OperatorAlertNotification extends Notification implements ShouldBeEncrypte
             ->eyebrow('Alerta ao operador')
             ->preheader($this->description)
             ->greeting('Olá!')
-            ->line($this->description);
+            ->line(MailMarkdown::escape($this->description));
 
         foreach ($this->context as $key => $value) {
-            $message->line("{$key}: ".($value ?? '—'));
+            $message->line("{$key}: ".($value === null ? '—' : MailMarkdown::escape((string) $value)));
         }
 
         return $message->salutation('Luxclin');

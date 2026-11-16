@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace App\Services\Client;
 
 use App\Enums\ClientDocumentCategory;
-use App\Enums\PermissionName;
 use App\Models\ClientDocument;
 use App\Models\User;
 use App\Repositories\Contracts\ClientDocumentRepositoryInterface;
+use App\Services\Clinical\ClinicalAccess;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -29,7 +29,7 @@ class ClientDocumentService
 
     public function __construct(
         private readonly ClientDocumentRepositoryInterface $documents,
-        private readonly ClientService $clients,
+        private readonly ClinicalAccess $access,
     ) {}
 
     /**
@@ -37,7 +37,7 @@ class ClientDocumentService
      */
     public function list(User $actor, User $client): Collection
     {
-        $this->clients->find($actor, $client);
+        $this->access->ensureCanAccessClient($actor, $client);
 
         return $this->documents->forClient($actor->clinic_id, $client->id);
     }
@@ -49,7 +49,7 @@ class ClientDocumentService
      */
     public function upload(User $actor, User $client, array $data): ClientDocument
     {
-        $this->clients->find($actor, $client);
+        $this->access->ensureCanAccessClient($actor, $client);
 
         $file = $data['file'];
         $mime = (string) $file->getMimeType();
@@ -89,7 +89,7 @@ class ClientDocumentService
      */
     public function remove(User $actor, User $client, string $id): void
     {
-        $this->clients->find($actor, $client);
+        $this->access->ensureCanAccessClient($actor, $client);
 
         $document = $this->documents->findForClinic($actor->clinic_id, $id);
 
@@ -108,7 +108,7 @@ class ClientDocumentService
 
     public function canDelete(User $actor, ClientDocument $document): bool
     {
-        return $document->uploaded_by === $actor->id || $actor->can(PermissionName::MedicalRecordsFullAccess->value);
+        return $document->uploaded_by === $actor->id || $this->access->hasFullAccess($actor);
     }
 
     private function displayName(?string $name, UploadedFile $file): string

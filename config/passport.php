@@ -15,8 +15,6 @@ return [
 
     'guard' => 'web',
 
-    'middleware' => ['throttle:credential-exchange'],
-
     /*
     |--------------------------------------------------------------------------
     | Encryption Keys

@@ -1,0 +1,6 @@
+# Sobreposição só do nginx -t de deploy/lib.sh: o container da conferência sobe sem rede. Com as redes
+# do serviço, ele pediria o endereço fixo da backend, que o nginx no ar já ocupa.
+services:
+    nginx:
+        networks: !reset {}
+        network_mode: none

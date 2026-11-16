@@ -1,4 +1,5 @@
-# Pilha de produção numa VPS só. Só o nginx publica porta; o resto conversa pela rede interna.
+# Pilha de produção numa VPS só. Só o nginx publica porta; o resto conversa pelas duas redes internas:
+# a internal, da borda (nginx, web e ml), e a backend (nginx, app, worker, reverb, pgsql e redis).
 # Na VPS o arquivo mantém este nome, ao lado do .env, do web.env, do ml.env e de uma cópia da árvore
 # docker/ (as montagens do nginx e do Postgres saem dela): todo comando leva -f docker-compose.prod.yml.
 # A interpolação lê o .env ao lado deste arquivo, que é o mesmo .env do backend: DB_PASSWORD e
@@ -28,8 +29,11 @@ services:
             - './docker/nginx/snippets:/etc/nginx/snippets:ro'
             - 'letsencrypt:/etc/letsencrypt:ro'
             - 'certbot-webroot:/var/www/certbot:ro'
+        # O endereço fixo na backend é o único cliente que o php-fpm aceita (docker/prod/php-fpm.conf).
         networks:
-            - internal
+            internal: {}
+            backend:
+                ipv4_address: 10.74.0.10
         depends_on:
             - app
             - web
@@ -44,8 +48,11 @@ services:
         command: app
         restart: unless-stopped
         env_file: .env
+        # O ML fica na rede de borda: o caminho até ele é o listener 8001 do nginx.
+        environment:
+            ML_SERVICE_URL: 'http://nginx:8001'
         networks:
-            - internal
+            - backend
         depends_on:
             pgsql:
                 condition: service_healthy
@@ -63,8 +70,11 @@ services:
         restart: unless-stopped
         stop_grace_period: 70s
         env_file: .env
+        # O ML fica na rede de borda: o caminho até ele é o listener 8001 do nginx.
+        environment:
+            ML_SERVICE_URL: 'http://nginx:8001'
         networks:
-            - internal
+            - backend
         depends_on:
             pgsql:
                 condition: service_healthy
@@ -77,14 +87,14 @@ services:
         logging: *logging
 
     # Servidor de WebSocket. O navegador chega pelo nginx (wss no host da API, só em /app/); app e
-    # worker publicam direto em reverb:8080 pela rede interna.
+    # worker publicam direto em reverb:8080 pela rede backend.
     reverb:
         image: 'ghcr.io/gabrielkaring/luxclin-backend:${BACKEND_TAG:?defina BACKEND_TAG}'
         command: reverb
         restart: unless-stopped
         env_file: .env
         networks:
-            - internal
+            - backend
         deploy:
             resources:
                 limits:
@@ -106,7 +116,7 @@ services:
             - 'pgsql-data:/var/lib/postgresql/data'
             - './docker/postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro'
         networks:
-            - internal
+            - backend
         healthcheck:
             test: ['CMD', 'pg_isready', '-q', '-d', '${DB_DATABASE}', '-U', '${DB_USERNAME}']
             interval: 10s
@@ -135,7 +145,7 @@ services:
         volumes:
             - 'redis-data:/data'
         networks:
-            - internal
+            - backend
         healthcheck:
             test: ['CMD', 'redis-cli', '-a', '${REDIS_QUEUE_PASSWORD}', '--no-auth-warning', 'ping']
             interval: 10s
@@ -181,9 +191,10 @@ services:
             - 'certbot-webroot:/var/www/certbot'
         logging: *logging
 
-# Sub-rede fixa fora dos pools padrão do Docker. Os containers recebem endereço só na metade de
+# Sub-redes fixas fora dos pools padrão do Docker. Os containers recebem endereço só na metade de
 # cima (ip_range), e o gateway .1 fica de fora: é por ele que entra o cliente que o docker-proxy
-# encaminha (IPv6, loopback). TRUSTED_PROXIES confia exatamente no ip_range.
+# encaminha (IPv6, loopback). TRUSTED_PROXIES confia exatamente no ip_range da internal. Na backend, a
+# metade de baixo guarda o endereço fixo do nginx, que nenhum outro container recebe.
 networks:
     internal:
         driver: bridge
@@ -192,6 +203,13 @@ networks:
                 - subnet: 10.73.0.0/24
                   ip_range: 10.73.0.128/25
                   gateway: 10.73.0.1
+    backend:
+        driver: bridge
+        ipam:
+            config:
+                - subnet: 10.74.0.0/24
+                  ip_range: 10.74.0.128/25
+                  gateway: 10.74.0.1
 
 volumes:
     pgsql-data:

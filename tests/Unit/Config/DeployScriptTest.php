@@ -85,6 +85,12 @@ afterEach(function (): void {
     File::deleteDirectory($this->sandbox);
 });
 
+function publishedTopology(string $vps): void
+{
+    File::copy(base_path('docker-compose.prod.yml'), "{$vps}/docker-compose.prod.yml");
+    File::put("{$vps}/.compose-topology.sha256", hash_file('sha256', "{$vps}/docker-compose.prod.yml")."\n");
+}
+
 function runDeploy(string $vps, string $fake, array $args, array $scenario = [], string $stdin = ''): ProcessResult
 {
     return deployProcess($vps, $fake, $args, $scenario, $stdin)->run();
@@ -195,6 +201,10 @@ describe('write-env.sh', function (): void {
 });
 
 describe('deploy.sh', function (): void {
+    beforeEach(function (): void {
+        publishedTopology($this->vps);
+    });
+
     it('recusa a chamada com exit 2 antes de falar com o docker: :dataset', function (array $args, string $stdin): void {
         $result = runDeploy($this->vps, $this->fake, $args, stdin: $stdin);
 
@@ -238,8 +248,11 @@ describe('deploy.sh', function (): void {
             ->and($calls[6])->toContain('|effective=new-sha|env_file=new-sha|')
             ->and($calls[8])->toContain('|effective=new-sha|env_file=new-sha|')
             ->and(trim(File::get("{$this->vps}/.nginx-config.sha256")))->not->toBe('')
-            ->and(array_filter($calls, fn (string $call): bool => ! str_starts_with($call, 'log')))
+            ->and(array_filter($calls, fn (string $call): bool => ! str_starts_with($call, 'log') && ! str_starts_with($call, 'compose run --rm --no-deps -T nginx nginx -t|')))
             ->each->toEndWith('|compose_file=docker-compose.prod.yml')
+            ->and(array_values(array_filter($calls, fn (string $call): bool => str_starts_with($call, 'compose run --rm --no-deps -T nginx nginx -t|'))))
+            ->toHaveCount(1)
+            ->each->toEndWith('|compose_file=docker-compose.prod.yml:deploy/nginx-check.compose.yml')
             ->and(deployEnvValue($this->vps, 'BACKEND_TAG'))->toBe('new-sha')
             ->and(deployEnvValue($this->vps, 'SENTRY_RELEASE'))->toBe('new-sha')
             ->and(deployEnvValue($this->vps, 'APP_KEY'))->toBe('base64:server')
@@ -552,5 +565,63 @@ describe('deploy.sh', function (): void {
         expect($result->exitCode())->toBe(3)
             ->and(fakeDockerCalls($this->fake))->toBe([])
             ->and(File::get("{$this->vps}/.env"))->toBe(DEPLOY_SERVER_ENV);
+    });
+});
+
+function backendStackUps(string $fake): array
+{
+    return array_values(array_filter(
+        fakeDockerCalls($fake),
+        fn (string $call): bool => str_starts_with($call, 'compose up') && preg_match('/^compose up .*--force-recreate.* nginx\|/', $call) !== 1,
+    ));
+}
+
+describe('deploy.sh com a topologia do compose', function (): void {
+    beforeEach(function (): void {
+        publishedTopology($this->vps);
+    });
+
+    it('quando o compose mudou desde o carimbo, sobe a pilha inteira uma vez com --wait no lugar da recriação de app, worker e reverb, grava o carimbo depois do health, e a publicação seguinte volta a recriar só os três: :dataset', function (Closure $change): void {
+        $change($this->vps);
+
+        $result = runDeploy($this->vps, $this->fake, ['backend', 'new-sha']);
+        $ups = backendStackUps($this->fake);
+        $commands = fakeDockerCommands($this->fake);
+        $upAt = array_search(strstr($ups[0] ?? '', '|', true), $commands, true);
+        $healthAt = array_search('compose exec -T nginx curl -sS -o /dev/null -w %{http_code} --max-time 5 http://127.0.0.1:8080/api/health', $commands, true);
+
+        expect($result->exitCode())->toBe(0)
+            ->and($ups)->toHaveCount(1)
+            ->and(strstr($ups[0], '|', true))->toMatch('/^compose up -d( --[\w-]+)*$/')->toContain(' --wait')
+            ->and($ups[0])->toContain('|effective=new-sha|env_file=new-sha|')
+            ->and($healthAt)->toBeGreaterThan($upAt)
+            ->and(trim(File::get("{$this->vps}/.compose-topology.sha256")))->toBe(hash_file('sha256', "{$this->vps}/docker-compose.prod.yml"));
+
+        File::delete("{$this->fake}/calls.log");
+
+        $next = runDeploy($this->vps, $this->fake, ['backend', 'newer-sha'], ['FAKE_HEALTHY_TAGS' => 'newer-sha']);
+
+        expect($next->exitCode())->toBe(0)
+            ->and(array_map(fn (string $call): string => strstr($call, '|', true), backendStackUps($this->fake)))
+            ->toBe(['compose up -d --no-deps app worker reverb']);
+    })->with([
+        'compose alterado' => [fn (string $vps) => File::append("{$vps}/docker-compose.prod.yml", "\n# rede nova\n")],
+        'sem carimbo' => [fn (string $vps) => File::delete("{$vps}/.compose-topology.sha256")],
+    ]);
+
+    it('quando a pilha subida pela topologia nova reprova no health, sobe a pilha inteira de novo na tag anterior, com --wait, sai 6 e não grava o carimbo', function (): void {
+        $stamp = File::get("{$this->vps}/.compose-topology.sha256");
+        File::append("{$this->vps}/docker-compose.prod.yml", "\n# rede nova\n");
+
+        $result = runDeploy($this->vps, $this->fake, ['backend', 'bad-sha'], ['FAKE_HEALTHY_TAGS' => 'old-sha']);
+        $ups = backendStackUps($this->fake);
+
+        expect($result->exitCode())->toBe(6)
+            ->and($ups)->toHaveCount(2)
+            ->and(strstr($ups[0], '|', true))->toContain(' --wait')->not->toContain('--no-deps')
+            ->and(strstr($ups[1], '|', true))->toMatch('/^compose up -d( --[\w-]+)*$/')->toContain(' --wait')->not->toContain('--no-deps')
+            ->and($ups[1])->toContain('|effective=old-sha|')
+            ->and(deployEnvValue($this->vps, 'BACKEND_TAG'))->toBe('old-sha')
+            ->and(File::get("{$this->vps}/.compose-topology.sha256"))->toBe($stamp);
     });
 });

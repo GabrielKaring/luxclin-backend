@@ -100,6 +100,32 @@ O `POST /professionals` cria a conta com o papel de `role` (`professional` quand
 não é aceito). Papel diferente de `professional` dá acesso de equipe, por isso a
 `ProfessionalPolicy::create` exige também `users.manage`, além do `professionals.manage` da rota.
 
+O `PUT /professionals/{id}` segue a mesma divisa. Editar o owner, nos dados ou nas ausências (que
+passam pelo mesmo gate `update-professional`), é gerir a conta de quem responde pela clínica, e a
+`ProfessionalPolicy::update` exige `users.manage` para isso: sem ela, 403 `FORBIDDEN`, sem gravar.
+Mudar o status do owner continua proibido a todos.
+
+**O último admin ativo.** A clínica não fica sem admin ativo. Perder o admin é ser desativado, pelo
+`PUT /professionals/{id}` (corpo só de status ou completo) ou pelo `PUT /users/{id}`, ou ser rebaixado
+pelo `PUT /users/{id}` para `receptionist` ou `professional`, mantendo-se ativo. Promover a `owner` não
+conta, porque o owner tem a matriz inteira: o papel que mantém a administração é decidido pelo
+`ClinicRole::keepsClinicAdministration()`. Se o alvo é o único admin ativo, a resposta é 422
+`VALIDATION_ERROR` com "A clínica deve ter ao menos 1 admin ativo." em `is_active` (desativação) ou em
+`role` (rebaixamento), sem gravar nada. A regra é
+uma só, no `UserService` (`lockAndKeepAnActiveAdmin`), chamada pelo `update` e pelo
+`updateWithActivation`, por onde passam as duas rotas. A ordem das travas é a mesma nos três caminhos,
+o que evita deadlock entre eles:
+
+1. a linha do alvo (`UserRepository::lockInClinicAndRefresh`), relida depois de travada: o admin que
+   outra requisição já desativou depois de ser lido conta como inativo, e desativá-lo de novo é sem
+   efeito, sem 422;
+2. só quando a chamada tira o admin de alguém ativo, uma trava consultiva do PostgreSQL por clínica
+   (`UserRepository::lockActiveAdminsForTransaction`), até o fim da transação, e então a contagem.
+
+Com a segunda trava, duas operações simultâneas sobre os dois únicos admins (duas desativações, ou
+um rebaixamento e uma desativação) se enfileiram, e a segunda conta já sem a primeira e recebe o
+422. Sem ela, cada uma contava dois admins ativos antes de a outra gravar, e as duas passavam.
+
 **Consequência das permissões.** Os padrões do `receptionist` não trazem `medical-records.*` nem
 `financial.view-own-commissions`. A recepcionista que atende aparece na agenda, mas não abre o
 prontuário nem vê a própria comissão até a clínica liberar essas permissões para o papel em
@@ -124,9 +150,26 @@ passou a abrir o painel do profissional (`/dashboard/professional`) por ter a ma
 já podia atuar como profissional; e o `GET /clients` passou de `patients.view` para
 `patients.view|medical-records.view`, e quem só tem a segunda, como o profissional, lista apenas os
 pacientes que já atendeu, com agendamento em andamento ou concluído. `medical-records.full-access`
-amplia esse alcance para a clínica inteira, como `patients.view`, na lista e na ficha (detalhe,
-agendamentos, resumo, alertas, notas, documentos e PDF do prontuário), mas não abre a rota sozinho:
-sem `patients.view` nem `medical-records.view`, a resposta é 403.
+amplia esse alcance para a clínica inteira, como `patients.view`, na lista e no cadastro (detalhe,
+agendamentos, resumo e alertas), mas não abre a rota sozinho: sem `patients.view` nem
+`medical-records.view`, a resposta é 403.
+
+**Conteúdo clínico: uma regra só.** A linha do tempo e a comparação de sessões do prontuário, as
+notas clínicas (`/clients/{id}/notes`), os documentos (`/clients/{id}/documents`) e o PDF do
+prontuário (`/clients/{id}/medical-record.pdf`) passam todos pelo
+`ClinicalAccess::ensureCanAccessClient` (`app/Services/Clinical/`): só com
+`medical-records.full-access` ou com o paciente atendido pelo próprio usuário. Aqui `patients.view`
+não amplia nada, porque abre o cadastro, não o prontuário: um papel com `patients.view` e
+`medical-records.view`, sem `full-access`, recebe 404 `NOT_FOUND` nessas rotas para o paciente que
+não atendeu, como o de outra clínica. A regra vale para a leitura e para a escrita de notas e
+documentos. Os papéis padrão não mudam: owner e admin têm `full-access`, o `professional` só via
+os atendidos e a recepção não tem `medical-records.*`. Os alertas ficam de fora de propósito: a
+rota deles aceita `patients.edit` para a recepção gerenciar o alerta, e seguem o alcance do
+cadastro. A URL assinada do arquivo (`GET /clinical/documents/{document}`) também fica fora: ela só é
+emitida pela listagem e pelo envio de documentos, que passam pela regra, e vale pela assinatura. O
+cadastro (`ClientService`) e o conteúdo clínico usam as mesmas duas checagens do `ClinicalAccess`
+(paciente da clínica e paciente atendido) e diferem só no que amplia o alcance: `patients.view` ou
+`full-access` no cadastro, só `full-access` no clínico.
 
 ## Rota decide por permissão, não por papel
 
@@ -135,6 +178,12 @@ do código pergunta `$user->can('<nome>')` — é o caso de quem vê CPF sem má
 (`patients.view-identity`) e de quem altera registro clínico de outro autor
 (`medical-records.full-access`). Assim a matriz editável alcança tanto o acesso à rota quanto a
 regra do Service.
+
+A busca de `GET /clients?search=` segue a máscara do CPF. Quem não tem `patients.view-identity`
+(`User::seesFullPatientIdentity()`) vê o CPF parcial e só acha o paciente por CPF digitando os 11
+dígitos exatos; com menos, a parte numérica da busca casa só com o telefone, e o nome continua
+parcial. Sem isso, buscar pedaços de dígitos revelaria o CPF inteiro, um trecho por vez. Quem tem
+`patients.view-identity` mantém a busca parcial por CPF.
 
 O check-in é o caso em que as duas camadas se somam. A rota exige `appointments.check-in`, que o
 `professional` tem por padrão, e o `AppointmentSchedulingService` restringe o alcance: sem
@@ -200,6 +249,13 @@ conjunto inteiro de um papel. As duas exigem `settings.manage-team`.
   então papel fora dos quatro, inclusive `client`, não casa com a rota e responde 404 antes da
   autenticação. O 403 do owner sai no Service, depois do FormRequest: owner com corpo inválido
   responde 422.
+- **Quem edita só mexe no que tem.** Conceder ao papel uma permissão que o editor não tem responde
+  `422` em `details.permissions.N`, na posição do item; revogar do papel uma permissão que o editor
+  não tem responde `422` em `details.permissions`. Manter no papel o que o editor não tem é
+  permitido, então reenviar o conjunto atual sempre passa. Com `422`, nada é gravado nem vai para a
+  trilha. A regra é do `PermissionMatrixService` e pergunta `$actor->can()`; o owner tem a matriz
+  inteira e não é afetado. Sem ela, um admin a quem a clínica tirou uma permissão a devolveria a si
+  mesmo concedendo-a ao próprio papel.
 - **Vale na próxima requisição.** O cache do Spatie tem chave global. O `RoleRepository` o limpa
   com `DB::afterCommit`, tanto na troca de conjunto quanto no provisionamento: limpar dentro da
   transação deixaria outra requisição recarregar o cache com o estado anterior ao commit.
@@ -214,7 +270,10 @@ sem o módulo não usa a permissão, qualquer que seja o papel:
 
 - **Na rota**, o `plan.module:<módulo>` roda antes do `permission:` e responde
   `403 PLAN_UPGRADE_REQUIRED`, com `module` e `required_plan`. O `RouteAuthorizationArchitectureTest`
-  reprova rota com permissão de módulo pago, ou rota autenticada do portal, sem ele.
+  reprova rota com permissão de módulo pago, ou rota autenticada do portal, sem ele. Rota de equipe
+  que só existe com o módulo, mas usa permissão comum, declara o `plan.module:` na própria rota: é o
+  caso da fila de pedidos de vínculo do portal (`/portal-link-requests`, `patients.edit`), que fica
+  atrás do `plan.module:client_portal`.
 - **No código**, o `User::hasPermissionTo` nega a permissão de módulo fora do plano, então
   `$user->can()` também a nega.
 - **No `/me`**, `data.permissions` vem sem ela.
@@ -273,6 +332,11 @@ Bearer token
   → HasTenantScope filtra as queries por clinic_id          [documento 2]
   → Policy (regra fina por recurso, quando aplicável)
 ```
+
+Os três portões de clínica (`onboarding.completed`, `clinic.readable`/`clinic.writable` e
+`plan.module:`) falham fechado como o `HasTenantScope`: usuário autenticado sem `clinic_id` recebe
+`403 FORBIDDEN` no próprio portão (`App\Http\Middleware\Concerns\ResolvesUserClinic`), em vez de
+atravessá-lo por não haver clínica a conferir. Requisição sem usuário segue como antes.
 
 Autenticação diz **quem é**; o team diz **em qual clínica**; a permissão e a Policy dizem **o que pode**;
 o tenant scope garante **sobre quais dados**.

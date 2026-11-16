@@ -49,11 +49,11 @@ No fim da tarefa, uma rodada final de review lê o diff inteiro da branch, e a c
 
 O humano faz o push e decide quando abrir o PR para a `develop`; o assistente abre o PR e redige a descrição quando ele pede, e o merge é sempre do humano. No PR, o CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml)) roda:
 
-- `Lint (Pint)`: estilo do código e a spec da API, que não pode estar atrasada em relação ao código;
+- `Lint (Pint)`: estilo do código, alerta de segurança high ou critical nas dependências de produção e a spec da API, que não pode estar atrasada em relação ao código;
 - `Tests: shard 1/1` e `Tests + Coverage`: a suíte inteira com cobertura e os pisos de 80% no projeto e 90% nos recortes de agendamento e financeiro;
-- `SonarCloud Analysis`: análise estática e cobertura no SonarCloud, só em PR.
+- `SonarCloud Analysis`: análise estática e cobertura no SonarCloud, só no PR para a `main`; o PR para a `develop` não roda o Sonar.
 
-PR que só muda Markdown não dispara o CI (`paths-ignore: ['**/*.md']` no `ci.yml`). A proteção da `develop` e da `main` exige `Lint (Pint)`, `Tests + Coverage` e `SonarCloud Analysis`. Detalhe em [arquitetura/17-ci-testes.md](arquitetura/17-ci-testes.md).
+PR que só muda Markdown não dispara o CI (`paths-ignore: ['**/*.md']` no `ci.yml`). A proteção da `main` exige `Lint (Pint)`, `Tests + Coverage` e `SonarCloud Analysis`; a da `develop` exige só `Lint (Pint)` e `Tests + Coverage` desde 16/11/2026. Detalhe em [arquitetura/17-ci-testes.md](arquitetura/17-ci-testes.md).
 
 ### 8. Release da develop para a main
 
@@ -101,4 +101,4 @@ O que pode ser conferido no histórico do GitHub e no Jira:
 | Um commit por checkpoint | [PR #134](https://github.com/GabrielKaring/luxclin-backend/pull/134) | a importação de pacientes por CSV (LUX-303) em cinco checkpoints, um commit cada, de `fa275bd` a `ccf75bf`, e a correção da rodada final de review em `c65efd7`, todos em 03/11/2026. A base dele é a `v2`, e o CI não roda em PR cuja base não é `main` nem `develop` |
 | Release da develop para a main | [PR #128](https://github.com/GabrielKaring/luxclin-backend/pull/128) | o PR da `develop` para a `main` de 27/10/2026, que publicou pelo `deploy.yml` |
 
-**O que não está no histórico.** Os vereditos do review e do QA, o plano aprovado e os relatórios de checkpoint ficam no estado local da tarefa (`.claude/state/`), fora do git, e não podem ser conferidos por quem só tem o repositório. O que o histórico mostra é a consequência deles: a separação dos commits (teste e código, um checkpoint por commit), os checks do CI e a análise do SonarCloud em cada PR. Os repositórios do backend e do plugin são privados; a conferência pelos links depende de acesso concedido pelo autor.
+**O que não está no histórico.** Os vereditos do review e do QA, o plano aprovado e os relatórios de checkpoint ficam no estado local da tarefa (`.claude/state/`), fora do git, e não podem ser conferidos por quem só tem o repositório. O que o histórico mostra é a consequência deles: a separação dos commits (teste e código, um checkpoint por commit), os checks do CI em cada PR e a análise do SonarCloud em cada PR para a `main` (nos PRs para a `develop` até 16/11/2026 também). Os repositórios do backend e do plugin são privados; a conferência pelos links depende de acesso concedido pelo autor.

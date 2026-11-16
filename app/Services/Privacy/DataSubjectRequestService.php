@@ -20,6 +20,7 @@ use App\Repositories\Contracts\ClientRepositoryInterface;
 use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
 use App\Repositories\Contracts\FeatureSnapshotRepositoryInterface;
+use App\Repositories\Contracts\PortalLinkRequestRepositoryInterface;
 use App\Repositories\Contracts\PrivacyAuditRepositoryInterface;
 use App\Repositories\Contracts\TokenRepositoryInterface;
 use App\Services\Client\ClientService;
@@ -40,6 +41,7 @@ class DataSubjectRequestService
         private readonly ClientNoteRepositoryInterface $notes,
         private readonly PrivacyAuditRepositoryInterface $privacyAudit,
         private readonly TokenRepositoryInterface $tokens,
+        private readonly PortalLinkRequestRepositoryInterface $linkRequests,
     ) {}
 
     /**
@@ -139,6 +141,7 @@ class DataSubjectRequestService
             $this->clients->anonymize($client);
             $this->tokens->revokeAllSessions($client->id);
             $this->requests->clearNotesForClient($client->id);
+            $this->linkRequests->deleteForClient($client->id);
             $this->privacyAudit->recordAnonymization($client, $actor, $request);
             $this->privacyAudit->expungeSubjectPii($client);
             $this->featureSnapshots->purgeForClient($request->clinic_id, $request->client_id);

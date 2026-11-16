@@ -9,6 +9,7 @@ use App\Exceptions\ResourceConflictException;
 use App\Models\User;
 use App\Notifications\InviteUserNotification;
 use App\Repositories\Contracts\PermissionAuditRepositoryInterface;
+use App\Repositories\Contracts\TokenRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Appointment\AppointmentReviewFlagging;
 use App\Services\Mail\DeliverabilityGuard;
@@ -23,6 +24,8 @@ use Spatie\Permission\PermissionRegistrar;
 
 class UserService
 {
+    private const LAST_ADMIN_MESSAGE = 'A clínica deve ter ao menos 1 admin ativo.';
+
     public function __construct(
         private readonly UserRepositoryInterface $users,
         private readonly DeliverabilityGuard $deliverability,
@@ -31,6 +34,8 @@ class UserService
         private readonly InviteAuditLog $inviteAudit,
         private readonly MailConfigurationGuard $mailConfiguration,
         private readonly AccountDeletion $accountDeletion,
+        private readonly TokenRepositoryInterface $tokens,
+        private readonly InviteSendLimiter $inviteLimiter,
     ) {}
 
     public function list(User $admin, ?string $search = null): LengthAwarePaginator
@@ -56,6 +61,7 @@ class UserService
         }
 
         $this->assertDeliverable($email);
+        $this->inviteLimiter->consume($admin->clinic_id);
 
         app(PermissionRegistrar::class)->setPermissionsTeamId($admin->clinic_id);
         $clinicRole = ClinicRole::from($role);
@@ -120,15 +126,13 @@ class UserService
      */
     public function update(User $admin, User $user, string $name, string $role, bool $isActive, ?Closure $withinTransaction = null): User
     {
-        $this->assertNotLastAdmin($admin, $user, $isActive);
-
         app(PermissionRegistrar::class)->setPermissionsTeamId($admin->clinic_id);
 
         DB::transaction(function () use ($admin, $user, $name, $isActive, $role, $withinTransaction): void {
-            $this->users->lockForNoKeyUpdate([$user->id]);
+            $this->lockAndKeepAnActiveAdmin($user, $isActive, keepsAdminRole: ClinicRole::from($role)->keepsClinicAdministration());
             $previousRole = $user->load('roles')->getRoleNames()->first();
 
-            $this->updateWithActivation($user, ['name' => $name], $isActive);
+            $this->applyActivation($user, ['name' => $name], $isActive);
 
             $user->syncRoles([$role]);
 
@@ -145,19 +149,36 @@ class UserService
     }
 
     /**
-     * Grava os atributos e o status; desativar manda os agendamentos futuros em aberto
-     * para revisão. Roda na transação de quem chama.
+     * Grava os atributos e o status; desativar o último admin ativo é recusado, e desativar
+     * encerra as sessões da conta e manda os agendamentos futuros em aberto para revisão.
+     * Roda na transação de quem chama.
      *
      * @param  array<string, mixed>  $attributes
      * @return int|null quantos foram para revisão, ou null quando a chamada não desativou
      */
     public function updateWithActivation(User $user, array $attributes, bool $isActive): ?int
     {
+        $this->lockAndKeepAnActiveAdmin($user, $isActive, keepsAdminRole: true);
+
+        return $this->applyActivation($user, $attributes, $isActive);
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function applyActivation(User $user, array $attributes, bool $isActive): ?int
+    {
         $deactivating = $user->is_active && ! $isActive;
 
         $this->users->update($user, [...$attributes, 'is_active' => $isActive]);
 
-        return $deactivating ? $this->reviewFlagging->flagForDeactivatedProfessional($user) : null;
+        if (! $deactivating) {
+            return null;
+        }
+
+        $this->tokens->revokeAllSessions($user->id);
+
+        return $this->reviewFlagging->flagForDeactivatedProfessional($user);
     }
 
     private function assertDeliverable(string $email): void
@@ -178,14 +199,24 @@ class UserService
         $invitee->notify(new InviteUserNotification($token, $invitee->email, $inviter->name, $inviter->clinic->name, $role));
     }
 
-    private function assertNotLastAdmin(User $admin, User $user, bool $isActive): void
+    /**
+     * A linha do alvo é travada antes da trava de admins da clínica, em todo caminho, e a decisão
+     * usa o estado dela depois de travada: admin que outra requisição já desativou não conta.
+     */
+    private function lockAndKeepAnActiveAdmin(User $user, bool $isActive, bool $keepsAdminRole): void
     {
-        if ($isActive || ! $user->hasRole('admin') || ! $user->is_active) {
+        $this->users->lockInClinicAndRefresh($user->clinic_id, $user);
+
+        $losesAdmin = $user->is_active && $user->hasRole(ClinicRole::Admin->value) && (! $isActive || ! $keepsAdminRole);
+
+        if (! $losesAdmin) {
             return;
         }
 
-        if ($this->users->countActiveAdmins($admin->clinic_id) <= 1) {
-            throw ValidationException::withMessages(['is_active' => 'A clínica deve ter ao menos 1 admin ativo.']);
+        $this->users->lockActiveAdminsForTransaction($user->clinic_id);
+
+        if ($this->users->countActiveAdmins($user->clinic_id) <= 1) {
+            throw ValidationException::withMessages([$isActive ? 'role' : 'is_active' => self::LAST_ADMIN_MESSAGE]);
         }
     }
 }

@@ -25,7 +25,9 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Laravel\Passport\HasApiTokens;
 use Spatie\Activitylog\LogOptions;
 use Spatie\Activitylog\Traits\LogsActivity;
@@ -92,25 +94,44 @@ class User extends Authenticatable
     }
 
     // Sem global scope no User: login, Passport e convite o buscam antes de haver clínica no contexto.
-    // O binding de rota é que precisa do escopo, e por ele id de outra clínica dá 404.
+    // O binding de rota é que precisa do escopo, e por ele id de outra clínica dá 404. Sobrescrever o
+    // método tira a guarda de UUID do HasUuids, então ela volta aqui: id que não é UUID também dá 404.
     public function resolveRouteBindingQuery($query, $value, $field = null)
     {
+        if (($field ?? $this->getRouteKeyName()) === $this->getKeyName() && ! $this->isValidUniqueId($value)) {
+            $this->handleInvalidUniqueId($value, $field);
+        }
+
         return parent::resolveRouteBindingQuery($query, $value, $field)
             ->where(fn (Builder $scoped) => (new CurrentClinicScope)->apply($scoped, $this));
     }
 
+    // Conta inexistente ou inativa paga a mesma conferência de senha que a senha errada, para o tempo de
+    // resposta do login não revelar quais e-mails têm conta.
     public function findForPassport(string $username): ?self
     {
-        return app(UserRepositoryInterface::class)->findByEmail($username);
+        $user = app(UserRepositoryInterface::class)->findByEmail($username);
+
+        if ($user === null) {
+            Hash::check($username, self::decoyPasswordHash());
+        }
+
+        return $user;
     }
 
     public function validateForPassportPasswordGrant(string $password): bool
     {
-        if (! $this->is_active) {
-            return false;
-        }
+        $matches = Hash::check($password, $this->getAuthPassword());
 
-        return Hash::check($password, $this->getAuthPassword());
+        return $matches && $this->is_active;
+    }
+
+    private static function decoyPasswordHash(): string
+    {
+        return Cache::rememberForever(
+            'auth:decoy-password-hash:'.config('hashing.bcrypt.rounds'),
+            fn (): string => Hash::make(Str::random(40)),
+        );
     }
 
     // Ponto único de checagem do Spatie: o Gate::before dele, o middleware permission: e o can() passam por

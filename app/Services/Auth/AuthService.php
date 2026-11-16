@@ -8,6 +8,7 @@ use App\DTOs\Auth\RefreshTokenRotationData;
 use App\Exceptions\InvalidInvitationException;
 use App\Repositories\Contracts\RefreshTokenRotationRepositoryInterface;
 use App\Repositories\Contracts\TokenRepositoryInterface;
+use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Support\RefreshTokenPayload;
 use GuzzleHttp\Psr7\Response as Psr7Response;
 use GuzzleHttp\Psr7\ServerRequest as Psr7Request;
@@ -47,11 +48,14 @@ class AuthService
         private readonly LoginThrottleService $loginThrottle,
         private readonly LoginLockService $loginLock,
         private readonly OAuthCleanupSignal $cleanupSignal,
+        private readonly UserRepositoryInterface $users,
     ) {}
 
     public function login(string $email, string $password): array
     {
-        $this->loginThrottle->ensureNotWaiting($email);
+        $ip = (string) request()->ip();
+
+        $this->loginThrottle->ensureNotWaiting($email, $ip);
         $this->loginLock->ensureNotLocked($email);
 
         $psrRequest = $this->tokenRequest([
@@ -64,13 +68,13 @@ class AuthService
         try {
             $response = app(AccessTokenController::class)->issueToken($psrRequest, new Psr7Response);
         } catch (OAuthServerException $e) {
-            $this->refuseLogin($email, $this->oauthErrorOf($e->getResponse()->getContent()));
+            $this->refuseLogin($email, $ip, $this->oauthErrorOf($e->getResponse()->getContent()));
         }
 
         $data = json_decode($response->getContent(), true);
 
         if ($response->getStatusCode() !== 200) {
-            $this->refuseLogin($email, $this->oauthErrorOf($response->getContent()));
+            $this->refuseLogin($email, $ip, $this->oauthErrorOf($response->getContent()));
         }
 
         $this->loginThrottle->clear($email);
@@ -78,10 +82,10 @@ class AuthService
         return $this->appendRefreshTokenExpiration($data);
     }
 
-    private function refuseLogin(string $email, ?string $oauthError): never
+    private function refuseLogin(string $email, string $ip, ?string $oauthError): never
     {
         if (! in_array($oauthError, self::NON_CREDENTIAL_OAUTH_ERRORS, true)) {
-            $failuresInWindow = $this->loginThrottle->recordFailure($email);
+            $failuresInWindow = $this->loginThrottle->recordFailure($email, $ip);
 
             $this->loginLock->registerFailures($email, $failuresInWindow);
         }
@@ -203,6 +207,10 @@ class AuthService
 
         if ($rotation !== null) {
             $this->refuseAlreadyRotated($rotation);
+        }
+
+        if ($this->users->find($payload->userId)?->is_active !== true) {
+            $this->throwInvalidCredentials();
         }
 
         $data = $this->issueFromRefreshToken($refreshToken);

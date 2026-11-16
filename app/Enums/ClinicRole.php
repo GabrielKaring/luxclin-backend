@@ -26,6 +26,17 @@ enum ClinicRole: string
     }
 
     /**
+     * Quem passa de admin para este papel continua administrando a clínica; o owner tem a matriz inteira.
+     */
+    public function keepsClinicAdministration(): bool
+    {
+        return match ($this) {
+            self::Owner, self::Admin => true,
+            self::Professional, self::Receptionist => false,
+        };
+    }
+
+    /**
      * O owner é o dono da clínica: fica com a matriz inteira e ninguém a edita.
      */
     public function isEditable(): bool

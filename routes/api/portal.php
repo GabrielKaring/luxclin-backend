@@ -35,5 +35,5 @@ Route::middleware(['auth:api', 'throttle:authenticated', 'role:client', 'onboard
     Route::get('/availability', [PortalAppointmentController::class, 'availability']);
     Route::get('/appointments', [PortalAppointmentController::class, 'index']);
     Route::post('/appointments', [PortalAppointmentController::class, 'store']);
-    Route::patch('/appointments/{id}/cancel', [PortalAppointmentController::class, 'cancel']);
+    Route::patch('/appointments/{id}/cancel', [PortalAppointmentController::class, 'cancel'])->whereUuid('id');
 });

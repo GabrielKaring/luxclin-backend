@@ -539,3 +539,10 @@ describe('limpeza do GHCR', function (): void {
         'inspect de um índice recusado' => ['sha13', ['FAKE_INSPECT_FAIL' => '1'], 'ERROR: unexpected status 401'],
     ]);
 });
+
+it('fixa toda action do deploy pelo SHA de 40 hex do commit, com a tag em comentário', function (): void {
+    preg_match_all('/^\s*(?:-\s*)?uses:\s*(.+?)\s*$/m', file_get_contents(base_path('.github/workflows/deploy.yml')), $matches);
+
+    expect($matches[1])->not->toBeEmpty()
+        ->each->toMatch('/^[\w.-]+\/[\w.\/-]+@[0-9a-f]{40}\s+#\s*v\d[\w.-]*$/');
+});
