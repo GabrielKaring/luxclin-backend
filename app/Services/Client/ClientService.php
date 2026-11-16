@@ -51,7 +51,7 @@ class ClientService
 
         $attendedBy = $this->readsWholeClinic($actor) ? null : $actor->id;
 
-        return $this->clients->paginate($actor->clinic_id, $perPage, $search, $active, $attendedBy)
+        return $this->clients->paginate($actor->clinic_id, $perPage, $search, $active, $attendedBy, exactCpf: ! $actor->seesFullPatientIdentity())
             ->through(fn (ClientListEntry $entry): ClientListItem => new ClientListItem(
                 entry: $entry,
                 isNew: $this->isNewSince($entry, $newSince),

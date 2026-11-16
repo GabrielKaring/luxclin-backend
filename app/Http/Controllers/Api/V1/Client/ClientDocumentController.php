@@ -23,7 +23,7 @@ class ClientDocumentController extends Controller
         private readonly ClientDocumentService $documents,
     ) {}
 
-    #[Endpoint('Listar documentos', 'Documentos do paciente, do mais recente para o mais antigo, com URL assinada de curta duração')]
+    #[Endpoint('Listar documentos', 'Documentos do paciente, do mais recente para o mais antigo, com URL assinada de curta duração. Sem medical-records.full-access, só do paciente que o próprio usuário atendeu, mesmo com patients.view, e o de outro paciente dá 404; a mesma regra vale para anexar e remover')]
     #[Response(['data' => []], status: 200)]
     public function index(Request $request, User $client): JsonResponse
     {

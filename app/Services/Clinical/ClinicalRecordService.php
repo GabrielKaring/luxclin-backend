@@ -9,7 +9,6 @@ use App\DTOs\Financial\LaunchedCommission;
 use App\Enums\AppointmentStatus;
 use App\Enums\ClinicalRecordPhotoType;
 use App\Enums\ClinicalRecordStatus;
-use App\Enums\PermissionName;
 use App\Exceptions\ResourceConflictException;
 use App\Models\Appointment;
 use App\Models\ClinicalRecord;
@@ -38,6 +37,7 @@ class ClinicalRecordService
         private readonly AppointmentRepositoryInterface $appointments,
         private readonly PhotoStorageService $photos,
         private readonly CommissionService $commissions,
+        private readonly ClinicalAccess $access,
     ) {}
 
     /**
@@ -210,7 +210,7 @@ class ClinicalRecordService
     /**
      * Linha do tempo clínica do paciente.
      *
-     * Quem passa por ensureCanAccessClient() lê o histórico completo, mesmo o
+     * Quem passa por ClinicalAccess::ensureCanAccessClient() lê o histórico completo, mesmo o
      * redigido por colegas: profissionais têm especialidades distintas e quem
      * atende hoje precisa da sessão anterior para não repetir ativo nem ignorar
      * reação registrada. A escrita continua restrita ao autor.
@@ -219,7 +219,7 @@ class ClinicalRecordService
      */
     public function timelineForClient(User $actor, User $client, int $perPage = 15, ?string $appointmentId = null): LengthAwarePaginator
     {
-        $this->ensureCanAccessClient($actor, $client);
+        $this->access->ensureCanAccessClient($actor, $client);
 
         return $this->records->timeline($client->id, $perPage, $appointmentId);
     }
@@ -227,7 +227,7 @@ class ClinicalRecordService
     /**
      * Vocabulário de produtos aplicados da clínica, do mais usado ao menos.
      *
-     * É a única leitura do módulo que não passa por ensureCanAccessClient():
+     * É a única leitura do módulo que não passa por ClinicalAccess::ensureCanAccessClient():
      * o retorno agrega a clínica inteira, mas sem vínculo com paciente, data
      * ou autor — trafega vocabulário, não histórico.
      *
@@ -250,7 +250,7 @@ class ClinicalRecordService
      */
     public function compareSessions(User $actor, User $client, string $sessionA, string $sessionB): array
     {
-        $this->ensureCanAccessClient($actor, $client);
+        $this->access->ensureCanAccessClient($actor, $client);
 
         $records = $this->records->findManyForClient($client->id, [$sessionA, $sessionB])->keyBy('id');
 
@@ -281,7 +281,7 @@ class ClinicalRecordService
 
     private function ensureCanWriteAppointment(User $actor, Appointment $appointment): void
     {
-        if ($this->hasFullAccess($actor)) {
+        if ($this->access->hasFullAccess($actor)) {
             return;
         }
 
@@ -301,27 +301,12 @@ class ClinicalRecordService
             return false;
         }
 
-        return $this->hasFullAccess($actor) || $record->professional_id === $actor->id;
+        return $this->access->hasFullAccess($actor) || $record->professional_id === $actor->id;
     }
 
     private function ensureCanWriteRecord(User $actor, ClinicalRecord $record): void
     {
         if (! $this->canWriteRecord($actor, $record)) {
-            throw new NotFoundHttpException;
-        }
-    }
-
-    private function ensureCanAccessClient(User $actor, User $client): void
-    {
-        if ($client->clinic_id !== $actor->clinic_id || ! $client->hasRole('client')) {
-            throw new NotFoundHttpException;
-        }
-
-        if ($this->hasFullAccess($actor)) {
-            return;
-        }
-
-        if (! $this->records->professionalHasAttended($actor->id, $client->id)) {
             throw new NotFoundHttpException;
         }
     }
@@ -344,10 +329,5 @@ class ClinicalRecordService
         if ($record->isFinalized()) {
             throw new ResourceConflictException('Prontuário finalizado é imutável; adicione um adendo.');
         }
-    }
-
-    private function hasFullAccess(User $actor): bool
-    {
-        return $actor->can(PermissionName::MedicalRecordsFullAccess->value);
     }
 }

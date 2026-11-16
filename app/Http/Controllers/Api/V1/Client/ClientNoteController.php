@@ -23,7 +23,7 @@ class ClientNoteController extends Controller
         private readonly ClientNoteService $notes,
     ) {}
 
-    #[Endpoint('Listar anotações', 'Anotações do paciente, da mais recente para a mais antiga')]
+    #[Endpoint('Listar anotações', 'Anotações do paciente, da mais recente para a mais antiga. Sem medical-records.full-access, só do paciente que o próprio usuário atendeu, mesmo com patients.view, e o de outro paciente dá 404; a mesma regra vale para registrar, corrigir e remover')]
     #[Response(['data' => []], status: 200)]
     public function index(Request $request, User $client): JsonResponse
     {

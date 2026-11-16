@@ -285,6 +285,25 @@ describe('/api/v1/professionals/{id}/absences — acesso', function (): void {
         'ausência de outra clínica, ao excluir' => [fn ($test) => absenceOf(User::factory()->professional(Clinic::factory()->create())->create(['is_active' => true]), '2026-10-05 11:00:00', '2026-10-05 21:00:00')->id, 'delete'],
         'id que não é uuid, ao alterar' => [fn ($test) => '123', 'put'],
     ]);
+
+    it('responde 403 a quem gere profissionais sem gerir usuários ao marcar, alterar ou excluir ausência do owner, sem gravar nada', function (string $method, bool $existing): void {
+        $owner = User::factory()->professional($this->clinic, ClinicRole::Owner)->create(['is_active' => true]);
+        $own = absenceOf($owner, '2026-10-20 11:00:00', '2026-10-20 21:00:00', 'Férias');
+        $teamManager = absenceMember($this->clinic, 'receptionist');
+        $teamManager->givePermissionTo('professionals.manage');
+
+        Passport::actingAs($teamManager->fresh());
+
+        $this->json($method, absenceUri($owner, $existing ? $own->id : null), absencePayload(['reason' => 'Alterado']))
+            ->assertForbidden()
+            ->assertJsonPath('code', 'FORBIDDEN');
+
+        expect(ProfessionalAbsence::query()->where('user_id', $owner->id)->pluck('reason')->all())->toBe(['Férias']);
+    })->with([
+        'ao marcar' => ['post', false],
+        'ao alterar' => ['put', true],
+        'ao excluir' => ['delete', true],
+    ]);
 });
 
 describe('ProfessionalAbsence', function (): void {

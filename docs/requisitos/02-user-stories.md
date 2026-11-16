@@ -108,7 +108,8 @@ cada papel, **para** que cada pessoa veja e faça só o que lhe cabe na clínica
 3. Cada permissão concedida ou revogada fica registrada com autor e data.
 4. Só o owner cria ou altera outro owner, e o papel de um owner não muda.
 5. O gestor registra a função, o registro profissional e os procedimentos de cada profissional, e as
-   ausências que bloqueiam a agenda dele.
+   ausências que bloqueiam a agenda dele. Editar o owner exige também gerir usuários, e o último admin
+   ativo não é desativado.
 6. Desativar um usuário ou profissional encerra todas as sessões dele e devolve para revisão os
    agendamentos futuros dele, com o motivo; reativar não devolve a sessão antiga.
 7. Quem atende é quem tem perfil profissional, qualquer que seja o papel; convidar ou promover alguém a
@@ -131,6 +132,7 @@ cada papel, **para** que cada pessoa veja e faça só o que lhe cabe na clínica
 | 21/10/2026 | Quem atende decidido pelo perfil profissional; papel escolhido no cadastro de profissional; convite e promoção pela equipe criam o perfil; listagem só com a equipe |
 | 22/10/2026 | Convite com a clínica e o papel, reenvio do convite e exclusão de membro inativo |
 | 16/11/2026 | Desativar usuário ou profissional encerra todas as sessões dele |
+| 16/11/2026 | Editar o owner pelos profissionais exige gerir usuários; o último admin ativo não é desativado por ali |
 | Concluída em | 22/10/2026 |
 
 ---
@@ -210,9 +212,11 @@ pacientes, **para** atender com o histórico e os cuidados de cada um à mão.
    encerra as sessões do paciente no portal; o paciente
    inativo, sem agendamento pela frente nem solicitação LGPD pendente, pode ser excluído, e o histórico
    continua com o nome dele.
-2. A identidade completa só aparece para quem tem a permissão de vê-la.
+2. A identidade completa só aparece para quem tem a permissão de vê-la, e quem vê o CPF mascarado só
+   acha o paciente por CPF digitando os 11 dígitos.
 3. A ficha mostra o resumo (atendimentos, "paciente desde"), o histórico de agendamentos, os alertas
-   clínicos, as notas e os documentos.
+   clínicos, as notas e os documentos; notas, documentos e o PDF do prontuário só abrem para quem tem
+   acesso total ao prontuário ou atendeu o paciente.
 4. O paciente pode ser marcado como VIP.
 5. O prontuário do paciente é exportado em PDF, com limite de exportações.
 6. Quem tem a permissão exporta a lista de pacientes em CSV; o arquivo é gerado na fila, o aviso de
@@ -232,6 +236,7 @@ pacientes, **para** atender com o histórico e os cuidados de cada um à mão.
 | 22/10/2026 | Exclusão de paciente inativo |
 | 26/10/2026 | Exportação da lista de pacientes em CSV com aviso em tempo real |
 | 16/11/2026 | Inativar o paciente encerra as sessões dele no portal |
+| 16/11/2026 | Busca por CPF exato para quem vê o CPF mascarado; notas, documentos e PDF do prontuário pela regra clínica |
 | Concluída em | 26/10/2026 |
 
 ---

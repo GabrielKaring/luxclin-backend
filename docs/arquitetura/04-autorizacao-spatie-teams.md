@@ -100,6 +100,15 @@ O `POST /professionals` cria a conta com o papel de `role` (`professional` quand
 não é aceito). Papel diferente de `professional` dá acesso de equipe, por isso a
 `ProfessionalPolicy::create` exige também `users.manage`, além do `professionals.manage` da rota.
 
+O `PUT /professionals/{id}` segue a mesma divisa. Editar o owner, nos dados ou nas ausências (que
+passam pelo mesmo gate `update-professional`), é gerir a conta de quem responde pela clínica, e a
+`ProfessionalPolicy::update` exige `users.manage` para isso: sem ela, 403 `FORBIDDEN`, sem gravar.
+Mudar o status do owner continua proibido a todos. Desativar o último admin ativo da clínica é
+recusado com 422 `VALIDATION_ERROR` em `is_active` ("A clínica deve ter ao menos 1 admin ativo."),
+pelo `PUT /professionals/{id}` (com o corpo só de status ou com o corpo completo) e pelo
+`PUT /users/{id}`: a checagem mora no `UserService::updateWithActivation`, por onde passam as duas
+rotas.
+
 **Consequência das permissões.** Os padrões do `receptionist` não trazem `medical-records.*` nem
 `financial.view-own-commissions`. A recepcionista que atende aparece na agenda, mas não abre o
 prontuário nem vê a própria comissão até a clínica liberar essas permissões para o papel em
@@ -124,9 +133,22 @@ passou a abrir o painel do profissional (`/dashboard/professional`) por ter a ma
 já podia atuar como profissional; e o `GET /clients` passou de `patients.view` para
 `patients.view|medical-records.view`, e quem só tem a segunda, como o profissional, lista apenas os
 pacientes que já atendeu, com agendamento em andamento ou concluído. `medical-records.full-access`
-amplia esse alcance para a clínica inteira, como `patients.view`, na lista e na ficha (detalhe,
-agendamentos, resumo, alertas, notas, documentos e PDF do prontuário), mas não abre a rota sozinho:
-sem `patients.view` nem `medical-records.view`, a resposta é 403.
+amplia esse alcance para a clínica inteira, como `patients.view`, na lista e no cadastro (detalhe,
+agendamentos, resumo e alertas), mas não abre a rota sozinho: sem `patients.view` nem
+`medical-records.view`, a resposta é 403.
+
+**Conteúdo clínico: uma regra só.** A linha do tempo e a comparação de sessões do prontuário, as
+notas clínicas (`/clients/{id}/notes`), os documentos (`/clients/{id}/documents`) e o PDF do
+prontuário (`/clients/{id}/medical-record.pdf`) passam todos pelo
+`ClinicalAccess::ensureCanAccessClient` (`app/Services/Clinical/`): só com
+`medical-records.full-access` ou com o paciente atendido pelo próprio usuário. Aqui `patients.view`
+não amplia nada, porque abre o cadastro, não o prontuário: um papel com `patients.view` e
+`medical-records.view`, sem `full-access`, recebe 404 `NOT_FOUND` nessas rotas para o paciente que
+não atendeu, como o de outra clínica. A regra vale para a leitura e para a escrita de notas e
+documentos. Os papéis padrão não mudam: owner e admin têm `full-access`, o `professional` só via
+os atendidos e a recepção não tem `medical-records.*`. Os alertas ficam de fora de propósito: a
+rota deles aceita `patients.edit` para a recepção gerenciar o alerta, e seguem o alcance do
+cadastro.
 
 ## Rota decide por permissão, não por papel
 
@@ -135,6 +157,12 @@ do código pergunta `$user->can('<nome>')` — é o caso de quem vê CPF sem má
 (`patients.view-identity`) e de quem altera registro clínico de outro autor
 (`medical-records.full-access`). Assim a matriz editável alcança tanto o acesso à rota quanto a
 regra do Service.
+
+A busca de `GET /clients?search=` segue a máscara do CPF. Quem não tem `patients.view-identity`
+(`User::seesFullPatientIdentity()`) vê o CPF parcial e só acha o paciente por CPF digitando os 11
+dígitos exatos; com menos, a parte numérica da busca casa só com o telefone, e o nome continua
+parcial. Sem isso, buscar pedaços de dígitos revelaria o CPF inteiro, um trecho por vez. Quem tem
+`patients.view-identity` mantém a busca parcial por CPF.
 
 O check-in é o caso em que as duas camadas se somam. A rota exige `appointments.check-in`, que o
 `professional` tem por padrão, e o `AppointmentSchedulingService` restringe o alcance: sem

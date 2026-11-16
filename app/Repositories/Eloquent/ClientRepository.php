@@ -35,18 +35,22 @@ class ClientRepository implements ClientRepositoryInterface
             ->whereHas('roles', fn ($q) => $q->where('name', 'client'));
     }
 
-    public function paginate(string $clinicId, int $perPage, ?string $search = null, ?bool $active = null, ?string $attendedBy = null): LengthAwarePaginator
+    public function paginate(string $clinicId, int $perPage, ?string $search = null, ?bool $active = null, ?string $attendedBy = null, bool $exactCpf = false): LengthAwarePaginator
     {
         return $this->withCompletedVisits($this->clientsQuery($clinicId), $clinicId)
-            ->when($search, function ($q) use ($search): void {
+            ->when($search, function ($q) use ($search, $exactCpf): void {
                 $digits = Cpf::digits($search);
 
-                $q->where(function ($q) use ($search, $digits): void {
+                $q->where(function ($q) use ($search, $digits, $exactCpf): void {
                     $q->where('users.name', 'ilike', LikePattern::contains($search));
 
                     if ($digits !== '') {
                         $q->orWhereRaw("regexp_replace(users.phone, '\\D', '', 'g') ilike ?", ["%{$digits}%"])
-                            ->orWhere('users.cpf', 'ilike', "%{$digits}%");
+                            ->when(
+                                $exactCpf,
+                                fn ($q) => $q->orWhere('users.cpf', $digits),
+                                fn ($q) => $q->orWhere('users.cpf', 'ilike', "%{$digits}%"),
+                            );
                     }
                 });
             })

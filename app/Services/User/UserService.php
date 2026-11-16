@@ -122,8 +122,6 @@ class UserService
      */
     public function update(User $admin, User $user, string $name, string $role, bool $isActive, ?Closure $withinTransaction = null): User
     {
-        $this->assertNotLastAdmin($admin, $user, $isActive);
-
         app(PermissionRegistrar::class)->setPermissionsTeamId($admin->clinic_id);
 
         DB::transaction(function () use ($admin, $user, $name, $isActive, $role, $withinTransaction): void {
@@ -147,14 +145,17 @@ class UserService
     }
 
     /**
-     * Grava os atributos e o status; desativar encerra as sessões da conta e manda os
-     * agendamentos futuros em aberto para revisão. Roda na transação de quem chama.
+     * Grava os atributos e o status; desativar o último admin ativo é recusado, e desativar
+     * encerra as sessões da conta e manda os agendamentos futuros em aberto para revisão.
+     * Roda na transação de quem chama.
      *
      * @param  array<string, mixed>  $attributes
      * @return int|null quantos foram para revisão, ou null quando a chamada não desativou
      */
     public function updateWithActivation(User $user, array $attributes, bool $isActive): ?int
     {
+        $this->assertNotLastAdmin($user, $isActive);
+
         $deactivating = $user->is_active && ! $isActive;
 
         $this->users->update($user, [...$attributes, 'is_active' => $isActive]);
@@ -186,13 +187,13 @@ class UserService
         $invitee->notify(new InviteUserNotification($token, $invitee->email, $inviter->name, $inviter->clinic->name, $role));
     }
 
-    private function assertNotLastAdmin(User $admin, User $user, bool $isActive): void
+    private function assertNotLastAdmin(User $user, bool $isActive): void
     {
         if ($isActive || ! $user->hasRole('admin') || ! $user->is_active) {
             return;
         }
 
-        if ($this->users->countActiveAdmins($admin->clinic_id) <= 1) {
+        if ($this->users->countActiveAdmins($user->clinic_id) <= 1) {
             throw ValidationException::withMessages(['is_active' => 'A clínica deve ter ao menos 1 admin ativo.']);
         }
     }

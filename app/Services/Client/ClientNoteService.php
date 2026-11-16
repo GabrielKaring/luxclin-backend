@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services\Client;
 
-use App\Enums\PermissionName;
 use App\Models\ClientNote;
 use App\Models\User;
 use App\Repositories\Contracts\ClientNoteRepositoryInterface;
+use App\Services\Clinical\ClinicalAccess;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -16,7 +16,7 @@ class ClientNoteService
 {
     public function __construct(
         private readonly ClientNoteRepositoryInterface $notes,
-        private readonly ClientService $clients,
+        private readonly ClinicalAccess $access,
     ) {}
 
     /**
@@ -24,14 +24,14 @@ class ClientNoteService
      */
     public function list(User $actor, User $client): Collection
     {
-        $this->clients->find($actor, $client);
+        $this->access->ensureCanAccessClient($actor, $client);
 
         return $this->notes->forClient($actor->clinic_id, $client->id);
     }
 
     public function add(User $actor, User $client, array $data): ClientNote
     {
-        $this->clients->find($actor, $client);
+        $this->access->ensureCanAccessClient($actor, $client);
 
         return $this->notes->create([
             'clinic_id' => $actor->clinic_id,
@@ -46,7 +46,7 @@ class ClientNoteService
      */
     public function change(User $actor, User $client, string $id, array $data): ClientNote
     {
-        $this->clients->find($actor, $client);
+        $this->access->ensureCanAccessClient($actor, $client);
 
         $note = $this->findEditable($actor, $client, $id);
 
@@ -58,14 +58,14 @@ class ClientNoteService
      */
     public function remove(User $actor, User $client, string $id): void
     {
-        $this->clients->find($actor, $client);
+        $this->access->ensureCanAccessClient($actor, $client);
 
         $this->notes->delete($this->findEditable($actor, $client, $id));
     }
 
     public function canEdit(User $actor, ClientNote $note): bool
     {
-        return $note->author_id === $actor->id || $actor->can(PermissionName::MedicalRecordsFullAccess->value);
+        return $note->author_id === $actor->id || $this->access->hasFullAccess($actor);
     }
 
     /**

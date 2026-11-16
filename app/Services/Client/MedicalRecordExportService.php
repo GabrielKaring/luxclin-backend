@@ -18,6 +18,7 @@ use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\MedicalRecordAuditRepositoryInterface;
 use App\Services\Clinic\ClinicProfile;
+use App\Services\Clinical\ClinicalAccess;
 use App\Services\Pdf\Contracts\PdfRendererInterface;
 use App\Support\Cpf;
 use App\Support\Money;
@@ -33,7 +34,7 @@ class MedicalRecordExportService
     private const DATE_TIME = 'd/m/Y H:i';
 
     public function __construct(
-        private readonly ClientService $clientService,
+        private readonly ClinicalAccess $access,
         private readonly ClientRepositoryInterface $clients,
         private readonly ClinicalRecordRepositoryInterface $records,
         private readonly ClientAlertRepositoryInterface $alerts,
@@ -46,7 +47,7 @@ class MedicalRecordExportService
 
     public function export(User $actor, User $client): MedicalRecordExport
     {
-        $this->clientService->find($actor, $client);
+        $this->access->ensureCanAccessClient($actor, $client);
 
         $clinicId = $actor->clinic_id;
         $timezone = $this->clinicProfile->timezoneOf($clinicId);

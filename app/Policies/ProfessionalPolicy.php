@@ -33,9 +33,20 @@ class ProfessionalPolicy
             : Response::denyAsNotFound();
     }
 
+    /**
+     * Mexer no owner é gerir a conta de quem responde pela clínica, que é de quem gere usuários.
+     */
     public function update(User $auth, User $professional): Response
     {
-        return $this->view($auth, $professional);
+        $visible = $this->view($auth, $professional);
+
+        if ($visible->denied()) {
+            return $visible;
+        }
+
+        return $professional->hasRole('owner') && ! $auth->can(PermissionName::UsersManage->value)
+            ? Response::deny()
+            : Response::allow();
     }
 
     /**

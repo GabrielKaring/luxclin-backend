@@ -39,6 +39,7 @@ especificação ou foi entregue até aquela data.
 | 1.6 | 06/11/2026 | RF-13.05: a rota de próximos procedimentos por paciente repassa a versão do modelo treinado por clínica quando o serviço de ML a serve, com recuo para o modelo de regras |
 | 1.7 | 13/11/2026 | RNF-25: a trava de configuração de produção recusa o gateway de pagamento em Dev Mode; RF-15.05 e RF-15.13: o evento `subscription.plan_changed` do gateway é conferido contra a troca pedida pela clínica e só registrado na trilha `billing`, com alerta ao operador na divergência (LUX-330) |
 | 1.8 | 16/11/2026 | RF-02.07: espera do login contada por e-mail e IP, com teto mais alto só por e-mail (`AUTH_LOGIN_EMAIL_MAX_ATTEMPTS`); RF-03.07 e RF-06.01: desativar usuário, profissional ou paciente encerra todas as sessões dele, e conta inativa não usa nem renova token |
+| 1.9 | 16/11/2026 | RF-06.02: quem vê o CPF mascarado só acha o paciente por CPF completo; RF-06.06, RF-06.07 e RF-06.09: notas, documentos e PDF do prontuário só para quem tem acesso total ao prontuário ou atendeu o paciente; RF-03.05: editar o owner pelos profissionais exige `users.manage`, e o último admin ativo não é desativado |
 
 ## 1. Introdução
 

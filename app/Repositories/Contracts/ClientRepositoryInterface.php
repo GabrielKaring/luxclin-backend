@@ -15,7 +15,7 @@ use Illuminate\Support\LazyCollection;
 interface ClientRepositoryInterface
 {
     /** @return LengthAwarePaginator<int, ClientListEntry> */
-    public function paginate(string $clinicId, int $perPage, ?string $search = null, ?bool $active = null, ?string $attendedBy = null): LengthAwarePaginator;
+    public function paginate(string $clinicId, int $perPage, ?string $search = null, ?bool $active = null, ?string $attendedBy = null, bool $exactCpf = false): LengthAwarePaginator;
 
     /**
      * Todos os pacientes da clínica, ativos e inativos, em ordem alfabética, sem os anonimizados.

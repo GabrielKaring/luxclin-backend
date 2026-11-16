@@ -187,3 +187,25 @@ describe('Anotações clínicas', function (): void {
         $this->postJson(noteUrl($this->client), ['content' => 'Tentativa'])->assertNotFound();
     });
 });
+
+describe('Anotações clínicas — quem vê o cadastro e escreve prontuário, sem medical-records.full-access', function (): void {
+    it('responde 404 ao registrar, corrigir e excluir anotação de paciente que não atendeu, sem gravar nada, mesmo sendo o autor', function (): void {
+        $leitor = noteMember($this->clinic, 'receptionist');
+        $leitor->givePermissionTo(['medical-records.view', 'medical-records.create', 'medical-records.update']);
+        $propria = noteBy($this->clinic, $this->client, $leitor, 'Original');
+
+        Passport::actingAs($leitor->fresh());
+
+        $this->postJson(noteUrl($this->client), ['content' => 'Nova'])
+            ->assertNotFound()
+            ->assertJsonPath('code', 'NOT_FOUND');
+        $this->putJson(noteUrl($this->client, $propria->id), ['content' => 'Alterada'])
+            ->assertNotFound()
+            ->assertJsonPath('code', 'NOT_FOUND');
+        $this->deleteJson(noteUrl($this->client, $propria->id))
+            ->assertNotFound()
+            ->assertJsonPath('code', 'NOT_FOUND');
+
+        expect(ClientNote::query()->where('client_id', $this->client->id)->pluck('content')->all())->toBe(['Original']);
+    });
+});

@@ -2216,7 +2216,7 @@ paths:
     get:
       summary: 'Listar anotações'
       operationId: listarAnotaes
-      description: 'Anotações do paciente, da mais recente para a mais antiga'
+      description: 'Anotações do paciente, da mais recente para a mais antiga. Sem medical-records.full-access, só do paciente que o próprio usuário atendeu, mesmo com patients.view, e o de outro paciente dá 404; a mesma regra vale para registrar, corrigir e remover'
       parameters: []
       responses:
         200:
@@ -5146,7 +5146,7 @@ paths:
     get:
       summary: 'Listar clientes'
       operationId: listarClientes
-      description: 'Retorna clientes da clínica com paginação, busca (nome, CPF, telefone) e filtro por ativo. Quem tem patients.view ou medical-records.full-access recebe a clínica inteira; quem tem medical-records.view sem nenhuma das duas, como o profissional por padrão, recebe apenas os pacientes que já atendeu, com agendamento em andamento ou concluído, com os mesmos filtros e a mesma forma de item. Cada item traz os dados cadastrais e mais três campos: completed_sessions e last_visit contam só os atendimentos concluídos (a quantidade e o início do mais recente; cancelado e excluído não contam). is_new é true quando o primeiro atendimento concluído começou nos últimos 30 dias, ou, sem nenhum concluído, quando o cadastro é dos últimos 30 dias; a janela conta dias corridos no fuso da clínica, com o 30º dia antes de hoje incluído. Datas em ISO 8601 UTC. O detalhe do cliente não traz esses campos'
+      description: 'Retorna clientes da clínica com paginação, busca (nome, CPF, telefone) e filtro por ativo. A busca é parcial no nome e no telefone; no CPF, é parcial para quem tem patients.view-identity e, para os demais, que veem o CPF parcial, só casa com os 11 dígitos exatos. Quem tem patients.view ou medical-records.full-access recebe a clínica inteira; quem tem medical-records.view sem nenhuma das duas, como o profissional por padrão, recebe apenas os pacientes que já atendeu, com agendamento em andamento ou concluído, com os mesmos filtros e a mesma forma de item. Cada item traz os dados cadastrais e mais três campos: completed_sessions e last_visit contam só os atendimentos concluídos (a quantidade e o início do mais recente; cancelado e excluído não contam). is_new é true quando o primeiro atendimento concluído começou nos últimos 30 dias, ou, sem nenhum concluído, quando o cadastro é dos últimos 30 dias; a janela conta dias corridos no fuso da clínica, com o 30º dia antes de hoje incluído. Datas em ISO 8601 UTC. O detalhe do cliente não traz esses campos'
       parameters:
         -
           in: query
@@ -5943,7 +5943,7 @@ paths:
     get:
       summary: 'Exportar prontuário em PDF'
       operationId: exportarPronturioEmPDF
-      description: 'Baixa o prontuário do paciente em PDF: cabeçalho da clínica e data de emissão, identificação, resumo de atendimentos, alertas, sessões com prontuário (status e adendos) e anotações. Documentos e fotos não entram. Datas no fuso da clínica. Quem tem patients.view-identity vê o CPF completo e a data de nascimento; os demais veem o CPF parcial e só a idade. Quem não tem patients.view nem medical-records.full-access só exporta o paciente que atendeu'
+      description: 'Baixa o prontuário do paciente em PDF: cabeçalho da clínica e data de emissão, identificação, resumo de atendimentos, alertas, sessões com prontuário (status e adendos) e anotações. Documentos e fotos não entram. Datas no fuso da clínica. Quem tem patients.view-identity vê o CPF completo e a data de nascimento; os demais veem o CPF parcial e só a idade. Sem medical-records.full-access, só exporta o paciente que o próprio usuário atendeu, mesmo com patients.view; o de outro paciente dá 404'
       parameters: []
       responses:
         200:
@@ -7051,7 +7051,7 @@ paths:
     get:
       summary: 'Listar documentos'
       operationId: listarDocumentos
-      description: 'Documentos do paciente, do mais recente para o mais antigo, com URL assinada de curta duração'
+      description: 'Documentos do paciente, do mais recente para o mais antigo, com URL assinada de curta duração. Sem medical-records.full-access, só do paciente que o próprio usuário atendeu, mesmo com patients.view, e o de outro paciente dá 404; a mesma regra vale para anexar e remover'
       parameters: []
       responses:
         200:
@@ -11708,7 +11708,7 @@ paths:
     put:
       summary: 'Editar profissional'
       operationId: editarProfissional
-      description: 'Atualiza nome, função, registro, vínculos com procedimentos e status de quem atende na clínica, inclusive do próprio usuário. O e-mail não é editável. procedure_ids substitui os vínculos com procedimentos ativos (omitido remove todos) e preserva os vínculos com procedimentos inativos. is_active omitido mantém o status. Um corpo só com is_active muda apenas o status e preserva nome, função, registro e vínculos; com qualquer outro campo junto, a edição substitui todos os dados. Mudar o status do owner ou o próprio dá 403, e reenviar o status atual não conta como mudança. Desativar encerra todas as sessões do usuário: o access token e o refresh token já emitidos deixam de valer, e reativar não os devolve. Desativar também manda para revisão os agendamentos pendentes ou confirmados que ainda vão começar: voltam para pendente com o motivo em review_reason, e flagged_for_review diz quantos foram marcados. Reativar não os devolve. Usuário de outra clínica ou sem perfil profissional dá 404'
+      description: 'Atualiza nome, função, registro, vínculos com procedimentos e status de quem atende na clínica, inclusive do próprio usuário. O e-mail não é editável. procedure_ids substitui os vínculos com procedimentos ativos (omitido remove todos) e preserva os vínculos com procedimentos inativos. is_active omitido mantém o status. Um corpo só com is_active muda apenas o status e preserva nome, função, registro e vínculos; com qualquer outro campo junto, a edição substitui todos os dados. Mudar o status do owner ou o próprio dá 403, e reenviar o status atual não conta como mudança. Editar o owner exige users.manage, além de professionals.manage: sem ela, 403 sem gravar nada. Desativar o último admin ativo da clínica dá 422 em is_active. Desativar encerra todas as sessões do usuário: o access token e o refresh token já emitidos deixam de valer, e reativar não os devolve. Desativar também manda para revisão os agendamentos pendentes ou confirmados que ainda vão começar: voltam para pendente com o motivo em review_reason, e flagged_for_review diz quantos foram marcados. Reativar não os devolve. Usuário de outra clínica ou sem perfil profissional dá 404'
       parameters: []
       responses:
         200:
@@ -11969,7 +11969,7 @@ paths:
                         required:
                           - flagged_for_review
         403:
-          description: 'mudança de status do owner ou do próprio usuário'
+          description: 'mudança de status do owner ou do próprio usuário, ou edição do owner sem users.manage'
           content:
             application/json:
               schema:
@@ -11988,6 +11988,38 @@ paths:
                   message:
                     type: string
                     example: 'Acesso negado.'
+        422:
+          description: 'desativação do último admin ativo'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    is_active:
+                      - 'A clínica deve ter ao menos 1 admin ativo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      is_active:
+                        type: array
+                        example:
+                          - 'A clínica deve ter ao menos 1 admin ativo.'
+                        items:
+                          type: string
       tags:
         - Profissionais
       requestBody:
