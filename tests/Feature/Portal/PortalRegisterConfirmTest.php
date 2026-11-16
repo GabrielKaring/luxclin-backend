@@ -191,6 +191,17 @@ describe('confirmação aceita', function (): void {
             ->and($ficha->fresh()->email)->toBeNull();
     });
 
+    it('abre o pedido de vínculo para a ficha ativa quando o CPF também tem uma ficha excluída na clínica', function (): void {
+        $excluida = portalReceptionRecord($this->clinic, ['name' => 'Maria Excluída']);
+        $excluida->delete();
+        $ativa = portalReceptionRecord($this->clinic);
+        portalConfirmIntent($this->clinic);
+
+        portalConfirm()->assertStatus(202);
+
+        expect(PortalLinkRequest::query()->sole()->client_id)->toBe($ativa->id);
+    });
+
     it('não vincula a ficha com o mesmo CPF de outra clínica e cria a conta na clínica da intenção', function (): void {
         $outraClinica = Clinic::factory()->create();
         $fichaDeFora = portalReceptionRecord($outraClinica);

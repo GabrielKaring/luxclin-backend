@@ -292,6 +292,64 @@ it('POST /api/v1/clients retorna 422 (não 500) para e-mail de cliente excluído
         ->assertJsonPath('details.email', ['Este e-mail já está em uso.']);
 });
 
+describe('CPF de cliente excluído', function (): void {
+    beforeEach(function (): void {
+        $this->deleted = makeClient($this->clinic->id, ['cpf' => '52998224725', 'is_active' => false]);
+
+        Passport::actingAs($this->admin);
+
+        $this->deleteJson("/api/v1/clients/{$this->deleted->id}/account")->assertNoContent();
+    });
+
+    it('POST /api/v1/clients cria uma ficha nova com o CPF de cliente excluído, sem reaproveitar a excluída', function (): void {
+        $response = $this->postJson('/api/v1/clients', [
+            'full_name' => 'Maria Recadastrada',
+            'cpf' => CPF_A,
+            'birth_date' => '1990-05-20',
+            'phone' => '48999990000',
+            'gender' => 'female',
+        ])->assertCreated();
+
+        $created = User::query()->findOrFail($response->json('data.id'));
+
+        expect($created->id)->not->toBe($this->deleted->id)
+            ->and($created->cpf)->toBe('52998224725')
+            ->and($created->clinic_id)->toBe($this->clinic->id)
+            ->and(User::withTrashed()->findOrFail($this->deleted->id)->trashed())->toBeTrue();
+    });
+
+    it('PUT /api/v1/clients/{id} troca o CPF de outro cliente para o de cliente excluído', function (): void {
+        $other = makeClient($this->clinic->id, ['cpf' => '11144477735']);
+
+        $this->putJson("/api/v1/clients/{$other->id}", [
+            'full_name' => 'Outra Cliente',
+            'cpf' => CPF_A,
+            'birth_date' => '1990-05-20',
+            'phone' => '48999990000',
+            'gender' => 'female',
+        ])->assertOk();
+
+        expect($other->fresh()->cpf)->toBe('52998224725');
+    });
+});
+
+it('POST /api/v1/clients retorna 409 para o CPF de cliente inativo da clínica', function (): void {
+    makeClient($this->clinic->id, ['cpf' => '52998224725', 'is_active' => false]);
+
+    Passport::actingAs($this->admin);
+
+    $this->postJson('/api/v1/clients', [
+        'full_name' => 'Duplicado do Inativo',
+        'cpf' => CPF_A,
+        'birth_date' => '1990-05-20',
+        'phone' => '48999990000',
+        'gender' => 'female',
+    ])
+        ->assertStatus(409)
+        ->assertJsonPath('code', 'RESOURCE_CONFLICT')
+        ->assertJsonPath('message', 'Já existe um cliente com este CPF nesta clínica.');
+});
+
 it('POST /api/v1/clients retorna 422 para CPF inválido', function (): void {
     Passport::actingAs($this->admin);
 
