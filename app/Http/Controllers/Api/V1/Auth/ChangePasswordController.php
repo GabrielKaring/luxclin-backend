@@ -22,6 +22,7 @@ class ChangePasswordController extends Controller
     #[Endpoint('Trocar a senha', 'Troca a senha da conta autenticada e encerra todas as sessões, inclusive a atual')]
     #[Response(['data' => ['message' => 'Senha alterada com sucesso. Entre novamente com a nova senha.']], status: 200)]
     #[Response(['error' => true, 'code' => 'VALIDATION_ERROR', 'message' => 'Os dados fornecidos são inválidos.', 'details' => ['current_password' => ['A senha informada está incorreta.']]], status: 422)]
+    #[Response(['error' => true, 'code' => 'TOO_MANY_REQUESTS', 'message' => 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'], status: 429, description: 'Teto de 5 tentativas por minuto e 10 por hora por usuário. O cabeçalho Retry-After diz quantos segundos esperar.')]
     public function __invoke(ChangePasswordRequest $request): JsonResponse
     {
         $this->passwordChange->change(

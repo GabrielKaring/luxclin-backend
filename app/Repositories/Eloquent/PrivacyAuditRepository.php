@@ -14,6 +14,7 @@ use App\Models\ClientNote;
 use App\Models\ClinicalRecord;
 use App\Models\ClinicalRecordPhoto;
 use App\Models\DataSubjectRequest;
+use App\Models\PortalLinkRequest;
 use App\Models\User;
 use App\Repositories\Contracts\PrivacyAuditRepositoryInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -39,6 +40,7 @@ class PrivacyAuditRepository implements PrivacyAuditRepositoryInterface
         ClientNote::class => ['content'],
         ClientAlert::class => ['description'],
         DataSubjectRequest::class => ['notes'],
+        PortalLinkRequest::class => ['name', 'email', 'phone'],
     ];
 
     private const PHOTO_PII_KEYS = ['original_name'];

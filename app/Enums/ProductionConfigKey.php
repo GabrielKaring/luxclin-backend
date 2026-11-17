@@ -28,6 +28,8 @@ enum ProductionConfigKey: string
 
     case AbacatePayDevMode = 'ABACATEPAY_DEV_MODE';
 
+    case BillingEnforceModules = 'BILLING_ENFORCE_MODULES';
+
     public function requirement(): string
     {
         return match ($this) {
@@ -42,6 +44,7 @@ enum ProductionConfigKey: string
             self::PassportKeys => 'precisam estar as duas preenchidas',
             self::ReverbCredentials => 'precisam estar as duas preenchidas com BROADCAST_CONNECTION=reverb',
             self::AbacatePayDevMode => 'precisa ficar sem valor ou false em produção',
+            self::BillingEnforceModules => 'precisa ficar sem valor ou true em produção',
         };
     }
 }

@@ -4,18 +4,22 @@
 #   1. pull da imagem nova (com --registry-user, o token do registry chega pela entrada padrão);
 #   2. só no backend, migrate --force, billing:catalog-sync e failed-jobs:scrub-pii em containers
 #      efêmeros da imagem nova; o sync e o filtro que falham só avisam (::warning:: no stdout, que o job
-#      do Actions mostra);
-#   3. grava a tag no .env e recria o serviço (o backend recria app, worker e reverb juntos);
+#      do Actions mostra); quando o compose mudou, esses containers também entram na rede internal
+#      (deploy/topology-transition.compose.yml), onde o banco da topologia anterior ainda pode estar;
+#   3. grava a tag no .env e recria o serviço (o backend recria app, worker e reverb juntos); no
+#      backend, se o docker-compose.prod.yml mudou desde o carimbo da topologia, recria a pilha inteira
+#      uma vez no lugar disso (redes, endereços e serviços novos só entram assim), depois de um nginx -t
+#      sem rede, que roda antes do migrate e, reprovado, desiste com 9 sem tocar em nada;
 #   4. espera o health check pela rede interna; sem 2xx ou 3xx no prazo, faz o rollback;
-#   5. publicado o backend, ml:build-features --stale-only num container efêmero da tag nova, que
-#      rematerializa a feature store da clínica cuja data vigente está noutra feature_version; a falha
-#      só avisa, como a do sync;
+#   5. publicado o backend, grava os carimbos da topologia e do nginx se a pilha inteira subiu;
+#      ml:build-features --stale-only num container efêmero da tag nova, que rematerializa a feature
+#      store da clínica cuja data vigente está noutra feature_version; a falha só avisa, como a do sync;
 #   6. publicado o backend, recria o nginx se a config dele mudou desde o carimbo da última recriação.
 #
 # Publicar é trocar a tag e a config juntas. O write-env.sh deixa a config publicada em
 # <arquivo>.prev (.env no backend, web.env e ml.env nos outros); a nova já está no lugar porque o
-# migrate e a interpolação do Compose leem o arquivo. Sem publicar (saídas 2 depois do lock, 4, 5, 6
-# e 7), o arquivo volta ao .prev e a tag à anterior; publicado, o .prev é apagado.
+# migrate e a interpolação do Compose leem o arquivo. Sem publicar (saídas 2 depois do lock, 4, 5, 6,
+# 7 e 9), o arquivo volta ao .prev e a tag à anterior; publicado, o .prev é apagado.
 #
 # Migration não é desfeita no rollback: a imagem anterior precisa rodar sobre o schema novo. Toda
 # migration é aditiva (coluna nova anulável ou com default, tabela nova); remover ou renomear é feito
@@ -24,7 +28,9 @@
 # Saída: 0 publicado; 1 erro inesperado (o set -e, por exemplo ao gravar o .env: o estado pode ter
 # ficado no meio); 2 uso; 3 lock; 4 login ou pull; 5 migration; 6 health falhou e o rollback respondeu;
 # 7 health falhou e não houve rollback que respondesse; 8 publicado, mas o nginx não foi recriado ou o
-# carimbo da config dele não foi gravado.
+# carimbo da config dele não foi gravado; 9 nginx -t reprovado na publicação que muda o compose, sem nada
+# recriado e com tag e config publicadas. O rollback de uma subida da pilha inteira sobe a pilha inteira de
+# novo na tag anterior, na topologia nova; sem o carimbo, a próxima publicação a recria de novo.
 #
 # Variáveis: DEPLOY_HEALTH_TIMEOUT (60), DEPLOY_HEALTH_INTERVAL (3), DEPLOY_LOCK_TIMEOUT (900) e,
 # só para ensaio fora da VPS, DEPLOY_REGISTRY (ghcr.io), COMPOSE_FILE e COMPOSE_PROJECT_NAME.
@@ -109,7 +115,7 @@ registry_logout() {
 # mesmo que esta imagem reprove no health. Rodar de novo é seguro, e a falha não impede a publicação.
 sync_catalog() {
     log "billing:catalog-sync"
-    if ! env "$TAG_KEY=$TAG" docker compose run --rm --no-deps -T app php artisan billing:catalog-sync; then
+    if ! env "${EPHEMERAL_ENV[@]}" docker compose run --rm --no-deps -T app php artisan billing:catalog-sync; then
         log "AVISO: billing:catalog-sync falhou; checkout de preço sem produto no gateway responde 503 até um sync passar"
         printf '::warning title=Catálogo de preços::%s\n' \
             "billing:catalog-sync falhou no deploy de $TAG; rode-o na VPS e confira os preços ativos (docs/deploy.md, seção 14.4)"
@@ -118,7 +124,7 @@ sync_catalog() {
 
 scrub_failed_jobs() {
     log "failed-jobs:scrub-pii"
-    if ! env "$TAG_KEY=$TAG" docker compose run --rm --no-deps -T app php artisan failed-jobs:scrub-pii; then
+    if ! env "${EPHEMERAL_ENV[@]}" docker compose run --rm --no-deps -T app php artisan failed-jobs:scrub-pii; then
         log "AVISO: failed-jobs:scrub-pii falhou; linhas antigas do failed_jobs podem guardar dado pessoal na coluna exception"
         printf '::warning title=failed_jobs::%s\n' \
             "failed-jobs:scrub-pii falhou no deploy de $TAG; rode-o na VPS (docs/deploy.md, seção 14.4)"
@@ -133,6 +139,21 @@ rematerialize_features() {
         log "AVISO: ml:build-features --stale-only falhou; se parou antes de gravar, o ML recusa as sequências da clínica ainda na feature_version anterior até a materialização passar; se acusou completude abaixo do mínimo, a versão atual já foi gravada"
         printf '::warning title=Feature store::%s\n' \
             "ml:build-features --stale-only falhou no deploy de $TAG; leia a saída dele no job e, se parou antes de gravar, rode-o na VPS (docs/deploy.md, seção 14.4)"
+    fi
+}
+
+# Sem rollback e sem mudar a saída: a pilha já está publicada. O nginx foi recriado junto com a config
+# atual, e o carimbo dele evita recriá-lo de novo; sem um dos carimbos, a próxima publicação refaz o passo.
+stamp_topology() {
+    if printf '%s\n' "$TOPOLOGY_HASH" > "$TOPOLOGY_STAMP"; then
+        log "carimbo da topologia gravado"
+    else
+        log "AVISO: o carimbo $TOPOLOGY_STAMP não foi gravado; a próxima publicação recria a pilha inteira de novo"
+    fi
+    if printf '%s\n' "$NGINX_HASH" > "$NGINX_STAMP"; then
+        log "carimbo da config do nginx gravado com a pilha"
+    else
+        log "AVISO: o carimbo $NGINX_STAMP não foi gravado; a próxima publicação recria o nginx"
     fi
 }
 
@@ -179,7 +200,7 @@ rollback() {
     else
         log "rollback de $SERVICE só da config: não há tag anterior"
     fi
-    if docker compose up -d --no-deps "${SERVICES[@]}" && wait_health; then
+    if docker compose "${ROLLBACK_UP[@]}" && wait_health; then
         die 6 "$SERVICE $TAG reprovou no health; de volta em ${PREVIOUS_TAG:-$TAG com a config publicada}"
     fi
     die 7 "$SERVICE $TAG reprovou no health e o rollback para ${PREVIOUS_TAG:-a config publicada} também"
@@ -229,20 +250,42 @@ main() {
     fi
     registry_logout
 
+    local up=(up -d --no-deps "${SERVICES[@]}")
+    ROLLBACK_UP=("${up[@]}")
+    TOPOLOGY_HASH=
+    EPHEMERAL_ENV=("$TAG_KEY=$TAG")
+    if [[ $SERVICE == backend ]] && compose_topology_changed; then
+        TOPOLOGY_HASH=$(compose_topology_hash)
+        NGINX_HASH=$(nginx_config_hash)
+        # Forçada: sem ela, o nginx cuja definição no compose não mudou ficaria com o template antigo.
+        up=(up -d --wait --force-recreate)
+        nginx_config_valid || abort 9 "nginx -t reprovou com a topologia nova; nada foi recriado, tag e config continuam as publicadas"
+        # O nginx e o resto já estão na topologia nova: voltar só os três os deixaria sem caminho até o app.
+        ROLLBACK_UP=(up -d --wait)
+        EPHEMERAL_ENV+=("COMPOSE_FILE=$COMPOSE_FILE:deploy/topology-transition.compose.yml")
+    fi
+
     if [[ $SERVICE == backend ]]; then
         log "migrate --force"
-        env "$TAG_KEY=$TAG" docker compose run --rm --no-deps -T app migrate \
+        env "${EPHEMERAL_ENV[@]}" docker compose run --rm --no-deps -T app migrate \
             || abort 5 "migration falhou; containers, tag e config continuam os publicados"
         sync_catalog
         scrub_failed_jobs
     fi
 
     env_set .env "$TAG_KEY=$TAG" "${extra[@]}"
-    log "$TAG_KEY=$TAG gravada; recriando ${SERVICES[*]}"
-    if docker compose up -d --no-deps "${SERVICES[@]}" && wait_health; then
+    if [[ -n $TOPOLOGY_HASH ]]; then
+        log "$TAG_KEY=$TAG gravada; o compose mudou desde o carimbo da topologia, recriando a pilha inteira"
+    else
+        log "$TAG_KEY=$TAG gravada; recriando ${SERVICES[*]}"
+    fi
+    if docker compose "${up[@]}" && wait_health; then
         rm -f "$ENV_FILE.prev"
         log "publicado"
         if [[ $SERVICE == backend ]]; then
+            if [[ -n $TOPOLOGY_HASH ]]; then
+                stamp_topology
+            fi
             rematerialize_features
             refresh_nginx
         fi

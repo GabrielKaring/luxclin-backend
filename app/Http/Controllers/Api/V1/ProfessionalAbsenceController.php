@@ -49,7 +49,7 @@ class ProfessionalAbsenceController extends Controller
         return ProfessionalAbsenceResource::collection($this->absences->list($professional));
     }
 
-    #[Endpoint('Marcar ausência do profissional', 'Registra um período em que o profissional não atende. O período é lido no fuso da clínica. Sobrepor outra ausência do mesmo profissional dá 422; sobrepor agendamentos pendentes ou confirmados dele dá 409 com appointments_count, e cancelados, faltas, concluídos e em atendimento não barram')]
+    #[Endpoint('Marcar ausência do profissional', 'Registra um período em que o profissional não atende. O período é lido no fuso da clínica. Sobrepor outra ausência do mesmo profissional dá 422; sobrepor agendamentos pendentes ou confirmados dele dá 409 com appointments_count, e cancelados, faltas, concluídos e em atendimento não barram. Quando o profissional é o owner, quem não tem users.manage recebe 403')]
     #[Response(['data' => self::EXAMPLE], status: 201)]
     #[Response(self::APPOINTMENTS_CONFLICT, status: 409, description: 'agendamentos abertos no período')]
     public function store(ProfessionalAbsenceRequest $request, User $professional): JsonResponse
@@ -59,7 +59,7 @@ class ProfessionalAbsenceController extends Controller
         return response()->json(['data' => new ProfessionalAbsenceResource($absence)], 201);
     }
 
-    #[Endpoint('Alterar ausência do profissional', 'Muda o período ou o motivo, com as mesmas regras do cadastro; a própria ausência não conta como sobreposição. Ausência de outro profissional ou de outra clínica dá 404')]
+    #[Endpoint('Alterar ausência do profissional', 'Muda o período ou o motivo, com as mesmas regras do cadastro; a própria ausência não conta como sobreposição. Ausência de outro profissional ou de outra clínica dá 404. Quando o profissional é o owner, quem não tem users.manage recebe 403')]
     #[Response(['data' => self::EXAMPLE], status: 200)]
     #[Response(self::APPOINTMENTS_CONFLICT, status: 409, description: 'agendamentos abertos no período')]
     public function update(ProfessionalAbsenceRequest $request, User $professional, string $absence): JsonResponse
@@ -69,7 +69,7 @@ class ProfessionalAbsenceController extends Controller
         return response()->json(['data' => new ProfessionalAbsenceResource($updated)]);
     }
 
-    #[Endpoint('Excluir ausência do profissional', 'Remove a ausência. Ausência de outro profissional ou de outra clínica dá 404')]
+    #[Endpoint('Excluir ausência do profissional', 'Remove a ausência. Ausência de outro profissional ou de outra clínica dá 404. Quando o profissional é o owner, quem não tem users.manage recebe 403')]
     #[Response([], status: 204)]
     public function destroy(User $professional, string $absence): JsonResponse
     {

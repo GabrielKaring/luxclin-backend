@@ -35,7 +35,7 @@ Route::post('/email-change/confirm', ConfirmEmailChangeController::class)->middl
 
 Route::middleware(['auth:api', 'throttle:authenticated'])->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
-    Route::post('/change-password', ChangePasswordController::class);
+    Route::post('/change-password', ChangePasswordController::class)->middleware('throttle:password-change');
     Route::get('/sessions', [SecurityController::class, 'index']);
     Route::delete('/sessions', [SecurityController::class, 'destroyAll']);
     Route::delete('/sessions/{id}', [SecurityController::class, 'destroy']);

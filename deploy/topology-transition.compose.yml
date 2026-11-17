@@ -1,0 +1,9 @@
+# Sobreposição só dos containers efêmeros do app (migrate, billing:catalog-sync, failed-jobs:scrub-pii) na
+# publicação que muda o compose (deploy/deploy.sh): eles rodam antes da subida da pilha inteira, quando o
+# pgsql e o redis no ar ainda podem estar na rede internal, a da topologia anterior. Se a internal deixar
+# de existir no compose, este arquivo muda junto.
+services:
+    app:
+        networks:
+            - backend
+            - internal

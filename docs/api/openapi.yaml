@@ -188,7 +188,7 @@ paths:
         in: path
         name: procedure
         description: 'The procedure.'
-        example: architecto
+        example: BcECdBDA-CdED-bFEA-CbCE-BcCdeBfbbebc
         required: true
         schema:
           type: string
@@ -233,7 +233,7 @@ paths:
         in: path
         name: procedure
         description: 'The procedure.'
-        example: architecto
+        example: BcECdBDA-CdED-bFEA-CbCE-BcCdeBfbbebc
         required: true
         schema:
           type: string
@@ -706,6 +706,26 @@ paths:
                   data:
                     type: array
                     example: []
+        404:
+          description: 'Agendamento inexistente, de outra clínica, ou identificador que não é UUID.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
         409:
           description: ''
           content:
@@ -896,7 +916,7 @@ paths:
         in: path
         name: id
         description: 'The ID of the appointment.'
-        example: architecto
+        example: BcECdBDA-CdED-bFEA-CbCE-BcCdeBfbbebc
         required: true
         schema:
           type: string
@@ -939,7 +959,7 @@ paths:
         in: path
         name: id
         description: 'The ID of the appointment.'
-        example: architecto
+        example: BcECdBDA-CdED-bFEA-CbCE-BcCdeBfbbebc
         required: true
         schema:
           type: string
@@ -969,7 +989,7 @@ paths:
         in: path
         name: id
         description: 'The ID of the appointment.'
-        example: architecto
+        example: BcECdBDA-CdED-bFEA-CbCE-BcCdeBfbbebc
         required: true
         schema:
           type: string
@@ -1019,7 +1039,7 @@ paths:
         in: path
         name: id
         description: 'The ID of the appointment.'
-        example: architecto
+        example: BcECdBDA-CdED-bFEA-CbCE-BcCdeBfbbebc
         required: true
         schema:
           type: string
@@ -2216,7 +2236,7 @@ paths:
     get:
       summary: 'Listar anotações'
       operationId: listarAnotaes
-      description: 'Anotações do paciente, da mais recente para a mais antiga'
+      description: 'Anotações do paciente, da mais recente para a mais antiga. Sem medical-records.full-access, só do paciente que o próprio usuário atendeu, mesmo com patients.view, e o de outro paciente dá 404; a mesma regra vale para registrar, corrigir e remover'
       parameters: []
       responses:
         200:
@@ -2236,7 +2256,7 @@ paths:
     post:
       summary: 'Registrar anotação'
       operationId: registrarAnotao
-      description: 'Adiciona uma anotação ao paciente, assinada pelo usuário autenticado'
+      description: 'Adiciona uma anotação ao paciente, assinada pelo usuário autenticado. Paciente que o próprio usuário não atendeu, sem medical-records.full-access, dá 404'
       parameters: []
       responses:
         201:
@@ -2279,7 +2299,7 @@ paths:
     put:
       summary: 'Corrigir anotação'
       operationId: corrigirAnotao
-      description: 'Muda o texto de uma anotação; só o autor ou quem tem medical-records.full-access'
+      description: 'Muda o texto de uma anotação; só o autor ou quem tem medical-records.full-access. Paciente que o próprio usuário não atendeu, sem medical-records.full-access, dá 404'
       parameters: []
       responses:
         200:
@@ -2332,7 +2352,7 @@ paths:
     delete:
       summary: 'Remover anotação'
       operationId: removerAnotao
-      description: 'Tira a anotação da ficha do paciente; só o autor ou quem tem medical-records.full-access'
+      description: 'Tira a anotação da ficha do paciente; só o autor ou quem tem medical-records.full-access. Paciente que o próprio usuário não atendeu, sem medical-records.full-access, dá 404'
       parameters: []
       responses:
         204:
@@ -4068,7 +4088,7 @@ paths:
       operationId: refreshToken
       description: 'Renova o access token usando o refresh token'
       parameters: []
-      responses: {  }
+      responses: {}
       tags:
         - Autenticação
       requestBody:
@@ -4502,6 +4522,26 @@ paths:
                           - 'A senha informada está incorreta.'
                         items:
                           type: string
+        429:
+          description: 'Teto de 5 tentativas por minuto e 10 por hora por usuário. O cabeçalho Retry-After diz quantos segundos esperar.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
       tags:
         - Autenticação
       requestBody:
@@ -5129,7 +5169,7 @@ paths:
       operationId: baixarExportaoDaListaDePacientes
       description: 'Entrega o CSV da exportação como anexo pacientes-AAAA-MM-DD.csv. Autorizado apenas pela assinatura da URL, com validade de 15 minutos; não aceita Bearer. Usada quando o disco não é S3, como em desenvolvimento'
       parameters: []
-      responses: {  }
+      responses: {}
       tags:
         - Clientes
       security: []
@@ -5146,7 +5186,7 @@ paths:
     get:
       summary: 'Listar clientes'
       operationId: listarClientes
-      description: 'Retorna clientes da clínica com paginação, busca (nome, CPF, telefone) e filtro por ativo. Quem tem patients.view ou medical-records.full-access recebe a clínica inteira; quem tem medical-records.view sem nenhuma das duas, como o profissional por padrão, recebe apenas os pacientes que já atendeu, com agendamento em andamento ou concluído, com os mesmos filtros e a mesma forma de item. Cada item traz os dados cadastrais e mais três campos: completed_sessions e last_visit contam só os atendimentos concluídos (a quantidade e o início do mais recente; cancelado e excluído não contam). is_new é true quando o primeiro atendimento concluído começou nos últimos 30 dias, ou, sem nenhum concluído, quando o cadastro é dos últimos 30 dias; a janela conta dias corridos no fuso da clínica, com o 30º dia antes de hoje incluído. Datas em ISO 8601 UTC. O detalhe do cliente não traz esses campos'
+      description: 'Retorna clientes da clínica com paginação, busca (nome, CPF, telefone) e filtro por ativo. A busca é parcial no nome e no telefone; no CPF, é parcial para quem tem patients.view-identity e, para os demais, que veem o CPF parcial, só casa com os 11 dígitos exatos. Quem tem patients.view ou medical-records.full-access recebe a clínica inteira; quem tem medical-records.view sem nenhuma das duas, como o profissional por padrão, recebe apenas os pacientes que já atendeu, com agendamento em andamento ou concluído, com os mesmos filtros e a mesma forma de item. Cada item traz os dados cadastrais e mais três campos: completed_sessions e last_visit contam só os atendimentos concluídos (a quantidade e o início do mais recente; cancelado e excluído não contam). is_new é true quando o primeiro atendimento concluído começou nos últimos 30 dias, ou, sem nenhum concluído, quando o cadastro é dos últimos 30 dias; a janela conta dias corridos no fuso da clínica, com o 30º dia antes de hoje incluído. Datas em ISO 8601 UTC. O detalhe do cliente não traz esses campos'
       parameters:
         -
           in: query
@@ -5763,7 +5803,7 @@ paths:
     delete:
       summary: 'Inativar cliente'
       operationId: inativarCliente
-      description: 'Inativa o cliente (is_active=false); não há exclusão definitiva'
+      description: 'Inativa o cliente (is_active=false) e encerra todas as sessões dele no portal: o access token e o refresh token já emitidos deixam de valer. Não há exclusão definitiva'
       parameters: []
       responses:
         204:
@@ -5943,7 +5983,7 @@ paths:
     get:
       summary: 'Exportar prontuário em PDF'
       operationId: exportarPronturioEmPDF
-      description: 'Baixa o prontuário do paciente em PDF: cabeçalho da clínica e data de emissão, identificação, resumo de atendimentos, alertas, sessões com prontuário (status e adendos) e anotações. Documentos e fotos não entram. Datas no fuso da clínica. Quem tem patients.view-identity vê o CPF completo e a data de nascimento; os demais veem o CPF parcial e só a idade. Quem não tem patients.view nem medical-records.full-access só exporta o paciente que atendeu'
+      description: 'Baixa o prontuário do paciente em PDF: cabeçalho da clínica e data de emissão, identificação, resumo de atendimentos, alertas, sessões com prontuário (status e adendos) e anotações. Documentos e fotos não entram. Datas no fuso da clínica. Quem tem patients.view-identity vê o CPF completo e a data de nascimento; os demais veem o CPF parcial e só a idade. Sem medical-records.full-access, só exporta o paciente que o próprio usuário atendeu, mesmo com patients.view; o de outro paciente dá 404'
       parameters: []
       responses:
         200:
@@ -6008,7 +6048,7 @@ paths:
     delete:
       summary: 'Excluir paciente'
       operationId: excluirPaciente
-      description: 'Exclusão lógica do paciente já inativado, sem agendamento pendente ou confirmado pela frente e sem solicitação LGPD pendente: ele sai de Clientes, da agenda e dos seletores, não entra mais no portal (o login responde INVALID_CREDENTIALS) e tem as sessões e os links pendentes revogados. Agendamentos, prontuário e comissões continuam com o nome dele. O e-mail e o CPF continuam ocupados: recadastrar responde 422 no e-mail e 409 no CPF. Paciente de outra clínica, inexistente ou que não é cliente responde 404'
+      description: 'Exclusão lógica do paciente já inativado, sem agendamento pendente ou confirmado pela frente e sem solicitação LGPD pendente: ele sai de Clientes, da agenda e dos seletores, não entra mais no portal (o login responde INVALID_CREDENTIALS) e tem as sessões e os links pendentes revogados. Agendamentos, prontuário e comissões continuam com o nome dele. O e-mail continua ocupado: recadastrar com ele responde 422. O CPF fica livre para uma ficha nova na clínica, que nasce sem o histórico da excluída. Paciente de outra clínica, inexistente ou que não é cliente responde 404'
       parameters: []
       responses:
         204:
@@ -6137,6 +6177,534 @@ paths:
         name: client_id
         description: 'The ID of the client.'
         example: architecto
+        required: true
+        schema:
+          type: string
+  /api/v1/portal-link-requests:
+    get:
+      summary: 'Listar pedidos de vínculo do portal'
+      operationId: listarPedidosDeVnculoDoPortal
+      description: 'Cadastros do portal cujo CPF bateu com uma ficha da clínica que ainda não tem acesso. A ficha só ganha e-mail e senha quando alguém aprova o pedido; até lá, a paciente não entra. Mais de um pedido pendente para a mesma ficha é possível, e a equipe escolhe qual aprovar. Lista paginada, do mais antigo para o mais recente, só com os pedidos da própria clínica. name, email e phone são os informados no cadastro do portal; client traz a ficha, com o CPF completo para quem tem patients.view-identity e parcial para os demais. Pedido pendente não expira. Datas em ISO 8601 UTC'
+      parameters:
+        -
+          in: query
+          name: status
+          description: 'Situação dos pedidos: pending, approved ou rejected. Ausente, pending.'
+          example: pending
+          required: false
+          schema:
+            type: string
+            description: 'Situação dos pedidos: pending, approved ou rejected. Ausente, pending.'
+            example: pending
+            enum:
+              - pending
+              - approved
+              - rejected
+            nullable: true
+        -
+          in: query
+          name: per_page
+          description: 'Itens por página: 10, 25, 50 ou 100. Ausente, 15.'
+          example: 25
+          required: false
+          schema:
+            type: integer
+            description: 'Itens por página: 10, 25, 50 ou 100. Ausente, 15.'
+            example: 25
+            enum:
+              - 10
+              - 25
+              - 50
+              - 100
+            nullable: true
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    -
+                      id: 019a8c2e-4b1f-7c3d-9e5a-6f7b8c9d0e1f
+                      status: pending
+                      name: 'Maria Souza'
+                      email: maria.souza@email.com
+                      phone: '(11) 98765-4321'
+                      client:
+                        id: 01a0d8d9-f71d-700c-a452-b58c820d3a2c
+                        name: 'Maria de Souza'
+                        cpf: '***.456.789-**'
+                      created_at: '2026-11-16T12:00:00.000000Z'
+                      decided_at: null
+                      decided_by_name: null
+                  links:
+                    first: 'http://localhost/api/v1/portal-link-requests?page=1'
+                    last: 'http://localhost/api/v1/portal-link-requests?page=1'
+                    prev: null
+                    next: null
+                  meta:
+                    current_page: 1
+                    from: 1
+                    last_page: 1
+                    links:
+                      -
+                        url: null
+                        label: '&laquo; Previous'
+                        page: null
+                        active: false
+                      -
+                        url: 'http://localhost/api/v1/portal-link-requests?page=1'
+                        label: '1'
+                        page: 1
+                        active: true
+                      -
+                        url: null
+                        label: 'Next &raquo;'
+                        page: null
+                        active: false
+                    path: 'http://localhost/api/v1/portal-link-requests'
+                    per_page: 15
+                    to: 1
+                    total: 1
+                properties:
+                  data:
+                    type: array
+                    example:
+                      -
+                        id: 019a8c2e-4b1f-7c3d-9e5a-6f7b8c9d0e1f
+                        status: pending
+                        name: 'Maria Souza'
+                        email: maria.souza@email.com
+                        phone: '(11) 98765-4321'
+                        client:
+                          id: 01a0d8d9-f71d-700c-a452-b58c820d3a2c
+                          name: 'Maria de Souza'
+                          cpf: '***.456.789-**'
+                        created_at: '2026-11-16T12:00:00.000000Z'
+                        decided_at: null
+                        decided_by_name: null
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          example: 019a8c2e-4b1f-7c3d-9e5a-6f7b8c9d0e1f
+                        status:
+                          type: string
+                          example: pending
+                        name:
+                          type: string
+                          example: 'Maria Souza'
+                        email:
+                          type: string
+                          example: maria.souza@email.com
+                        phone:
+                          type: string
+                          example: '(11) 98765-4321'
+                          description: 'Telefone informado no cadastro do portal; null quando não veio'
+                          nullable: true
+                        client:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              example: 01a0d8d9-f71d-700c-a452-b58c820d3a2c
+                            name:
+                              type: string
+                              example: 'Maria de Souza'
+                            cpf:
+                              type: string
+                              example: '***.456.789-**'
+                        created_at:
+                          type: string
+                          example: '2026-11-16T12:00:00.000000Z'
+                        decided_at:
+                          type: string
+                          example: null
+                          description: 'Quando o pedido foi aprovado ou recusado; null enquanto pendente'
+                          nullable: true
+                        decided_by_name:
+                          type: string
+                          example: null
+                          description: 'Quem aprovou ou recusou; null enquanto pendente'
+                          nullable: true
+                    required:
+                      - phone
+                      - decided_at
+                      - decided_by_name
+                  links:
+                    type: object
+                    properties:
+                      first:
+                        type: string
+                        example: 'http://localhost/api/v1/portal-link-requests?page=1'
+                      last:
+                        type: string
+                        example: 'http://localhost/api/v1/portal-link-requests?page=1'
+                      prev:
+                        type: string
+                        example: null
+                        nullable: true
+                      next:
+                        type: string
+                        example: null
+                        nullable: true
+                  meta:
+                    type: object
+                    properties:
+                      current_page:
+                        type: integer
+                        example: 1
+                      from:
+                        type: integer
+                        example: 1
+                      last_page:
+                        type: integer
+                        example: 1
+                      links:
+                        type: array
+                        example:
+                          -
+                            url: null
+                            label: '&laquo; Previous'
+                            page: null
+                            active: false
+                          -
+                            url: 'http://localhost/api/v1/portal-link-requests?page=1'
+                            label: '1'
+                            page: 1
+                            active: true
+                          -
+                            url: null
+                            label: 'Next &raquo;'
+                            page: null
+                            active: false
+                        items:
+                          type: object
+                          properties:
+                            url:
+                              type: string
+                              example: null
+                              nullable: true
+                            label:
+                              type: string
+                              example: '&laquo; Previous'
+                            page:
+                              type: string
+                              example: null
+                              nullable: true
+                            active:
+                              type: boolean
+                              example: false
+                      path:
+                        type: string
+                        example: 'http://localhost/api/v1/portal-link-requests'
+                      per_page:
+                        type: integer
+                        example: 15
+                      to:
+                        type: integer
+                        example: 1
+                      total:
+                        type: integer
+                        example: 1
+        403:
+          description: 'Sem patients.edit.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+      tags:
+        - Clientes
+  '/api/v1/portal-link-requests/{id}/approve':
+    post:
+      summary: 'Aprovar pedido de vínculo do portal'
+      operationId: aprovarPedidoDeVnculoDoPortal
+      description: 'Libera o portal na ficha: grava nela o e-mail, a senha escolhida no cadastro e o telefone do pedido (quando veio), marca o e-mail como verificado e dá o papel client. Os outros pedidos pendentes da mesma ficha ficam recusados. A paciente recebe o e-mail de acesso liberado e entra com a senha que definiu no cadastro'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    status: approved
+                    decided_at: '2026-11-16T12:30:00.000000Z'
+                    decided_by_name: 'Ana Administradora'
+                    id: 019a8c2e-4b1f-7c3d-9e5a-6f7b8c9d0e1f
+                    name: 'Maria Souza'
+                    email: maria.souza@email.com
+                    phone: '(11) 98765-4321'
+                    client:
+                      id: 01a0d8d9-f71d-700c-a452-b58c820d3a2c
+                      name: 'Maria de Souza'
+                      cpf: '***.456.789-**'
+                    created_at: '2026-11-16T12:00:00.000000Z'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      status:
+                        type: string
+                        example: approved
+                      decided_at:
+                        type: string
+                        example: '2026-11-16T12:30:00.000000Z'
+                      decided_by_name:
+                        type: string
+                        example: 'Ana Administradora'
+                      id:
+                        type: string
+                        example: 019a8c2e-4b1f-7c3d-9e5a-6f7b8c9d0e1f
+                      name:
+                        type: string
+                        example: 'Maria Souza'
+                      email:
+                        type: string
+                        example: maria.souza@email.com
+                      phone:
+                        type: string
+                        example: '(11) 98765-4321'
+                      client:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: 01a0d8d9-f71d-700c-a452-b58c820d3a2c
+                          name:
+                            type: string
+                            example: 'Maria de Souza'
+                          cpf:
+                            type: string
+                            example: '***.456.789-**'
+                      created_at:
+                        type: string
+                        example: '2026-11-16T12:00:00.000000Z'
+        403:
+          description: 'Sem patients.edit.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        404:
+          description: 'Pedido que não existe ou que é de outra clínica.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+        409:
+          description: 'O pedido já foi aprovado ou recusado. A ficha que deixou de aceitar vínculo (ganhou e-mail ou senha, foi desativada ou removida) responde "A ficha já tem acesso ao portal.", e o e-mail do pedido que ganhou conta depois do cadastro responde "O e-mail deste pedido já está em uso."; nos três casos, nada muda.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                  message: 'Este pedido já foi decidido.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+                  message:
+                    type: string
+                    example: 'Este pedido já foi decidido.'
+      tags:
+        - Clientes
+    parameters:
+      -
+        in: path
+        name: id
+        description: 'Id do pedido de vínculo'
+        example: 019a8c2e-4b1f-7c3d-9e5a-6f7b8c9d0e1f
+        required: true
+        schema:
+          type: string
+  '/api/v1/portal-link-requests/{id}/reject':
+    post:
+      summary: 'Recusar pedido de vínculo do portal'
+      operationId: recusarPedidoDeVnculoDoPortal
+      description: 'Marca o pedido como recusado. A ficha não muda e a paciente não recebe e-mail; os outros pedidos pendentes da mesma ficha continuam pendentes'
+      parameters: []
+      responses:
+        200:
+          description: ''
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    status: rejected
+                    decided_at: '2026-11-16T12:30:00.000000Z'
+                    decided_by_name: 'Ana Administradora'
+                    id: 019a8c2e-4b1f-7c3d-9e5a-6f7b8c9d0e1f
+                    name: 'Maria Souza'
+                    email: maria.souza@email.com
+                    phone: '(11) 98765-4321'
+                    client:
+                      id: 01a0d8d9-f71d-700c-a452-b58c820d3a2c
+                      name: 'Maria de Souza'
+                      cpf: '***.456.789-**'
+                    created_at: '2026-11-16T12:00:00.000000Z'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      status:
+                        type: string
+                        example: rejected
+                      decided_at:
+                        type: string
+                        example: '2026-11-16T12:30:00.000000Z'
+                      decided_by_name:
+                        type: string
+                        example: 'Ana Administradora'
+                      id:
+                        type: string
+                        example: 019a8c2e-4b1f-7c3d-9e5a-6f7b8c9d0e1f
+                      name:
+                        type: string
+                        example: 'Maria Souza'
+                      email:
+                        type: string
+                        example: maria.souza@email.com
+                      phone:
+                        type: string
+                        example: '(11) 98765-4321'
+                      client:
+                        type: object
+                        properties:
+                          id:
+                            type: string
+                            example: 01a0d8d9-f71d-700c-a452-b58c820d3a2c
+                          name:
+                            type: string
+                            example: 'Maria de Souza'
+                          cpf:
+                            type: string
+                            example: '***.456.789-**'
+                      created_at:
+                        type: string
+                        example: '2026-11-16T12:00:00.000000Z'
+        403:
+          description: 'Sem patients.edit.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: FORBIDDEN
+                  message: 'Acesso negado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: FORBIDDEN
+                  message:
+                    type: string
+                    example: 'Acesso negado.'
+        404:
+          description: 'Pedido que não existe ou que é de outra clínica.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: NOT_FOUND
+                  message: 'Recurso não encontrado.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: 'Recurso não encontrado.'
+        409:
+          description: 'O pedido já foi aprovado ou recusado; nada muda.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: RESOURCE_CONFLICT
+                  message: 'Este pedido já foi decidido.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: RESOURCE_CONFLICT
+                  message:
+                    type: string
+                    example: 'Este pedido já foi decidido.'
+      tags:
+        - Clientes
+    parameters:
+      -
+        in: path
+        name: id
+        description: 'Id do pedido de vínculo'
+        example: 019a8c2e-4b1f-7c3d-9e5a-6f7b8c9d0e1f
         required: true
         schema:
           type: string
@@ -7034,7 +7602,7 @@ paths:
       operationId: servirDocumentoDoPaciente
       description: 'Entrega o binário do documento. Autorizado apenas pela assinatura da URL, com TTL curto; não aceita Bearer e não lista nada.'
       parameters: []
-      responses: {  }
+      responses: {}
       tags:
         - 'Documentos do paciente'
       security: []
@@ -7051,7 +7619,7 @@ paths:
     get:
       summary: 'Listar documentos'
       operationId: listarDocumentos
-      description: 'Documentos do paciente, do mais recente para o mais antigo, com URL assinada de curta duração'
+      description: 'Documentos do paciente, do mais recente para o mais antigo, com URL assinada de curta duração. Sem medical-records.full-access, só do paciente que o próprio usuário atendeu, mesmo com patients.view, e o de outro paciente dá 404; a mesma regra vale para anexar e remover'
       parameters: []
       responses:
         200:
@@ -7071,7 +7639,7 @@ paths:
     post:
       summary: 'Anexar documento'
       operationId: anexarDocumento
-      description: 'Envia um PDF, JPEG ou PNG de até 8 MB para a ficha do paciente'
+      description: 'Envia um PDF, JPEG ou PNG de até 8 MB para a ficha do paciente. Paciente que o próprio usuário não atendeu, sem medical-records.full-access, dá 404'
       parameters: []
       responses:
         201:
@@ -7129,7 +7697,7 @@ paths:
     delete:
       summary: 'Remover documento'
       operationId: removerDocumento
-      description: 'Apaga o documento da ficha e o arquivo do armazenamento; só quem enviou ou quem tem medical-records.full-access'
+      description: 'Apaga o documento da ficha e o arquivo do armazenamento; só quem enviou ou quem tem medical-records.full-access. Paciente que o próprio usuário não atendeu, sem medical-records.full-access, dá 404'
       parameters: []
       responses:
         204:
@@ -8489,7 +9057,7 @@ paths:
       operationId: abrirConvite
       description: 'Troca o link do convite, ou o da confirmação do cadastro público, por uma sessão e informa o passo atual do cadastro. Na confirmação, cria antes a clínica em teste gratuito com o owner'
       parameters: []
-      responses: {  }
+      responses: {}
       tags:
         - Onboarding
       requestBody:
@@ -8512,7 +9080,7 @@ paths:
       operationId: reenviarConvite
       description: 'Emite um link novo para o owner cujo cadastro não foi concluído'
       parameters: []
-      responses: {  }
+      responses: {}
       tags:
         - Onboarding
       requestBody:
@@ -8535,7 +9103,7 @@ paths:
       operationId: definirSenhaDoOwner
       description: 'Primeiro passo do cadastro: a senha do owner'
       parameters: []
-      responses: {  }
+      responses: {}
       tags:
         - Onboarding
       requestBody:
@@ -8557,7 +9125,7 @@ paths:
       operationId: dadosDoOwner
       description: 'Segundo passo: nome, CPF e telefone de quem opera a clínica'
       parameters: []
-      responses: {  }
+      responses: {}
       tags:
         - Onboarding
       requestBody:
@@ -8589,7 +9157,7 @@ paths:
       operationId: dadosDaClnica
       description: 'Terceiro passo: razão social, CNPJ, telefone e endereço'
       parameters: []
-      responses: {  }
+      responses: {}
       tags:
         - Onboarding
       requestBody:
@@ -8656,7 +9224,7 @@ paths:
       operationId: preferncias
       description: 'Último passo: fuso, janela de funcionamento e remuneração por comissão'
       parameters: []
-      responses: {  }
+      responses: {}
       tags:
         - Onboarding
       requestBody:
@@ -9405,7 +9973,7 @@ paths:
     put:
       summary: 'Atualizar permissões do papel'
       operationId: atualizarPermissesDoPapel
-      description: 'Substitui o conjunto inteiro de permissões do papel na clínica do usuário autenticado; lista vazia deixa o papel sem permissão. Vale a partir da próxima requisição de quem tem o papel. Cada permissão concedida ou revogada fica registrada na trilha de auditoria. O owner não é editável, e papel fora dos quatro de equipe, inclusive o client, não existe nesta rota. Módulo fora do plano da clínica fica congelado: conceder permissão dele responde 422, e a que o papel já tinha continua gravada mesmo ausente da lista'
+      description: 'Substitui o conjunto inteiro de permissões do papel na clínica do usuário autenticado; lista vazia deixa o papel sem permissão. Vale a partir da próxima requisição de quem tem o papel. Cada permissão concedida ou revogada fica registrada na trilha de auditoria. O owner não é editável, e papel fora dos quatro de equipe, inclusive o client, não existe nesta rota. Módulo fora do plano da clínica fica congelado: conceder permissão dele responde 422, e a que o papel já tinha continua gravada mesmo ausente da lista. Quem edita só concede e revoga permissão que ele mesmo tem: conceder uma que não tem responde 422 na posição do item, e revogar uma que não tem responde 422 em permissions; manter no papel a que ele não tem é permitido. Com 422 nada é gravado'
       parameters: []
       responses:
         200:
@@ -9542,6 +10110,64 @@ paths:
                               - 'A permissão informada é de um módulo que não faz parte do plano da clínica.'
                             items:
                               type: string
+                  -
+                    description: 'concessão de permissão que quem edita não tem'
+                    type: object
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        permissions.2:
+                          - 'Só é possível conceder uma permissão que você também tem.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          permissions.2:
+                            type: array
+                            example:
+                              - 'Só é possível conceder uma permissão que você também tem.'
+                            items:
+                              type: string
+                  -
+                    description: 'revogação de permissão que quem edita não tem'
+                    type: object
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        permissions:
+                          - 'Só é possível revogar uma permissão que você também tem.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          permissions:
+                            type: array
+                            example:
+                              - 'Só é possível revogar uma permissão que você também tem.'
+                            items:
+                              type: string
       tags:
         - 'Permissões da Equipe'
       requestBody:
@@ -9663,7 +10289,7 @@ paths:
                   example: maria.souza@email.com
                 cpf:
                   type: string
-                  description: 'CPF do cliente (formato 000.000.000-00). Só é conferido na confirmação: ficha da recepção sem e-mail e sem senha com este CPF na clínica é vinculada ali. O campo value não pode ter mais de 14 caracteres.'
+                  description: 'CPF do cliente (formato 000.000.000-00). Só é conferido na confirmação: com ficha da recepção nesta clínica, ativa, não removida e ainda sem e-mail e sem senha, o cadastro vira um pedido de vínculo que a equipe aprova ou recusa, e a ficha só ganha acesso na aprovação. Com uma ficha removida e outra não removida com o mesmo CPF, vale a não removida; a confirmação é recusada quando a ficha removida é a única com o CPF na clínica. O campo value não pode ter mais de 14 caracteres.'
                   example: 529.982.247-25
                 phone:
                   type: string
@@ -9684,7 +10310,7 @@ paths:
     post:
       summary: 'Confirmar registro do cliente'
       operationId: confirmarRegistroDoCliente
-      description: 'Troca o token do link de confirmação pela conta do cliente, com a senha definida aqui, e abre a sessão. Ficha da recepção na mesma clínica, com o CPF informado no cadastro e ainda sem e-mail e sem senha, é vinculada; sem ficha, a conta é criada. O link vale uma vez só.'
+      description: 'Troca o token do link de confirmação pela conta do cliente, com a senha definida aqui. Sem ficha na clínica com o CPF informado no cadastro, a conta é criada e a sessão é aberta (201). Com ficha da recepção na mesma clínica, ativa, não removida e ainda sem e-mail e sem senha, a ficha não muda: o cadastro vira um pedido de vínculo que a equipe aprova ou recusa, e a resposta é 202, sem sessão; a senha definida aqui vale depois da aprovação, avisada por e-mail. Mais de um pedido pendente para a mesma ficha é aceito. O link vale uma vez só, nos dois casos.'
       parameters: []
       responses:
         201:
@@ -9735,8 +10361,28 @@ paths:
                       refresh_token_expires_in:
                         type: integer
                         example: 604800
+        202:
+          description: 'O CPF tem ficha na clínica: o pedido de vínculo aguarda a aprovação da equipe, sem sessão.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  data:
+                    status: pending_approval
+                    message: 'Recebemos seu cadastro. A clínica vai conferir seus dados e liberar o acesso ao portal; avisaremos por e-mail.'
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      status:
+                        type: string
+                        example: pending_approval
+                      message:
+                        type: string
+                        example: 'Recebemos seu cadastro. A clínica vai conferir seus dados e liberar o acesso ao portal; avisaremos por e-mail.'
         422:
-          description: 'Recusa única para token inexistente, vencido ou já usado, CPF cuja ficha já tem acesso ao portal, e-mail que ganhou conta depois do cadastro e clínica que deixou de aceitar cadastro. Senha fora da política responde em details.password.'
+          description: 'Recusa única para token inexistente, vencido ou já usado, CPF cuja ficha já tem acesso ao portal ou está inativa, CPF cuja única ficha na clínica foi removida (havendo uma não removida, vale ela), e-mail que ganhou conta depois do cadastro e clínica que deixou de aceitar cadastro. Senha fora da política responde em details.password.'
           content:
             application/json:
               schema:
@@ -10244,7 +10890,7 @@ paths:
         in: path
         name: id
         description: 'The ID of the appointment.'
-        example: architecto
+        example: BcECdBDA-CdED-bFEA-CbCE-BcCdeBfbbebc
         required: true
         schema:
           type: string
@@ -11658,6 +12304,26 @@ paths:
                   message:
                     type: string
                     example: 'Acesso negado.'
+        429:
+          description: 'Teto de 50 convites por dia por clínica, somados este cadastro e o de usuários; nada é criado. O cabeçalho Retry-After diz quantos segundos esperar.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
       tags:
         - Profissionais
       requestBody:
@@ -11708,7 +12374,7 @@ paths:
     put:
       summary: 'Editar profissional'
       operationId: editarProfissional
-      description: 'Atualiza nome, função, registro, vínculos com procedimentos e status de quem atende na clínica, inclusive do próprio usuário. O e-mail não é editável. procedure_ids substitui os vínculos com procedimentos ativos (omitido remove todos) e preserva os vínculos com procedimentos inativos. is_active omitido mantém o status. Um corpo só com is_active muda apenas o status e preserva nome, função, registro e vínculos; com qualquer outro campo junto, a edição substitui todos os dados. Mudar o status do owner ou o próprio dá 403, e reenviar o status atual não conta como mudança. Desativar manda para revisão os agendamentos pendentes ou confirmados que ainda vão começar: voltam para pendente com o motivo em review_reason, e flagged_for_review diz quantos foram marcados. Reativar não os devolve. Usuário de outra clínica ou sem perfil profissional dá 404'
+      description: 'Atualiza nome, função, registro, vínculos com procedimentos e status de quem atende na clínica, inclusive do próprio usuário. O e-mail não é editável. procedure_ids substitui os vínculos com procedimentos ativos (omitido remove todos) e preserva os vínculos com procedimentos inativos. is_active omitido mantém o status. Um corpo só com is_active muda apenas o status e preserva nome, função, registro e vínculos; com qualquer outro campo junto, a edição substitui todos os dados. Mudar o status do owner ou o próprio dá 403, e reenviar o status atual não conta como mudança. Editar o owner exige users.manage, além de professionals.manage: sem ela, 403 sem gravar nada. Desativar o último admin ativo da clínica dá 422 em is_active. Desativar encerra todas as sessões do usuário: o access token e o refresh token já emitidos deixam de valer, e reativar não os devolve. Desativar também manda para revisão os agendamentos pendentes ou confirmados que ainda vão começar: voltam para pendente com o motivo em review_reason, e flagged_for_review diz quantos foram marcados. Reativar não os devolve. Usuário de outra clínica ou sem perfil profissional dá 404'
       parameters: []
       responses:
         200:
@@ -11969,7 +12635,7 @@ paths:
                         required:
                           - flagged_for_review
         403:
-          description: 'mudança de status do owner ou do próprio usuário'
+          description: 'mudança de status do owner ou do próprio usuário, ou edição do owner sem users.manage'
           content:
             application/json:
               schema:
@@ -11988,6 +12654,38 @@ paths:
                   message:
                     type: string
                     example: 'Acesso negado.'
+        422:
+          description: 'desativação do último admin ativo'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    is_active:
+                      - 'A clínica deve ter ao menos 1 admin ativo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      is_active:
+                        type: array
+                        example:
+                          - 'A clínica deve ter ao menos 1 admin ativo.'
+                        items:
+                          type: string
       tags:
         - Profissionais
       requestBody:
@@ -12090,7 +12788,7 @@ paths:
     post:
       summary: 'Marcar ausência do profissional'
       operationId: marcarAusnciaDoProfissional
-      description: 'Registra um período em que o profissional não atende. O período é lido no fuso da clínica. Sobrepor outra ausência do mesmo profissional dá 422; sobrepor agendamentos pendentes ou confirmados dele dá 409 com appointments_count, e cancelados, faltas, concluídos e em atendimento não barram'
+      description: 'Registra um período em que o profissional não atende. O período é lido no fuso da clínica. Sobrepor outra ausência do mesmo profissional dá 422; sobrepor agendamentos pendentes ou confirmados dele dá 409 com appointments_count, e cancelados, faltas, concluídos e em atendimento não barram. Quando o profissional é o owner, quem não tem users.manage recebe 403'
       parameters: []
       responses:
         201:
@@ -12191,7 +12889,7 @@ paths:
     put:
       summary: 'Alterar ausência do profissional'
       operationId: alterarAusnciaDoProfissional
-      description: 'Muda o período ou o motivo, com as mesmas regras do cadastro; a própria ausência não conta como sobreposição. Ausência de outro profissional ou de outra clínica dá 404'
+      description: 'Muda o período ou o motivo, com as mesmas regras do cadastro; a própria ausência não conta como sobreposição. Ausência de outro profissional ou de outra clínica dá 404. Quando o profissional é o owner, quem não tem users.manage recebe 403'
       parameters: []
       responses:
         200:
@@ -12282,7 +12980,7 @@ paths:
     delete:
       summary: 'Excluir ausência do profissional'
       operationId: excluirAusnciaDoProfissional
-      description: 'Remove a ausência. Ausência de outro profissional ou de outra clínica dá 404'
+      description: 'Remove a ausência. Ausência de outro profissional ou de outra clínica dá 404. Quando o profissional é o owner, quem não tem users.manage recebe 403'
       parameters: []
       responses:
         204:
@@ -12319,7 +13017,7 @@ paths:
       operationId: servirFotoClnica
       description: 'Entrega o binário da foto (original ou thumbnail). Autorizado apenas pela assinatura da URL, com TTL curto — não aceita Bearer e não lista nada.'
       parameters: []
-      responses: {  }
+      responses: {}
       tags:
         - Prontuário
       security: []
@@ -12375,6 +13073,38 @@ paths:
                   code:
                     type: string
                     example: RESOURCE_CONFLICT
+        422:
+          description: 'skin_observations ou applied_products que não é lista (objeto com chaves) ou passa de 50 itens'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    skin_observations:
+                      - 'O campo skin observations deve ser uma lista.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      skin_observations:
+                        type: array
+                        example:
+                          - 'O campo skin observations deve ser uma lista.'
+                        items:
+                          type: string
       tags:
         - Prontuário
       requestBody:
@@ -12766,6 +13496,38 @@ paths:
                   data:
                     type: array
                     example: []
+        422:
+          description: 'skin_observations ou applied_products que não é lista (objeto com chaves) ou passa de 50 itens'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: VALIDATION_ERROR
+                  message: 'Os dados fornecidos são inválidos.'
+                  details:
+                    skin_observations:
+                      - 'O campo skin observations deve ser uma lista.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: 'Os dados fornecidos são inválidos.'
+                  details:
+                    type: object
+                    properties:
+                      skin_observations:
+                        type: array
+                        example:
+                          - 'O campo skin observations deve ser uma lista.'
+                        items:
+                          type: string
       tags:
         - Prontuário
       requestBody:
@@ -13816,7 +14578,7 @@ paths:
                       id: bill_3nd6qP0D6W1XT4S3pMWC2MeG
                     subscription:
                       id: subs_CG3AfeTHwpng5X6mGjhjRM3Q
-                  properties: {  }
+                  properties: {}
               required:
                 - id
                 - event
@@ -14076,6 +14838,26 @@ paths:
                           - 'A função é obrigatória.'
                         items:
                           type: string
+        429:
+          description: 'Teto de 50 convites por dia por clínica, somados este cadastro e o de profissionais; nada é criado. O cabeçalho Retry-After diz quantos segundos esperar.'
+          content:
+            application/json:
+              schema:
+                type: object
+                example:
+                  error: true
+                  code: TOO_MANY_REQUESTS
+                  message: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
+                properties:
+                  error:
+                    type: boolean
+                    example: true
+                  code:
+                    type: string
+                    example: TOO_MANY_REQUESTS
+                  message:
+                    type: string
+                    example: 'Muitas tentativas. Aguarde alguns instantes e tente de novo.'
       tags:
         - Usuários
       requestBody:
@@ -14130,7 +14912,7 @@ paths:
     put:
       summary: 'Editar usuário'
       operationId: editarUsurio
-      description: 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário. Desativar manda para revisão os agendamentos pendentes ou confirmados do usuário que ainda vão começar: voltam para pendente com o motivo em review_reason. Reativar não os devolve. Com role professional, ou owner com is_professional verdadeiro, quem ainda não tem perfil profissional ganha o perfil (função e registro) e os vínculos com procedimentos na mesma transação, com as mesmas regras do cadastro de profissional; sem job_title responde 422 e nada é alterado. Quem já tem perfil não o tem alterado por aqui: job_title, council_registration e procedure_ids enviados são validados e ignorados. Com admin ou receptionist, esses campos e is_professional são ignorados sem validação. Rebaixar quem tem perfil mantém o perfil. O papel de um owner não pode ser alterado: enviar outro papel para um owner responde 403. Usuário de outra clínica ou cliente do portal responde 404'
+      description: 'Atualiza nome, papel e/ou status (ativo/inativo) do usuário. Desativar encerra todas as sessões do usuário: o access token e o refresh token já emitidos deixam de valer, e reativar não os devolve. Desativar também manda para revisão os agendamentos pendentes ou confirmados do usuário que ainda vão começar: voltam para pendente com o motivo em review_reason. Reativar não os devolve. Com role professional, ou owner com is_professional verdadeiro, quem ainda não tem perfil profissional ganha o perfil (função e registro) e os vínculos com procedimentos na mesma transação, com as mesmas regras do cadastro de profissional; sem job_title responde 422 e nada é alterado. Quem já tem perfil não o tem alterado por aqui: job_title, council_registration e procedure_ids enviados são validados e ignorados. Com admin ou receptionist, esses campos e is_professional são ignorados sem validação. Rebaixar quem tem perfil mantém o perfil. O papel de um owner não pode ser alterado: enviar outro papel para um owner responde 403. O último admin ativo da clínica não perde o admin: desativá-lo responde 422 em is_active, e rebaixá-lo a receptionist ou professional responde 422 em role, sem alterar nada; promovê-lo a owner é permitido. Usuário de outra clínica ou cliente do portal responde 404'
       parameters: []
       responses:
         200:
@@ -14216,37 +14998,69 @@ paths:
                     required:
                       - is_professional
         422:
-          description: 'role professional, ou owner com is_professional, para quem não tem perfil profissional, sem job_title; nada é alterado'
+          description: ''
           content:
             application/json:
               schema:
-                type: object
-                example:
-                  error: true
-                  code: VALIDATION_ERROR
-                  message: 'Os dados fornecidos são inválidos.'
-                  details:
-                    job_title:
-                      - 'A função é obrigatória.'
-                properties:
-                  error:
-                    type: boolean
-                    example: true
-                  code:
-                    type: string
-                    example: VALIDATION_ERROR
-                  message:
-                    type: string
-                    example: 'Os dados fornecidos são inválidos.'
-                  details:
+                oneOf:
+                  -
+                    description: 'role professional, ou owner com is_professional, para quem não tem perfil profissional, sem job_title; nada é alterado'
                     type: object
-                    properties:
-                      job_title:
-                        type: array
-                        example:
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        job_title:
                           - 'A função é obrigatória.'
-                        items:
-                          type: string
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          job_title:
+                            type: array
+                            example:
+                              - 'A função é obrigatória.'
+                            items:
+                              type: string
+                  -
+                    description: 'rebaixamento do último admin ativo a receptionist ou professional; desativá-lo responde o mesmo em is_active; nada é alterado'
+                    type: object
+                    example:
+                      error: true
+                      code: VALIDATION_ERROR
+                      message: 'Os dados fornecidos são inválidos.'
+                      details:
+                        role:
+                          - 'A clínica deve ter ao menos 1 admin ativo.'
+                    properties:
+                      error:
+                        type: boolean
+                        example: true
+                      code:
+                        type: string
+                        example: VALIDATION_ERROR
+                      message:
+                        type: string
+                        example: 'Os dados fornecidos são inválidos.'
+                      details:
+                        type: object
+                        properties:
+                          role:
+                            type: array
+                            example:
+                              - 'A clínica deve ter ao menos 1 admin ativo.'
+                            items:
+                              type: string
       tags:
         - Usuários
       requestBody:

@@ -83,7 +83,10 @@ disparados por evento, seeders e comandos Artisan.
 
 **Usuário autenticado sem `clinic_id`** é outra coisa: uma conta que não pertence a clínica
 nenhuma. Ela não lê nada e não grava nada — a leitura devolve conjunto vazio e a escrita levanta
-`AuthorizationException`, que o handler traduz para `403 FORBIDDEN`.
+`AuthorizationException`, que o handler traduz para `403 FORBIDDEN`. Os portões de clínica das
+rotas (`onboarding.completed`, `clinic.readable`/`clinic.writable` e `plan.module:`) seguem a mesma
+regra e recusam essa conta com `403 FORBIDDEN` (documento 4, "A cadeia completa de um request
+autenticado").
 
 Até a LUX-196 as duas situações caíam no mesmo `if ($user?->clinic_id)`, e o resultado é que a
 conta sem clínica navegava **sem escopo algum** — enxergando todas as clínicas. O que segurava a
@@ -143,6 +146,11 @@ O comportamento é o dos outros models:
 - **ator autenticado no guard `api`:** id de outra clínica não resolve e a resposta é
   `404 NOT_FOUND`, antes de validação, permissão ou Policy;
 - **ator autenticado sem `clinic_id`:** nada resolve (falha fechado);
+- **id que não é UUID:** `404 NOT_FOUND`, sem consulta ao banco. O `HasUuids` faz essa guarda no
+  `resolveRouteBindingQuery` dele, e sobrescrever o método no `User` a tirava: o Postgres recusava o
+  valor na coluna `uuid` (`22P02`) e a resposta era `500`. A guarda voltou no método do `User`. As
+  rotas que recebem o id cru, sem binding (`{id}` dos atendimentos e do portal, `{procedure}` dos
+  lookups da agenda), declaram `whereUuid` pelo mesmo motivo;
 - **sem usuário autenticado** (rota assinada, webhook, comando): sem escopo. Hoje nenhuma rota
   pública ou assinada recebe `User` por binding, e o canal `users.{id}` do broadcasting recebe o
   id como string.
@@ -166,6 +174,15 @@ exceções estão marcadas no próprio contrato com o atributo `#[WithoutClinic(
 | `lockForNoKeyUpdate` | trava profissionais já localizados na clínica, para serializar a escrita da agenda e da equipe |
 | `markSetupTourCompleted` | grava no registro do próprio usuário autenticado |
 | `create` | grava um usuário novo, sem ler os existentes; a clínica vem nos dados |
+
+**O e-mail em uso responde para qualquer clínica, e o risco é aceito.** O `UniqueEmail`
+(cadastro e edição de paciente, troca de e-mail) e o cadastro de equipe recusam com `422` o e-mail que
+já pertence a uma conta de qualquer clínica, inclusive removida. Quem tem permissão de cadastrar
+consegue, assim, saber se um endereço tem conta no Luxclin. É inerente ao desenho, não um vazamento a
+fechar: o e-mail é a credencial do login e único no sistema todo (índice `users_email_unique`), e
+aceitar o cadastro para recusar depois, fora da resposta, trocaria um oráculo por uma conta que a
+clínica acha que criou. A resposta não diz qual clínica nem que papel a conta tem. Apontado no pentest
+de 13/11/2026 e registrado aqui sem correção.
 
 Os métodos que recebem uma instância de `User` (`update`, `delete`, `markEmailVerified`,
 `setLoginLock`, `loadProfessionalListing`, `syncActiveProceduresAsProfessional`) não localizam

@@ -7,6 +7,8 @@ readonly DEPLOY_LOG="$DEPLOY_DIR/deploy.log"
 readonly DEPLOY_LOCK="$DEPLOY_DIR/.deploy.lock"
 # Hash da config com que o nginx no ar foi criado; gravado só quando ele fica de pé.
 readonly NGINX_STAMP="$DEPLOY_DIR/.nginx-config.sha256"
+# Hash do docker-compose.prod.yml com que a pilha inteira subiu; gravado só depois do health.
+readonly TOPOLOGY_STAMP="$DEPLOY_DIR/.compose-topology.sha256"
 
 # Chaves que só a publicação escreve: o secret do .env não as conhece. O write-env.sh as mantém, o
 # use_stack as tira da sessão e o bootstrap.sh semeia as *_TAG.
@@ -144,6 +146,21 @@ nginx_config_changed() {
     [[ ! -f $NGINX_STAMP || $(< "$NGINX_STAMP") != "$(nginx_config_hash)" ]]
 }
 
+# Roda do DEPLOY_DIR (use_stack), como o hash do nginx.
+compose_topology_hash() {
+    sha256sum docker-compose.prod.yml | cut -d ' ' -f 1
+}
+
+compose_topology_changed() {
+    [[ ! -f $TOPOLOGY_STAMP || $(< "$TOPOLOGY_STAMP") != "$(compose_topology_hash)" ]]
+}
+
+# nginx -t num container sem rede: com as redes do serviço, ele pediria o endereço fixo que o nginx no ar
+# ocupa, e o Docker recusa com "Address already in use".
+nginx_config_valid() {
+    COMPOSE_FILE="$COMPOSE_FILE:deploy/nginx-check.compose.yml" docker compose run --rm --no-deps -T nginx nginx -t
+}
+
 # recreate_service <nginx|pgsql|redis>, sem pegar o lock: quem chama já o tem. Devolve o código em vez
 # de sair, porque o deploy.sh traduz a falha para a saída dele: 4 configuração reprovada (o que está no
 # ar não é tocado), 5 o serviço não ficou de pé, 6 o nginx recriado e de pé sem o carimbo gravado, 1 o
@@ -157,7 +174,7 @@ recreate_service() {
                 log "ERRO: não foi possível calcular o hash da config do nginx; o nginx no ar não foi tocado"
                 return 1
             fi
-            if ! docker compose run --rm --no-deps -T nginx nginx -t; then
+            if ! nginx_config_valid; then
                 log "ERRO: nginx -t reprovou; o nginx no ar não foi tocado"
                 return 4
             fi

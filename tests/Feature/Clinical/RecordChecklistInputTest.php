@@ -222,3 +222,23 @@ it('recusa a atualização com observação de pele em branco e preserva o rascu
     expect($record->notes)->toBe('Texto original.');
     expect($record->skin_observations)->toBe(['hidratada']);
 });
+
+it('recusa a lista do prontuário que vem como objeto ou passa de 50 itens, apontando o campo e sem gravar', function (string $field, array $value): void {
+    $appointment = makeChecklistInputAppointment($this);
+
+    Passport::actingAs($this->professional);
+
+    $details = $this->postJson("/api/v1/appointments/{$appointment->id}/records", [
+        'notes' => 'Evolução: paciente sem intercorrências.',
+        $field => $value,
+    ])
+        ->assertStatus(422)
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->json('details');
+
+    expect($details)->toHaveKey($field);
+    expect(ClinicalRecord::query()->count())->toBe(0);
+})->with(['skin_observations', 'applied_products'])->with([
+    'objeto com chaves' => [['pele' => 'hidratada']],
+    '51 itens' => [array_map(fn (int $item): string => "item {$item}", range(1, 51))],
+]);

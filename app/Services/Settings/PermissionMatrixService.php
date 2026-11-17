@@ -80,6 +80,7 @@ class PermissionMatrixService
             $roleModel = $this->roles->lockClinicRole($clinic->id, $role) ?? throw new ModelNotFoundException;
             $before = $this->roles->permissionsOf($roleModel);
             $after = $this->keepingModulesOutOfPlan($permissions, $before, $available);
+            $this->ensureActorHoldsChanged($actor, $permissions, $before, $after);
 
             $this->roles->syncPermissions($roleModel, $after);
 
@@ -124,6 +125,28 @@ class PermissionMatrixService
         );
 
         return [...$requested, ...array_values($frozen)];
+    }
+
+    // Quem edita só concede ou revoga o que ele mesmo tem; manter no papel o que ele não tem é permitido.
+    private function ensureActorHoldsChanged(User $actor, array $requested, array $before, array $after): void
+    {
+        $refused = [];
+
+        foreach ($requested as $index => $permission) {
+            if (! in_array($permission, $before, true) && ! $actor->can($permission->value)) {
+                $refused["permissions.{$index}"] = ['Só é possível conceder uma permissão que você também tem.'];
+            }
+        }
+
+        foreach ($before as $permission) {
+            if (! in_array($permission, $after, true) && ! $actor->can($permission->value)) {
+                $refused['permissions'] = ['Só é possível revogar uma permissão que você também tem.'];
+            }
+        }
+
+        if ($refused !== []) {
+            throw ValidationException::withMessages($refused);
+        }
     }
 
     /**

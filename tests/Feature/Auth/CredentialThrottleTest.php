@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\Clinic;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -145,22 +146,18 @@ it('compartilha o mesmo piso de IP entre as rotas do grupo credential-exchange',
     ])->assertStatus(429);
 });
 
-it('aplica o piso de IP do credential-exchange às rotas do Passport em oauth/*', function (): void {
-    $ip = '203.0.113.40';
+it('não expõe as rotas do Passport em oauth/*: a troca de credencial só passa pela API versionada', function (): void {
+    $oauthRoutes = collect(Route::getRoutes()->getRoutes())
+        ->map(fn ($route): string => $route->uri())
+        ->filter(fn (string $uri): bool => str_starts_with($uri, 'oauth'))
+        ->values()
+        ->all();
 
-    foreach (range(1, CREDENTIAL_THROTTLE_EXCHANGE_IP_PER_MINUTE) as $i) {
-        $response = credentialThrottleRequest('/oauth/token', $ip, [
-            'grant_type' => 'password',
-            'username' => "usuario-{$i}@example.com",
-            'password' => 'qualquer',
-        ]);
-
-        expect($response->getStatusCode())->not->toBe(429);
-    }
-
-    credentialThrottleRequest('/oauth/token', $ip, [
+    credentialThrottleRequest('/oauth/token', '203.0.113.40', [
         'grant_type' => 'password',
-        'username' => 'usuario-overflow@example.com',
+        'username' => 'usuario@example.com',
         'password' => 'qualquer',
-    ])->assertStatus(429);
+    ])->assertNotFound()->assertJsonPath('code', 'NOT_FOUND');
+
+    expect($oauthRoutes)->toBe([]);
 });

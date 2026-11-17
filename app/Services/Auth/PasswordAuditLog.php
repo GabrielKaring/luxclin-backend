@@ -20,14 +20,17 @@ class PasswordAuditLog
         private readonly LoginAuditLogRepositoryInterface $entries,
     ) {}
 
-    public function changed(User $user, PasswordChangeOrigin $origin): void
+    /**
+     * Sem autor, a escrita é do próprio titular.
+     */
+    public function changed(User $user, PasswordChangeOrigin $origin, ?User $causer = null): void
     {
         try {
             $this->entries->record(AuthActivity::PasswordChanged, [
                 'origin' => $origin->value,
                 'first_access' => $origin->isFirstAccess(),
                 'ip' => request()->ip(),
-            ], $user, $user);
+            ], $user, $causer ?? $user);
         } catch (Throwable $e) {
             Log::warning('Não foi possível registrar a escrita de senha na trilha de auditoria.', [
                 'origin' => $origin->value,

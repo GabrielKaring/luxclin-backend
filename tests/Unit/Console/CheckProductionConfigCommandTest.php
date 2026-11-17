@@ -32,6 +32,7 @@ function useSafeProductionConfig(array $overrides = []): void
         'broadcasting.connections.reverb.key' => SAFE_REVERB_APP_KEY,
         'broadcasting.connections.reverb.secret' => SAFE_REVERB_APP_SECRET,
         'services.abacatepay.dev_mode' => false,
+        'billing.enforce_modules' => true,
     ], $overrides));
 }
 
@@ -51,6 +52,7 @@ function allUnsafeProductionOverrides(): array
         'broadcasting.connections.reverb.key' => '',
         'broadcasting.connections.reverb.secret' => '',
         'services.abacatepay.dev_mode' => true,
+        'billing.enforce_modules' => false,
     ];
 }
 
@@ -82,6 +84,7 @@ it('recusa a subida em produção nomeando a chave insegura sem revelar o valor'
     'REVERB_APP_KEY vazia com BROADCAST_CONNECTION=reverb' => [['broadcasting.connections.reverb.key' => ''], 'REVERB_APP_KEY/REVERB_APP_SECRET', SAFE_REVERB_APP_SECRET],
     'REVERB_APP_SECRET vazio com BROADCAST_CONNECTION=reverb' => [['broadcasting.connections.reverb.secret' => ''], 'REVERB_APP_KEY/REVERB_APP_SECRET', SAFE_REVERB_APP_KEY],
     'ABACATEPAY_DEV_MODE ligado' => [['services.abacatepay.dev_mode' => true], 'ABACATEPAY_DEV_MODE', 'true'],
+    'BILLING_ENFORCE_MODULES desligado' => [['billing.enforce_modules' => false], 'BILLING_ENFORCE_MODULES', SAFE_REVERB_APP_SECRET],
 ]);
 
 it('lista todas as chaves inseguras de uma vez em vez de parar na primeira', function (): void {
@@ -101,7 +104,8 @@ it('lista todas as chaves inseguras de uma vez em vez de parar na primeira', fun
         ->and($output)->toMatch('/^\s*ERROR\s+TRIAL_FINGERPRINT_KEY\b/m')
         ->and($output)->toMatch('/^\s*ERROR\s+PASSPORT_PRIVATE_KEY\/PASSPORT_PUBLIC_KEY\b/m')
         ->and($output)->toMatch('/^\s*ERROR\s+REVERB_APP_KEY\/REVERB_APP_SECRET\b/m')
-        ->and($output)->toMatch('/^\s*ERROR\s+ABACATEPAY_DEV_MODE\b/m');
+        ->and($output)->toMatch('/^\s*ERROR\s+ABACATEPAY_DEV_MODE\b/m')
+        ->and($output)->toMatch('/^\s*ERROR\s+BILLING_ENFORCE_MODULES\b/m');
 });
 
 it('deixa subir com a configuração de produção segura e fora de produção mesmo com configuração insegura', function (array $overrides): void {

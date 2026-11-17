@@ -186,6 +186,16 @@ test('o Sonar espera o check Tests + Coverage e baixa a cobertura dele', functio
         ->and(ciJobArtifacts($sonar, 'actions/download-artifact'))->toBe(['coverage-report']);
 });
 
+test('o Sonar roda só em pull request não draft para a main, nunca para a develop nem no release vindo da develop', function () {
+    [, $sonar] = ciJobByName('SonarCloud Analysis');
+
+    expect($sonar['if'] ?? '')->toContain("github.event_name == 'pull_request'")
+        ->toContain(CI_DRAFT_GUARD)
+        ->toContain("github.base_ref == 'main'")
+        ->toContain("github.head_ref != 'develop'")
+        ->not->toMatch('/base_ref[^&|]*develop|develop[^&|]*base_ref/');
+});
+
 test('push novo cancela só a rodada anterior do mesmo pull request, nunca a de develop ou main', function () {
     $concurrency = ciWorkflow()['concurrency'];
 
@@ -252,6 +262,17 @@ test('a spec é gerada, conferida contra a versionada e validada mesmo com o Pin
     foreach ($dependents as $step) {
         expect($step['if'] ?? '')->toContain('!cancelled()')->toContain("steps.{$scribe['id']}.outcome == 'success'");
     }
+});
+
+test('o Lint audita as dependências de produção pelo composer.lock e reprova só em alerta high ou critical', function () {
+    [, $job] = ciJobByName('Lint (Pint)');
+
+    $audits = array_values(array_filter($job['steps'], fn (array $step): bool => str_contains($step['run'] ?? '', 'composer audit')));
+    preg_match_all('/--ignore-severity[= ](\S+)/', $audits[0]['run'] ?? '', $ignored);
+
+    expect($audits)->toHaveCount(1)
+        ->and($audits[0]['run'])->toContain('--no-dev')->toContain('--locked')
+        ->and($ignored[1])->toEqualCanonicalizing(['low', 'medium']);
 });
 
 test('nenhum passo do Lint tem continue-on-error, então qualquer falha reprova o job', function () {
@@ -336,3 +357,11 @@ test('a fatia publica no resumo os 30 arquivos mais lentos do log TeamCity dos t
         ->toContain(' '.$teamcity[1])
         ->toEndWith('>> "$GITHUB_STEP_SUMMARY"');
 });
+
+test('fixa toda action externa do CI pelo SHA de 40 hex do commit, com a tag em comentário: :dataset', function (string $file) {
+    preg_match_all('/^\s*(?:-\s*)?uses:\s*(.+?)\s*$/m', file_get_contents(base_path($file)), $matches);
+    $external = array_values(array_filter($matches[1], fn (string $uses): bool => ! str_starts_with($uses, './')));
+
+    expect($external)->not->toBeEmpty()
+        ->each->toMatch('/^[\w.-]+\/[\w.\/-]+@[0-9a-f]{40}\s+#\s*v\d[\w.-]*$/');
+})->with(['.github/workflows/ci.yml', '.github/actions/setup-backend/action.yml']);

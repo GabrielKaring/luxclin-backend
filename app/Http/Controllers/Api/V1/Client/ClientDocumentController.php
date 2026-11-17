@@ -23,7 +23,7 @@ class ClientDocumentController extends Controller
         private readonly ClientDocumentService $documents,
     ) {}
 
-    #[Endpoint('Listar documentos', 'Documentos do paciente, do mais recente para o mais antigo, com URL assinada de curta duração')]
+    #[Endpoint('Listar documentos', 'Documentos do paciente, do mais recente para o mais antigo, com URL assinada de curta duração. Sem medical-records.full-access, só do paciente que o próprio usuário atendeu, mesmo com patients.view, e o de outro paciente dá 404; a mesma regra vale para anexar e remover')]
     #[Response(['data' => []], status: 200)]
     public function index(Request $request, User $client): JsonResponse
     {
@@ -36,7 +36,7 @@ class ClientDocumentController extends Controller
         ]);
     }
 
-    #[Endpoint('Anexar documento', 'Envia um PDF, JPEG ou PNG de até 8 MB para a ficha do paciente')]
+    #[Endpoint('Anexar documento', 'Envia um PDF, JPEG ou PNG de até 8 MB para a ficha do paciente. Paciente que o próprio usuário não atendeu, sem medical-records.full-access, dá 404')]
     #[Response(['data' => []], status: 201)]
     public function store(StoreClientDocumentRequest $request, User $client): JsonResponse
     {
@@ -46,7 +46,7 @@ class ClientDocumentController extends Controller
         return response()->json(['data' => $this->present($actor, $document)], 201);
     }
 
-    #[Endpoint('Remover documento', 'Apaga o documento da ficha e o arquivo do armazenamento; só quem enviou ou quem tem medical-records.full-access')]
+    #[Endpoint('Remover documento', 'Apaga o documento da ficha e o arquivo do armazenamento; só quem enviou ou quem tem medical-records.full-access. Paciente que o próprio usuário não atendeu, sem medical-records.full-access, dá 404')]
     #[Response([], status: 204)]
     #[Response(['error' => true, 'code' => 'FORBIDDEN', 'message' => 'Acesso negado.'], status: 403)]
     public function destroy(Request $request, User $client, string $id): JsonResponse

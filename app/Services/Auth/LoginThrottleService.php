@@ -7,10 +7,14 @@ namespace App\Services\Auth;
 use App\Support\Email;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 
 /**
- * Espera por conta: a partir de um número de erros na janela, as tentativas seguintes
- * são recusadas por um intervalo que dobra a cada nova espera, até o teto.
+ * Espera do login em duas medidas. A de origem conta os erros de um e-mail vindos de um
+ * mesmo IP: é ela que segura o volume, e quem erra a senha de outro IP não faz o titular
+ * esperar. A da conta soma os erros do e-mail entre todos os IPs, com limiar bem mais alto,
+ * e segura o ataque espalhado por muitos endereços. Em qualquer das duas, a partir do
+ * limiar as tentativas são recusadas por um intervalo que dobra a cada nova espera, até o teto.
  *
  * A chave é o e-mail apresentado, nunca o usuário encontrado — é o que faz a espera
  * valer também para e-mail inexistente, de modo que o 429 não responda se a conta existe.
@@ -28,57 +32,95 @@ class LoginThrottleService
 
     private const FAILURES_PREFIX = 'auth:login:failures:';
 
+    private const GENERATION_PREFIX = 'auth:login:generation:';
+
+    private const GENERATION_LENGTH = 16;
+
     public function __construct(
         private readonly LoginAuditLog $audit,
     ) {}
 
     /**
-     * @throws ThrottleRequestsException enquanto a espera daquela conta durar
+     * @throws ThrottleRequestsException enquanto durar a espera daquele e-mail naquele IP, ou a da conta
      */
-    public function ensureNotWaiting(string $email): void
+    public function ensureNotWaiting(string $email, string $ip): void
     {
-        $remaining = $this->remainingWaitSeconds($email);
+        $generation = Cache::get($this->generationKey($email));
+
+        $remaining = max(
+            is_string($generation) ? $this->remainingWaitSeconds($this->originScope($email, $generation, $ip)) : 0,
+            $this->remainingWaitSeconds($this->accountScope($email)),
+        );
 
         if ($remaining > 0) {
             throw new ThrottleRequestsException(headers: ['Retry-After' => (string) $remaining]);
         }
     }
 
-    public function recordFailure(string $email): int
+    public function recordFailure(string $email, string $ip): int
     {
-        $key = $this->key(self::ATTEMPTS_PREFIX, $email);
+        $originScope = $this->originScope($email, $this->generationForFailure($email), $ip);
+        $accountScope = $this->accountScope($email);
 
-        Cache::add($key, 0, $this->window());
-
-        $reachedLimit = $this->increment($key) >= $this->maxAttempts();
+        $originReachedLimit = $this->countTowardsWait($originScope, $this->maxAttempts());
+        $accountReachedLimit = $this->countTowardsWait($accountScope, $this->emailMaxAttempts());
 
         $this->audit->failedAttempt($email);
 
-        if ($reachedLimit) {
-            Cache::forget($key);
-            $this->openWait($email);
+        if ($originReachedLimit) {
+            $this->openWait($originScope, $email);
+        }
+
+        if ($accountReachedLimit) {
+            $this->openWait($accountScope, $email);
         }
 
         return $this->countFailureInWindow($email);
     }
 
+    /**
+     * Trocar a geração deixa para trás, de uma vez, a contagem e a espera de todos os IPs
+     * daquele e-mail: o cache não lista chaves, e as órfãs expiram sozinhas.
+     */
     public function clear(string $email): void
     {
-        Cache::forget($this->key(self::ATTEMPTS_PREFIX, $email));
-        Cache::forget($this->key(self::WAIT_PREFIX, $email));
-        Cache::forget($this->key(self::STRIKES_PREFIX, $email));
-        Cache::forget($this->key(self::FAILURES_PREFIX, $email));
+        $accountScope = $this->accountScope($email);
+
+        Cache::forget($this->generationKey($email));
+        Cache::forget(self::ATTEMPTS_PREFIX.$accountScope);
+        Cache::forget(self::WAIT_PREFIX.$accountScope);
+        Cache::forget(self::STRIKES_PREFIX.$accountScope);
+        Cache::forget(self::FAILURES_PREFIX.Email::fingerprint($email));
     }
 
-    public function remainingWaitSeconds(string $email): int
+    private function remainingWaitSeconds(string $scope): int
     {
-        $releasesAt = Cache::get($this->key(self::WAIT_PREFIX, $email));
+        $releasesAt = Cache::get(self::WAIT_PREFIX.$scope);
 
         if (! is_numeric($releasesAt)) {
             return 0;
         }
 
         return max(0, (int) $releasesAt - now()->getTimestamp());
+    }
+
+    /**
+     * Ao completar o limiar o contador recomeça, para que a espera seguinte exija um
+     * limiar inteiro de erros novos depois de cumprida esta.
+     */
+    private function countTowardsWait(string $scope, int $limit): bool
+    {
+        $key = self::ATTEMPTS_PREFIX.$scope;
+
+        Cache::add($key, 0, $this->window());
+
+        if ($this->increment($key) < $limit) {
+            return false;
+        }
+
+        Cache::forget($key);
+
+        return true;
     }
 
     /**
@@ -90,7 +132,7 @@ class LoginThrottleService
      */
     private function countFailureInWindow(string $email): int
     {
-        $key = $this->key(self::FAILURES_PREFIX, $email);
+        $key = self::FAILURES_PREFIX.Email::fingerprint($email);
 
         Cache::add($key, 0, $this->window());
 
@@ -98,15 +140,15 @@ class LoginThrottleService
     }
 
     /**
-     * O intervalo dobra a cada espera já cumprida pela conta, até o teto. A contagem de
+     * O intervalo dobra a cada espera já cumprida naquela medida, até o teto. A contagem de
      * esperas vive mais que o próprio intervalo, senão a espera seguinte recomeçaria do
      * início e o "dobrando a cada vez" nunca sairia da primeira volta.
      */
-    private function openWait(string $email): void
+    private function openWait(string $scope, string $email): void
     {
-        $strikesKey = $this->key(self::STRIKES_PREFIX, $email);
+        $strikesKey = self::STRIKES_PREFIX.$scope;
 
-        Cache::add($strikesKey, 0, $this->window() + $this->maxBackoff());
+        Cache::add($strikesKey, 0, $this->stateLifetime());
 
         $strikes = $this->increment($strikesKey);
 
@@ -116,12 +158,29 @@ class LoginThrottleService
         );
 
         Cache::put(
-            $this->key(self::WAIT_PREFIX, $email),
+            self::WAIT_PREFIX.$scope,
             now()->getTimestamp() + $backoff,
             $backoff,
         );
 
         $this->audit->waitOpened($email, $backoff);
+    }
+
+    /**
+     * A geração é renovada a cada erro com a vida mais longa que a contagem por IP alcança,
+     * para nunca expirar antes das chaves que ela nomeia.
+     */
+    private function generationForFailure(string $email): string
+    {
+        $key = $this->generationKey($email);
+
+        Cache::add($key, Str::random(self::GENERATION_LENGTH), $this->stateLifetime());
+
+        $generation = (string) Cache::get($key);
+
+        Cache::put($key, $generation, $this->stateLifetime());
+
+        return $generation;
     }
 
     /**
@@ -134,14 +193,34 @@ class LoginThrottleService
         return max(1, (int) Cache::increment($key));
     }
 
-    private function key(string $prefix, string $email): string
+    private function accountScope(string $email): string
     {
-        return $prefix.Email::fingerprint($email);
+        return 'email:'.Email::fingerprint($email);
+    }
+
+    private function originScope(string $email, string $generation, string $ip): string
+    {
+        return 'origin:'.Email::fingerprint($email).':'.$generation.':'.$ip;
+    }
+
+    private function generationKey(string $email): string
+    {
+        return self::GENERATION_PREFIX.Email::fingerprint($email);
+    }
+
+    private function stateLifetime(): int
+    {
+        return $this->window() + $this->maxBackoff();
     }
 
     private function maxAttempts(): int
     {
         return (int) config('auth.login_throttle.max_attempts');
+    }
+
+    private function emailMaxAttempts(): int
+    {
+        return (int) config('auth.login_throttle.email_max_attempts');
     }
 
     private function window(): int

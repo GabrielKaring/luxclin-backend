@@ -17,9 +17,9 @@ class StoreClinicalRecordRequest extends FormRequest
     {
         return [
             'notes' => ['nullable', 'string', 'max:10000'],
-            'skin_observations' => ['nullable', 'array'],
+            'skin_observations' => ['nullable', 'list', 'max:50'],
             'skin_observations.*' => ['filled', 'string', 'max:255'],
-            'applied_products' => ['nullable', 'array'],
+            'applied_products' => ['nullable', 'list', 'max:50'],
             'applied_products.*' => ['filled', 'string', 'max:255'],
         ];
     }
@@ -28,8 +28,8 @@ class StoreClinicalRecordRequest extends FormRequest
     {
         return [
             'notes' => ['description' => 'Evolução clínica da sessão (texto livre). Opcional no rascunho; obrigatória para finalizar.', 'example' => 'Paciente evoluiu bem, sem intercorrências.'],
-            'skin_observations' => ['description' => 'Checklist de observações de pele.', 'example' => ['hidratada', 'sem lesões']],
-            'applied_products' => ['description' => 'Produtos aplicados na sessão.', 'example' => ['Ácido hialurônico', 'Vitamina C']],
+            'skin_observations' => ['description' => 'Checklist de observações de pele: lista de até 50 itens.', 'example' => ['hidratada', 'sem lesões']],
+            'applied_products' => ['description' => 'Produtos aplicados na sessão: lista de até 50 itens.', 'example' => ['Ácido hialurônico', 'Vitamina C']],
         ];
     }
 }

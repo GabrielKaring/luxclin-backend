@@ -8,7 +8,7 @@ namespace App\Enums;
  * De onde partiu a escrita de senha, para a trilha de auditoria.
  *
  * Definir a primeira senha e trocar uma senha existente são eventos diferentes numa
- * investigação, e os cinco fluxos chegam por caminhos distintos — por isso o valor
+ * investigação, e os seis fluxos chegam por caminhos distintos — por isso o valor
  * é gravado, e não inferido depois.
  */
 enum PasswordChangeOrigin: string
@@ -23,10 +23,12 @@ enum PasswordChangeOrigin: string
 
     case PORTAL_REGISTER = 'portal_register';
 
+    case PORTAL_LINK_APPROVED = 'portal_link_approved';
+
     public function isFirstAccess(): bool
     {
         return match ($this) {
-            self::INVITE, self::ONBOARDING, self::PORTAL_REGISTER => true,
+            self::INVITE, self::ONBOARDING, self::PORTAL_REGISTER, self::PORTAL_LINK_APPROVED => true,
             self::CHANGE, self::RESET => false,
         };
     }

@@ -66,7 +66,8 @@ recuperar o acesso quando esqueço a senha, **para** usar o sistema sem interrup
    janela invalida a cadeia (`REFRESH_TOKEN_REUSED`).
 3. O botão de saída encerra a sessão; o usuário pode listar as sessões abertas e encerrar uma ou todas.
 4. "Esqueci minha senha" envia um link de 15 minutos, com intervalo mínimo entre pedidos.
-5. Tentativas de login em série são limitadas; acima do limiar de travamento, a conta trava e o desbloqueio
+5. Tentativas de login em série são limitadas por e-mail e IP, com um teto mais alto por e-mail somado
+   entre IPs, para que errar a senha de outro IP não faça o titular esperar; acima do limiar de travamento, a conta trava e o desbloqueio
    chega por e-mail. O travamento vem desligado por padrão e é ligado por configuração, porque depende de
    e-mail entregue.
 6. A troca de e-mail só é efetivada depois da confirmação no endereço novo.
@@ -87,6 +88,8 @@ recuperar o acesso quando esqueço a senha, **para** usar o sistema sem interrup
 | 27/08/2026 | Proteção do login contra tentativas em série |
 | 02/09/2026 | Limpeza dos tokens revogados e expirados; troca de rota com acesso vencido renova uma vez só |
 | 07/10/2026 | Troca de e-mail com confirmação no endereço novo |
+| 16/11/2026 | Espera do login contada por e-mail e IP, com teto mais alto por e-mail; conta inativa não usa nem renova token |
+| 16/11/2026 | Login de e-mail sem conta ou de conta inativa no mesmo tempo da senha errada; troca de senha limitada por usuário |
 | Concluída em | 07/10/2026 |
 
 ---
@@ -106,8 +109,10 @@ cada papel, **para** que cada pessoa veja e faça só o que lhe cabe na clínica
 3. Cada permissão concedida ou revogada fica registrada com autor e data.
 4. Só o owner cria ou altera outro owner, e o papel de um owner não muda.
 5. O gestor registra a função, o registro profissional e os procedimentos de cada profissional, e as
-   ausências que bloqueiam a agenda dele.
-6. Desativar um profissional devolve para revisão os agendamentos futuros dele, com o motivo.
+   ausências que bloqueiam a agenda dele. Editar o owner, inclusive as ausências dele, exige também gerir
+   usuários, e o último admin ativo não é desativado nem rebaixado a recepcionista ou profissional.
+6. Desativar um usuário ou profissional encerra todas as sessões dele e devolve para revisão os
+   agendamentos futuros dele, com o motivo; reativar não devolve a sessão antiga.
 7. Quem atende é quem tem perfil profissional, qualquer que seja o papel; convidar ou promover alguém a
    profissional pela equipe cria o perfil, e o cadastro de profissional escolhe o papel da conta.
 8. O membro já desativado pode ser excluído: sai da equipe e da agenda, perde o acesso, e o histórico
@@ -127,6 +132,9 @@ cada papel, **para** que cada pessoa veja e faça só o que lhe cabe na clínica
 | 06/10/2026 | Matriz de permissões configurável por clínica, com trilha |
 | 21/10/2026 | Quem atende decidido pelo perfil profissional; papel escolhido no cadastro de profissional; convite e promoção pela equipe criam o perfil; listagem só com a equipe |
 | 22/10/2026 | Convite com a clínica e o papel, reenvio do convite e exclusão de membro inativo |
+| 16/11/2026 | Desativar usuário ou profissional encerra todas as sessões dele |
+| 16/11/2026 | Editar o owner pelos profissionais, inclusive as ausências dele, exige gerir usuários; o último admin ativo não é desativado nem rebaixado, nem por operações simultâneas |
+| 16/11/2026 | Quem edita a matriz só concede ou revoga permissão que tem; teto de 50 convites por dia por clínica |
 | Concluída em | 22/10/2026 |
 
 ---
@@ -202,12 +210,16 @@ pacientes, **para** atender com o histórico e os cuidados de cada um à mão.
 
 **Critérios de aceite**
 
-1. Pacientes são cadastrados, editados, inativados e buscados por nome, telefone ou CPF; o paciente
+1. Pacientes são cadastrados, editados, inativados e buscados por nome, telefone ou CPF; inativar
+   encerra as sessões do paciente no portal; o paciente
    inativo, sem agendamento pela frente nem solicitação LGPD pendente, pode ser excluído, e o histórico
-   continua com o nome dele.
-2. A identidade completa só aparece para quem tem a permissão de vê-la.
+   continua com o nome dele; o CPF do paciente excluído pode ser usado numa ficha nova, e o do inativo
+   não.
+2. A identidade completa só aparece para quem tem a permissão de vê-la, e quem vê o CPF mascarado só
+   acha o paciente por CPF digitando os 11 dígitos.
 3. A ficha mostra o resumo (atendimentos, "paciente desde"), o histórico de agendamentos, os alertas
-   clínicos, as notas e os documentos.
+   clínicos, as notas e os documentos; notas, documentos e o PDF do prontuário só abrem para quem tem
+   acesso total ao prontuário ou atendeu o paciente.
 4. O paciente pode ser marcado como VIP.
 5. O prontuário do paciente é exportado em PDF, com limite de exportações.
 6. Quem tem a permissão exporta a lista de pacientes em CSV; o arquivo é gerado na fila, o aviso de
@@ -226,6 +238,9 @@ pacientes, **para** atender com o histórico e os cuidados de cada um à mão.
 | 25/09/2026 | Números, VIP, "paciente desde" e exportação em PDF na ficha |
 | 22/10/2026 | Exclusão de paciente inativo |
 | 26/10/2026 | Exportação da lista de pacientes em CSV com aviso em tempo real |
+| 16/11/2026 | Inativar o paciente encerra as sessões dele no portal |
+| 16/11/2026 | Busca por CPF exato para quem vê o CPF mascarado; notas, documentos e PDF do prontuário pela regra clínica |
+| 16/11/2026 | Excluir o paciente libera o CPF para uma ficha nova; o inativo continua ocupando |
 | Concluída em | 26/10/2026 |
 
 ---
@@ -306,6 +321,7 @@ as sessões anteriores, **para** acompanhar o resultado do tratamento com segura
 | 04/08/2026 | Conteúdo clínico das sessões anteriores na linha do tempo |
 | 13/08/2026 | Vocabulário de produtos aplicados da clínica |
 | 21/10/2026 | Rascunho aberto sem a evolução, evolução obrigatória ao finalizar, e edição e finalização sob trava |
+| 16/11/2026 | Produtos aplicados e observações de pele limitados a listas de até 50 itens |
 | Concluída em | 21/10/2026 |
 
 ---
@@ -394,7 +410,9 @@ depender do horário de atendimento da recepção.
 4. O cliente vê os próximos agendamentos e o histórico e cancela um agendamento.
 5. O cliente consulta e edita o próprio perfil.
 6. O cliente cria a própria conta pelo link da clínica, e a conta só nasce depois da confirmação por
-   e-mail; pedido não confirmado no prazo é apagado.
+   e-mail; pedido não confirmado no prazo é apagado. Quando o CPF já tem ficha na clínica, a
+   confirmação não abre a conta: vira um pedido de vínculo, e o acesso só é liberado quando a equipe
+   aprova, com aviso por e-mail.
 
 **Status:** Entregue.
 
@@ -407,6 +425,8 @@ depender do horário de atendimento da recepção.
 | 19/08/2026 | Aplicação web do portal; procedimentos agendáveis, disponibilidade e recusa de procedimento não liberado online |
 | 25/08/2026 | Aviso de procedimento repetido |
 | 09/10/2026 | Autocadastro do cliente pelo link da clínica com confirmação por e-mail, na API e na tela |
+| 16/11/2026 | Cadastro com CPF de ficha existente vira pedido de vínculo que a equipe aprova ou recusa, na API |
+| 16/11/2026 | Com uma ficha excluída e uma ativa com o mesmo CPF, o pedido de vínculo vai para a ativa |
 | Concluída em | 09/10/2026 |
 
 ---
@@ -505,6 +525,7 @@ entrada e com a cara do Luxclin, **para** confiar na mensagem e concluir o que e
 | 08/09/2026 | Identidade visual dos e-mails e defesa contra devolução |
 | 21/09/2026 | Envio a partir de ambiente de desenvolvimento bloqueado |
 | 29/10/2026 | Lembrete e confirmação de presença por e-mail na véspera |
+| 16/11/2026 | Nome e texto digitados entram no e-mail como texto, sem virar link nem imagem |
 | Concluída em | 29/10/2026 |
 
 ---

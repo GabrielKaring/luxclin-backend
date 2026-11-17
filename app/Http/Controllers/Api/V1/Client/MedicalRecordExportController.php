@@ -21,7 +21,7 @@ class MedicalRecordExportController extends Controller
         private readonly MedicalRecordExportService $exportService,
     ) {}
 
-    #[Endpoint('Exportar prontuário em PDF', 'Baixa o prontuário do paciente em PDF: cabeçalho da clínica e data de emissão, identificação, resumo de atendimentos, alertas, sessões com prontuário (status e adendos) e anotações. Documentos e fotos não entram. Datas no fuso da clínica. Quem tem patients.view-identity vê o CPF completo e a data de nascimento; os demais veem o CPF parcial e só a idade. Quem não tem patients.view nem medical-records.full-access só exporta o paciente que atendeu')]
+    #[Endpoint('Exportar prontuário em PDF', 'Baixa o prontuário do paciente em PDF: cabeçalho da clínica e data de emissão, identificação, resumo de atendimentos, alertas, sessões com prontuário (status e adendos) e anotações. Documentos e fotos não entram. Datas no fuso da clínica. Quem tem patients.view-identity vê o CPF completo e a data de nascimento; os demais veem o CPF parcial e só a idade. Sem medical-records.full-access, só exporta o paciente que o próprio usuário atendeu, mesmo com patients.view; o de outro paciente dá 404')]
     #[ResponseDoc(
         content: '%PDF-1.7',
         status: 200,

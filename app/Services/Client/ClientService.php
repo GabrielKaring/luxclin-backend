@@ -14,17 +14,18 @@ use App\Exceptions\ResourceConflictException;
 use App\Models\User;
 use App\Repositories\Contracts\AppointmentRepositoryInterface;
 use App\Repositories\Contracts\ClientRepositoryInterface;
-use App\Repositories\Contracts\ClinicalRecordRepositoryInterface;
 use App\Repositories\Contracts\DataSubjectRequestRepositoryInterface;
+use App\Repositories\Contracts\TokenRepositoryInterface;
 use App\Services\Clinic\ClinicProfile;
+use App\Services\Clinical\ClinicalAccess;
 use App\Services\User\AccountDeletion;
 use App\Support\Cpf;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class ClientService
 {
@@ -32,11 +33,12 @@ class ClientService
 
     public function __construct(
         private readonly ClientRepositoryInterface $clients,
-        private readonly ClinicalRecordRepositoryInterface $records,
+        private readonly ClinicalAccess $access,
         private readonly ClinicProfile $clinic,
         private readonly AppointmentRepositoryInterface $appointments,
         private readonly AccountDeletion $accountDeletion,
         private readonly DataSubjectRequestRepositoryInterface $dataSubjectRequests,
+        private readonly TokenRepositoryInterface $tokens,
     ) {}
 
     /** @return LengthAwarePaginator<int, ClientListItem> */
@@ -48,7 +50,7 @@ class ClientService
 
         $attendedBy = $this->readsWholeClinic($actor) ? null : $actor->id;
 
-        return $this->clients->paginate($actor->clinic_id, $perPage, $search, $active, $attendedBy)
+        return $this->clients->paginate($actor->clinic_id, $perPage, $search, $active, $attendedBy, exactCpf: ! $actor->seesFullPatientIdentity())
             ->through(fn (ClientListEntry $entry): ClientListItem => new ClientListItem(
                 entry: $entry,
                 isNew: $this->isNewSince($entry, $newSince),
@@ -74,7 +76,7 @@ class ClientService
 
     public function update(User $actor, User $client, array $data): User
     {
-        $this->ensureClientOfClinic($actor, $client);
+        $this->access->ensureClientOfClinic($actor, $client);
         $this->ensureGuardianForMinor($data);
 
         $cpf = Cpf::digits($data['cpf']);
@@ -90,7 +92,7 @@ class ClientService
 
     public function find(User $actor, User $client): User
     {
-        $this->ensureClientOfClinic($actor, $client);
+        $this->access->ensureClientOfClinic($actor, $client);
         $this->ensureCanReadClient($actor, $client);
 
         return $client;
@@ -98,14 +100,20 @@ class ClientService
 
     public function deactivate(User $actor, User $client): User
     {
-        $this->ensureClientOfClinic($actor, $client);
+        $this->access->ensureClientOfClinic($actor, $client);
 
-        return $this->clients->deactivate($client);
+        return DB::transaction(function () use ($client): User {
+            $deactivated = $this->clients->deactivate($client);
+
+            $this->tokens->revokeAllSessions($client->id);
+
+            return $deactivated;
+        });
     }
 
     public function deleteAccount(User $actor, User $client): void
     {
-        $this->ensureClientOfClinic($actor, $client);
+        $this->access->ensureClientOfClinic($actor, $client);
 
         if ($client->is_active) {
             throw new ResourceConflictException('Inative o paciente antes de excluí-lo.');
@@ -124,7 +132,7 @@ class ClientService
 
     public function appointments(User $actor, User $client, ?AppointmentStatus $status = null): LengthAwarePaginator
     {
-        $this->ensureClientOfClinic($actor, $client);
+        $this->access->ensureClientOfClinic($actor, $client);
         $this->ensureCanReadClient($actor, $client);
 
         return $this->clients->paginateAppointments($client, $status);
@@ -132,7 +140,7 @@ class ClientService
 
     public function summary(User $actor, User $client): ClientSummaryData
     {
-        $this->ensureClientOfClinic($actor, $client);
+        $this->access->ensureClientOfClinic($actor, $client);
         $this->ensureCanReadClient($actor, $client);
 
         $summary = $this->clients->summarizeAppointments($client, CarbonImmutable::now('UTC'));
@@ -172,27 +180,12 @@ class ClientService
     }
 
     /**
-     * Garante que o usuário-alvo pertence à clínica do ator e é um cliente.
-     * Caso contrário, comporta-se como recurso inexistente (404).
-     */
-    private function ensureClientOfClinic(User $actor, User $client): void
-    {
-        if ($client->clinic_id !== $actor->clinic_id || ! $client->hasRole('client')) {
-            throw new NotFoundHttpException;
-        }
-    }
-
-    /**
      * Sem patients.view nem medical-records.full-access, só os pacientes que atendeu.
      */
     private function ensureCanReadClient(User $actor, User $client): void
     {
-        if ($this->readsWholeClinic($actor)) {
-            return;
-        }
-
-        if (! $this->records->professionalHasAttended($actor->id, $client->id)) {
-            throw new NotFoundHttpException;
+        if (! $this->readsWholeClinic($actor)) {
+            $this->access->ensureAttended($actor, $client);
         }
     }
 

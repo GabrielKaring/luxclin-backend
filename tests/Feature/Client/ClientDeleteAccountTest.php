@@ -151,7 +151,7 @@ describe('DELETE /api/v1/clients/{client}/account — exclusão aceita', functio
             ->assertJsonPath('code', 'INVALID_CREDENTIALS');
     });
 
-    it('tira o paciente excluído de Clientes e mantém o CPF ocupado para um novo cadastro', function (): void {
+    it('tira o paciente excluído de Clientes', function (): void {
         $client = clientDeletePatient($this->clinic);
         Passport::actingAs($this->admin);
 
@@ -162,17 +162,6 @@ describe('DELETE /api/v1/clients/{client}/account — exclusão aceita', functio
         $this->deleteJson("/api/v1/clients/{$client->id}/account")->assertNoContent();
 
         expect($listed())->toBe([]);
-
-        $this->postJson('/api/v1/clients', [
-            'full_name' => 'Ana Recadastrada',
-            'cpf' => '529.982.247-25',
-            'birth_date' => '1990-01-01',
-            'phone' => '48999990000',
-            'gender' => 'female',
-        ])
-            ->assertConflict()
-            ->assertJsonPath('code', 'RESOURCE_CONFLICT')
-            ->assertJsonPath('message', 'Já existe um cliente com este CPF nesta clínica.');
     });
 
     it('mantém o nome do paciente excluído no detalhe do agendamento passado dele', function (): void {

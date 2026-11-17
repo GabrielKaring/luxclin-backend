@@ -103,8 +103,8 @@ declaradas operação por operação na spec. O cliente da API precisa tratá-la
 | `CLINIC_ACCESS_BLOCKED` | Clínica `blocked`, em toda requisição fora da lista de exceções | `status` |
 
 Há uma quinta, de rota de módulo pago: `PLAN_UPGRADE_REQUIRED`, com `module` e `required_plan`, em
-`/commissions`, `/financial/*`, `/analytics/*` e nas rotas autenticadas do portal, quando o plano da
-clínica não tem o módulo.
+`/commissions`, `/financial/*`, `/analytics/*`, `/portal-link-requests` e nas rotas autenticadas do
+portal, quando o plano da clínica não tem o módulo.
 
 As rotas que escapam de cada uma, a ordem na cadeia de middleware e os textos estão no
 [documento 8](08-provisionamento-clinica.md) (`ONBOARDING_INCOMPLETE`), no

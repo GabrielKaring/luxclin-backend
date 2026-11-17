@@ -313,3 +313,26 @@ describe('Documentos do paciente', function (): void {
         $this->getJson(documentUrl($this->client))->assertNotFound();
     });
 });
+
+describe('Documentos do paciente — quem vê o cadastro e escreve prontuário, sem medical-records.full-access', function (): void {
+    it('responde 404 ao anexar e ao remover documento de paciente que não atendeu, sem gravar nem apagar, mesmo tendo enviado', function (): void {
+        $leitor = documentMember($this->clinic, 'receptionist');
+        $leitor->givePermissionTo(['medical-records.view', 'medical-records.create', 'medical-records.update']);
+        $proprio = storedDocumentFor($this->clinic, $this->client, ['uploaded_by' => $leitor->id]);
+
+        Passport::actingAs($leitor->fresh());
+
+        $this->postJson(documentUrl($this->client), [
+            'file' => UploadedFile::fake()->create('termo.pdf', 120, 'application/pdf'),
+            'category' => 'consent',
+        ])
+            ->assertNotFound()
+            ->assertJsonPath('code', 'NOT_FOUND');
+        $this->deleteJson(documentUrl($this->client, $proprio->id))
+            ->assertNotFound()
+            ->assertJsonPath('code', 'NOT_FOUND');
+
+        expect(ClientDocument::query()->where('client_id', $this->client->id)->pluck('id')->all())->toBe([$proprio->id])
+            ->and(Storage::disk('clinical')->allFiles())->toBe([$proprio->path]);
+    });
+});

@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 use App\Enums\ClinicAccessStatus;
 use App\Enums\OnboardingStep;
+use App\Enums\PortalLinkRequestStatus;
 use App\Models\Clinic;
+use App\Models\PortalLinkRequest;
 use App\Models\PortalRegistrationIntent;
 use App\Models\User;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Repositories\Eloquent\UserRepository;
-use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -30,6 +31,15 @@ const PORTAL_CONFIRM_PASSWORD = 'SenhaNova@2026';
 const PORTAL_CONFIRM_EMAIL = 'maria.paciente@email.com.br';
 
 const PORTAL_CONFIRM_CPF = '52998224725';
+
+const PORTAL_CONFIRM_SECOND_TOKEN = 'Qw8eRt5yUi2oPa7sDf4gHj1kLz9xCv6bNm3QwErTyUiOpAsDfGhJkLzXcVbNm012';
+
+const PORTAL_CONFIRM_PENDING_BODY = [
+    'data' => [
+        'status' => 'pending_approval',
+        'message' => 'Recebemos seu cadastro. A clínica vai conferir seus dados e liberar o acesso ao portal; avisaremos por e-mail.',
+    ],
+];
 
 const PORTAL_CONFIRM_REFUSAL_BODY = [
     'error' => true,
@@ -131,25 +141,65 @@ describe('confirmação aceita', function (): void {
             ->and(PortalRegistrationIntent::query()->count())->toBe(0);
     });
 
-    it('vincula a ficha da recepção sem e-mail e sem senha com o mesmo CPF na clínica, mantendo o id e o nome, sem criar outro usuário', function (): void {
+    it('guarda um pedido de vínculo pendente com o hash da senha e responde 202 sem sessão quando o CPF tem ficha reivindicável na clínica, sem tocar a ficha nem criar usuário', function (): void {
         $ficha = portalReceptionRecord($this->clinic);
-        portalConfirmIntent($this->clinic);
+        $intencao = portalConfirmIntent($this->clinic);
         $usuariosAntes = User::query()->withTrashed()->count();
 
-        $resposta = portalConfirm()->assertCreated();
+        $resposta = portalConfirm()->assertStatus(202);
 
         $ficha->refresh();
-        $trilha = portalPasswordTrailOf($ficha);
+        $pedido = PortalLinkRequest::query()->sole();
 
-        expect($resposta->json('data.user.id'))->toBe($ficha->id)
+        expect($resposta->json())->toBe(PORTAL_CONFIRM_PENDING_BODY)
             ->and(User::query()->withTrashed()->count())->toBe($usuariosAntes)
-            ->and($ficha->name)->toBe('Maria da Recepção')
-            ->and($ficha->email)->toBe(PORTAL_CONFIRM_EMAIL)
-            ->and($ficha->email_verified_at)->not->toBeNull()
-            ->and(Hash::check(PORTAL_CONFIRM_PASSWORD, (string) $ficha->password))->toBeTrue()
-            ->and(portalRolesOf($ficha))->toBe([['client', $this->clinic->id]])
-            ->and($trilha->properties['origin'])->toBe('portal_register')
-            ->and($trilha->properties['first_access'])->toBeTrue();
+            ->and($ficha->email)->toBeNull()
+            ->and($ficha->password)->toBeNull()
+            ->and($ficha->phone)->toBeNull()
+            ->and($ficha->email_verified_at)->toBeNull()
+            ->and(portalRolesOf($ficha))->toBe([])
+            ->and($pedido->clinic_id)->toBe($this->clinic->id)
+            ->and($pedido->client_id)->toBe($ficha->id)
+            ->and($pedido->status)->toBe(PortalLinkRequestStatus::Pending)
+            ->and($pedido->name)->toBe('Maria Paciente')
+            ->and($pedido->email)->toBe(PORTAL_CONFIRM_EMAIL)
+            ->and($pedido->phone)->toBe($intencao->phone)
+            ->and($pedido->password_hash)->not->toBe(PORTAL_CONFIRM_PASSWORD)
+            ->and(Hash::check(PORTAL_CONFIRM_PASSWORD, (string) $pedido->password_hash))->toBeTrue()
+            ->and(PortalRegistrationIntent::query()->count())->toBe(0);
+    });
+
+    it('aceita outro pedido pendente para a mesma ficha, vindo de outro cadastro, sem recusar o primeiro', function (): void {
+        $ficha = portalReceptionRecord($this->clinic);
+        portalConfirmIntent($this->clinic);
+        PortalRegistrationIntent::factory()->create([
+            'clinic_id' => $this->clinic->id,
+            'name' => 'Outra Pessoa',
+            'email' => 'outra.pessoa@email.com.br',
+            'cpf' => PORTAL_CONFIRM_CPF,
+            'phone' => null,
+            'token_hash' => hash('sha256', PORTAL_CONFIRM_SECOND_TOKEN),
+        ]);
+
+        portalConfirm()->assertStatus(202);
+        portalConfirm(PORTAL_CONFIRM_SECOND_TOKEN)->assertStatus(202);
+
+        $pedidos = PortalLinkRequest::query()->where('client_id', $ficha->id)->get();
+
+        expect($pedidos->pluck('email')->all())->toEqualCanonicalizing([PORTAL_CONFIRM_EMAIL, 'outra.pessoa@email.com.br'])
+            ->and($pedidos->every(fn (PortalLinkRequest $pedido): bool => $pedido->status === PortalLinkRequestStatus::Pending))->toBeTrue()
+            ->and($ficha->fresh()->email)->toBeNull();
+    });
+
+    it('abre o pedido de vínculo para a ficha ativa quando o CPF também tem uma ficha excluída na clínica', function (): void {
+        $excluida = portalReceptionRecord($this->clinic, ['name' => 'Maria Excluída']);
+        $excluida->delete();
+        $ativa = portalReceptionRecord($this->clinic);
+        portalConfirmIntent($this->clinic);
+
+        portalConfirm()->assertStatus(202);
+
+        expect(PortalLinkRequest::query()->sole()->client_id)->toBe($ativa->id);
     });
 
     it('não vincula a ficha com o mesmo CPF de outra clínica e cria a conta na clínica da intenção', function (): void {
@@ -169,28 +219,10 @@ describe('confirmação aceita', function (): void {
             ->and($fichaDeFora->password)->toBeNull()
             ->and(portalRolesOf($fichaDeFora))->toBe([]);
     });
-
-    it('lê a ficha da recepção com trava antes de vinculá-la, para que outra confirmação pelo mesmo CPF espere e encontre a ficha já reivindicada', function (): void {
-        portalReceptionRecord($this->clinic);
-        portalConfirmIntent($this->clinic);
-        $consultas = [];
-        DB::listen(function (QueryExecuted $consulta) use (&$consultas): void {
-            $consultas[] = $consulta->sql;
-        });
-
-        portalConfirm()->assertCreated();
-
-        $leiturasTravadasDaFicha = array_filter(
-            $consultas,
-            fn (string $sql): bool => preg_match('/^select .* from "users" where .*"cpf" = \?.* for update$/', $sql) === 1,
-        );
-
-        expect($leiturasTravadasDaFicha)->not->toBeEmpty();
-    });
 });
 
 describe('recusa genérica', function (): void {
-    it('recusa com o mesmo corpo, sem criar usuário e mantendo a intenção', function (Closure $cenario): void {
+    it('recusa com o mesmo corpo, sem criar usuário nem pedido de vínculo e mantendo a intenção', function (Closure $cenario): void {
         portalConfirmIntent($this->clinic);
         $token = $cenario($this->clinic) ?? PORTAL_CONFIRM_TOKEN;
         $usuariosAntes = User::query()->withTrashed()->count();
@@ -201,7 +233,8 @@ describe('recusa genérica', function (): void {
         expect($resposta->json())->toBe(PORTAL_CONFIRM_REFUSAL_BODY)
             ->and(User::query()->withTrashed()->count())->toBe($usuariosAntes)
             ->and(User::query()->withTrashed()->orderBy('id')->get()->map->only(['id', 'email', 'password', 'deleted_at', 'updated_at'])->all())->toEqual($fichasAntes)
-            ->and(PortalRegistrationIntent::query()->count())->toBe(1);
+            ->and(PortalRegistrationIntent::query()->count())->toBe(1)
+            ->and(PortalLinkRequest::query()->count())->toBe(0);
     })->with([
         'token inexistente' => [fn (): string => 'TokenQueNuncaFoiEmitido0000000000000000000000000000000000000000'],
         'token vencido' => [function (): null {

@@ -7,6 +7,7 @@ namespace App\Providers;
 use App\Listeners\CountSentMail;
 use App\Models\Clinic;
 use App\Models\ClinicSubscription;
+use App\OAuth\ActiveUserProvider;
 use App\OAuth\Grants\ClinicOnboardingGrant;
 use App\Policies\ProfessionalPolicy;
 use App\Repositories\Contracts\AppointmentActivityRepositoryInterface;
@@ -45,6 +46,7 @@ use App\Repositories\Contracts\MaintenanceWindowRepositoryInterface;
 use App\Repositories\Contracts\MedicalRecordAuditRepositoryInterface;
 use App\Repositories\Contracts\PendingFileDeletionRepositoryInterface;
 use App\Repositories\Contracts\PermissionAuditRepositoryInterface;
+use App\Repositories\Contracts\PortalLinkRequestRepositoryInterface;
 use App\Repositories\Contracts\PortalRegistrationIntentRepositoryInterface;
 use App\Repositories\Contracts\PrivacyAuditRepositoryInterface;
 use App\Repositories\Contracts\ProcedureRepositoryInterface;
@@ -96,6 +98,7 @@ use App\Repositories\Eloquent\MaintenanceWindowRepository;
 use App\Repositories\Eloquent\MedicalRecordAuditRepository;
 use App\Repositories\Eloquent\PendingFileDeletionRepository;
 use App\Repositories\Eloquent\PermissionAuditRepository;
+use App\Repositories\Eloquent\PortalLinkRequestRepository;
 use App\Repositories\Eloquent\PortalRegistrationIntentRepository;
 use App\Repositories\Eloquent\PrivacyAuditRepository;
 use App\Repositories\Eloquent\ProcedureRepository;
@@ -128,10 +131,12 @@ use App\Services\Queue\WorkerHeartbeatService;
 use App\Support\Credential;
 use App\Support\Email;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Queue\Failed\FailedJobProviderInterface;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
@@ -146,6 +151,8 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        Passport::ignoreRoutes();
+
         $this->app->bind(ClientAlertRepositoryInterface::class, ClientAlertRepository::class);
         $this->app->bind(ClientNoteRepositoryInterface::class, ClientNoteRepository::class);
         $this->app->bind(ClientDocumentRepositoryInterface::class, ClientDocumentRepository::class);
@@ -168,6 +175,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(ClinicRepositoryInterface::class, ClinicRepository::class);
         $this->app->bind(ClinicRegistrationIntentRepositoryInterface::class, ClinicRegistrationIntentRepository::class);
         $this->app->bind(PortalRegistrationIntentRepositoryInterface::class, PortalRegistrationIntentRepository::class);
+        $this->app->bind(PortalLinkRequestRepositoryInterface::class, PortalLinkRequestRepository::class);
         $this->app->bind(ClinicBusinessHourRepositoryInterface::class, ClinicBusinessHourRepository::class);
         $this->app->bind(ClinicPurgeRepositoryInterface::class, ClinicPurgeRepository::class);
         $this->app->bind(DataSubjectRequestRepositoryInterface::class, DataSubjectRequestRepository::class);
@@ -220,10 +228,12 @@ class AppServiceProvider extends ServiceProvider
 
         $this->trustBffProxy();
         $this->enableClinicOnboardingGrant();
+        $this->resolveOnlyActiveUsers();
         $this->limitLogin();
         $this->limitOnboardingResend();
         $this->limitPasswordReset();
         $this->limitEmailChange();
+        $this->limitPasswordChange();
         $this->limitInviteResend();
         $this->limitMailWebhook();
         $this->limitPortalRegister();
@@ -323,6 +333,14 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('email-change', fn (Request $request): array => [
             Limit::perMinute(5)->by($request->ip()),
             Limit::perHour(3)->by(self::userKey($request, 'email-change')),
+        ]);
+    }
+
+    private function limitPasswordChange(): void
+    {
+        RateLimiter::for('password-change', fn (Request $request): array => [
+            Limit::perMinute(5)->by(self::userKey($request, 'password-change:minute')),
+            Limit::perHour(10)->by(self::userKey($request, 'password-change:hour')),
         ]);
     }
 
@@ -535,6 +553,11 @@ class AppServiceProvider extends ServiceProvider
         $email = $request->input('email');
 
         return Email::fingerprint(is_string($email) ? $email : '');
+    }
+
+    private function resolveOnlyActiveUsers(): void
+    {
+        Auth::provider('active-eloquent', fn (Application $app, array $config): ActiveUserProvider => new ActiveUserProvider($app['hash'], $config['model']));
     }
 
     private function enableClinicOnboardingGrant(): void

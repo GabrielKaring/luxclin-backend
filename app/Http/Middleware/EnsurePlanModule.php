@@ -6,6 +6,7 @@ namespace App\Http\Middleware;
 
 use App\Enums\PlanModule;
 use App\Exceptions\PlanModuleUnavailableException;
+use App\Http\Middleware\Concerns\ResolvesUserClinic;
 use App\Services\Billing\EntitlementService;
 use Closure;
 use Illuminate\Http\Request;
@@ -13,6 +14,8 @@ use Symfony\Component\HttpFoundation\Response;
 
 class EnsurePlanModule
 {
+    use ResolvesUserClinic;
+
     public function __construct(
         private readonly EntitlementService $entitlements,
     ) {}
@@ -20,9 +23,8 @@ class EnsurePlanModule
     public function handle(Request $request, Closure $next, string $module): Response
     {
         $planModule = PlanModule::from($module);
-        $clinicId = $request->user()?->clinic_id;
+        $clinicId = $this->clinicIdOf($request);
 
-        // Sem clínica não há plano a recomendar: quem decide é a permissão, que nega o módulo pago.
         if ($clinicId === null) {
             return $next($request);
         }

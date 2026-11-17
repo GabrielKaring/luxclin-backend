@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
+use App\DTOs\Portal\PortalConfirmationResult;
 use App\DTOs\Portal\PortalRegistrationIntentData;
 use App\Enums\PasswordChangeOrigin;
 use App\Enums\PlanModule;
@@ -17,6 +18,7 @@ use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Repositories\Contracts\PortalRegistrationIntentRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Billing\EntitlementService;
+use App\Services\Client\PortalLinkRequestService;
 use App\Services\Clinic\ClinicAccessService;
 use App\Services\Mail\DeliverabilityGuard;
 use App\Support\Cpf;
@@ -43,6 +45,7 @@ class PortalRegistrationService
         private readonly PasswordAuditLog $audit,
         private readonly PermissionRegistrar $permissions,
         private readonly EntitlementService $entitlements,
+        private readonly PortalLinkRequestService $linkRequests,
     ) {}
 
     /**
@@ -93,18 +96,16 @@ class PortalRegistrationService
     }
 
     /**
-     * @return array{user: User, tokens: array<string, mixed>}
-     *
      * A violação de unicidade é a corrida com outra confirmação pelo mesmo
      * e-mail, ou pelo mesmo CPF na clínica sem ficha: quem perde recebe a
      * mesma recusa de qualquer link que não vira conta.
      *
      * @throws ValidationException quando o link não pode mais virar conta
      */
-    public function confirm(string $token, string $password): array
+    public function confirm(string $token, string $password): PortalConfirmationResult
     {
         try {
-            $user = DB::transaction(function () use ($token, $password): User {
+            $user = DB::transaction(function () use ($token, $password): ?User {
                 $intent = $this->intents->findUnexpiredByTokenForUpdate($token, now());
 
                 if ($intent === null || $this->users->emailExistsIncludingTrashed($intent->email)) {
@@ -117,14 +118,7 @@ class PortalRegistrationService
                     $this->refuseConfirmation();
                 }
 
-                $this->permissions->setPermissionsTeamId($clinic->id);
-
-                $user = $this->users->markEmailVerified($this->createOrClaimAccount($intent, $password));
-
-                if (! $user->hasRole(self::CLIENT_ROLE)) {
-                    $user->assignRole(self::CLIENT_ROLE);
-                }
-
+                $user = $this->createAccountOrRequestLink($intent, $password);
                 $this->intents->delete($intent);
 
                 return $user;
@@ -133,9 +127,13 @@ class PortalRegistrationService
             $this->refuseConfirmation();
         }
 
+        if ($user === null) {
+            return PortalConfirmationResult::pendingApproval();
+        }
+
         $this->audit->changed($user, PasswordChangeOrigin::PORTAL_REGISTER);
 
-        return ['user' => $user, 'tokens' => $this->auth->login($user->email, $password)];
+        return PortalConfirmationResult::session($user, $this->auth->login($user->email, $password));
     }
 
     /**
@@ -147,35 +145,41 @@ class PortalRegistrationService
     }
 
     /**
-     * A ficha é lida travada: outra confirmação pelo mesmo CPF espera esta
-     * transação e, ao ler, já encontra o e-mail gravado e cai na recusa.
+     * O CPF com ficha na clínica não toma a ficha: vira pedido de vínculo, que
+     * a equipe aprova ou recusa. A ficha é lida travada para a confirmação
+     * esperar uma aprovação em curso e, ao ler, já encontrar o e-mail gravado.
      *
-     * @throws ValidationException quando a ficha encontrada pelo CPF não é reivindicável
+     * @return User|null a conta criada, ou null quando ficou o pedido de vínculo
+     *
+     * @throws ValidationException quando a ficha encontrada pelo CPF não aceita vínculo
      */
-    private function createOrClaimAccount(PortalRegistrationIntent $intent, string $password): User
+    private function createAccountOrRequestLink(PortalRegistrationIntent $intent, string $password): ?User
     {
         $existing = $this->users->findByCpfAndClinicForUpdate($intent->cpf, $intent->clinic_id);
 
-        if ($existing === null) {
-            return $this->users->create([
-                'name' => $intent->name,
-                'email' => $intent->email,
-                'password' => $password,
-                'cpf' => $intent->cpf,
-                'phone' => $intent->phone,
-                'clinic_id' => $intent->clinic_id,
-            ]);
+        if ($existing !== null) {
+            if (! $this->linkRequests->acceptsLink($existing)) {
+                $this->refuseConfirmation();
+            }
+
+            $this->linkRequests->open($intent, $existing, $password);
+
+            return null;
         }
 
-        if ($existing->trashed() || $existing->password !== null || $existing->email !== null || ! $existing->is_active) {
-            $this->refuseConfirmation();
-        }
+        $this->permissions->setPermissionsTeamId($intent->clinic_id);
 
-        return $this->users->update($existing, [
+        $user = $this->users->markEmailVerified($this->users->create([
+            'name' => $intent->name,
             'email' => $intent->email,
             'password' => $password,
-            'phone' => $intent->phone ?? $existing->phone,
-        ]);
+            'cpf' => $intent->cpf,
+            'phone' => $intent->phone,
+            'clinic_id' => $intent->clinic_id,
+        ]));
+        $user->assignRole(self::CLIENT_ROLE);
+
+        return $user;
     }
 
     /**

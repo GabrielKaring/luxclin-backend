@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Enums\ClinicAccessStatus;
+use App\Http\Middleware\Concerns\ResolvesUserClinic;
 use App\Repositories\Contracts\ClinicRepositoryInterface;
 use App\Services\Clinic\ClinicAccess;
 use App\Services\Clinic\ClinicAccessService;
@@ -17,6 +18,8 @@ use Symfony\Component\HttpFoundation\Response;
 
 abstract class ClinicAccessGate
 {
+    use ResolvesUserClinic;
+
     public function __construct(
         private readonly ClinicRepositoryInterface $clinics,
         private readonly ClinicAccessService $access,
@@ -28,7 +31,8 @@ abstract class ClinicAccessGate
 
     public function handle(Request $request, Closure $next): Response
     {
-        $access = $this->guards($request) ? $this->accessOf($request) : null;
+        $clinicId = $this->clinicIdOf($request);
+        $access = $this->guards($request) ? $this->accessOf($request, $clinicId) : null;
 
         if ($access === null || $this->allows($access->status)) {
             return $next($request);
@@ -38,13 +42,12 @@ abstract class ClinicAccessGate
     }
 
     // Os dois portões rodam na mesma requisição: o acesso é calculado uma vez só.
-    private function accessOf(Request $request): ?ClinicAccess
+    private function accessOf(Request $request, ?string $clinicId): ?ClinicAccess
     {
         if ($request->attributes->has(ClinicAccess::class)) {
             return $request->attributes->get(ClinicAccess::class);
         }
 
-        $clinicId = $request->user()?->clinic_id;
         $clinic = $clinicId === null ? null : $this->clinics->find($clinicId);
         $access = $clinic === null ? null : $this->access->accessOf($clinic);
 

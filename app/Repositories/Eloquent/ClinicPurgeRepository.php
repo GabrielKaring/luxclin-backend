@@ -17,6 +17,7 @@ use App\Models\Commission;
 use App\Models\DataSubjectRequest;
 use App\Models\Equipment;
 use App\Models\MaintenanceWindow;
+use App\Models\PortalLinkRequest;
 use App\Models\Procedure;
 use App\Models\ProfessionalAbsence;
 use App\Models\ProfessionalProfile;
@@ -50,6 +51,7 @@ class ClinicPurgeRepository implements ClinicPurgeRepositoryInterface
         DataSubjectRequest::class,
         Equipment::class,
         MaintenanceWindow::class,
+        PortalLinkRequest::class,
         Procedure::class,
         ProfessionalAbsence::class,
         ProfessionalProfile::class,

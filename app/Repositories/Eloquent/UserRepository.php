@@ -19,12 +19,15 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Support\Facades\DB;
 
 class UserRepository implements UserRepositoryInterface
 {
     use ChecksExistsInClinic, QueriesProfessionalsInClinic, QueriesUsersByRoleInClinic;
 
     private const CLIENT_ROLE = 'client';
+
+    private const ACTIVE_ADMINS_LOCK_NAMESPACE = 'active_admins';
 
     public function existsInClinic(string $id, string $clinicId): bool
     {
@@ -161,6 +164,13 @@ class UserRepository implements UserRepositoryInterface
         User::query()->whereKey($ids)->orderBy('id')->lock('for no key update')->get(['id']);
     }
 
+    public function lockInClinicAndRefresh(string $clinicId, User $user): void
+    {
+        User::query()->where('clinic_id', $clinicId)->whereKey($user->id)->orderBy('id')->lock('for no key update')->get(['id']);
+
+        $user->refresh();
+    }
+
     public function findByEmail(string $email): ?User
     {
         return User::query()->where('email', Email::normalize($email))->first();
@@ -186,6 +196,11 @@ class UserRepository implements UserRepositoryInterface
             ->update(['setup_tour_completed_at' => $at]);
 
         return User::query()->find($id, ['id', 'setup_tour_completed_at'])?->setup_tour_completed_at;
+    }
+
+    public function lockActiveAdminsForTransaction(string $clinicId): void
+    {
+        DB::select('select pg_advisory_xact_lock(hashtextextended(?, 0))', [self::ACTIVE_ADMINS_LOCK_NAMESPACE.':'.$clinicId]);
     }
 
     public function countActiveAdmins(string $clinicId): int
@@ -218,6 +233,16 @@ class UserRepository implements UserRepositoryInterface
         return User::withTrashed()
             ->where('cpf', $cpf)
             ->where('clinic_id', $clinicId)
+            ->orderByRaw('deleted_at IS NOT NULL')
+            ->lockForUpdate()
+            ->first();
+    }
+
+    public function findInClinicWithTrashedForUpdate(string $clinicId, string $id): ?User
+    {
+        return User::withTrashed()
+            ->where('clinic_id', $clinicId)
+            ->whereKey($id)
             ->lockForUpdate()
             ->first();
     }

@@ -139,6 +139,9 @@ const ROUTE_MATRIX_ROUTES_CREATED_WITH_PERMISSIONS = [
     'POST api/v1/clients/export' => ['owner', 'admin'],
     'GET api/v1/clients/exports/latest' => ['owner', 'admin'],
     'GET api/v1/clients/exports/{id}' => ['owner', 'admin'],
+    'GET api/v1/portal-link-requests' => ['owner', 'admin', 'receptionist'],
+    'POST api/v1/portal-link-requests/{id}/approve' => ['owner', 'admin', 'receptionist'],
+    'POST api/v1/portal-link-requests/{id}/reject' => ['owner', 'admin', 'receptionist'],
 ];
 
 /**

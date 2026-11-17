@@ -22,8 +22,8 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware('permission:appointments.view-all')->group(function (): void {
     Route::get('/appointments/availability', [AppointmentController::class, 'availability']);
-    Route::get('/procedures/{procedure}/professionals', [AppointmentLookupController::class, 'professionals']);
-    Route::get('/procedures/{procedure}/rooms', [AppointmentLookupController::class, 'rooms']);
+    Route::get('/procedures/{procedure}/professionals', [AppointmentLookupController::class, 'professionals'])->whereUuid('procedure');
+    Route::get('/procedures/{procedure}/rooms', [AppointmentLookupController::class, 'rooms'])->whereUuid('procedure');
 });
 
 Route::get('/appointments/unfinished', [AppointmentController::class, 'unfinished'])
@@ -36,7 +36,7 @@ Route::middleware('permission:appointments.view-all|appointments.view-own')->gro
 
 Route::post('/appointments', [AppointmentController::class, 'store'])->middleware('permission:appointments.create');
 
-Route::middleware('permission:appointments.edit')->group(function (): void {
+Route::middleware('permission:appointments.edit')->whereUuid('id')->group(function (): void {
     Route::put('/appointments/{id}', [AppointmentController::class, 'update']);
     Route::patch('/appointments/{id}/confirm', [AppointmentController::class, 'confirm']);
     Route::patch('/appointments/{id}/cancel', [AppointmentController::class, 'cancel']);
@@ -45,4 +45,5 @@ Route::middleware('permission:appointments.edit')->group(function (): void {
 
 // Check-in tem permissão própria porque é feito também pelo profissional que inicia o atendimento.
 Route::patch('/appointments/{id}/check-in', [AppointmentController::class, 'checkIn'])
+    ->whereUuid('id')
     ->middleware('permission:appointments.check-in');

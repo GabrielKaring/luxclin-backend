@@ -97,13 +97,15 @@ flowchart LR
 
     subgraph vps["VPS — Ubuntu 24.04 · Docker Compose"]
         cron["cron do host<br/>schedule:run · certbot renew<br/>prune-images · backup"]
-        subgraph internal["rede internal · 10.73.0.0/24"]
-            nginx["nginx<br/>80 · 443 públicas<br/>8080 interna"]
+        nginx["nginx<br/>80 · 443 públicas<br/>8080 não publicada, de dentro da pilha<br/>8001 só da backend<br/>10.74.0.10 na backend"]
+        subgraph internal["rede internal · borda · 10.73.0.0/24"]
             web["web<br/>Next.js :3000"]
+            ml["ml<br/>uvicorn :8001"]
+        end
+        subgraph backend["rede backend · 10.74.0.0/24"]
             app["app<br/>php-fpm :9000"]
             worker["worker<br/>queue:work"]
             reverb["reverb<br/>WebSocket :8080"]
-            ml["ml<br/>uvicorn :8001"]
             pgsql[("pgsql<br/>PostgreSQL 17")]
             redis[("redis<br/>fila")]
         end
@@ -127,7 +129,8 @@ flowchart LR
     app -->|"enfileira"| redis
     redis -->|"entrega job"| worker
     worker --> pgsql
-    app -->|"recomendação"| ml
+    app -->|"recomendação<br/>ML_SERVICE_URL http://nginx:8001"| nginx
+    nginx -->|"proxy :8001"| ml
     app -->|"grava e assina URL"| r2
     browser -.->|"URL assinada"| r2
     app -.->|"erros e logs"| sentry
@@ -142,8 +145,9 @@ flowchart LR
 
 | Elemento | O que importa |
 |---|---|
-| nginx | Único serviço com `ports`. `web.luxclin.app.br` vai para o Next; `api.luxclin.app.br` só deixa passar `POST /api/webhooks/*`, `GET`/`HEAD /api/health` e o WebSocket em `/app/`, que vai para o `reverb`; o listener 8080, não publicado, serve a API inteira para o Next e para o ML |
-| app, worker e reverb | A mesma imagem do GHCR, em papéis diferentes; a publicação recria os três juntos. O `reverb` recebe a publicação do app e do worker pela rede interna ([documento 20](./20-tempo-real-websocket.md)) |
+| nginx | Único serviço com `ports` e o único nas duas redes. `web.luxclin.app.br` vai para o Next; `api.luxclin.app.br` só deixa passar `POST /api/webhooks/*`, `GET`/`HEAD /api/health` e o WebSocket em `/app/`, que vai para o `reverb`; o listener 8080, não publicado, serve ao Next e ao ML só `/api/v1/`, `/api/internal/` e `/api/health`; o listener 8001, que só aceita a rede backend, leva app e worker até o ML |
+| Redes | A `internal` é a borda (nginx, web e ml) e mantém a sub-rede de que sai o `TRUSTED_PROXIES`. A `backend` guarda app, worker, reverb, pgsql e redis: nada da borda alcança o php-fpm, o banco ou a fila sem passar pelo nginx, e o php-fpm só aceita FastCGI do endereço fixo do nginx (`10.74.0.10`) |
+| app, worker e reverb | A mesma imagem do GHCR, em papéis diferentes; a publicação recria os três juntos. O `reverb` recebe a publicação do app e do worker pela rede backend ([documento 20](./20-tempo-real-websocket.md)) |
 | pgsql e redis | Sem porta publicada; volumes `pgsql-data` e `redis-data` |
 | web e ml | Imagens dos repositórios do front e do ML, publicadas pelo pipeline de cada um |
 | cron do host | Não há container de scheduler: o cron chama `schedule:run` dentro do `app` |
@@ -158,4 +162,4 @@ Este diagrama reflete o estado da branch `develop` em **2026-09-03** e cobre os 
 
 O renderizador C4 do Mermaid não roteia bem as arestas: alguns rótulos de relacionamento passam por cima das caixas. Optou-se por Mermaid porque o GitHub renderiza nativamente e o CA 02 aceita "PlantUML ou Mermaid" — se em algum momento a legibilidade pesar mais que isso, o mesmo modelo em C4-PlantUML produz um layout melhor, ao custo de precisar de um renderizador externo.
 
-Os containers do diagrama C4 são os mesmos em desenvolvimento e em produção. Em desenvolvimento rodam pelo Laravel Sail; em produção, pela pilha da seção "Topologia de produção", que acrescenta o nginx na frente e o serviço de ML. O desenho da topologia reflete a branch da [LUX-99](https://gabhenkar.atlassian.net/browse/LUX-99) em **2026-10-15**, antes da primeira publicação numa VPS real.
+Os containers do diagrama C4 são os mesmos em desenvolvimento e em produção. Em desenvolvimento rodam pelo Laravel Sail; em produção, pela pilha da seção "Topologia de produção", que acrescenta o nginx na frente e o serviço de ML. O desenho da topologia reflete a branch da [LUX-99](https://gabhenkar.atlassian.net/browse/LUX-99) em **2026-10-15**, antes da primeira publicação numa VPS real, com a separação das redes `internal` e `backend` feita em **2026-11-16**.

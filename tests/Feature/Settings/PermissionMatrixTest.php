@@ -348,6 +348,41 @@ it('concede e revoga a exportação de pacientes num papel editável, com a tril
     'admin perde' => ['admin', fn (array $granted): array => array_diff($granted, ['patients.export']), false],
 ]);
 
+it('recusa com VALIDATION_ERROR na posição do item a concessão de permissão que quem edita não tem, sem gravar a troca inteira nem registrar trilha', function (): void {
+    $before = permissionMatrixGranted($this->clinic, 'receptionist');
+
+    Passport::actingAs(permissionMatrixMember($this->clinic, 'admin'));
+
+    $details = $this->putJson('/api/v1/settings/permissions/receptionist', [
+        'permissions' => [...$before, 'resources.manage', 'appointments.view-own'],
+    ])->assertUnprocessable()->assertJsonPath('code', 'VALIDATION_ERROR')->json('details');
+
+    expect(array_keys($details))->toBe(['permissions.'.(count($before) + 1)])
+        ->and(permissionMatrixGranted($this->clinic, 'receptionist'))->toBe($before)
+        ->and(permissionMatrixTrail()->count())->toBe(0);
+});
+
+it('deixa quem edita manter no papel a permissão que ele não tem, mas recusa com VALIDATION_ERROR revogá-la', function (): void {
+    $before = permissionMatrixGranted($this->clinic, 'professional');
+
+    Passport::actingAs(permissionMatrixMember($this->clinic, 'admin'));
+
+    $kept = array_values(array_diff($before, ['financial.view-own-commissions']));
+
+    $this->putJson('/api/v1/settings/permissions/professional', ['permissions' => $kept])->assertOk();
+
+    $this->putJson('/api/v1/settings/permissions/professional', [
+        'permissions' => array_values(array_diff($kept, ['appointments.view-own'])),
+    ])
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VALIDATION_ERROR')
+        ->assertJsonStructure(['details' => ['permissions']]);
+
+    expect($before)->toContain('appointments.view-own')
+        ->and(permissionMatrixGranted($this->clinic, 'professional'))->toBe($kept)
+        ->and(permissionMatrixTrail()->get()->pluck('properties.permission')->all())->toBe(['financial.view-own-commissions']);
+});
+
 describe('com a limitação por plano ligada', function (): void {
     beforeEach(function (): void {
         config(['billing.enforce_modules' => true]);
