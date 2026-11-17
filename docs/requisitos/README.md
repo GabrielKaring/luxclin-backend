@@ -45,6 +45,7 @@ especificação ou foi entregue até aquela data.
 | 1.12 | 16/11/2026 | RF-06.01: excluir o paciente libera o CPF para uma ficha nova na clínica, e o paciente inativo continua ocupando o CPF; RF-11.01: o cadastro do portal com CPF de ficha ativa e de ficha excluída vira pedido de vínculo para a ativa, e a recusa continua quando a excluída é a única; RF-14.01: a versão em texto puro do e-mail mostra o texto digitado sem as barras do escape |
 | 1.13 | 16/11/2026 | RNF-01: sem as rotas `oauth/*` do Passport; RNF-03: o teto das rotas internas da feature store conta só a requisição com token válido; RNF-18: portas do ambiente de desenvolvimento só no loopback; RNF-25: rede de borda separada da rede do backend, php-fpm aceitando só o nginx, listener interno restrito à API versionada, à interna e ao health, publicação que sobe a pilha inteira quando o compose muda e actions fixadas por SHA |
 | 1.14 | 16/11/2026 | RNF-32: o CI audita as dependências PHP de produção pelo `composer.lock` e reprova alerta de severidade alta, crítica ou sem severidade e pacote abandonado; Laravel, Symfony, Guzzle, CommonMark, phpseclib, sodium_compat e Flysystem atualizados até o audit sair limpo |
+| 1.15 | 17/11/2026 | RNF-21: no backend, o portão do SonarCloud sai do PR de release (`develop` → `main`), pelo limite de 50 mil linhas da organização no plano gratuito do SonarCloud; continua no PR para a `main` vindo de outra branch (hotfix) |
 
 ## 1. Introdução
 

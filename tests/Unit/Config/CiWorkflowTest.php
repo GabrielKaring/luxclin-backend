@@ -186,13 +186,14 @@ test('o Sonar espera o check Tests + Coverage e baixa a cobertura dele', functio
         ->and(ciJobArtifacts($sonar, 'actions/download-artifact'))->toBe(['coverage-report']);
 });
 
-test('o Sonar roda só em pull request não draft para a main, nunca para a develop', function () {
+test('o Sonar roda só em pull request não draft para a main, nunca para a develop nem no release vindo da develop', function () {
     [, $sonar] = ciJobByName('SonarCloud Analysis');
 
     expect($sonar['if'] ?? '')->toContain("github.event_name == 'pull_request'")
         ->toContain(CI_DRAFT_GUARD)
         ->toContain("github.base_ref == 'main'")
-        ->not->toContain('develop');
+        ->toContain("github.head_ref != 'develop'")
+        ->not->toMatch('/base_ref[^&|]*develop|develop[^&|]*base_ref/');
 });
 
 test('push novo cancela só a rodada anterior do mesmo pull request, nunca a de develop ou main', function () {

@@ -920,7 +920,7 @@ gitGraph
 - Base de toda feature: `develop`. Nomenclatura `feat/lux-NNN-slug`.
 - CI dispara em `pull_request` para `main` e `develop` e no `push` da `main`, nos dois repositórios; o `push` da `develop` não roda (o PR já rodou o mesmo código), Markdown não dispara e PR em draft não roda.
 - **No frontend**, a proteção da `develop` e a da `main` exigem `Lint, Typecheck e Build`, `Testes unitários` e `SonarCloud Analysis`, com a branch atualizada antes do merge (reconferido pelo `gh api` em 2026-11-04). O nome do job é o contexto exigido: renomear o job sem atualizar a proteção deixa a PR esperando um check que ninguém reporta.
-- **No backend**, a proteção da `main` exige `Lint (Pint)`, `Tests + Coverage` e `SonarCloud Analysis`, e a da `develop` exige só `Lint (Pint)` e `Tests + Coverage` desde 16/11/2026: o `SonarCloud Analysis` roda só no PR para a `main`. O `Tests + Coverage` é o agregador das fatias: elas não são checks obrigatórios, e quem garante que passaram é o agregador (ver 3.3 e o [documento 17](17-ci-testes.md)).
+- **No backend**, a proteção da `main` exige `Lint (Pint)`, `Tests + Coverage` e `SonarCloud Analysis`, e a da `develop` exige só `Lint (Pint)` e `Tests + Coverage` desde 16/11/2026: o `SonarCloud Analysis` roda só no PR para a `main` que não venha da `develop` (hotfix). No PR de release (`develop` → `main`) ele pula desde 17/11/2026, pelo limite de 50 mil linhas da organização no plano gratuito do SonarCloud, e o pulado conta como aprovado no check obrigatório da `main`. O `Tests + Coverage` é o agregador das fatias: elas não são checks obrigatórios, e quem garante que passaram é o agregador (ver 3.3 e o [documento 17](17-ci-testes.md)).
 - Commits e corpos de PR não levam rastro de IA.
 
 ## 3.3 CI — backend
@@ -932,7 +932,7 @@ flowchart TD
 
     S --> T["Job: Tests + Coverage (agregador)<br/>if: always(), exige needs.*.result == success<br/>shard.php verify: cada arquivo rodou uma vez<br/>phpcov merge → coverage.xml<br/>coverage.php check: 80 global,<br/>90 agendamento e 90 financeiro (--source)"]
 
-    T --> Y{"Evento é pull_request<br/>com base main?"}
+    T --> Y{"Evento é pull_request<br/>com base main e head<br/>que não é a develop?"}
     Y -->|Sim| F["Job: SonarCloud<br/>needs: test<br/>baixa o coverage.xml"]
     Y -->|Não| G
     F --> G(["CI concluída"])
@@ -1059,7 +1059,7 @@ Estado reconferido contra a `develop` em **2026-11-04** (commit `ce770a5`):
 | CA 04 | Badge SonarCloud no `README.md` do backend | ✅ **Atendido** — `README.md:3` tem os badges de Quality Gate, Reliability, Security e Coverage do SonarCloud, desde 2026-09-03 |
 | CA 05 | PR de consolidação com review | ⚠️ **Mesclado, review só do autor** — o PR #49 ("views C4, guia de deploy e gates de qualidade") entrou na `develop` em 2026-09-04 e está na `main`. O único review registrado é do próprio autor, em estado `COMMENTED`: o GitHub não deixa o autor aprovar o próprio PR, e a proteção das branches não exige aprovação |
 | CA 06 | Branch protection na `develop` e `main` do backend | ✅ **Atendido** — `gh api .../branches/{main,develop}/protection` devolvia, nas duas branches, os checks obrigatórios "Lint (Pint)", "Tests + Coverage" e "SonarCloud Analysis", com a branch atualizada antes do merge (`strict`). A proteção não vale para administrador (`enforce_admins` desligado). Em 16/11/2026 a `develop` passou a exigir só "Lint (Pint)" e "Tests + Coverage", porque o Sonar saiu do PR para ela; a `main` segue com os três. CA herdado da LUX-87 |
-| CA 07 | Gate do Sonar valendo (sem `continue-on-error`) | ✅ **Atendido** — o `continue-on-error` saiu em 2026-09-03 e não aparece em nenhum arquivo de `.github/workflows/`. O job `sonarcloud` (`.github/workflows/ci.yml:276`) roda nos PRs para a `main` (até 16/11/2026, também nos PRs para a `develop`), o `sonar.qualitygate.wait=true` (`sonar-project.properties:14`) faz o job falhar com o gate reprovado, e o job é check obrigatório da `main` (CA 06) |
+| CA 07 | Gate do Sonar valendo (sem `continue-on-error`) | ✅ **Atendido** — o `continue-on-error` saiu em 2026-09-03 e não aparece em nenhum arquivo de `.github/workflows/`. O job `sonarcloud` (`.github/workflows/ci.yml:276`) roda nos PRs para a `main` (até 16/11/2026, também nos PRs para a `develop`; desde 17/11/2026, fora o PR de release vindo da `develop`, em que o job pula e o pulado conta como aprovado), o `sonar.qualitygate.wait=true` (`sonar-project.properties:14`) faz o job falhar com o gate reprovado, e o job é check obrigatório da `main` (CA 06) |
 
 **O que falta para fechar o card:** decidir as duas ressalvas. No CA 03, aceitar como validação em ambiente limpo a execução na VPS real do release #105, com as ressalvas da tabela, é decisão do Gabriel. No CA 05, aceitar o review só do autor também é decisão dele. Os CA 01, 02, 04, 06 e 07 estão atendidos.
 

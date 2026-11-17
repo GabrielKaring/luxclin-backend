@@ -1,8 +1,9 @@
 # CI do backend: lint, fatias de teste e pisos de cobertura
 
 O `.github/workflows/ci.yml` roda quatro jobs: `Lint (Pint)`, a fatia de teste `Tests: shard 1/1`, o
-agregador `Tests + Coverage` e, só em PR para a `main`, o `SonarCloud Analysis`. Num PR para a `main` isso
-dá quatro checks, contra os doze do desenho anterior; num PR para a `develop`, três.
+agregador `Tests + Coverage` e, só em PR para a `main` que não venha da `develop`, o `SonarCloud Analysis`. Num
+PR de hotfix para a `main` isso dá quatro checks, contra os doze do desenho anterior; no PR de release
+(`develop` → `main`) e no PR para a `develop`, três.
 
 **Uma fatia desde o `08e10a5` (out/2026).** O desenho nasceu com quatro fatias paralelas, e o mecanismo
 (plano, `verify`, cobertura juntada) continua valendo para N. Para economizar a cota do Actions, o CI
@@ -48,7 +49,7 @@ O diagrama está em [00-diagramas.md, seção 3.3](00-diagramas.md#33-ci--backen
 | `lint` | `Lint (Pint)` | nada | Estilo pelo Pint e, no mesmo job, os dois gates da spec OpenAPI ([documento 14](14-documentacao-da-api.md)) |
 | `test-shard` | `Tests: shard N/1` | nada | Monta o plano de fatias e roda a sua parte da suíte, com cobertura em formato PHP (`.cov`) e log TeamCity |
 | `test` | `Tests + Coverage` | `test-shard` | Agregador: exige sucesso de todas as fatias, confere que cada arquivo rodou uma vez, junta a cobertura e aplica os três pisos |
-| `sonarcloud` | `SonarCloud Analysis` | `test` | Só em PR para a `main` (`github.base_ref == 'main'`); o PR para a `develop` não roda o Sonar. Lê o `coverage.xml` juntado |
+| `sonarcloud` | `SonarCloud Analysis` | `test` | Só em PR para a `main` que não venha da `develop` (`github.base_ref == 'main' && github.head_ref != 'develop'`): roda no hotfix e pula no PR de release e no PR para a `develop`. Lê o `coverage.xml` juntado |
 
 Todos os jobs ficam de fora em PR de rascunho (`github.event.pull_request.draft != true`); o
 `ready_for_review` dispara a rodada que o rascunho pulou.
@@ -58,7 +59,9 @@ Todos os jobs ficam de fora em PR de rascunho (`github.event.pull_request.draft 
 A proteção da `main` exige `Lint (Pint)`, `Tests + Coverage` e `SonarCloud Analysis` pelo nome; a da
 `develop` exige só `Lint (Pint)` e `Tests + Coverage`, porque o Sonar não roda no PR para ela (mudança na
 configuração do GitHub em 16/11/2026, junto com a condição do job). Um check obrigatório que o job não
-reporta deixa o PR esperando para sempre. Renomear um desses jobs travaria todo merge à espera de um check que ninguém mais
+reporta deixa o PR esperando para sempre; o job que reporta pulado conta como aprovado. É o caso do PR de
+release (`develop` → `main`): desde 17/11/2026 o `SonarCloud Analysis` pula nele, pelo limite de 50 mil linhas da organização no plano gratuito do SonarCloud, e
+a `main` continua exigindo o check, que o hotfix cumpre rodando a análise. Renomear um desses jobs travaria todo merge à espera de um check que ninguém mais
 reporta. Por isso o nome `Tests + Coverage` ficou com o agregador, e a spec entrou no `Lint (Pint)`
 sem renomeá-lo. As fatias **não** são obrigatórias: quem garante que elas passaram é o agregador.
 
