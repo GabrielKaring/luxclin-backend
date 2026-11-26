@@ -46,6 +46,7 @@ especificação ou foi entregue até aquela data.
 | 1.13 | 16/11/2026 | RNF-01: sem as rotas `oauth/*` do Passport; RNF-03: o teto das rotas internas da feature store conta só a requisição com token válido; RNF-18: portas do ambiente de desenvolvimento só no loopback; RNF-25: rede de borda separada da rede do backend, php-fpm aceitando só o nginx, listener interno restrito à API versionada, à interna e ao health, publicação que sobe a pilha inteira quando o compose muda e actions fixadas por SHA |
 | 1.14 | 16/11/2026 | RNF-32: o CI audita as dependências PHP de produção pelo `composer.lock` e reprova alerta de severidade alta, crítica ou sem severidade e pacote abandonado; Laravel, Symfony, Guzzle, CommonMark, phpseclib, sodium_compat e Flysystem atualizados até o audit sair limpo |
 | 1.15 | 17/11/2026 | RNF-21: no backend, o portão do SonarCloud sai do PR de release (`develop` → `main`), pelo limite de 50 mil linhas da organização no plano gratuito do SonarCloud; continua no PR para a `main` vindo de outra branch (hotfix) |
+| 1.16 | 26/11/2026 | RF-13.06: histórico sintético de demonstração da análise preditiva, gravado pelo operador numa clínica existente com o comando `demo:seed-ml-history` |
 
 ## 1. Introdução
 
@@ -143,10 +144,10 @@ móvel nativo e integração com agendas externas.
 | 10. Financeiro e comissões | 7 | US-10 |
 | 11. Portal do cliente | 6 | US-11 |
 | 12. Dashboard e métricas | 4 | US-12 |
-| 13. Análise preditiva | 5 | US-13 |
+| 13. Análise preditiva | 6 | US-13 |
 | 14. Comunicação por e-mail | 6 | US-14 |
 | 15. Assinatura e cobrança | 13 | US-15 |
-| **Total** | **118** | **15** |
+| **Total** | **119** | **15** |
 
 Situação das user stories: 15 Entregue.
 
@@ -154,7 +155,7 @@ Requisitos não funcionais: 32, em [03-requisitos-nao-funcionais.md](03-requisit
 Entregue e 2 Em andamento (RNF-05, IP real do cliente provado na produção publicada; e RNF-25, destino
 do backup ligado e restauração provada na VPS).
 
-Situação dos RF: 118 Entregue.
+Situação dos RF: 119 Entregue.
 
 ## 4. Matriz de rastreabilidade US ↔ RF
 
@@ -175,7 +176,7 @@ um RF pode aparecer em mais de uma quando a história o exercita.
 | US-10 Calcular comissões e acompanhar o faturamento | RF-10.01, RF-10.02, RF-10.03, RF-10.04, RF-10.05, RF-10.06, RF-10.07, RF-05.05 |
 | US-11 Agendar pelo portal do cliente | RF-11.01, RF-11.02, RF-11.03, RF-11.04, RF-11.05, RF-11.06 |
 | US-12 Acompanhar o dia da clínica no painel | RF-12.01, RF-12.02, RF-12.03, RF-12.04 |
-| US-13 Receber recomendação de procedimentos | RF-13.01, RF-13.02, RF-13.03, RF-13.04, RF-13.05 |
+| US-13 Receber recomendação de procedimentos | RF-13.01, RF-13.02, RF-13.03, RF-13.04, RF-13.05, RF-13.06 |
 | US-14 Receber e-mails confiáveis do sistema | RF-14.01, RF-14.02, RF-14.03, RF-14.04, RF-14.05, RF-14.06 |
 | US-15 Assinar um plano e manter a clínica em dia | RF-15.01, RF-15.02, RF-15.03, RF-15.04, RF-15.05, RF-15.06, RF-15.07, RF-15.08, RF-15.09, RF-15.10, RF-15.11, RF-15.12, RF-15.13, RF-01.09, RF-02.10, RF-09.04 |
 

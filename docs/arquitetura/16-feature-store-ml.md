@@ -884,8 +884,8 @@ O que o seeder entrega:
   banco recriado no mesmo dia, o seeder devolve os mesmos `tenant_id` e as mesmas contagens. As
   datas andam com o relógio, porque são relativas a hoje.
 
-O seeder fica **fora** do `DatabaseSeeder` e recusa, com erro e sem gravar nada, rodar em produção
-ou rodar de novo quando as clínicas sintéticas já existem. Para gerar outra vez, recrie o banco com
+O `MlEvaluationHistorySeeder` fica **fora** do `DatabaseSeeder` e recusa, com erro e sem gravar
+nada, rodar em produção ou rodar de novo quando as clínicas sintéticas já existem. Para gerar outra vez, recrie o banco com
 `migrate:fresh`. Ele não roda `ANALYZE` no fim: a rota de unidades de avaliação chamada logo depois,
 antes do autovacuum, responde no mesmo tempo que com as estatísticas (ver "Por que o desfecho não
 depende das estatísticas do planner").
@@ -893,6 +893,36 @@ depende das estatísticas do planner").
 Não há paciente com atendimento concluído até T e sem procedimento no snapshot:
 `appointments.procedure_id` é obrigatório, então todo atendimento concluído gera chave de
 procedimento.
+
+#### Histórico sintético de demonstração
+
+A análise preditiva só responde com dado quando a clínica tem histórico: 90 dias de relação por
+paciente, 30 pacientes na faixa e 20 ocorrências na sequência. Para demonstrá-la numa clínica
+existente, o `demo:seed-ml-history <cnpj> [--force]` grava nela um histórico sintético pelo
+`MlDemoHistorySeeder`. A geração (procedimentos, sucessores, faixas, agenda e sorteios) é a mesma
+do seeder de avaliação, num gerador compartilhado (`database/seeders/Support/SyntheticMlHistory.php`).
+O que muda:
+
+- **Clínica existente.** O comando acha a clínica pelo CNPJ e recusa a que não tem a
+  `predictive_analytics` no plano ou o acesso de leitura (a mesma regra do `ml:build-features`,
+  `FeatureStoreBuildService::serves`). Não cria clínica, não mexe na assinatura nem no
+  `uses_commission`, e não grava comissão.
+- **Ancorado em hoje.** Cada paciente tem a primeira visita entre 120 e 540 dias atrás, e as
+  seguintes a cada 25 a 100 dias, até dois dias atrás. Não há atendimento de hoje em diante nem
+  `pending`, então nenhum lembrete sai para elas. A idade é calculada na data de hoje.
+- **Volume.** 3 profissionais, 8 procedimentos e 600 pacientes, `Paciente sintética Demo NNNN`, com
+  e-mail `paciente-NNNN@demo.ml-sintetico.test`.
+- **Equipe sem login.** As profissionais (`Profissional Demo N (sintética)`,
+  `profissional-N@demo.ml-sintetico.test`) têm perfil profissional e papel `professional`, mas
+  `password` nulo: não autenticam.
+- **Roda em produção.** Sem `--force`, pede uma confirmação, em qualquer ambiente. Os e-mails são
+  fixos e únicos no banco, então o histórico cabe numa clínica só: com eles já gravados, o comando
+  recusa sem gravar nada. Não há purge.
+- **Semente própria**, diferente da do seeder de avaliação, para os ids não colidirem quando os dois
+  rodam no mesmo banco.
+
+Depois, o `ml:build-features --clinic=<clinic_id>` impresso pelo comando materializa a data de
+ontem, sem esperar o job da madrugada. Roteiro na VPS: `docs/deploy.md`, seção 14.10.
 
 ### Onde o "não encontrado" é decidido
 
