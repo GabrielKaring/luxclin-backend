@@ -73,14 +73,14 @@ class FeatureStoreBuildService
     private function resolveClinics(?string $clinicId): array
     {
         if ($clinicId === null) {
-            return array_values(array_filter($this->clinics->activeIds(), fn (string $id): bool => $this->isServed($id)));
+            return array_values(array_filter($this->clinics->activeIds(), fn (string $id): bool => $this->serves($id)));
         }
 
         if (! Str::isUuid($clinicId) || ! $this->clinics->exists($clinicId)) {
             throw ClinicNotFoundException::withId($clinicId);
         }
 
-        if (! $this->isServed($clinicId)) {
+        if (! $this->serves($clinicId)) {
             throw ClinicOutsideFeatureStoreException::withId($clinicId);
         }
 
@@ -88,7 +88,7 @@ class FeatureStoreBuildService
     }
 
     // Só materializa para quem pode ler o resultado: módulo no plano e acesso não bloqueado.
-    private function isServed(string $clinicId): bool
+    public function serves(string $clinicId): bool
     {
         $clinic = $this->clinics->find($clinicId);
 

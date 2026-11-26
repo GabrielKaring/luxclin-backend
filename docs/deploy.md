@@ -980,6 +980,13 @@ Saída: 0 recriado e de pé; 1 erro inesperado; 2 uso; 3 lock; 4 configuração 
 
 **`deploy/prune-images.sh`**, pelo cron semanal ou à mão. De cada imagem do compose ficam a tag em uso e a mais recente entre as outras, a do rollback à mão; as demais tags do mesmo repositório saem, e depois as camadas sem tag. Imagem fora do compose não é tocada. Roda sob o lock, porque a imagem que um deploy acabou de baixar ainda não tem container. Saída: 0 limpo; 1 erro inesperado; 2 uso; 3 lock. Voltar a uma tag que já saiu da VPS funciona do mesmo jeito: o `deploy.sh` a baixa do GHCR com a credencial permanente.
 
+**Histórico sintético de demonstração.** Só para a clínica de demonstração, nunca para clínica com paciente real: grava 3 profissionais sem senha, 8 procedimentos e 600 pacientes sintéticas com o histórico de atendimentos delas, e não há comando que desfaça. A clínica precisa do Premium com acesso ativo (`billing:grant`). Sem `--force`, o comando pede uma confirmação. Ele imprime o `clinic_id` usado no passo seguinte, que materializa a feature store de ontem sem esperar o job das 03:10 ([documento 16](arquitetura/16-feature-store-ml.md), "Histórico sintético de demonstração"):
+
+```bash
+docker compose -f docker-compose.prod.yml exec app php artisan demo:seed-ml-history <cnpj>
+docker compose -f docker-compose.prod.yml exec app php artisan ml:build-features --clinic=<clinic_id impresso>
+```
+
 **Reinício do worker sem publicar:** `docker compose -f docker-compose.prod.yml restart worker`. O `stop_grace_period` de 70 s deixa o job corrente terminar.
 
 **Reinício do Reverb sem publicar:** `docker compose -f docker-compose.prod.yml restart reverb`. As conexões abertas caem e o cliente reconecta; o que se perdeu no intervalo a tela recupera pela consulta HTTP.
